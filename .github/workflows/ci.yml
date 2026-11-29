@@ -37,7 +37,23 @@ jobs:
           CLOUDFLARED_TUNNEL_TOKEN=ci-placeholder-token
           RAG_PROVIDER=offline
           RAG_EMBEDDING_DIMENSIONS=1536
+          LANGFUSE_DATABASE_PASSWORD=ci-langfuse-database-password
+          LANGFUSE_CLICKHOUSE_PASSWORD=ci-langfuse-clickhouse-password
+          LANGFUSE_REDIS_PASSWORD=ci-langfuse-redis-password
+          LANGFUSE_NEXTAUTH_SECRET=ci-langfuse-nextauth-secret
+          LANGFUSE_SALT=ci-langfuse-salt
+          LANGFUSE_ENCRYPTION_KEY=0000000000000000000000000000000000000000000000000000000000000000
+          LANGFUSE_INIT_ORG_ID=ci-org
+          LANGFUSE_INIT_ORG_NAME=CI
+          LANGFUSE_INIT_PROJECT_ID=ci-project
+          LANGFUSE_INIT_PROJECT_NAME=CI
+          LANGFUSE_INIT_PROJECT_PUBLIC_KEY=pk-lf-ci
+          LANGFUSE_INIT_PROJECT_SECRET_KEY=sk-lf-ci
+          LANGFUSE_INIT_USER_EMAIL=ci@example.invalid
+          LANGFUSE_INIT_USER_NAME=CI
+          LANGFUSE_INIT_USER_PASSWORD=ci-langfuse-user-password
           EOF
+          cp .env.dev_test.example .env.dev_test
 
       - name: Verify Docker Compose configuration
         run: docker compose config --quiet
