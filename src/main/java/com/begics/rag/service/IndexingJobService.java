@@ -1,9 +1,13 @@
 package com.begics.rag.service;
 
 import com.begics.rag.contract.ApiModels;
+import com.begics.rag.domain.IdempotencyConflictException;
+import com.begics.rag.domain.IdempotencyKeys;
+import com.begics.rag.observability.TraceOperations;
 import com.begics.rag.store.IndexingJobStore;
 import com.begics.rag.store.IndexingJobStore.IndexingJob;
 import com.begics.rag.storage.S3DocumentReader;
+import io.opentelemetry.api.OpenTelemetry;
 import java.util.UUID;
 import java.util.concurrent.RejectedExecutionException;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,16 +24,24 @@ public class IndexingJobService {
   private final IndexingJobWorker worker;
   private final S3DocumentReader documents;
   private final IndexingJobDispatchTracker dispatchTracker;
+  private final TraceOperations tracing;
   private volatile boolean recoveryComplete;
 
   @Autowired
   public IndexingJobService(
       IndexingJobStore jobs, IndexingJobWorker worker, S3DocumentReader documents,
-      IndexingJobDispatchTracker dispatchTracker) {
+      IndexingJobDispatchTracker dispatchTracker, OpenTelemetry openTelemetry) {
     this.jobs = jobs;
     this.worker = worker;
     this.documents = documents;
     this.dispatchTracker = dispatchTracker;
+    this.tracing = new TraceOperations(openTelemetry);
+  }
+
+  public IndexingJobService(
+      IndexingJobStore jobs, IndexingJobWorker worker, S3DocumentReader documents,
+      IndexingJobDispatchTracker dispatchTracker) {
+    this(jobs, worker, documents, dispatchTracker, OpenTelemetry.noop());
   }
 
   public IndexingJobService(IndexingJobStore jobs, IndexingJobWorker worker, S3DocumentReader documents) {
@@ -42,7 +54,24 @@ public class IndexingJobService {
 
   public ApiModels.IndexingJobResponse enqueueText(
       ApiModels.IngestRequest request, UUID workspaceId, String submittedBy) {
-    return enqueue(jobs.create(workspaceId, request.source(), null, request.text(), submittedBy));
+    return enqueueText(request, workspaceId, submittedBy, null);
+  }
+
+  public ApiModels.IndexingJobResponse enqueueText(
+      ApiModels.IngestRequest request, UUID workspaceId, String submittedBy, String idempotencyKey) {
+    return tracing.span("indexing.enqueue", span -> {
+      span.setAttribute("indexing.source_type", "text");
+      try {
+        String validatedKey = validateIdempotencyKey(idempotencyKey);
+        IndexingJob job = validatedKey == null
+            ? jobs.create(workspaceId, request.source(), null, request.text(), submittedBy, tracing.captureTraceparent())
+            : jobs.create(workspaceId, request.source(), null, request.text(),
+                submittedBy, tracing.captureTraceparent(), validatedKey);
+        return enqueue(job);
+      } catch (IdempotencyConflictException exception) {
+        throw new ResponseStatusException(HttpStatus.CONFLICT, exception.getMessage(), exception);
+      }
+    });
   }
 
   public ApiModels.IndexingJobResponse enqueueS3(ApiModels.S3IngestRequest request, UUID workspaceId) {
@@ -51,13 +80,40 @@ public class IndexingJobService {
 
   public ApiModels.IndexingJobResponse enqueueS3(
       ApiModels.S3IngestRequest request, UUID workspaceId, String submittedBy) {
-    WorkspaceAccessService.requireObjectKey(request.key(), workspaceId);
-    documents.validateIndexableSize(request.key());
-    return enqueue(jobs.create(workspaceId, request.key(), request.key(), null, submittedBy));
+    return enqueueS3(request, workspaceId, submittedBy, null);
+  }
+
+  public ApiModels.IndexingJobResponse enqueueS3(
+      ApiModels.S3IngestRequest request, UUID workspaceId, String submittedBy, String idempotencyKey) {
+    return tracing.span("indexing.enqueue", span -> {
+      span.setAttribute("indexing.source_type", "object_storage");
+      WorkspaceAccessService.requireObjectKey(request.key(), workspaceId);
+      try {
+        String validatedKey = validateIdempotencyKey(idempotencyKey);
+        if (validatedKey != null) {
+          var replay = jobs.findIdempotent(
+              workspaceId, submittedBy, validatedKey, request.key(), request.key(), null);
+          if (replay.isPresent()) {
+            return enqueue(replay.get());
+          }
+        }
+        documents.validateIndexableSize(request.key());
+        IndexingJob job = validatedKey == null
+            ? jobs.create(workspaceId, request.key(), request.key(), null, submittedBy, tracing.captureTraceparent())
+            : jobs.create(workspaceId, request.key(), request.key(), null,
+                submittedBy, tracing.captureTraceparent(), validatedKey);
+        return enqueue(job);
+      } catch (IdempotencyConflictException exception) {
+        throw new ResponseStatusException(HttpStatus.CONFLICT, exception.getMessage(), exception);
+      }
+    });
   }
 
   public ApiModels.IndexingJobResponse enqueueReembed(UUID workspaceId) {
-    return enqueue(jobs.createReembed(workspaceId));
+    return tracing.span("indexing.enqueue", span -> {
+      span.setAttribute("indexing.source_type", "reembedding");
+      return enqueue(jobs.createReembed(workspaceId, tracing.captureTraceparent()));
+    });
   }
 
   public ApiModels.IndexingJobResponse get(UUID id, UUID workspaceId) {
@@ -66,24 +122,30 @@ public class IndexingJobService {
   }
 
   public ApiModels.IndexingJobResponse approve(UUID id, UUID workspaceId, String reviewer) {
-    if (jobs.get(id, workspaceId).isEmpty()) {
-      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Indexing job not found");
-    }
-    if (!jobs.approve(id, workspaceId, reviewer)) {
-      throw new ResponseStatusException(HttpStatus.CONFLICT, "This job is not awaiting approval");
-    }
-    schedule(id);
-    return get(id, workspaceId);
+    IndexingJob job = jobs.get(id, workspaceId)
+        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Indexing job not found"));
+    return tracing.withParent(job.traceparent(), () -> tracing.span("indexing.approval", span -> {
+      span.setAttribute("indexing.action", "approve");
+      span.setAttribute("indexing.job_id", id.toString());
+      if (!jobs.approve(id, workspaceId, reviewer)) {
+        throw new ResponseStatusException(HttpStatus.CONFLICT, "This job is not awaiting approval");
+      }
+      schedule(id);
+      return get(id, workspaceId);
+    }));
   }
 
   public ApiModels.IndexingJobResponse reject(UUID id, UUID workspaceId, String reviewer) {
-    if (jobs.get(id, workspaceId).isEmpty()) {
-      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Indexing job not found");
-    }
-    if (!jobs.reject(id, workspaceId, reviewer)) {
-      throw new ResponseStatusException(HttpStatus.CONFLICT, "This job is not awaiting approval");
-    }
-    return get(id, workspaceId);
+    IndexingJob job = jobs.get(id, workspaceId)
+        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Indexing job not found"));
+    return tracing.withParent(job.traceparent(), () -> tracing.span("indexing.approval", span -> {
+      span.setAttribute("indexing.action", "reject");
+      span.setAttribute("indexing.job_id", id.toString());
+      if (!jobs.reject(id, workspaceId, reviewer)) {
+        throw new ResponseStatusException(HttpStatus.CONFLICT, "This job is not awaiting approval");
+      }
+      return get(id, workspaceId);
+    }));
   }
 
   public java.util.List<ApiModels.IndexingJobResponse> recent(UUID workspaceId) {
@@ -149,6 +211,15 @@ public class IndexingJobService {
         job.id(), job.source(), job.status(), job.stage().name(), job.chunks(), job.errorMessage(), job.jobType(),
         job.reviewFindings(), job.screenedAt(), job.submittedBy(),
         job.uploadedBy(), job.uploadedAt(), job.reviewedBy(), job.reviewedAt(),
-        job.indexedDocumentId(), job.indexedAt());
+        job.indexedDocumentId(), job.indexedAt(), job.attemptCount(), job.nextAttemptAt());
+  }
+
+  private static String validateIdempotencyKey(String key) {
+    try {
+      IdempotencyKeys.hash(key);
+      return key;
+    } catch (IllegalArgumentException exception) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage(), exception);
+    }
   }
 }

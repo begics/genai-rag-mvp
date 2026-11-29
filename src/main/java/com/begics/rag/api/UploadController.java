@@ -32,12 +32,13 @@ public class UploadController {
   @ResponseStatus(HttpStatus.CREATED)
   public ApiModels.UploadResponse upload(Authentication authentication,
       @RequestHeader(name = "X-Workspace-ID", required = false) String workspace,
+      @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
       @RequestPart("file") @NotNull MultipartFile file,
       @RequestParam(name = "relativePath", required = false) String relativePath) {
     UUID workspaceId = workspaces.resolve(authentication, workspace);
     return relativePath == null
-        ? uploadService.upload(file, workspaceId, authentication.getName())
-        : uploadService.upload(file, workspaceId, authentication.getName(), relativePath);
+        ? uploadService.upload(file, workspaceId, authentication.getName(), null, idempotencyKey)
+        : uploadService.upload(file, workspaceId, authentication.getName(), relativePath, idempotencyKey);
   }
 
   @DeleteMapping

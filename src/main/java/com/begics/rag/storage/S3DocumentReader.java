@@ -19,6 +19,7 @@ import com.begics.rag.domain.DocumentOcr;
 import com.begics.rag.domain.DocumentVision;
 import com.begics.rag.domain.SpeechTranscription;
 import com.begics.rag.domain.TranscriptionFormats;
+import com.begics.rag.observability.TraceOperations;
 import org.apache.pdfbox.rendering.ImageType;
 import org.apache.pdfbox.rendering.PDFRenderer;
 import org.apache.pdfbox.Loader;
@@ -63,30 +64,40 @@ public class S3DocumentReader {
   private final FileMalwareScanner malwareScanner;
   private final DocumentOcr ocr;
   private final java.util.function.Supplier<DocumentVision> vision;
+  private final TraceOperations tracing;
 
   @org.springframework.beans.factory.annotation.Autowired
   public S3DocumentReader(
       S3Client s3, @Value("${app.s3.bucket}") String bucket, SpeechTranscription transcription,
-      FileMalwareScanner malwareScanner, DocumentOcr ocr, ObjectProvider<DocumentVision> vision) {
-    this(s3, bucket, transcription, malwareScanner, ocr, vision::getIfAvailable);
+      FileMalwareScanner malwareScanner, DocumentOcr ocr, ObjectProvider<DocumentVision> vision,
+      TraceOperations tracing) {
+    this(s3, bucket, transcription, malwareScanner, ocr, vision::getIfAvailable, tracing);
   }
 
   S3DocumentReader(
       S3Client s3, String bucket, SpeechTranscription transcription,
       FileMalwareScanner malwareScanner, DocumentOcr ocr,
       java.util.function.Supplier<DocumentVision> vision) {
+    this(s3, bucket, transcription, malwareScanner, ocr, vision, TraceOperations.noop());
+  }
+
+  S3DocumentReader(
+      S3Client s3, String bucket, SpeechTranscription transcription,
+      FileMalwareScanner malwareScanner, DocumentOcr ocr,
+      java.util.function.Supplier<DocumentVision> vision, TraceOperations tracing) {
     this.s3 = s3;
     this.bucket = bucket;
     this.transcription = transcription;
     this.malwareScanner = malwareScanner;
     this.ocr = ocr;
     this.vision = vision;
+    this.tracing = tracing;
   }
 
   public S3DocumentReader(
       S3Client s3, String bucket, SpeechTranscription transcription, FileMalwareScanner malwareScanner) {
     this(s3, bucket, transcription, malwareScanner,
-        new TesseractDocumentOcr("tesseract", "eng+deu", 30_000), () -> null);
+        new TesseractDocumentOcr("tesseract", "eng+deu", 30_000), () -> null, TraceOperations.noop());
   }
 
   public String read(String key) {
@@ -113,19 +124,30 @@ public class S3DocumentReader {
       }
       throw e;
     }
-    malwareScanner.scan(content);
+    tracing.span("document.malware_scan", () -> malwareScanner.scan(content));
     if (TranscriptionFormats.supports(key)) {
       if (!transcription.available()) {
         throw new ResponseStatusException(
             HttpStatus.BAD_REQUEST, "Audio/video transcription requires RAG_PROVIDER=infomaniak");
       }
-      return transcription.transcribe(key.substring(key.lastIndexOf('/') + 1), content);
+      return tracing.span("document.transcription", span -> {
+        span.setAttribute("document.media_type", "audio_video");
+        return transcription.transcribe(key.substring(key.lastIndexOf('/') + 1), content);
+      });
     }
     if (isPdf(content) || key.toLowerCase(java.util.Locale.ROOT).endsWith(".pdf")) {
-      return extractPdfText(content, stageUpdater);
+      return tracing.span("document.pdf.extraction", span -> {
+        String text = extractPdfText(content, stageUpdater);
+        span.setAttribute("document.extracted_character_count", text.length());
+        return text;
+      });
     }
     if (isImageFilename(key)) {
-      return extractImageText(content, stageUpdater);
+      return tracing.span("document.image.extraction", span -> {
+        String text = extractImageText(content, stageUpdater);
+        span.setAttribute("document.extracted_character_count", text.length());
+        return text;
+      });
     }
     try {
       return StandardCharsets.UTF_8.newDecoder()
@@ -189,7 +211,16 @@ public class S3DocumentReader {
           }
           stageUpdater.accept(ReadStage.OCR);
           byte[] image = renderPage(renderer, document, page);
-          DocumentOcr.OcrResult recognized = ocr.recognize(image);
+          DocumentOcr.OcrResult recognized = tracing.span("document.ocr", span -> {
+            span.setAttribute("document.ocr.media_type", "image/png");
+            DocumentOcr.OcrResult result = ocr.recognize(image);
+            if (result != null) {
+              span.setAttribute("document.ocr.confidence", result.confidence());
+              span.setAttribute("document.ocr.character_count",
+                  result.text() == null ? 0 : result.text().length());
+            }
+            return result;
+          });
           if (recognized == null) {
             throw new IllegalStateException("Local OCR returned no result");
           }
@@ -215,7 +246,16 @@ public class S3DocumentReader {
   private String extractImageText(byte[] content, Consumer<ReadStage> stageUpdater) {
     String mediaType = validateImage(content);
     stageUpdater.accept(ReadStage.OCR);
-    DocumentOcr.OcrResult recognized = ocr.recognize(content);
+    DocumentOcr.OcrResult recognized = tracing.span("document.ocr", span -> {
+      span.setAttribute("document.ocr.media_type", mediaType);
+      DocumentOcr.OcrResult result = ocr.recognize(content);
+      if (result != null) {
+        span.setAttribute("document.ocr.confidence", result.confidence());
+        span.setAttribute("document.ocr.character_count",
+            result.text() == null ? 0 : result.text().length());
+      }
+      return result;
+    });
     if (recognized == null) {
       throw new IllegalStateException("Local OCR returned no result");
     }
@@ -245,7 +285,15 @@ public class S3DocumentReader {
           HttpStatus.SERVICE_UNAVAILABLE, "Low-confidence OCR requires a configured local vision model");
     }
     stageUpdater.accept(ReadStage.VISUAL_ANALYSIS);
-    DocumentVision.VisualText visualText = reader.readOriginal(mediaType, image, ocrText);
+    DocumentVision.VisualText visualText = tracing.span("document.vision.read_original", span -> {
+      span.setAttribute("document.vision.media_type", mediaType);
+      DocumentVision.VisualText result = reader.readOriginal(mediaType, image, ocrText);
+      if (result != null) {
+        span.setAttribute("document.vision.confidence", result.confidence());
+        span.setAttribute("document.vision.character_count", result.text() == null ? 0 : result.text().length());
+      }
+      return result;
+    });
     if (visualText.text() == null || visualText.text().isBlank()
         || !Double.isFinite(visualText.confidence())
         || visualText.confidence() < MIN_VISUAL_CONFIDENCE) {
@@ -256,8 +304,17 @@ public class S3DocumentReader {
       throw tooLargePdf();
     }
     stageUpdater.accept(ReadStage.ORIGINAL_REVIEW);
-    DocumentVision.OriginalReview review =
-        reader.verifyOriginal(mediaType, image, visualText.text());
+    DocumentVision.OriginalReview review = tracing.span("document.vision.review_original", span -> {
+      span.setAttribute("document.vision.media_type", mediaType);
+      DocumentVision.OriginalReview result = reader.verifyOriginal(mediaType, image, visualText.text());
+      if (result != null) {
+        span.setAttribute("document.vision.confidence", result.confidence());
+        span.setAttribute("document.vision.consistent", result.consistent());
+        span.setAttribute("document.vision.character_count",
+            result.correctedText() == null ? 0 : result.correctedText().length());
+      }
+      return result;
+    });
     if (review.correctedText() == null || review.correctedText().isBlank()
         || !Double.isFinite(review.confidence()) || !review.consistent()
         || review.confidence() < MIN_REVIEW_CONFIDENCE) {

@@ -19,11 +19,20 @@ public final class ApiModels {
       UUID id, String source, String status, String stage, int chunks, String errorMessage, String jobType,
       String reviewFindings, Instant screenedAt,
       String submittedBy, String uploadedBy, Instant uploadedAt, String reviewedBy, Instant reviewedAt,
-      String indexedDocumentId, Instant indexedAt) {
+      String indexedDocumentId, Instant indexedAt, int attemptCount, Instant nextAttemptAt) {
+    public IndexingJobResponse(
+        UUID id, String source, String status, String stage, int chunks, String errorMessage, String jobType,
+        String reviewFindings, Instant screenedAt,
+        String submittedBy, String uploadedBy, Instant uploadedAt, String reviewedBy, Instant reviewedAt,
+        String indexedDocumentId, Instant indexedAt) {
+      this(id, source, status, stage, chunks, errorMessage, jobType, reviewFindings, screenedAt,
+          submittedBy, uploadedBy, uploadedAt, reviewedBy, reviewedAt, indexedDocumentId, indexedAt, 0, null);
+    }
+
     public IndexingJobResponse(
         UUID id, String source, String status, String stage, int chunks, String errorMessage, String jobType) {
       this(id, source, status, stage, chunks, errorMessage, jobType, "[]",
-          null, null, null, null, null, null, null, null);
+          null, null, null, null, null, null, null, null, 0, null);
     }
   }
   public record UploadResponse(String key, String filename, String contentType, long sizeBytes,

@@ -30,16 +30,19 @@ class UploadControllerTest {
     when(workspaces.resolve(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
         .thenReturn(workspaceId);
     when(uploadService.upload(any(), org.mockito.ArgumentMatchers.eq(workspaceId),
-        org.mockito.ArgumentMatchers.eq("test-subject"))).thenReturn(
+        org.mockito.ArgumentMatchers.eq("test-subject"), org.mockito.ArgumentMatchers.isNull(),
+        org.mockito.ArgumentMatchers.eq("upload-token"))).thenReturn(
         new UploadResponse("uploads/id/manual.pdf", "manual.pdf", "application/pdf", 11, true));
 
     mvc.perform(multipart("/api/uploads").file(file)
+            .header("Idempotency-Key", "upload-token")
             .principal(new TestingAuthenticationToken("test-subject", "n/a")))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.key").value("uploads/id/manual.pdf"))
         .andExpect(jsonPath("$.indexable").value(true));
 
     verify(uploadService).upload(any(), org.mockito.ArgumentMatchers.eq(workspaceId),
-        org.mockito.ArgumentMatchers.eq("test-subject"));
+        org.mockito.ArgumentMatchers.eq("test-subject"), org.mockito.ArgumentMatchers.isNull(),
+        org.mockito.ArgumentMatchers.eq("upload-token"));
   }
 }

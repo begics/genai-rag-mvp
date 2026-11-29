@@ -2,11 +2,15 @@ package com.begics.rag.service;
 
 import com.begics.rag.contract.ApiModels;
 import com.begics.rag.domain.SpeechTranscription;
+import com.begics.rag.domain.IdempotencyConflictException;
+import com.begics.rag.domain.IdempotencyKeys;
 import com.begics.rag.storage.S3ObjectWriter;
 import com.begics.rag.store.UploadedObjectStore;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
@@ -15,15 +19,22 @@ import java.util.Map;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.HexFormat;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @Service
 public class DocumentUploadService {
+  private static final Logger logger = LoggerFactory.getLogger(DocumentUploadService.class);
   private static final long MAX_FILE_BYTES = 20L * 1024 * 1024;
   private static final Map<String, FileType> ALLOWED_TYPES = Map.ofEntries(
       Map.entry("txt", new FileType("text/plain", true)),
@@ -66,6 +77,12 @@ public class DocumentUploadService {
   @Transactional
   public ApiModels.UploadResponse upload(
       MultipartFile file, UUID workspaceId, String subject, String relativePath) {
+    return upload(file, workspaceId, subject, relativePath, null);
+  }
+
+  @Transactional
+  public ApiModels.UploadResponse upload(
+      MultipartFile file, UUID workspaceId, String subject, String relativePath, String idempotencyKey) {
     if (file.isEmpty()) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a non-empty file to upload");
     }
@@ -86,14 +103,105 @@ public class DocumentUploadService {
           "Supported file types are text, PDF, PNG/JPEG images, video, and audio files");
     }
     validateContent(file, extension);
-    storageQuota.checkS3Upload(subject, workspaceId, file.getSize());
-
     String objectPath = objectPath(relativePath, filename);
-    String key = "uploads/" + workspaceId + "/" + UUID.randomUUID() + "/" + objectPath;
+    String keyHash;
+    try {
+      keyHash = IdempotencyKeys.hash(idempotencyKey);
+    } catch (IllegalArgumentException exception) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage(), exception);
+    }
+    String fingerprint = keyHash == null ? null : IdempotencyKeys.fingerprint(
+        subject, filename, fileType.contentType(), objectPath, Long.toString(file.getSize()), contentHash(file));
+    if (keyHash != null) {
+      var existing = uploadedObjects.findIdempotent(workspaceId, subject, keyHash);
+      if (existing.isPresent()) {
+        if (!fingerprint.equals(existing.get().fingerprint())) {
+          throw new org.springframework.web.server.ResponseStatusException(
+              HttpStatus.CONFLICT, new IdempotencyConflictException().getMessage());
+        }
+        return uploadResponse(existing.get().key(), filename, fileType, file.getSize());
+      }
+    }
+
+    storageQuota.checkS3Upload(subject, workspaceId, file.getSize());
+    String key = keyHash == null
+        ? "uploads/" + workspaceId + "/" + UUID.randomUUID() + "/" + objectPath
+        : "uploads/" + workspaceId + "/" + IdempotencyKeys.fingerprint(subject) + "/"
+            + keyHash + "/" + fingerprint + "/" + objectPath;
     objectWriter.write(key, fileType.contentType(), file);
-    uploadedObjects.record(key, workspaceId, subject);
-    return new ApiModels.UploadResponse(key, filename, fileType.contentType(), file.getSize(),
+    AtomicBoolean compensationStarted = new AtomicBoolean();
+    if (TransactionSynchronizationManager.isSynchronizationActive()) {
+      TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+        @Override
+        public void afterCompletion(int status) {
+          if (status != STATUS_COMMITTED) {
+            compensateOnce(key, null, compensationStarted);
+          }
+        }
+      });
+    }
+    try {
+      if (keyHash == null) {
+        uploadedObjects.record(key, workspaceId, subject);
+      } else if (!uploadedObjects.record(key, workspaceId, subject, keyHash, fingerprint)) {
+        var existing = uploadedObjects.findIdempotent(workspaceId, subject, keyHash)
+            .orElseThrow(() -> new IllegalStateException("Idempotent upload could not be loaded"));
+        if (!fingerprint.equals(existing.fingerprint())) {
+          compensateOnce(key, null, compensationStarted);
+          throw new org.springframework.web.server.ResponseStatusException(
+              HttpStatus.CONFLICT, new IdempotencyConflictException().getMessage());
+        }
+        compensationStarted.set(true);
+        return uploadResponse(existing.key(), filename, fileType, file.getSize());
+      }
+    } catch (RuntimeException exception) {
+      if (!(exception instanceof org.springframework.web.server.ResponseStatusException statusException)
+          || statusException.getStatusCode() != HttpStatus.CONFLICT) {
+        compensateOnce(key, exception, compensationStarted);
+      }
+      throw exception;
+    }
+    return uploadResponse(key, filename, fileType, file.getSize());
+  }
+
+  private ApiModels.UploadResponse uploadResponse(String key, String filename, FileType fileType, long size) {
+    return new ApiModels.UploadResponse(key, filename, fileType.contentType(), size,
         fileType.indexable() || (fileType.transcribable() && transcription.available()));
+  }
+
+  private void compensate(String key, RuntimeException originalFailure) {
+    try {
+      objectWriter.delete(key);
+    } catch (RuntimeException cleanupFailure) {
+      logger.error("Orphan S3 upload cleanup failed ({})", cleanupFailure.getClass().getSimpleName());
+      if (originalFailure != null) {
+        originalFailure.addSuppressed(cleanupFailure);
+      }
+    }
+  }
+
+  private void compensateOnce(String key, RuntimeException originalFailure, AtomicBoolean started) {
+    if (started.compareAndSet(false, true)) {
+      compensate(key, originalFailure);
+    }
+  }
+
+  private static String contentHash(MultipartFile file) {
+    try {
+      MessageDigest digest = MessageDigest.getInstance("SHA-256");
+      try (var input = file.getInputStream()) {
+        byte[] buffer = new byte[8_192];
+        int read;
+        while ((read = input.read(buffer)) != -1) {
+          digest.update(buffer, 0, read);
+        }
+      }
+      return HexFormat.of().formatHex(digest.digest());
+    } catch (NoSuchAlgorithmException exception) {
+      throw new IllegalStateException("SHA-256 is not available", exception);
+    } catch (IOException exception) {
+      throw new IllegalStateException("Failed to fingerprint uploaded file", exception);
+    }
   }
 
   private static String objectPath(String relativePath, String filename) {

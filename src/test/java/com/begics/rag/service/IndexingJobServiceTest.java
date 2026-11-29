@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
@@ -50,11 +51,36 @@ class IndexingJobServiceTest {
   }
 
   @Test
+  void replaysAnIdempotentS3JobWithoutRevalidatingItsDeletedObject() {
+    UUID id = UUID.randomUUID();
+    String key = "uploads/" + workspaceId + "/manual.pdf";
+    IndexingJob existing = new IndexingJob(
+        id, key, null, null, "COMPLETED", Stage.COMPLETED, 2, null, "INDEX", workspaceId);
+    when(jobs.findIdempotent(
+        eq(workspaceId), eq("owner"), eq("same-request"), eq(key), eq(key), org.mockito.ArgumentMatchers.isNull()))
+        .thenReturn(Optional.of(existing));
+
+    var response = service.enqueueS3(new ApiModels.S3IngestRequest(key), workspaceId, "owner", "same-request");
+
+    assertThat(response.id()).isEqualTo(id);
+    assertThat(response.status()).isEqualTo("COMPLETED");
+    org.mockito.Mockito.verify(documents, org.mockito.Mockito.never()).validateIndexableSize(key);
+    org.mockito.Mockito.verify(jobs, org.mockito.Mockito.never()).create(
+        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString(),
+        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+        org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
+        org.mockito.ArgumentMatchers.anyString());
+  }
+
+  @Test
   void marksJobsFailedAndReturnsServiceUnavailableWhenTheWorkerQueueIsFull() {
     UUID id = UUID.randomUUID();
     IndexingJob queued = new IndexingJob(
         id, "notes.txt", null, "content", "QUEUED", Stage.QUEUED, 0, null, "INDEX", workspaceId);
-    when(jobs.create(workspaceId, "notes.txt", null, "content", "owner")).thenReturn(queued);
+    when(jobs.create(org.mockito.ArgumentMatchers.eq(workspaceId),
+        org.mockito.ArgumentMatchers.eq("notes.txt"), org.mockito.ArgumentMatchers.isNull(),
+        org.mockito.ArgumentMatchers.eq("content"), org.mockito.ArgumentMatchers.eq("owner"),
+        org.mockito.ArgumentMatchers.isNull())).thenReturn(queued);
     doThrow(new RejectedExecutionException("queue full")).when(worker).process(id);
     when(jobs.failQueued(id, "Indexing queue is full; retry the request shortly.")).thenReturn(true);
 
@@ -135,7 +161,10 @@ class IndexingJobServiceTest {
     CountDownLatch jobCreated = new CountDownLatch(1);
     AtomicInteger submissions = new AtomicInteger();
     AtomicReference<Throwable> requestFailure = new AtomicReference<>();
-    when(jobs.create(workspaceId, "notes.txt", null, "content", "owner")).thenAnswer(invocation -> {
+    when(jobs.create(org.mockito.ArgumentMatchers.eq(workspaceId),
+        org.mockito.ArgumentMatchers.eq("notes.txt"), org.mockito.ArgumentMatchers.isNull(),
+        org.mockito.ArgumentMatchers.eq("content"), org.mockito.ArgumentMatchers.eq("owner"),
+        org.mockito.ArgumentMatchers.isNull())).thenAnswer(invocation -> {
       jobCreated.countDown();
       return queued;
     });

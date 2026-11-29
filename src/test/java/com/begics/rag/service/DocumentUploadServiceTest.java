@@ -195,4 +195,98 @@ class DocumentUploadServiceTest {
         .hasMessageContaining("does not match");
     verifyNoInteractions(objectWriter);
   }
+
+  @Test
+  void deletesTheWrittenObjectWhenDatabaseRegistrationFails() {
+    MockMultipartFile file = new MockMultipartFile(
+        "file", "notes.txt", "text/plain", "content".getBytes(StandardCharsets.UTF_8));
+    org.mockito.Mockito.doThrow(new IllegalStateException("database unavailable"))
+        .when(uploadedObjects).record(
+            org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
+            org.mockito.ArgumentMatchers.anyString());
+
+    assertThatThrownBy(() -> service.upload(file))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("database unavailable");
+
+    verify(objectWriter).write(
+        org.mockito.ArgumentMatchers.anyString(), eq("text/plain"), eq(file));
+    verify(objectWriter).delete(org.mockito.ArgumentMatchers.anyString());
+  }
+
+  @Test
+  void replaysMatchingIdempotentUploadWithoutWritingASecondObject() {
+    var file = new MockMultipartFile(
+        "file", "notes.txt", "text/plain", "stable content".getBytes(StandardCharsets.UTF_8));
+    var existing = new java.util.concurrent.atomic.AtomicReference<UploadedObjectStore.IdempotentUpload>();
+    org.mockito.Mockito.when(uploadedObjects.findIdempotent(
+        eq(WorkspaceAccessService.LEGACY_WORKSPACE_ID), eq("owner"), org.mockito.ArgumentMatchers.anyString()))
+        .thenAnswer(invocation -> java.util.Optional.ofNullable(existing.get()));
+    org.mockito.Mockito.when(uploadedObjects.record(
+        org.mockito.ArgumentMatchers.anyString(), eq(WorkspaceAccessService.LEGACY_WORKSPACE_ID),
+        eq("owner"), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
+        .thenAnswer(invocation -> {
+          if (existing.get() != null) return false;
+          existing.set(new UploadedObjectStore.IdempotentUpload(
+              invocation.getArgument(0), invocation.getArgument(4)));
+          return true;
+        });
+
+    var first = service.upload(file, WorkspaceAccessService.LEGACY_WORKSPACE_ID, "owner", null, "retry-token");
+    var replay = service.upload(file, WorkspaceAccessService.LEGACY_WORKSPACE_ID, "owner", null, "retry-token");
+
+    assertThat(replay.key()).isEqualTo(first.key());
+    verify(objectWriter, times(1)).write(first.key(), "text/plain", file);
+    verify(storageQuota, times(1)).checkS3Upload(eq("owner"),
+        eq(WorkspaceAccessService.LEGACY_WORKSPACE_ID), anyLong());
+  }
+
+  @Test
+  void rejectsReusingAnUploadIdempotencyKeyForDifferentContent() {
+    var firstFile = new MockMultipartFile(
+        "file", "notes.txt", "text/plain", "first".getBytes(StandardCharsets.UTF_8));
+    var secondFile = new MockMultipartFile(
+        "file", "notes.txt", "text/plain", "second".getBytes(StandardCharsets.UTF_8));
+    var existing = new java.util.concurrent.atomic.AtomicReference<UploadedObjectStore.IdempotentUpload>();
+    org.mockito.Mockito.when(uploadedObjects.findIdempotent(
+        eq(WorkspaceAccessService.LEGACY_WORKSPACE_ID), eq("owner"), org.mockito.ArgumentMatchers.anyString()))
+        .thenAnswer(invocation -> java.util.Optional.ofNullable(existing.get()));
+    org.mockito.Mockito.when(uploadedObjects.record(
+        org.mockito.ArgumentMatchers.anyString(), eq(WorkspaceAccessService.LEGACY_WORKSPACE_ID),
+        eq("owner"), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
+        .thenAnswer(invocation -> {
+          existing.set(new UploadedObjectStore.IdempotentUpload(
+              invocation.getArgument(0), invocation.getArgument(4)));
+          return true;
+        });
+    service.upload(firstFile, WorkspaceAccessService.LEGACY_WORKSPACE_ID, "owner", null, "retry-token");
+
+    assertThatThrownBy(() -> service.upload(
+        secondFile, WorkspaceAccessService.LEGACY_WORKSPACE_ID, "owner", null, "retry-token"))
+        .isInstanceOf(ResponseStatusException.class)
+        .extracting(error -> ((ResponseStatusException) error).getStatusCode())
+        .isEqualTo(HttpStatus.CONFLICT);
+    verify(objectWriter, times(1)).write(
+        org.mockito.ArgumentMatchers.anyString(), eq("text/plain"), eq(firstFile));
+  }
+
+  @Test
+  void deletesTheObjectIfTheTransactionRollsBackAfterRegistration() {
+    MockMultipartFile file = new MockMultipartFile(
+        "file", "notes.txt", "text/plain", "content".getBytes(StandardCharsets.UTF_8));
+    org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+    try {
+      var uploaded = service.upload(file);
+      var synchronizations =
+          org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations();
+
+      assertThat(synchronizations).hasSize(1);
+      synchronizations.getFirst().afterCompletion(
+          org.springframework.transaction.support.TransactionSynchronization.STATUS_ROLLED_BACK);
+
+      verify(objectWriter).delete(uploaded.key());
+    } finally {
+      org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+    }
+  }
 }

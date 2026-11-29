@@ -372,7 +372,7 @@
       </div>
     </div>
     <div class="account-actions">
-      <a class="account-link" href="/files">Workspace files</a>
+      <a class="account-link" href="/files">Document library</a>
       <a class="account-link" href="/demo.html">Public demo</a>
       <span class="account-name" id="account-name"></span>
       <a class="account-link" id="login-link" href="/oauth2/authorization/keycloak">Sign in</a>
@@ -828,10 +828,14 @@
       EMBEDDING: "Creating search embeddings with the AI service",
       SAVING: "Saving chunks and embeddings to PostgreSQL pgvector",
       REINDEXING: "Refreshing embeddings",
+      RETRY_WAIT: "Waiting for an automatic retry",
       REJECTED: "Rejected; content was not indexed",
       COMPLETED: "Indexing complete",
-      FAILED: "Indexing failed"
+      FAILED: "Indexing failed",
+      DEAD_LETTER: "Automatic retries exhausted"
     };
+    const activeJobStatuses = new Set(["QUEUED", "PROCESSING", "RETRY_WAIT"]);
+    const isJobActive = job => Boolean(job && activeJobStatuses.has(job.status));
 
     function setAuthenticated(authenticated) {
       isAuthenticated = authenticated;
@@ -1199,7 +1203,7 @@
         const details = document.createElement("div");
         details.className = "file-status";
         const activeJob = currentJobs.find(job => job.source === file.key
-          && (job.status === "QUEUED" || job.status === "PROCESSING"));
+          && isJobActive(job));
         const reviewJob = currentJobs.find(job => job.source === file.key
           && job.status === "AWAITING_APPROVAL");
         if (activeJob) {
@@ -1222,6 +1226,7 @@
         const extractionSupported = /\.(txt|md|csv|pdf)$/i.test(file.filename);
         if (file.indexable && file.sizeBytes <= maxIndexFileBytes) {
           const indexButton = document.createElement("button");
+          const idempotencyKey = crypto.randomUUID();
           indexButton.type = "button";
           indexButton.className = "row-action";
           indexButton.textContent = file.indexed ? "Re-screen and re-index" : "Screen and request approval";
@@ -1231,7 +1236,7 @@
             try {
               await responseJson(await apiFetch("/api/indexing-jobs/s3", {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
                 body: JSON.stringify({ key: file.key })
               }));
               await refreshIndexingJobs();
@@ -1305,7 +1310,7 @@
       const emptyState = document.getElementById("empty-state");
       if (!emptyState) return;
       const indexedCount = files.filter(file => file.indexed).length;
-      const activeJob = currentJobs.some(job => job.status === "QUEUED" || job.status === "PROCESSING");
+      const activeJob = currentJobs.some(isJobActive);
       const reviewPending = currentJobs.some(job => job.status === "AWAITING_APPROVAL");
       const title = emptyState.querySelector("h3");
       const description = emptyState.querySelector("#empty-description");
@@ -1399,7 +1404,11 @@
         const data = new FormData();
         data.append("file", file);
         if (file.webkitRelativePath) data.append("relativePath", file.webkitRelativePath);
-        const uploaded = await responseJson(await apiFetch("/api/uploads", { method: "POST", body: data }));
+        const uploaded = await responseJson(await apiFetch("/api/uploads", {
+          method: "POST",
+          headers: { "Idempotency-Key": crypto.randomUUID() },
+          body: data
+        }));
         status.textContent = `Stored in private storage · ${(uploaded.sizeBytes / 1024 / 1024).toFixed(2)} MiB`;
         await loadStorage();
         if (uploaded.indexable && uploaded.sizeBytes > maxIndexFileBytes) {
@@ -1655,8 +1664,9 @@
     }
 
     function renderPipeline(job) {
-      pipelinePanel.classList.toggle("failed", job?.status === "FAILED");
-      const active = job?.status === "QUEUED" || job?.status === "PROCESSING";
+      const failed = job?.status === "FAILED" || job?.status === "DEAD_LETTER";
+      pipelinePanel.classList.toggle("failed", failed);
+      const active = isJobActive(job);
       const completed = job?.status === "COMPLETED";
       const stage = job?.stage || "QUEUED";
       const fileName = job?.source?.split("/").pop() || "document";
@@ -1676,6 +1686,8 @@
       }
 
       const currentNode = {
+        RETRY_WAIT: "queue",
+        DEAD_LETTER: "queue",
         QUEUED: "queue",
         READING: "worker",
         TRANSCRIBING: "worker",
@@ -1691,18 +1703,18 @@
       const currentIndex = order.indexOf(currentNode);
       pipelineSteps.forEach((step, index) => {
         step.classList.remove("current", "done", "failed");
-        if (job.status === "FAILED" && index === currentIndex) {
+        if (failed && index === currentIndex) {
           step.classList.add("failed");
         } else if (active && index === currentIndex) {
           step.classList.add("current");
         } else if (completed || (active && index < currentIndex)
-            || (job.status === "FAILED" && index < currentIndex)) {
+            || (failed && index < currentIndex)) {
           step.classList.add("done");
         }
       });
 
-      if (job.status === "FAILED") {
-        pipelineStatus.textContent = `${fileName}: ${job.errorMessage || stageLabels.FAILED}`;
+      if (failed) {
+        pipelineStatus.textContent = `${fileName}: ${job.errorMessage || stageLabels[job.status]}`;
       } else if (completed) {
         pipelineStatus.textContent = `Last job: ${fileName} — complete, ${job.chunks} chunks stored in PostgreSQL.`;
       } else if (job.status === "REJECTED") {
@@ -1715,7 +1727,7 @@
 
     function renderIndexingJobs(jobs) {
       indexingJobList.replaceChildren();
-      const activeJobs = jobs.filter(job => job.status === "QUEUED" || job.status === "PROCESSING");
+      const activeJobs = jobs.filter(isJobActive);
       const highlighted = activeJobs[0] || jobs[0];
       renderPipeline(highlighted);
 
@@ -1733,13 +1745,16 @@
         title.className = "job-title";
         title.textContent = job.source.split("/").pop() || job.source;
         const detail = document.createElement("div");
-        detail.className = `job-detail${job.status === "FAILED" ? " error" : ""}`;
+        detail.className = `job-detail${job.status === "FAILED" || job.status === "DEAD_LETTER" ? " error" : ""}`;
         if (job.status === "COMPLETED") {
           detail.textContent = `Complete · ${job.chunks} chunks indexed · ${job.indexedDocumentId || "document ID unavailable"}`;
         } else if (job.status === "AWAITING_APPROVAL") {
           detail.textContent = "Evidence review · inspect quoted indicators, source locations, and uncertainty before approval.";
-        } else if (job.status === "FAILED") {
-          detail.textContent = job.errorMessage || stageLabels.FAILED;
+        } else if (job.status === "RETRY_WAIT") {
+          const due = job.nextAttemptAt ? new Date(job.nextAttemptAt).toLocaleTimeString() : "shortly";
+          detail.textContent = `Retry ${job.attemptCount}/4 scheduled for ${due} · ${job.errorMessage || "temporary processing error"}`;
+        } else if (job.status === "FAILED" || job.status === "DEAD_LETTER") {
+          detail.textContent = job.errorMessage || stageLabels[job.status];
         } else if (job.status === "REJECTED") {
           detail.textContent = "Rejected; content was not indexed.";
         } else {
@@ -1837,7 +1852,7 @@
         currentJobs = jobs;
         renderIndexingJobs(jobs);
         if (currentStorage) updateEmptyState(currentStorage.files);
-        if (!jobs.some(job => job.status === "QUEUED" || job.status === "PROCESSING")) {
+        if (!jobs.some(isJobActive)) {
           await loadStorage();
         } else if (currentStorage) {
           renderStorage(currentStorage);

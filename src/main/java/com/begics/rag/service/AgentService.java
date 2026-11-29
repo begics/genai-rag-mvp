@@ -2,7 +2,10 @@ package com.begics.rag.service;
 
 import com.begics.rag.contract.ApiModels;
 import com.begics.rag.model.AgentPlanner;
+import com.begics.rag.observability.TraceOperations;
 import com.begics.rag.store.DocumentStore;
+import io.opentelemetry.api.OpenTelemetry;
+import io.opentelemetry.api.trace.Span;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -11,6 +14,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -25,28 +29,47 @@ public class AgentService {
   private final DocumentStore documents;
   private final RagService rag;
   private final DocumentCompareService comparison;
+  private final TraceOperations tracing;
 
+  @Autowired
   public AgentService(
-      AgentPlanner planner, DocumentStore documents, RagService rag, DocumentCompareService comparison) {
+      AgentPlanner planner, DocumentStore documents, RagService rag, DocumentCompareService comparison,
+      OpenTelemetry openTelemetry) {
     this.planner = planner;
     this.documents = documents;
     this.rag = rag;
     this.comparison = comparison;
+    this.tracing = new TraceOperations(openTelemetry);
+  }
+
+  public AgentService(
+      AgentPlanner planner, DocumentStore documents, RagService rag, DocumentCompareService comparison) {
+    this(planner, documents, rag, comparison, OpenTelemetry.noop());
   }
 
   public ApiModels.AgentQueryResponse query(ApiModels.AgentQueryRequest request, UUID workspaceId) {
+    return tracing.span("agent.query", span -> executeQuery(request, workspaceId, span));
+  }
+
+  private ApiModels.AgentQueryResponse executeQuery(
+      ApiModels.AgentQueryRequest request, UUID workspaceId, Span agentSpan) {
     rag.validateQuestion(request.question());
     long planningStarted = System.nanoTime();
-    List<DocumentStore.IndexedDocument> indexedDocuments = documents.listDocuments(workspaceId);
+    List<DocumentStore.IndexedDocument> indexedDocuments = tracing.span(
+        "agent.list_workspace_documents", ignored -> documents.listDocuments(workspaceId));
     List<AgentPlanner.AgentDocument> plannerDocuments = indexedDocuments.stream()
         .filter(document -> document.chunks() > 0)
         .limit(MAX_WORKSPACE_DOCUMENTS_FOR_PLANNING)
         .map(document -> new AgentPlanner.AgentDocument(
             document.id(), filename(document.source()), extension(document.source())))
         .toList();
+    agentSpan.setAttribute("agent.planner_document_count", plannerDocuments.size());
     AgentPlanner.AgentPlan plan;
     try {
-      plan = planner.plan(request.question(), plannerDocuments);
+      plan = tracing.span("agent.plan", span -> {
+        span.setAttribute("agent.planner_document_count", plannerDocuments.size());
+        return planner.plan(request.question(), plannerDocuments);
+      });
     } catch (AgentPlanner.PlannerUnavailableException exception) {
       throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
           "Agent planner is unavailable", exception);
@@ -64,10 +87,13 @@ public class AgentService {
     ApiModels.DocumentCompareResponse compareResult =
         executeComparison(plan, indexedDocuments, workspaceId, steps);
     long searchStarted = System.nanoTime();
-    ApiModels.QueryResponse answer = rag.queryWithSearchQueries(
-        request.question(), queries, workspaceId,
-        new DocumentStore.DocumentFilter(request.source(), request.documentType()),
-        request.assistantMode());
+    ApiModels.QueryResponse answer = tracing.span("agent.evidence_and_answer", span -> {
+      span.setAttribute("agent.search_query_count", queries.size());
+      return rag.queryWithSearchQueries(
+          request.question(), queries, workspaceId,
+          new DocumentStore.DocumentFilter(request.source(), request.documentType()),
+          request.assistantMode());
+    });
     for (String query : queries) {
       steps.add(new ApiModels.AgentStepResponse(
           "workspace-search", "completed", "Search workspace knowledge",
@@ -80,6 +106,9 @@ public class AgentService {
                 ? "Executed all planned searches and reranked passages; grounding verification did not confirm support, so the assistant abstained."
                 : "Executed all planned searches, merged and reranked passages, then generated an answer with source references.",
         searchStarted));
+    agentSpan.setAttribute("agent.outcome", answer.sources().isEmpty() ? "no_evidence"
+        : answer.answer().startsWith("I could not verify") ? "ungrounded" : "answered");
+    agentSpan.setAttribute("agent.source_count", answer.sources().size());
     return new ApiModels.AgentQueryResponse(answer.answer(), answer.sources(), List.copyOf(steps),
         compareResult, MAX_PLAN_STEPS);
   }
@@ -105,8 +134,11 @@ public class AgentService {
           started));
       return null;
     }
-    ApiModels.DocumentCompareResponse result = comparison.compare(
-        new ApiModels.DocumentCompareRequest(first.source(), second.source()), workspaceId);
+    ApiModels.DocumentCompareResponse result = tracing.span("agent.document_compare", span -> {
+      span.setAttribute("agent.compare.document_count", 2);
+      return comparison.compare(
+          new ApiModels.DocumentCompareRequest(first.source(), second.source()), workspaceId);
+    });
     String rationale = plan.comparisonRationale() == null ? "" : plan.comparisonRationale().strip();
     if (rationale.length() > 240) rationale = rationale.substring(0, 240);
     steps.add(step("document-compare", "completed", "Compare documents",

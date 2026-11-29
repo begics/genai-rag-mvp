@@ -34,30 +34,37 @@ public class RagController {
   @ResponseStatus(HttpStatus.ACCEPTED)
   public ApiModels.IndexingJobResponse ingest(Authentication authentication,
       @RequestHeader(name = "X-Workspace-ID", required = false) String workspace,
+      @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
       @Valid @RequestBody ApiModels.IngestRequest request) {
-    return indexingJobs.enqueueText(request, workspaces.resolve(authentication, workspace), authentication.getName());
+    return indexingJobs.enqueueText(
+        request, workspaces.resolve(authentication, workspace), authentication.getName(), idempotencyKey);
   }
   @PostMapping("/documents/s3")
   @ResponseStatus(HttpStatus.ACCEPTED)
   public ApiModels.IndexingJobResponse ingestFromS3(Authentication authentication,
       @RequestHeader(name = "X-Workspace-ID", required = false) String workspace,
+      @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
       @Valid @RequestBody ApiModels.S3IngestRequest request) {
     UUID workspaceId = workspaces.resolve(authentication, workspace);
-    return indexingJobs.enqueueS3(request, workspaceId, authentication.getName());
+    return indexingJobs.enqueueS3(request, workspaceId, authentication.getName(), idempotencyKey);
   }
   @PostMapping("/indexing-jobs")
   @ResponseStatus(HttpStatus.ACCEPTED)
   public ApiModels.IndexingJobResponse enqueueText(Authentication authentication,
       @RequestHeader(name = "X-Workspace-ID", required = false) String workspace,
+      @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
       @Valid @RequestBody ApiModels.IngestRequest request) {
-    return indexingJobs.enqueueText(request, workspaces.resolve(authentication, workspace), authentication.getName());
+    return indexingJobs.enqueueText(
+        request, workspaces.resolve(authentication, workspace), authentication.getName(), idempotencyKey);
   }
   @PostMapping("/indexing-jobs/s3")
   @ResponseStatus(HttpStatus.ACCEPTED)
   public ApiModels.IndexingJobResponse enqueueS3(Authentication authentication,
       @RequestHeader(name = "X-Workspace-ID", required = false) String workspace,
+      @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
       @Valid @RequestBody ApiModels.S3IngestRequest request) {
-    return indexingJobs.enqueueS3(request, workspaces.resolve(authentication, workspace), authentication.getName());
+    return indexingJobs.enqueueS3(
+        request, workspaces.resolve(authentication, workspace), authentication.getName(), idempotencyKey);
   }
   @org.springframework.web.bind.annotation.GetMapping("/indexing-jobs")
   public java.util.List<ApiModels.IndexingJobResponse> listIndexingJobs(Authentication authentication,

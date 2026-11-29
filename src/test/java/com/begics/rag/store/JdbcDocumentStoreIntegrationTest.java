@@ -423,6 +423,23 @@ class JdbcDocumentStoreIntegrationTest {
   }
 
   @Test
+  void persistsAndLoadsW3cTraceContextForAsyncIndexingJobs() {
+    IndexingJobStore jobs = new IndexingJobStore(jdbc());
+    String traceparent = "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01";
+
+    IndexingJob job = jobs.create(
+        JdbcDocumentStore.LEGACY_WORKSPACE_ID, "trace-test.txt", null, "synthetic content", "tester", traceparent);
+
+    assertThat(job.traceparent()).isEqualTo(traceparent);
+    assertThat(jobs.traceparent(job.id())).contains(traceparent);
+    assertThat(jobs.traceparent(UUID.randomUUID())).isEmpty();
+    assertThatThrownBy(() -> jobs.create(
+        JdbcDocumentStore.LEGACY_WORKSPACE_ID, "invalid-trace.txt", null, "synthetic content",
+        "tester", "not-a-w3c-traceparent"))
+        .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+  }
+
+  @Test
   void pagesQueuedJobsWithoutReturningAlreadyScheduledIds() {
     IndexingJobStore jobs = new IndexingJobStore(jdbc());
     List<IndexingJob> created = List.of(
@@ -443,6 +460,83 @@ class JdbcDocumentStoreIntegrationTest {
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> jobs.queuedPage(List.of(), 0))
         .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void indexingJobRetriesAreDurableBoundedAndIdempotent() {
+    IndexingJobStore jobs = new IndexingJobStore(jdbc());
+    UUID workspaceId = JdbcDocumentStore.LEGACY_WORKSPACE_ID;
+    IndexingJob first = jobs.create(
+        workspaceId, "retry.txt", null, "stable request", "owner", null, "job-request-1");
+    IndexingJob replay = jobs.create(
+        workspaceId, "retry.txt", null, "stable request", "owner", null, "job-request-1");
+
+    assertThat(replay.id()).isEqualTo(first.id());
+    assertThatThrownBy(() -> jobs.create(
+        workspaceId, "retry.txt", null, "changed request", "owner", null, "job-request-1"))
+        .isInstanceOf(com.begics.rag.domain.IdempotencyConflictException.class);
+    assertThat(jobs.markProcessing(first.id())).isTrue();
+    assertThat(jobs.get(first.id()).orElseThrow().attemptCount()).isEqualTo(1);
+
+    jobs.handleFailure(first.id(), "temporary provider error", true);
+    IndexingJob waiting = jobs.get(first.id()).orElseThrow();
+    assertThat(waiting.status()).isEqualTo("RETRY_WAIT");
+    assertThat(waiting.stage()).isEqualTo(IndexingJobStore.Stage.RETRY_WAIT);
+    assertThat(waiting.nextAttemptAt()).isNotNull();
+    assertThat(waiting.content()).isEqualTo("stable request");
+    assertThat(jobs.queuedPage(List.of(), 10)).doesNotContain(first.id());
+    assertThat(jobs.markProcessing(first.id())).isFalse();
+    jdbc().update("update indexing_jobs set next_attempt_at = now() where id = ?", first.id());
+    assertThat(jobs.queuedPage(List.of(), 10)).contains(first.id());
+    assertThat(jobs.markProcessing(first.id())).isTrue();
+    jobs.handleFailure(first.id(), "invalid document", false);
+    IndexingJob permanentFailure = jobs.get(first.id()).orElseThrow();
+    assertThat(permanentFailure.status()).isEqualTo("FAILED");
+    assertThat(permanentFailure.content()).isNull();
+    assertThat(permanentFailure.nextAttemptAt()).isNull();
+
+    IndexingJob exhausted = jobs.create(
+        workspaceId, "exhausted.txt", null, "retry payload", "owner", null, "job-request-2");
+    assertThat(jobs.markProcessing(exhausted.id())).isTrue();
+    jdbc().update("update indexing_jobs set attempt_count = 4 where id = ?", exhausted.id());
+    jobs.handleFailure(exhausted.id(), "provider remains unavailable", true);
+    IndexingJob deadLetter = jobs.get(exhausted.id()).orElseThrow();
+    assertThat(deadLetter.status()).isEqualTo("DEAD_LETTER");
+    assertThat(deadLetter.stage()).isEqualTo(IndexingJobStore.Stage.DEAD_LETTER);
+    assertThat(deadLetter.content()).isNull();
+    assertThat(deadLetter.nextAttemptAt()).isNull();
+  }
+
+  @Test
+  void uploadIdempotencyIsScopedToWorkspaceAndCaller() {
+    UploadedObjectStore uploadedObjects = new UploadedObjectStore(jdbc());
+    UUID workspaceId = JdbcDocumentStore.LEGACY_WORKSPACE_ID;
+
+    assertThat(uploadedObjects.record("uploads/first", workspaceId, "owner", "key-hash", "fingerprint"))
+        .isTrue();
+    assertThat(uploadedObjects.record("uploads/second", workspaceId, "owner", "key-hash", "fingerprint"))
+        .isFalse();
+    assertThat(uploadedObjects.findIdempotent(workspaceId, "owner", "key-hash"))
+        .contains(new UploadedObjectStore.IdempotentUpload("uploads/first", "fingerprint"));
+    assertThat(uploadedObjects.record("uploads/other-user", workspaceId, "other-user", "key-hash", "fingerprint"))
+        .isTrue();
+  }
+
+  @Test
+  void recoveryMovesRepeatedlyInterruptedJobsToDeadLetter() {
+    IndexingJobStore jobs = new IndexingJobStore(jdbc());
+    IndexingJob job = jobs.create(
+        JdbcDocumentStore.LEGACY_WORKSPACE_ID, "interrupted.txt", null, "content");
+    assertThat(jobs.markProcessing(job.id())).isTrue();
+    jdbc().update("update indexing_jobs set attempt_count = 4 where id = ?", job.id());
+
+    jobs.recoverProcessingJobs();
+
+    IndexingJob recovered = jobs.get(job.id()).orElseThrow();
+    assertThat(recovered.status()).isEqualTo("DEAD_LETTER");
+    assertThat(recovered.stage()).isEqualTo(IndexingJobStore.Stage.DEAD_LETTER);
+    assertThat(recovered.content()).isNull();
+    assertThat(recovered.errorMessage()).contains("interrupted too many times");
   }
 
   @Test

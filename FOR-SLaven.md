@@ -158,3 +158,24 @@ Tests for this explanation are static-content assertions alongside the existing 
 - Describe the harness as more than a prompt: it includes tool definitions, validation, access controls, execution, and the return loop.
 - Explain the exact tools and limits this app implements rather than suggesting generic agent capabilities.
 - Keep educational details optional in the working UI, but make them easy to discover where a user enables the related feature.
+
+## Learning note: building a dedicated document library
+
+The private RAG UI now has a dedicated `/files` library so document work is not hidden inside the question-and-answer screen. Users can choose a workspace, upload one or many files (including a folder), see storage consumption and processing state, filter by name/type/status, and perform operations on one or several files. The assistant still has its existing knowledge panel; this change adds a clear full-page management destination without risking a disruptive rewrite of the chat experience.
+
+The page exposes only operations supported by the current application API: submit a stored object for screening, approve or reject a completed review, retry a failed job by creating a new idempotent request, inspect verified screening quotes and uncertainty, extract invoice fields with evidence, compare exact paragraphs in two supported documents, inspect indexed text chunks, and delete an inactive file together with its indexed data. Bulk screening and deletion are sequential requests and report partial failures instead of pretending the entire batch was atomic. Workspace IDs are sent with API calls, state changes include the existing CSRF token, and user- or model-supplied values are rendered with DOM text nodes rather than HTML.
+
+Actions depend on the file type and lifecycle state. Text documents and readable PDFs can be compared or used for invoice extraction; images can go through the local OCR/visual path; supported audio/video can be transcribed only when the configured provider makes that capability available. Files are not searchable immediately after upload: they pass through scanning/extraction, screening, explicit owner approval, and indexing. Status labels describe user outcomes while the detail pane gives the stage, retry schedule, errors, screening evidence, and activity timestamps.
+
+There is an important API boundary: the existing content endpoint returns indexed text by chunk, but there is no authorized endpoint for retrieving the original binary. Therefore, the library can show indexed extracted text, but cannot yet provide an original PDF/image viewer or audio/video player. Showing a file name or object key is not equivalent to serving its content. A secure preview should be a separate follow-up: workspace-authorize the key, return a short-lived access URL or stream through the authenticated app, enforce response content types and download disposition, and keep object storage private. Video-frame analysis is not represented as a supported capability because the current documented flow transcribes media rather than examining frames.
+
+The visual design uses a compact storage summary, high-signal state cards, a searchable/filterable file table, and a selected-file detail panel. On narrow screens the table becomes a stacked list and the detail panel moves above it; interactive controls retain large touch targets. Upload and dangerous delete/reject operations give explicit feedback/confirmation. Review findings are presented as evidence, uncertainty, and source location, with a reminder that the model output is not a safety verdict.
+
+### Transferable lessons
+
+- A dedicated management route can clarify a product without replacing the existing chat UI; reuse the current service/API contracts before building new backend behavior.
+- Derive the available actions from the asset type and job state, and distinguish “uploaded,” “approved,” and “searchable” rather than using one vague success state.
+- Batch operations over individual APIs are not transactions. Process them predictably and report what succeeded and what failed.
+- Treat preview as a data-access feature, not just a frontend widget: original media playback needs an authenticated, workspace-authorized delivery path.
+- Keep limits and provider destinations visible at the point where users choose to process a file, especially when original audio/video may leave the application.
+- Responsive layouts need keyboard labels, visible focus, live status feedback, and a deliberate mobile alternative to a wide desktop table.

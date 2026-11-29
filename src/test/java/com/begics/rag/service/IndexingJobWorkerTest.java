@@ -172,7 +172,7 @@ class IndexingJobWorkerTest {
 
     screeningWorker.process(id);
 
-    verify(jobs).fail(id, "malware scan failed");
+    verify(jobs).handleFailure(id, "malware scan failed", false);
     Mockito.verifyNoInteractions(screening);
     Mockito.verify(ragService).readS3Document(eq(key), any());
     Mockito.verify(ragService, Mockito.never()).indexText(
@@ -192,11 +192,12 @@ class IndexingJobWorkerTest {
         id, key, key, null, "PROCESSING", Stage.READING, 0, null, "INDEX",
         WorkspaceAccessService.LEGACY_WORKSPACE_ID)));
     when(ragService.readS3Document(eq(key), any())).thenReturn(text);
-    when(screening.evaluate(text)).thenThrow(new IllegalStateException("screening unavailable"));
+    when(screening.evaluate(text)).thenThrow(
+        new IllegalStateException("invalid screening output", new java.io.IOException("malformed JSON")));
 
     screeningWorker.process(id);
 
-    verify(jobs).fail(id, "screening unavailable");
+    verify(jobs).handleFailure(id, "invalid screening output", false);
     verify(jobs).saveScreeningText(id, text);
     Mockito.verify(jobs, Mockito.never()).awaitApproval(any(), any(), any());
     Mockito.verify(ragService, Mockito.never()).indexText(any(), any(), any(), any(), any());
@@ -222,5 +223,26 @@ class IndexingJobWorkerTest {
     Mockito.inOrder(jobs).verify(jobs).updateStage(id, Stage.TRANSCRIBING);
     verify(jobs).updateStage(id, Stage.SCREENING);
     verify(jobs).awaitApproval(id, "Synthetic transcript.", "[]");
+  }
+
+  @Test
+  void schedulesRetryForTransientProviderFailures() {
+    UUID id = UUID.randomUUID();
+    String key = "uploads/" + WorkspaceAccessService.LEGACY_WORKSPACE_ID + "/file/notes.txt";
+    DocumentRiskScreening screening = Mockito.mock(DocumentRiskScreening.class);
+    IndexingJobWorker screeningWorker =
+        new IndexingJobWorker(jobs, ragService, screening, new ObjectMapper());
+    when(jobs.markProcessing(id)).thenReturn(true);
+    when(jobs.get(id)).thenReturn(Optional.of(new IndexingJob(
+        id, key, key, null, "PROCESSING", Stage.READING, 0, null, "INDEX",
+        WorkspaceAccessService.LEGACY_WORKSPACE_ID)));
+    when(ragService.readS3Document(eq(key), any())).thenReturn("Source text.");
+    when(screening.evaluate("Source text.")).thenThrow(
+        new org.springframework.web.client.HttpServerErrorException(
+            org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE));
+
+    screeningWorker.process(id);
+
+    verify(jobs).handleFailure(eq(id), org.mockito.ArgumentMatchers.anyString(), eq(true));
   }
 }

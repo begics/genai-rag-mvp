@@ -65,6 +65,9 @@ app.ocr:
   timeout-ms: ${RAG_OCR_TIMEOUT_MS:30000}
 management.endpoints.web.exposure.include: health,info,metrics
 management.endpoint.health.probes.enabled: true
+management.opentelemetry.tracing.export.otlp.endpoint: ${RAG_OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
+management.tracing.sampling.probability: ${RAG_TRACING_SAMPLING_PROBABILITY:1.0}
+management.otlp.metrics.export.enabled: false
 server.forward-headers-strategy: framework
 rag:
   provider: ${RAG_PROVIDER:offline}
