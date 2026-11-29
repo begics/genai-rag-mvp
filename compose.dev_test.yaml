@@ -14,5 +14,5 @@ services:
       RAG_OLLAMA_RERANK_PROVIDER: llamacpp
       RAG_OLLAMA_TRANSCRIPTION_PROVIDER: mlx-whisper
       RAG_MLX_WHISPER_BASE_URL: http://host.docker.internal:18766
-      RAG_DOCUMENT_VISION_PROVIDER: ollama
-      RAG_DOCUMENT_VISION_MODEL: gemma4:12b-mlx
+    healthcheck:
+      start_period: 360s
