@@ -56,9 +56,8 @@ compose_dev_test config --quiet
 echo "Building and starting the local dev_test stack, including Docling."
 compose_dev_test up -d --build --wait --wait-timeout 1200
 
-echo "Running live local-model and browser evaluations."
+echo "Running local RAG and browser evaluations; the agent evaluation runs in the optional paid GitHub live-test workflow."
 npm run eval:rag:local
-npm run eval:agent:local
 
 echo "Temporarily stopping Langfuse to keep Docker memory available for Docling and local RAGAS."
 langfuse_suspended=1

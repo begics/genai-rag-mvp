@@ -421,6 +421,8 @@ class SecurityConfigurationTest {
         .contains("Caching &amp; observability")
         .contains("Redis:</strong> shared cache for embeddings and verified answers")
         .contains("Local verification, CI &amp; deployment")
+        .contains("Optional live evaluation")
+        .contains("separate from local <code>dev_test</code>")
         .contains("CI publication does not deploy to a VM");
     org.assertj.core.api.Assertions.assertThat(html)
         .contains("The application developer selects the model and defines the harness")

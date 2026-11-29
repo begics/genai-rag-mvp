@@ -648,9 +648,10 @@
           <li class="pipeline-step"><strong>Local dev_test</strong>Run tests and offline-model evaluations before pushing</li>
           <li class="pipeline-step"><strong>Pre-push hook</strong>Blocks a push when the configured local gate fails</li>
           <li class="pipeline-step"><strong>GitHub Actions</strong>Validates, tests, and builds/publishes the image</li>
+          <li class="pipeline-step"><strong>Optional live evaluation</strong>Manually starts an isolated test stack and runs paid Infomaniak RAG/agent checks</li>
           <li class="pipeline-step"><strong>Manual VM deployment</strong>Operator explicitly triggers the protected deployment workflow</li>
         </ol>
-        <p class="pipeline-note">The local hook must be installed with <code>git config core.hooksPath .githooks</code>. CI publication does not deploy to a VM; deployment remains a separate manual action.</p>
+        <p class="pipeline-note">The local hook must be installed with <code>git config core.hooksPath .githooks</code>. The optional live evaluation is separate from local <code>dev_test</code>, runs only when manually requested on <code>main</code>, and may incur provider charges. CI publication does not deploy to a VM; deployment remains a separate manual action.</p>
       </div>
       <p class="pipeline-note"><strong>What the agent does:</strong> For each question it plans focused searches, can compare two indexed documents when requested, combines evidence, then answers with citations. It cannot change or delete files, run arbitrary SQL, or call invoice extraction. Comparison is an exact paragraph diff, not semantic analysis. In offline mode, planning is deterministic unless the optional local Ollama planner is enabled. Tool steps and sources appear under each agent answer.</p>
       <p class="pipeline-note"><strong>Structured extraction is a different task from RAG.</strong> Invoice extraction returns typed fields with quotations and deterministic plausibility warnings. It does not reconcile tax or line items; review consequential results.</p>
