@@ -1,6 +1,6 @@
 import { Agent } from 'undici';
 
-const APP_URL = process.env.RAG_APP_URL || 'http://localhost:8080';
+const APP_URL = process.env.RAG_APP_URL || 'https://app.localhost';
 const LOCAL_HTTP_HOSTS = new Set(['localhost', '127.0.0.1']);
 const LOCAL_HTTPS_HOSTS = new Set(['app.localhost', 'auth.localhost']);
 const LOCAL_TLS_DISPATCHER = new Agent({ connect: { rejectUnauthorized: false } });

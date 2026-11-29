@@ -33,7 +33,8 @@ public class PipelineInfoService {
           "Workspace hybrid search; indexed text/Markdown/CSV/PDF paragraph comparison",
           3,
           null,
-          null);
+          null,
+          transcriptionService(provider));
     }
     if ("ollama".equalsIgnoreCase(provider)) {
       String rerankProvider = environment.getProperty("rag.ollama.rerank-provider", "infomaniak");
@@ -62,7 +63,8 @@ public class PipelineInfoService {
           "Workspace hybrid search; indexed text/Markdown/CSV/PDF paragraph comparison",
           3,
           contextTokens,
-          contextTokens);
+          contextTokens,
+          transcriptionService(provider));
     }
     boolean ollamaPlanner = "ollama".equalsIgnoreCase(
         environment.getProperty("rag.offline-agent-planner.provider", "deterministic"));
@@ -85,7 +87,21 @@ public class PipelineInfoService {
         3,
         null,
         ollamaPlanner ? environment.getProperty(
-            "rag.ollama.context-tokens", Integer.class, 32_768) : null);
+            "rag.ollama.context-tokens", Integer.class, 32_768) : null,
+        transcriptionService(provider));
+  }
+
+  private String transcriptionService(String provider) {
+    if ("infomaniak".equalsIgnoreCase(provider)) {
+      return "Infomaniak Whisper API";
+    }
+    if ("ollama".equalsIgnoreCase(provider)) {
+      return "mlx-whisper".equalsIgnoreCase(
+          environment.getProperty("rag.ollama.transcription.provider", "disabled"))
+              ? "Local Apple MLX Whisper"
+              : "Unavailable: local transcription is not configured";
+    }
+    return "Unavailable in offline mode";
   }
 
   private String agentPlannerModel() {

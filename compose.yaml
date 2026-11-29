@@ -1,4 +1,21 @@
 services:
+  traefik:
+    image: traefik:v3.3.6
+    restart: unless-stopped
+    command:
+      - --providers.file.directory=/etc/traefik/dynamic
+      - --providers.file.watch=true
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --entrypoints.websecure.address=:443
+      - --api.dashboard=false
+    ports:
+      - "127.0.0.1:80:80"
+      - "127.0.0.1:443:443"
+    volumes:
+      - "./traefik/dynamic.yml:/etc/traefik/dynamic/dynamic.yml:ro"
+      - "./.local-certs:/etc/traefik/certs:ro"
   keycloak:
     image: quay.io/keycloak/keycloak:26.4
     restart: unless-stopped
@@ -7,12 +24,10 @@ services:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set KEYCLOAK_ADMIN_PASSWORD}
       KC_HEALTH_ENABLED: "true"
-      KC_HOSTNAME: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8180}
-      KC_HOSTNAME_STRICT: "false"
+      KC_HOSTNAME: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}
+      KC_HOSTNAME_STRICT: "true"
       KC_PROXY_HEADERS: xforwarded
       KC_HTTP_ENABLED: "true"
-    ports:
-      - "127.0.0.1:8180:8080"
     volumes:
       - "./keycloak/rag-realm.json:/opt/keycloak/data/import/rag-realm.json:ro"
       - "keycloak-data:/opt/keycloak/data"
@@ -65,6 +80,16 @@ services:
           -s firstName="$$KEYCLOAK_ADMIN_FIRST_NAME" -s lastName="$$KEYCLOAK_ADMIN_LAST_NAME"
         /opt/keycloak/bin/kcadm.sh add-roles -r rag \
           --uusername "$$KEYCLOAK_ADMIN_USERNAME" --rolename ADMIN
+        client_id=$$(/opt/keycloak/bin/kcadm.sh get clients -r rag -q clientId=rag-assistant \
+          | sed -n 's/.*"id" : "\([^"]*\)".*/\1/p' | head -n 1)
+        if [ -z "$$client_id" ]; then
+          echo "Unable to find the rag-assistant OIDC client." >&2
+          exit 1
+        fi
+        /opt/keycloak/bin/kcadm.sh update "clients/$$client_id" -r rag \
+          -s 'redirectUris=["http://localhost:8080/login/oauth2/code/keycloak","https://app.localhost/login/oauth2/code/keycloak","https://ai-rag.begic.ch/login/oauth2/code/keycloak"]' \
+          -s 'webOrigins=["http://localhost:8080","https://app.localhost","https://ai-rag.begic.ch"]' \
+          -s 'attributes={"pkce.code.challenge.method":"S256","post.logout.redirect.uris":"http://localhost:8080/*##https://app.localhost/*##https://ai-rag.begic.ch/*"}'
   postgres:
     image: pgvector/pgvector:pg17
     restart: unless-stopped
@@ -186,8 +211,6 @@ services:
         condition: service_healthy
       redis:
         condition: service_started
-      jaeger:
-        condition: service_started
     env_file:
       - .env
     environment:
@@ -201,16 +224,14 @@ services:
       CLAMAV_TIMEOUT_MS: "30000"
       RAG_CACHE_REDIS_HOST: redis
       RAG_LLAMACPP_RERANK_BASE_URL: http://llama-reranker:8081
-      MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://jaeger:4318/v1/traces
+      MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: ${RAG_OTLP_TRACING_ENDPOINT:-http://jaeger:4318/v1/traces}
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${RAG_TRACING_SAMPLING_PROBABILITY:-1.0}
-      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8180}/realms/rag
-      KEYCLOAK_AUTHORIZATION_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8180}/realms/rag/protocol/openid-connect/auth
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag
+      KEYCLOAK_AUTHORIZATION_URI: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag/protocol/openid-connect/auth
       KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/rag/protocol/openid-connect/token
       KEYCLOAK_USER_INFO_URI: http://keycloak:8080/realms/rag/protocol/openid-connect/userinfo
       KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/rag/protocol/openid-connect/certs
-      KEYCLOAK_END_SESSION_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8180}/realms/rag/protocol/openid-connect/logout
-    ports:
-      - "127.0.0.1:8080:8080"
+      KEYCLOAK_END_SESSION_URI: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag/protocol/openid-connect/logout
   cloudflared:
     image: cloudflare/cloudflared:2026.11.2
     profiles: ["cloudflare-tunnel"]

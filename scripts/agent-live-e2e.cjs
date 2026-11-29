@@ -2,7 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
 
-const baseUrl = process.env.AGENT_E2E_BASE_URL || "http://localhost:8080";
+const baseUrl = process.env.AGENT_E2E_BASE_URL || "https://app.localhost";
 const filename = "orbit-synthetic-model-call-test.txt";
 const objectName = `/${filename}`;
 const screenshotPath = path.join("test-results", "agent-live-e2e.png");
@@ -210,7 +210,10 @@ async function cleanupSyntheticFile(page, workspaceId) {
 
 async function run() {
   fs.mkdirSync(path.dirname(screenshotPath), { recursive: true });
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({
+    headless: true,
+    args: ["--ignore-certificate-errors"],
+  });
   let page;
   let workspaceId;
   let testFailure;

@@ -27,7 +27,7 @@ class DisabledSpeechTranscription {
       @Override
       public String transcribe(String filename, byte[] content) {
         throw new ResponseStatusException(
-            HttpStatus.BAD_REQUEST, "Audio/video transcription requires RAG_PROVIDER=infomaniak");
+            HttpStatus.BAD_REQUEST, "Audio/video transcription is not configured for this application");
       }
     };
   }

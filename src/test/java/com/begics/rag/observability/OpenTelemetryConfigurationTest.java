@@ -20,7 +20,9 @@ class OpenTelemetryConfigurationTest {
             OpenTelemetryTracingAutoConfiguration.class,
             OtlpTracingAutoConfiguration.class))
         .withPropertyValues(
-            "management.opentelemetry.tracing.export.otlp.endpoint=http://localhost:4318/v1/traces")
+            "management.opentelemetry.tracing.export.otlp.endpoint=http://localhost:4318/v1/traces",
+            "management.opentelemetry.tracing.export.otlp.headers.Authorization=Basic test",
+            "management.opentelemetry.tracing.export.otlp.headers.x-langfuse-ingestion-version=4")
         .run(context -> {
           assertThat(context).hasNotFailed();
           assertThat(context).hasSingleBean(OpenTelemetry.class);

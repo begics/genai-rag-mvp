@@ -19,6 +19,7 @@ class PipelineInfoServiceTest {
     assertThat(result.chatModel()).isEqualTo("google/gemma-4-31B-it");
     assertThat(result.agentPlanner()).contains(DEFAULT_PLANNER_MODEL);
     assertThat(result.agentPlanner()).contains("configured, not live health-checked");
+    assertThat(result.transcriptionService()).isEqualTo("Infomaniak Whisper API");
   }
 
   @Test
@@ -62,6 +63,18 @@ class PipelineInfoServiceTest {
     assertThat(result.agentPlannerContextTokens()).isEqualTo(32_768);
     assertThat(result.rerankService()).isEqualTo("Local Ollama cross-encoder reranking API");
     assertThat(result.rerankModel()).isEqualTo("AuditAid/Qwen3_Reranker:0.6B_Q8");
+    assertThat(result.transcriptionService()).contains("not configured");
+  }
+
+  @Test
+  void reportsLocalMlxWhisperWhenConfiguredWithOllama() {
+    var environment = new MockEnvironment()
+        .withProperty("rag.provider", "ollama")
+        .withProperty("rag.ollama.transcription.provider", "mlx-whisper");
+
+    var result = new PipelineInfoService(environment).current();
+
+    assertThat(result.transcriptionService()).isEqualTo("Local Apple MLX Whisper");
   }
 
   @Test
@@ -111,6 +124,7 @@ class PipelineInfoServiceTest {
 
     assertThat(result.agentPlanner()).contains("Deterministic local single-query planner");
     assertThat(result.agentPlanner()).doesNotContain(DEFAULT_PLANNER_MODEL);
+    assertThat(result.transcriptionService()).isEqualTo("Unavailable in offline mode");
   }
 
   @Test

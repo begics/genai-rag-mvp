@@ -84,6 +84,35 @@ class ModelConfigurationTest {
   }
 
   @Test
+  void selectsMlxWhisperOnlyWhenExplicitlyEnabledForOllama() {
+    contextRunner
+        .withBean(RestClient.Builder.class, RestClient::builder)
+        .withPropertyValues(
+            "rag.provider=ollama",
+            "rag.ollama.transcription.provider=mlx-whisper",
+            "rag.ollama.transcription.base-url=http://host.docker.internal:18766",
+            "rag.ollama.transcription.api-token=test-local-token")
+        .run(context -> {
+          assertThat(context).hasNotFailed();
+          assertThat(context).hasSingleBean(com.begics.rag.domain.SpeechTranscription.class);
+          assertThat(context.getBean(com.begics.rag.domain.SpeechTranscription.class).available()).isTrue();
+        });
+  }
+
+  @Test
+  void rejectsRemoteMlxWhisperEndpoints() {
+    contextRunner
+        .withBean(RestClient.Builder.class, RestClient::builder)
+        .withPropertyValues(
+            "rag.provider=ollama",
+            "rag.ollama.transcription.provider=mlx-whisper",
+            "rag.ollama.transcription.base-url=https://whisper.example.com",
+            "rag.ollama.transcription.api-token=test-local-token")
+        .run(context -> assertThat(context).hasFailed().getFailure()
+            .hasMessageContaining("RAG_MLX_WHISPER_BASE_URL"));
+  }
+
+  @Test
   void selectsHuggingFaceLlamaCppRerankerAlongsideLocalOllamaModels() {
     contextRunner
         .withBean(RestClient.Builder.class, RestClient::builder)

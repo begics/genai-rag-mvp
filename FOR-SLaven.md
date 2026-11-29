@@ -179,3 +179,24 @@ The visual design uses a compact storage summary, high-signal state cards, a sea
 - Treat preview as a data-access feature, not just a frontend widget: original media playback needs an authenticated, workspace-authorized delivery path.
 - Keep limits and provider destinations visible at the point where users choose to process a file, especially when original audio/video may leave the application.
 - Responsive layouts need keyboard labels, visible focus, live status feedback, and a deliberate mobile alternative to a wide desktop table.
+
+## Learning note: replacing local Jaeger with Langfuse
+
+The application already emitted OpenTelemetry spans over OTLP/HTTP. The important change here is the local destination, not a rewrite of the tracing code: a separate `compose.langfuse.yaml` adds Langfuse's web and worker services plus dedicated PostgreSQL, Redis, ClickHouse, and MinIO storage. The existing base `compose.yaml` remains Jaeger-backed for the VM configuration. Including the local override routes only the local app to Langfuse and places the Jaeger service behind an opt-in legacy profile, so the two tracing UIs do not run side by side in the local setup.
+
+The Langfuse services use their own named data volumes rather than the RAG application's PostgreSQL and Redis. This avoids coupling Langfuse's storage lifecycle and Redis `noeviction` requirement to the app's cache, which uses a separate Redis service and eviction policy. The UI and MinIO media port are published only on loopback. Langfuse telemetry is disabled, and `.env.example` contains placeholders rather than working secrets; the project-key Basic authorization value stays in the ignored `.env`.
+
+The app's OTLP exporter sends the Langfuse ingestion-version header and a Basic authorization header built from the Langfuse project's public and secret keys. A Spring profile loaded only by the local override supplies these headers, so using the base Compose stack does not send Langfuse credentials to Jaeger. The UI must be started first so a local user and project can be created; after setting the encoded project key in `.env`, the full local stack can be started. A natively run app uses a different endpoint (`localhost:3000`) than a container (`langfuse-web:3000`) because each runs in a different network namespace.
+
+This design deliberately avoids adding Langfuse to every deployment: self-hosting it alongside local Ollama/MLX workloads can consume significant memory, and the user selected local Docker hosting. Keeping the override separate also avoids changing the existing VM stack without deployment authorization. The tradeoff is that local developers must include both Compose files; using only the base file continues to send traces to Jaeger.
+
+Validation exposed two environmental blockers rather than code failures: Docker Compose cannot read the sandbox-protected `~/.docker/config.json`, and neither the shell nor IntelliJ has a JDK that supports the project's Java 27 target (the IDE currently associates JDK 25). The YAML files were parsed successfully and `git diff --check` passed, but the merged Compose configuration and the targeted Spring test still need to run in an environment with Docker Compose access and JDK 27.
+
+### Transferable lessons
+
+- Treat an observability destination as an environment choice when local and deployed stacks have different operational constraints; a separate Compose override makes the boundary explicit.
+- OTLP/HTTP ingestion is not just a URL: the endpoint path, Basic auth credentials, and version header must all agree with the collector.
+- Keep stateful infrastructure private and independent when its persistence or eviction semantics differ from the application’s existing services.
+- Use loopback-only host bindings for local administration interfaces and object storage; a Docker network endpoint is distinct from a browser-reachable host endpoint.
+- Bootstrap the observability service before starting instrumented workloads when credentials are created interactively, and document the separate host/container URLs.
+- Distinguish syntax validation from runtime verification. A valid YAML parse does not prove interpolation, service health, authentication, or trace ingestion.

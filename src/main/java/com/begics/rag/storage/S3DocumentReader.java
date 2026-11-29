@@ -128,7 +128,7 @@ public class S3DocumentReader {
     if (TranscriptionFormats.supports(key)) {
       if (!transcription.available()) {
         throw new ResponseStatusException(
-            HttpStatus.BAD_REQUEST, "Audio/video transcription requires RAG_PROVIDER=infomaniak");
+            HttpStatus.BAD_REQUEST, "Audio/video transcription is not configured for this application");
       }
       return tracing.span("document.transcription", span -> {
         span.setAttribute("document.media_type", "audio_video");

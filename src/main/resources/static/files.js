@@ -19,7 +19,7 @@ const storageLimitBytes = 1_000_000_000;
 const stageLabels = {
   QUEUED: "Waiting to start",
   READING: "Scanning and extracting text",
-  TRANSCRIBING: "Transcribing audio or video",
+  TRANSCRIBING: "Transcribing audio or video with the configured service",
   OCR: "Running local OCR",
   VISUAL_ANALYSIS: "Reading a low-confidence page with local vision",
   ORIGINAL_REVIEW: "Checking the transcription against the original",

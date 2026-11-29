@@ -242,13 +242,15 @@ class SecurityConfigurationTest {
         .andExpect(forwardedUrl("/files.html"));
     mvc.perform(get("/files.html"))
         .andExpect(status().isOk())
-        .andExpect(content().string(org.hamcrest.Matchers.containsString("Uploads and processing status")))
+        .andExpect(content().string(org.hamcrest.Matchers.containsString("Document library")))
         .andExpect(content().string(org.hamcrest.Matchers.containsString("Authentication required")))
         .andExpect(content().string(org.hamcrest.Matchers.containsString("/files/sign-in")));
     mvc.perform(get("/files.css")).andExpect(status().isOk());
     mvc.perform(get("/files.js"))
         .andExpect(status().isOk())
-        .andExpect(content().string(org.hamcrest.Matchers.containsString("/api/storage")));
+        .andExpect(content().string(org.hamcrest.Matchers.containsString("/api/storage")))
+        .andExpect(content().string(org.hamcrest.Matchers.containsString(
+            "transcription is unavailable with the current provider configuration")));
     mvc.perform(get("/api/workspaces")).andExpect(status().isUnauthorized());
     var signIn = mvc.perform(get("/files/sign-in"))
         .andExpect(status().is3xxRedirection())
@@ -304,7 +306,7 @@ class SecurityConfigurationTest {
         new com.begics.rag.contract.ApiModels.PipelineInfoResponse(
             "Infomaniak AI", "Embeddings API", "embedding-model", 3584,
             "Rerank API", "rerank-model", "Chat API", "chat-model",
-            "Structured planner", "Search and compare", 3, null, null));
+            "Structured planner", "Search and compare", 3, null, null, "Infomaniak Whisper API"));
 
     mvc.perform(get("/api/pipeline-info").with(oidcLogin()))
         .andExpect(status().isOk())
@@ -318,6 +320,7 @@ class SecurityConfigurationTest {
         .andExpect(jsonPath("$.chatModel").value("chat-model"))
         .andExpect(jsonPath("$.agentPlanner").value("Structured planner"))
         .andExpect(jsonPath("$.agentTools").value("Search and compare"))
+        .andExpect(jsonPath("$.transcriptionService").value("Infomaniak Whisper API"))
         .andExpect(jsonPath("$.maxAgentSearches").value(3));
   }
 

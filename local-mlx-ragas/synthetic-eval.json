@@ -1,0 +1,18 @@
+[
+  {
+    "user_input": "What is the capacity of the Acme Kettle K2?",
+    "retrieved_contexts": [
+      "Synthetic product sheet: The Acme Kettle K2 has a capacity of 1.7 liters, a power rating of 2200 watts, and a two-year warranty."
+    ],
+    "response": "The Acme Kettle K2 has a capacity of 1.7 liters.",
+    "reference": "The Acme Kettle K2 has a capacity of 1.7 liters."
+  },
+  {
+    "user_input": "How long is the Acme Kettle K2 warranty?",
+    "retrieved_contexts": [
+      "Synthetic product sheet: The Acme Kettle K2 has a capacity of 1.7 liters, a power rating of 2200 watts, and a two-year warranty."
+    ],
+    "response": "The Acme Kettle K2 has a one-year warranty.",
+    "reference": "The Acme Kettle K2 has a two-year warranty."
+  }
+]

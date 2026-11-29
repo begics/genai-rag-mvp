@@ -7,6 +7,14 @@ kubeconfig
 .env
 .env.*
 !.env.example
+.local-certs/
+.venv-mlx-whisper/
+.mlx-whisper-cache/
+.venv-mlx-ragas/
+.mlx-ragas-cache/
+.ragas-results/
+__pycache__/
+*.pyc
 
 # Maven build output
 target/

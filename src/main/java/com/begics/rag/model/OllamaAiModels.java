@@ -208,6 +208,8 @@ class OllamaAiModels {
   }
 
   @Bean
+  @ConditionalOnProperty(
+      name = "rag.ollama.transcription.provider", havingValue = "disabled", matchIfMissing = true)
   SpeechTranscription ollamaSpeechTranscription() {
     return new SpeechTranscription() {
       @Override
@@ -226,6 +228,18 @@ class OllamaAiModels {
             HttpStatus.SERVICE_UNAVAILABLE, "Local Ollama speech transcription is not configured");
       }
     };
+  }
+
+  @Bean
+  @ConditionalOnProperty(name = "rag.ollama.transcription.provider", havingValue = "mlx-whisper")
+  SpeechTranscription mlxWhisperSpeechTranscription(
+      Environment environment) {
+    String baseUrl = environment.getProperty(
+        "rag.ollama.transcription.base-url", "http://host.docker.internal:18766");
+    String apiToken = environment.getProperty("rag.ollama.transcription.api-token", "");
+    int timeoutMs = environment.getProperty(
+        "rag.ollama.transcription.timeout-ms", Integer.class, 300_000);
+    return new MlxWhisperSpeechTranscription(RestClient.builder(), baseUrl, apiToken, timeoutMs);
   }
 
   private static void validateSettings(String baseUrl, int timeoutMs) {

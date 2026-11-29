@@ -115,7 +115,7 @@ public final class ApiModels {
       String provider, String embeddingService, String embeddingModel, int embeddingDimensions,
       String rerankService, String rerankModel, String chatService, String chatModel,
       String agentPlanner, String agentTools, int maxAgentSearches,
-      Integer chatContextTokens, Integer agentPlannerContextTokens) {}
+      Integer chatContextTokens, Integer agentPlannerContextTokens, String transcriptionService) {}
   public record StorageFileResponse(
       String key, String filename, long sizeBytes, boolean indexed, boolean indexable, int chunks,
       long indexedBytes, String status, String stage, String errorMessage) {}

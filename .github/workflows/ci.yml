@@ -29,7 +29,7 @@ jobs:
           DATABASE_PASSWORD=ci-database-password
           KEYCLOAK_ADMIN_USERNAME=admin
           KEYCLOAK_ADMIN_PASSWORD=ci-keycloak-password
-          KEYCLOAK_PUBLIC_URL=http://localhost:8180
+          KEYCLOAK_PUBLIC_URL=https://auth.localhost
           S3_ACCESS_KEY=ci-access-key
           S3_SECRET_KEY=ci-storage-password
           S3_REGION=us-east-1
@@ -70,7 +70,7 @@ jobs:
           KEYCLOAK_ADMIN_USERNAME=admin
           KEYCLOAK_ADMIN_PASSWORD=ci-keycloak-password
           KEYCLOAK_ADMIN_EMAIL=browser-e2e@localhost
-          KEYCLOAK_PUBLIC_URL=http://localhost:8180
+          KEYCLOAK_PUBLIC_URL=https://auth.localhost
           S3_ACCESS_KEY=ci-access-key
           S3_SECRET_KEY=ci-storage-password
           S3_REGION=us-east-1
@@ -81,6 +81,16 @@ jobs:
           RAG_OLLAMA_CONTEXT_TOKENS=65536
           RAG_EMBEDDING_DIMENSIONS=768
           EOF
+
+      - name: Create temporary HTTPS certificate
+        run: |
+          umask 077
+          mkdir -p .local-certs
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -keyout .local-certs/local-key.pem \
+            -out .local-certs/local.pem \
+            -subj "/CN=app.localhost" \
+            -addext "subjectAltName=DNS:app.localhost,DNS:auth.localhost"
 
       - name: Verify browser-test Compose configuration
         run: docker compose config --quiet
@@ -97,15 +107,17 @@ jobs:
           npx playwright install chromium
 
       - name: Start isolated local-model stack
-        run: docker compose up -d --build app
+        run: docker compose up -d --build traefik app
 
       - name: Wait for the application
         run: |
           attempt=0
-          until curl --fail --silent http://localhost:8080/actuator/health; do
+          until curl --fail --silent --insecure \
+            --resolve app.localhost:443:127.0.0.1 \
+            https://app.localhost/actuator/health; do
             attempt=$((attempt + 1))
             if [ "$attempt" -ge 60 ]; then
-              docker compose logs --no-color app
+              docker compose logs --no-color app keycloak traefik
               exit 1
             fi
             sleep 3
@@ -176,7 +188,7 @@ jobs:
               "KEYCLOAK_ADMIN_USERNAME": os.environ["KEYCLOAK_ADMIN_USERNAME"],
               "KEYCLOAK_ADMIN_PASSWORD": os.environ["KEYCLOAK_ADMIN_PASSWORD"],
               "KEYCLOAK_ADMIN_EMAIL": "agent-e2e@localhost",
-              "KEYCLOAK_PUBLIC_URL": "http://localhost:8180",
+              "KEYCLOAK_PUBLIC_URL": "https://auth.localhost",
               "S3_ACCESS_KEY": "ci-access-key",
               "S3_SECRET_KEY": "ci-storage-password",
               "S3_REGION": "us-east-1",
@@ -206,6 +218,16 @@ jobs:
           Path(".env").chmod(0o600)
           PY
 
+      - name: Create temporary HTTPS certificate
+        run: |
+          umask 077
+          mkdir -p .local-certs
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -keyout .local-certs/local-key.pem \
+            -out .local-certs/local.pem \
+            -subj "/CN=app.localhost" \
+            -addext "subjectAltName=DNS:app.localhost,DNS:auth.localhost"
+
       - name: Verify live-test Compose configuration
         run: docker compose config --quiet
 
@@ -223,15 +245,17 @@ jobs:
           npx playwright install chromium
 
       - name: Start isolated live-test stack
-        run: docker compose up -d --build app
+        run: docker compose up -d --build traefik app
 
       - name: Wait for the application
         run: |
           attempt=0
-          until curl --fail --silent http://localhost:8080/actuator/health; do
+          until curl --fail --silent --insecure \
+            --resolve app.localhost:443:127.0.0.1 \
+            https://app.localhost/actuator/health; do
             attempt=$((attempt + 1))
             if [ "$attempt" -ge 60 ]; then
-              docker compose logs --no-color app
+              docker compose logs --no-color app keycloak traefik
               exit 1
             fi
             sleep 3

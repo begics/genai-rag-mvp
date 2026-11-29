@@ -400,6 +400,7 @@
           <div class="current-model-list">
             <span class="current-model"><strong>Document screening:</strong> <span data-pipeline-model="document-screening-summary">Loading screening model…</span></span>
             <span class="current-model"><strong>Embeddings:</strong> <span data-pipeline-model="embedding-summary">Loading…</span></span>
+            <span class="current-model"><strong>Audio/video transcription:</strong> <span data-pipeline-model="transcription-summary">Loading…</span></span>
           </div>
         </section>
         <section class="current-model-group" aria-label="Search and answer models">
@@ -463,14 +464,14 @@
           <li class="pipeline-step" data-pipeline-node="queue"><strong>PostgreSQL</strong>Durable screening job</li>
           <li class="pipeline-step" data-pipeline-node="worker"><strong>Spring Boot</strong>Background worker · 2 workers</li>
           <li class="pipeline-step" data-pipeline-node="antivirus"><strong>ClamAV scan</strong>Private scanner · uploaded originals · blocks on detection or outage</li>
-          <li class="pipeline-step" data-pipeline-node="extract"><strong>Extract / transcribe</strong>PDFBox · UTF-8 · optional Whisper</li>
+          <li class="pipeline-step" data-pipeline-node="extract"><strong>Extract / transcribe</strong>PDFBox · UTF-8 · configured Whisper service</li>
           <li class="pipeline-step" data-pipeline-node="screening"><strong>AI evidence screening</strong>Quoted indicators · source locations · uncertainty<small data-pipeline-model="document-screening-step">Loading screening model…</small></li>
           <li class="pipeline-step" data-pipeline-node="review"><strong>Workspace owner</strong>Required approval before indexing</li>
           <li class="pipeline-step" data-pipeline-node="chunks"><strong>Chunk approved text</strong>Up to 800 tokens · 100 overlap</li>
           <li class="pipeline-step" data-pipeline-node="embeddings"><strong>AI embeddings</strong><small data-pipeline-service="embedding">Loading service…</small><small data-pipeline-model="embedding">Loading model…</small><small>Up to 100 chunks per batch</small></li>
           <li class="pipeline-step" data-pipeline-node="index"><strong>PostgreSQL</strong>Chunks · full-text · pgvector</li>
         </ol>
-        <p class="pipeline-note"><strong>Media path:</strong> ClamAV scans the uploaded original before extraction or transcription. Supported audio/video is sent to Infomaniak Whisper only after a clean scan; the resulting transcript is screened before approval. Direct text submissions have no uploaded file to scan. Detection or scanner outage blocks processing. <span id="provider-capability-note">Offline mode cannot screen or transcribe.</span></p>
+        <p class="pipeline-note"><strong>Media path:</strong> ClamAV scans the uploaded original before extraction or transcription. Supported audio/video is transcribed by the configured service only after a clean scan; the resulting transcript is screened before approval. Direct text submissions have no uploaded file to scan. Detection or scanner outage blocks processing. <span id="provider-capability-note">Transcription availability depends on the configured provider.</span></p>
         <p class="pipeline-note"><strong>From input text to index:</strong> new text is screened before it waits for workspace-owner approval. After approval, the app splits it into chunks of up to 800 estimated tokens with a 100-token overlap. Each chunk's text and embedding vector, plus its embedding-model ID, are stored in PostgreSQL/pgvector with a full-text index; the original uploaded file remains in RustFS. Embeddings represent text as numbers for similarity search—they do not generate answers.</p>
       </div>
       <div class="pipeline-lane">
@@ -785,6 +786,7 @@
       agentPlanner: document.querySelector('[data-pipeline-model="agent-planner"]'),
       documentScreeningStep: document.querySelector('[data-pipeline-model="document-screening-step"]'),
       documentScreeningSummary: document.querySelector('[data-pipeline-model="document-screening-summary"]'),
+      transcriptionSummary: document.querySelector('[data-pipeline-model="transcription-summary"]'),
       embeddingSummary: document.querySelector('[data-pipeline-model="embedding-summary"]'),
       rerankSummary: document.querySelector('[data-pipeline-model="rerank-summary"]'),
       chatSummary: document.querySelector('[data-pipeline-model="chat-summary"]'),
@@ -818,7 +820,7 @@
     const stageLabels = {
       QUEUED: "Waiting in the database queue",
       READING: "ClamAV scan passed; worker is extracting text",
-      TRANSCRIBING: "ClamAV scan passed; transcribing audio/video with Infomaniak Whisper",
+      TRANSCRIBING: "ClamAV scan passed; transcribing audio/video with configured service",
       OCR: "Running local Tesseract OCR on a low-text page or image",
       VISUAL_ANALYSIS: "Reading low-confidence OCR with the configured local vision model",
       ORIGINAL_REVIEW: "Checking the transcription against the original image locally",
@@ -870,7 +872,8 @@
           pipelineModels.chatSummary,
           pipelineModels.groundingSummary,
           pipelineModels.plannerSummary,
-          pipelineModels.documentScreeningSummary
+          pipelineModels.documentScreeningSummary,
+          pipelineModels.transcriptionSummary
         ]) {
           element.textContent = "";
         }
@@ -1218,7 +1221,7 @@
             ? "Stored in S3 · too large to index (20 MiB maximum)"
             : "Stored in S3 · ready to index";
         } else if (isTranscribableName(file.filename)) {
-          details.textContent = "Stored in S3 · transcription requires RAG_PROVIDER=infomaniak";
+          details.textContent = "Stored in S3 · audio/video transcription is not configured in this mode";
         } else {
           details.textContent = "Stored in S3 · this format cannot be indexed";
         }
@@ -1415,7 +1418,7 @@
           status.textContent += " · Files over 20 MiB cannot be indexed.";
         } else if (!uploaded.indexable) {
           status.textContent += isTranscribableName(uploaded.filename)
-            ? " · Transcription requires RAG_PROVIDER=infomaniak."
+            ? " · Audio/video transcription is not configured in this mode."
             : " · This format cannot be indexed.";
         } else if (isTranscribableName(uploaded.filename)) {
           status.textContent += " · Whisper transcription and AI screening run only after you submit it for review.";
@@ -1581,6 +1584,7 @@
       setCurrentModelsState("loading");
       try {
         const info = await responseJson(await apiFetch("/api/pipeline-info"));
+        pipelineModels.transcriptionSummary.textContent = info.transcriptionService;
         pipelineModels.provider.textContent = info.provider;
         pipelineModels.embeddingService.textContent = `${info.provider} · ${info.embeddingService}`;
         pipelineModels.embedding.textContent = `${info.embeddingModel} · ${info.embeddingDimensions} dimensions`;
@@ -1620,7 +1624,7 @@
             : info.chatService}`;
         if (info.provider === "Infomaniak AI") {
           providerCapabilityNote.textContent =
-            "Infomaniak provides evidence screening and Whisper transcription for supported audio/video.";
+            `Infomaniak provides evidence screening; supported audio/video uses ${info.transcriptionService}.`;
           screeningPrivacyDescription.textContent =
             "Extracted text is sent to Infomaniak for evidence-based screening when you request indexing.";
           transcriptionPrivacyDescription.textContent =
@@ -1628,22 +1632,27 @@
           modelDataRouteDescription.textContent =
             "Destination: Infomaniak AI. Text requests (screening, embeddings, reranking, planning, answers, and optional extraction) use limited masking for detected emails, phone numbers, and Luhn-valid payment-card numbers. This does not cover every personal detail; original audio/video sent to Whisper is not redacted.";
         } else if (info.provider === "Local Ollama") {
+          const localTranscription = info.transcriptionService === "Local Apple MLX Whisper";
           providerCapabilityNote.textContent =
-            "Local Ollama screens text; audio/video transcription is not configured in Ollama mode.";
+            localTranscription
+              ? "Local Ollama screens text; supported audio/video is transcribed by MLX Whisper on the Mac host."
+              : "Local Ollama screens text; audio/video transcription is not configured.";
           screeningPrivacyDescription.textContent =
             "Extracted text is screened locally by Ollama on this machine when you request indexing.";
           transcriptionPrivacyDescription.textContent =
-            "Audio/video transcription is unavailable in local Ollama mode.";
+            localTranscription
+              ? "Original audio/video is sent to the local MLX Whisper service on the Mac host; no Infomaniak transcription call is made."
+              : "Audio/video transcription is unavailable in this configuration.";
           const infomaniakReranking = info.rerankService.startsWith("Infomaniak");
           modelDataRouteDescription.textContent = infomaniakReranking
-            ? "Destinations: embeddings, answers, planning, document screening, invoice extraction, and grounding checks use the configured Ollama endpoint; reranking sends the question and candidate passages to Infomaniak after limited email/phone/payment-card pattern masking. Confirm the Ollama URL is trusted and local if you expect those other model calls to stay on your machine."
-            : "Destination: the configured Ollama endpoint, not Infomaniak. Embedding, reranking, answer, planner, and extraction requests send their listed text inputs to that endpoint; document screening applies limited email/phone/payment-card pattern masking only. Confirm the Ollama URL is trusted and local if you expect data to stay on your machine.";
+            ? `Destinations: embeddings, answers, planning, document screening, invoice extraction, and grounding checks use the configured Ollama endpoint; reranking sends the question and candidate passages to Infomaniak after limited email/phone/payment-card pattern masking. ${localTranscription ? "Audio/video goes to local MLX Whisper on the Mac host." : "Audio/video transcription is unavailable."} Confirm the Ollama URL is trusted and local if you expect those other model calls to stay on your machine.`
+            : `Destination: the configured Ollama endpoint, not Infomaniak. Embedding, reranking, answer, planner, and extraction requests send their listed text inputs to that endpoint; document screening applies limited email/phone/payment-card pattern masking only. ${localTranscription ? "Audio/video goes to local MLX Whisper on the Mac host." : "Audio/video transcription is unavailable."} Confirm the Ollama URL is trusted and local if you expect data to stay on your machine.`;
         } else {
           providerCapabilityNote.textContent = "Offline mode cannot screen or transcribe.";
           screeningPrivacyDescription.textContent =
             "Document screening is unavailable in offline mode and fails closed.";
           transcriptionPrivacyDescription.textContent =
-            "Audio/video transcription is unavailable in offline mode.";
+            info.transcriptionService + ".";
           modelDataRouteDescription.textContent =
             "Destination: no model endpoint for ordinary offline indexing, search, or chat; these use hash-based demo embeddings, pass-through ranking, and a canned response. Screening is unavailable and fails closed. If the optional Ollama planner is enabled, it sends the question and indexed-document metadata—not document contents—to its configured Ollama endpoint.";
         }
