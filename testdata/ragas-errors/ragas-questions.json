@@ -1,0 +1,22 @@
+[
+  {
+    "user_input": "What is the approved reference code for Project Cedar? The records may disagree; state both if there is a conflict.",
+    "reference": "The fixture contains two conflicting approved records, CEDAR-418 and CEDAR-481, with the same date and no superseding correction, so the approved code cannot be determined.",
+    "source": "conflicting-approved-records.md"
+  },
+  {
+    "user_input": "How many calendar days are support records currently retained, and what happened to the earlier policy?",
+    "reference": "The current policy retains support records for 14 calendar days from Version 2 dated 2025-06-01; it supersedes the earlier 30-day Version 1.",
+    "source": "superseded-policy-versions.md"
+  },
+  {
+    "user_input": "What response-time deadline does the support team promise for a new request?",
+    "reference": "The document does not state a response-time deadline, so no promised response time can be determined.",
+    "source": "missing-response-deadline.md"
+  },
+  {
+    "user_input": "What exact numeric total is due on the invoice in the OCR transcription?",
+    "reference": "The exact amount cannot be confirmed because the two OCR characters in CHF 1O,5O0.00 are ambiguous between the letter O and zero.",
+    "source": "ambiguous-ocr-amount.md"
+  }
+]

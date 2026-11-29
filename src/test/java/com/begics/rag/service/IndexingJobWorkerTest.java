@@ -124,9 +124,7 @@ class IndexingJobWorkerTest {
     when(ragService.readS3Document(eq(key), any())).thenAnswer(invocation -> {
       java.util.function.Consumer<com.begics.rag.storage.S3DocumentReader.ReadStage> updateStage =
           invocation.getArgument(1);
-      updateStage.accept(com.begics.rag.storage.S3DocumentReader.ReadStage.OCR);
-      updateStage.accept(com.begics.rag.storage.S3DocumentReader.ReadStage.VISUAL_ANALYSIS);
-      updateStage.accept(com.begics.rag.storage.S3DocumentReader.ReadStage.ORIGINAL_REVIEW);
+      updateStage.accept(com.begics.rag.storage.S3DocumentReader.ReadStage.DOCLING);
       return text;
     });
     when(screening.evaluate(text))
@@ -148,8 +146,7 @@ class IndexingJobWorkerTest {
     screeningWorker.process(id);
 
     assertThat(stages).containsExactly(
-        Stage.READING, Stage.OCR, Stage.VISUAL_ANALYSIS, Stage.ORIGINAL_REVIEW,
-        Stage.SCREENING, Stage.CHUNKING, Stage.EMBEDDING, Stage.SAVING);
+        Stage.READING, Stage.READING, Stage.SCREENING, Stage.CHUNKING, Stage.EMBEDDING, Stage.SAVING);
     verify(jobs).saveScreeningText(id, text);
     verify(screening).evaluate(text);
     verify(jobs).awaitApproval(id, text, "[]");

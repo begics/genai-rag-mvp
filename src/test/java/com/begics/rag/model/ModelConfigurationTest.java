@@ -14,7 +14,7 @@ class ModelConfigurationTest {
       .withUserConfiguration(
           DeterministicModels.class, InfomaniakAiModels.class, InfomaniakSpeechTranscription.class,
           InfomaniakGroundingVerifier.class, OfflineAgentPlannerConfiguration.class,
-          OllamaAiModels.class, VllmDocumentVisionConfiguration.class)
+          OllamaAiModels.class)
       .withBean(tools.jackson.databind.ObjectMapper.class, () -> JsonMapper.builder().build());
 
   @Test
@@ -70,7 +70,6 @@ class ModelConfigurationTest {
           assertThat(context).hasSingleBean(EmbeddingModel.class);
           assertThat(context).hasSingleBean(ChatModel.class);
           assertThat(context).hasSingleBean(StructuredChatModel.class);
-          assertThat(context).hasSingleBean(com.begics.rag.domain.DocumentVision.class);
           assertThat(context).hasSingleBean(Reranker.class);
           assertThat(context.getBean(Reranker.class)).isInstanceOf(OllamaReranker.class);
           assertThat(context).hasSingleBean(AgentPlanner.class);
@@ -133,35 +132,12 @@ class ModelConfigurationTest {
   }
 
   @Test
-  void selectsLocalVllmOnlyWhenItsOpenAiCompatibleEndpointIsExplicitlyConfigured() {
-    contextRunner.withPropertyValues(
-        "rag.document-vision.provider=vllm",
-        "rag.document-vision.base-url=http://localhost:8000",
-        "rag.document-vision.model=Qwen/Qwen-VL")
-        .run(context -> {
-          assertThat(context).hasNotFailed();
-          assertThat(context).hasSingleBean(com.begics.rag.domain.DocumentVision.class);
-        });
-  }
-
-  @Test
-  void rejectsRemoteEndpointsForLocalOllamaVision() {
-    contextRunner.withPropertyValues(
-        "rag.provider=ollama",
-        "rag.ollama.base-url=https://models.example.com",
-        "rag.ollama.rerank-provider=ollama")
-        .run(context -> assertThat(context).hasFailed().getFailure()
-            .hasMessageContaining("Local document vision must use a loopback"));
-  }
-
-  @Test
-  void rejectsVllmVisionEndpointsContainingCredentials() {
+  void ignoresLegacyVisionSettingsAfterSwitchingToDocling() {
     contextRunner.withPropertyValues(
         "rag.document-vision.provider=vllm",
         "rag.document-vision.base-url=http://user:password@localhost:8000",
         "rag.document-vision.model=Qwen/Qwen-VL")
-        .run(context -> assertThat(context).hasFailed().getFailure()
-            .hasMessageContaining("RAG_DOCUMENT_VISION_BASE_URL must be an HTTP(S) URL"));
+        .run(context -> assertThat(context).hasNotFailed());
   }
 
   @Test

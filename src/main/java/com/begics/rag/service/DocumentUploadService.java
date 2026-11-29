@@ -2,6 +2,7 @@ package com.begics.rag.service;
 
 import com.begics.rag.contract.ApiModels;
 import com.begics.rag.domain.SpeechTranscription;
+import com.begics.rag.domain.DocumentParser;
 import com.begics.rag.domain.IdempotencyConflictException;
 import com.begics.rag.domain.IdempotencyKeys;
 import com.begics.rag.storage.S3ObjectWriter;
@@ -40,10 +41,16 @@ public class DocumentUploadService {
       Map.entry("txt", new FileType("text/plain", true)),
       Map.entry("md", new FileType("text/markdown", true)),
       Map.entry("csv", new FileType("text/csv", true)),
-      Map.entry("pdf", new FileType("application/pdf", true)),
-      Map.entry("png", new FileType("image/png", true)),
-      Map.entry("jpg", new FileType("image/jpeg", true)),
-      Map.entry("jpeg", new FileType("image/jpeg", true)),
+      Map.entry("pdf", new FileType("application/pdf", true, false, true)),
+      Map.entry("png", new FileType("image/png", true, false, true)),
+      Map.entry("jpg", new FileType("image/jpeg", true, false, true)),
+      Map.entry("jpeg", new FileType("image/jpeg", true, false, true)),
+      Map.entry("docx", new FileType(
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document", true, false, true)),
+      Map.entry("pptx", new FileType(
+          "application/vnd.openxmlformats-officedocument.presentationml.presentation", true, false, true)),
+      Map.entry("xlsx", new FileType(
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", true, false, true)),
       Map.entry("mp4", new FileType("video/mp4", false, true)),
       Map.entry("webm", new FileType("video/webm", false, true)),
       Map.entry("mp3", new FileType("audio/mpeg", false, true)),
@@ -59,14 +66,16 @@ public class DocumentUploadService {
   private final UploadedObjectStore uploadedObjects;
   private final StorageQuotaService storageQuota;
   private final SpeechTranscription transcription;
+  private final DocumentParser documentParser;
 
   public DocumentUploadService(
       S3ObjectWriter objectWriter, UploadedObjectStore uploadedObjects, StorageQuotaService storageQuota,
-      SpeechTranscription transcription) {
+      SpeechTranscription transcription, DocumentParser documentParser) {
     this.objectWriter = objectWriter;
     this.uploadedObjects = uploadedObjects;
     this.storageQuota = storageQuota;
     this.transcription = transcription;
+    this.documentParser = documentParser;
   }
 
   @Transactional
@@ -100,7 +109,11 @@ public class DocumentUploadService {
     FileType fileType = ALLOWED_TYPES.get(extension);
     if (fileType == null) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-          "Supported file types are text, PDF, PNG/JPEG images, video, and audio files");
+          "Supported file types are text, PDF, DOCX/XLSX/PPTX, PNG/JPEG images, video, and audio files");
+    }
+    if (fileType.requiresDocling() && !documentParser.available()) {
+      throw new ResponseStatusException(
+          HttpStatus.SERVICE_UNAVAILABLE, "PDF, image, and Office indexing requires the local Docling service");
     }
     validateContent(file, extension);
     String objectPath = objectPath(relativePath, filename);
@@ -286,6 +299,7 @@ public class DocumentUploadService {
   private static boolean matchesSignature(String extension, byte[] bytes) {
     return switch (extension) {
       case "pdf" -> startsWith(bytes, "%PDF-".getBytes(StandardCharsets.US_ASCII));
+      case "docx", "pptx", "xlsx" -> isZip(bytes);
       case "png" -> startsWith(bytes,
           new byte[] {(byte) 0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a});
       case "jpg", "jpeg" -> bytes.length >= 3
@@ -328,14 +342,26 @@ public class DocumentUploadService {
     return bytes.length >= 2 && (bytes[0] & 0xff) == 0xff && (bytes[1] & 0xe0) == 0xe0;
   }
 
+  private static boolean isZip(byte[] bytes) {
+    return bytes.length >= 4
+        && bytes[0] == 'P' && bytes[1] == 'K'
+        && ((bytes[2] == 3 && bytes[3] == 4)
+            || (bytes[2] == 5 && bytes[3] == 6)
+            || (bytes[2] == 7 && bytes[3] == 8));
+  }
+
   private static ResponseStatusException invalidContent() {
     return new ResponseStatusException(HttpStatus.BAD_REQUEST,
         "File content does not match its supported file type");
   }
 
-  private record FileType(String contentType, boolean indexable, boolean transcribable) {
+  private record FileType(String contentType, boolean indexable, boolean transcribable, boolean requiresDocling) {
     FileType(String contentType, boolean indexable) {
-      this(contentType, indexable, false);
+      this(contentType, indexable, false, false);
+    }
+
+    FileType(String contentType, boolean indexable, boolean transcribable) {
+      this(contentType, indexable, transcribable, false);
     }
   }
 }

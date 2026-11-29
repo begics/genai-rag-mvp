@@ -231,7 +231,7 @@
           <li><b>Upload &amp; authorize</b><small>Browser · Keycloak · workspace</small><p>Checks who is uploading and which workspace they may use. This keeps one user's documents separate from another's.</p></li>
           <li><b>Keep the original</b><small>RustFS · S3</small><p>Stores the source file durably, so it can be reprocessed and the answer can point back to the original document.</p></li>
           <li><b>Queue an indexing job</b><small>PostgreSQL · job status</small><p>Tracks progress and failures outside the upload request. Large files can be processed reliably without making the browser wait.</p></li>
-          <li><b>Extract readable content</b><small>Spring Boot · PDFBox · optional transcription</small><p>Turns supported files into text. Audio transcription is used when enabled; retrieval needs text to search.</p></li>
+          <li><b>Extract readable content</b><small>Docling · UTF-8 · optional transcription</small><p>Turns supported documents and images into text locally. Audio transcription is used when enabled; retrieval needs text to search.</p></li>
           <li><b>Split into passages</b><small>Up to 1,500 characters · overlap</small><p>Creates focused, manageable pieces while overlap preserves context across boundaries. Smaller passages make evidence easier to find.</p></li>
           <li><b>Embed each passage</b><small>Infomaniak AI · embeddings</small><p>Maps meaning to a numerical vector. Similar ideas can then match even when a question uses different wording.</p></li>
           <li><b>Save text &amp; vectors</b><small>PostgreSQL · pgvector · full-text index</small><p>Keeps passages, vectors, document references, and workspace ownership together for fast, scoped retrieval later.</p></li>

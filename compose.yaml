@@ -144,6 +144,28 @@ services:
   clamav:
     image: clamav/clamav:1.5.5-debian
     restart: unless-stopped
+  docling:
+    image: quay.io/docling-project/docling-serve-cpu:v1.40.0
+    profiles: ["docling"]
+    restart: unless-stopped
+    environment:
+      DOCLING_SERVE_MAX_NUM_PAGES: "200"
+      DOCLING_SERVE_MAX_FILE_SIZE: "20971520"
+      DOCLING_SERVE_MAX_SYNC_WAIT: "300"
+      DOCLING_SERVE_ENG_LOC_NUM_WORKERS: "1"
+      DOCLING_SERVE_ENABLE_CALLBACKS: "false"
+      DOCLING_SERVE_ENABLE_REMOTE_SERVICES: "false"
+      DOCLING_SERVE_ENABLE_API_DOCS: "false"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5001/health', timeout=3)"
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 120s
   redis:
     image: redis:7.4.2-alpine
     restart: unless-stopped
@@ -229,6 +251,8 @@ services:
       CLAMAV_HOST: clamav
       CLAMAV_PORT: "3310"
       CLAMAV_TIMEOUT_MS: "30000"
+      DOCLING_BASE_URL: http://docling:5001
+      DOCLING_TIMEOUT_MS: "310000"
       RAG_CACHE_REDIS_HOST: redis
       RAG_LLAMACPP_RERANK_BASE_URL: http://llama-reranker:8081
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: ${RAG_OTLP_TRACING_ENDPOINT:-http://jaeger:4318/v1/traces}

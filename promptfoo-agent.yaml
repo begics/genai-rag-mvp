@@ -1,4 +1,4 @@
-description: Live evaluation of the local Infomaniak-backed agentic RAG application
+description: Live evaluation of the configured agentic RAG application
 
 prompts:
   - "{{question}}"

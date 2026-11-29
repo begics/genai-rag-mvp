@@ -415,6 +415,14 @@ class SecurityConfigurationTest {
         .contains("Brij Pandey")
         .contains("token-by-token generation");
     org.assertj.core.api.Assertions.assertThat(html)
+        .contains("Why this workflow exists")
+        .contains("Why this order matters")
+        .contains("Why this group exists")
+        .contains("Caching &amp; observability")
+        .contains("Redis:</strong> shared cache for embeddings and verified answers")
+        .contains("Local verification, CI &amp; deployment")
+        .contains("CI publication does not deploy to a VM");
+    org.assertj.core.api.Assertions.assertThat(html)
         .contains("The application developer selects the model and defines the harness")
         .contains("Offline mode uses one fixed search query unless the optional local Ollama planner is explicitly enabled")
         .contains("Plan summary:")

@@ -251,6 +251,8 @@
     .component-card h4 { margin: 0 0 7px; color: #354359; font-size: .72rem; }
     .component-card ul { display: grid; gap: 6px; margin: 0; padding-left: 17px; color: #68778a; font-size: .67rem; line-height: 1.45; }
     .component-card strong { color: #46556a; }
+    .component-purpose { margin: 0 0 9px; color: #64748b; font-size: .67rem; line-height: 1.45; }
+    .component-purpose strong { color: #354359; }
     .invoice-result { margin-top: 9px; border: 1px solid #e2e7ef; border-radius: 8px; background: #fbfcfe; }
     .invoice-result > summary { padding: 9px 11px; color: #354359; cursor: pointer; font-size: .73rem; font-weight: 650; }
     .invoice-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin: 0; padding: 0 10px 10px; list-style: none; }
@@ -448,6 +450,7 @@
       </figure>
       <div class="pipeline-lane">
         <h3 class="pipeline-lane-title">0 · Sign-in &amp; workspace access</h3>
+        <p class="pipeline-status"><strong>Why this workflow exists:</strong> identity and workspace permissions must be checked by the server on every request; hiding controls in the browser cannot protect private files.</p>
         <ol class="pipeline-steps" aria-label="Authentication and workspace access flow">
           <li class="pipeline-step"><strong>Browser UI</strong>Private workspace</li>
           <li class="pipeline-step"><strong>Keycloak</strong>OIDC sign-in</li>
@@ -458,13 +461,14 @@
       </div>
       <div class="pipeline-lane">
         <h3 class="pipeline-lane-title">1 · File indexing</h3>
+        <p class="pipeline-status"><strong>Why this order matters:</strong> keep the original recoverable, reject unsafe uploads before parsers see them, and require a person to approve screened text before it becomes searchable.</p>
         <ol class="pipeline-steps" id="pipeline-steps" aria-label="File indexing flow">
           <li class="pipeline-step" data-pipeline-node="browser"><strong>Browser &amp; API</strong>Upload · auth · workspace check</li>
           <li class="pipeline-step" data-pipeline-node="s3"><strong>RustFS · S3</strong>Original file</li>
           <li class="pipeline-step" data-pipeline-node="queue"><strong>PostgreSQL</strong>Durable screening job</li>
           <li class="pipeline-step" data-pipeline-node="worker"><strong>Spring Boot</strong>Background worker · 2 workers</li>
           <li class="pipeline-step" data-pipeline-node="antivirus"><strong>ClamAV scan</strong>Private scanner · uploaded originals · blocks on detection or outage</li>
-          <li class="pipeline-step" data-pipeline-node="extract"><strong>Extract / transcribe</strong>PDFBox · UTF-8 · configured Whisper service</li>
+          <li class="pipeline-step" data-pipeline-node="extract"><strong>Extract / transcribe</strong>Docling · UTF-8 · configured Whisper service</li>
           <li class="pipeline-step" data-pipeline-node="screening"><strong>AI evidence screening</strong>Quoted indicators · source locations · uncertainty<small data-pipeline-model="document-screening-step">Loading screening model…</small></li>
           <li class="pipeline-step" data-pipeline-node="review"><strong>Workspace owner</strong>Required approval before indexing</li>
           <li class="pipeline-step" data-pipeline-node="chunks"><strong>Chunk approved text</strong>Up to 800 tokens · 100 overlap</li>
@@ -476,6 +480,7 @@
       </div>
       <div class="pipeline-lane">
         <h3 class="pipeline-lane-title">2 · Question &amp; answer</h3>
+        <p class="pipeline-status"><strong>Why this workflow exists:</strong> find evidence only in the active workspace, refine it before generation, and return source passages so the answer can be checked.</p>
         <ol class="pipeline-steps" aria-label="Question answering flow">
           <li class="pipeline-step"><strong>Browser</strong>Ask a question</li>
           <li class="pipeline-step"><strong>Spring Boot</strong>Workspace-scoped RAG API</li>
@@ -530,6 +535,7 @@
       </div>
       <div class="pipeline-lane">
         <h3 class="pipeline-lane-title">3 · Agentic orchestration · read-only tools</h3>
+        <p class="pipeline-status"><strong>Why use an agent:</strong> multi-part questions can need several focused searches; bounded read-only tools let the app gather evidence without granting the model arbitrary access or write actions.</p>
         <p class="pipeline-status" id="agent-status" role="status" aria-live="polite">Sign in to run the configured planner and read-only tools. Component configuration is shown below; provider availability is not live-checked.</p>
         <ol class="pipeline-steps" aria-label="Agentic question workflow">
           <li class="pipeline-step"><strong>Agent planner · planning only</strong>Builds a bounded plan from the question and this workspace's indexed file list<small data-pipeline-model="agent-planner">Loading planner model…</small></li>
@@ -543,6 +549,7 @@
       </div>
       <div class="pipeline-lane">
         <h3 class="pipeline-lane-title">4 · Optional document workflows</h3>
+        <p class="pipeline-status"><strong>Why keep these separate:</strong> structured invoice fields and exact paragraph differences answer specialized tasks without silently changing the shared search index.</p>
         <ol class="pipeline-steps" aria-label="Optional document workflows">
           <li class="pipeline-step"><strong>Invoice extraction</strong>Read stored text / readable PDF</li>
           <li class="pipeline-step"><strong>Chat model</strong>Structured fields with source quotations</li>
@@ -561,35 +568,39 @@
       <div class="component-map" aria-label="Application and infrastructure components">
         <section class="component-card">
           <h4>Application &amp; access</h4>
+          <p class="component-purpose"><strong>Why this group exists:</strong> provide the user interface and enforce identity, request safety, and tenant boundaries before private data is read or changed.</p>
           <ul>
-            <li><strong>Browser UI:</strong> chat, uploads, workspaces, job status, sources, and feedback</li>
-            <li><strong>Keycloak:</strong> OIDC login and realm roles</li>
-            <li><strong>Spring Boot / Spring Security:</strong> REST APIs, services, sessions, CSRF, and request authorization</li>
-            <li><strong>Workspace membership:</strong> tenant isolation applied to document and search operations</li>
+            <li><strong>Browser UI:</strong> chat, uploads, workspaces, job status, sources, and feedback give users a way to manage and verify their knowledge.</li>
+            <li><strong>Keycloak:</strong> OIDC login and realm roles delegate identity so the app does not manage user passwords.</li>
+            <li><strong>Spring Boot / Spring Security:</strong> REST APIs, sessions, CSRF, and authorization enforce access on the server, not just in the UI.</li>
+            <li><strong>Workspace membership:</strong> tenant isolation ensures each document and search operation stays within the caller's authorized workspace.</li>
           </ul>
         </section>
         <section class="component-card">
           <h4>Files &amp; data</h4>
+          <p class="component-purpose"><strong>Why this group exists:</strong> preserve originals and durable workflow state while building complementary indexes that make approved text searchable.</p>
           <ul>
-            <li><strong>RustFS:</strong> S3-compatible originals</li>
-            <li><strong>ClamAV:</strong> private Compose service scans uploaded originals before extraction or transcription; detections and scanner outages stop processing</li>
-            <li><strong>PostgreSQL:</strong> workspaces, documents, durable jobs, and feedback</li>
-            <li><strong>pgvector + PostgreSQL full-text:</strong> vector and lexical indexes</li>
-            <li><strong>PDFBox 3 / UTF-8 reader:</strong> text extraction before chunking</li>
+            <li><strong>RustFS:</strong> S3-compatible object storage keeps the original available for review or reprocessing separately from its search index.</li>
+            <li><strong>ClamAV:</strong> scans uploaded originals before parsers or transcription services receive them; detections and scanner outages stop processing.</li>
+            <li><strong>PostgreSQL:</strong> durable workspaces, document metadata, indexing jobs, and feedback keep access and workflow state consistent.</li>
+            <li><strong>pgvector + PostgreSQL full-text:</strong> vector similarity finds related wording while lexical search catches exact terms, names, and identifiers.</li>
+            <li><strong>Docling / UTF-8 reader:</strong> converts supported PDF, Office, image, and text files to content that can be screened, chunked, and searched.</li>
           </ul>
         </section>
         <section class="component-card">
           <h4>AI services</h4>
+          <p class="component-purpose"><strong>Why this group exists:</strong> split retrieval, ranking, generation, planning, and screening into bounded tasks so each component handles the work it is suited for.</p>
           <ul>
-            <li><strong>Embeddings:</strong> index chunks and questions using the same configured model</li>
-            <li><strong>Reranker:</strong> reorders retrieved candidates before answer generation</li>
-            <li><strong>Chat model:</strong> grounded answers and structured invoice extraction</li>
-            <li><strong>Planner and document screening:</strong> Infomaniak uses its structured-output planner model; Local Ollama uses Gemma for both; offline mode screens fail-closed</li>
-            <li><strong>Whisper transcription:</strong> optional provider path for supported media</li>
+            <li><strong>Embeddings:</strong> turn both indexed chunks and questions into compatible vectors so semantic search can compare them.</li>
+            <li><strong>Reranker:</strong> reorders search candidates against the full question because initial search scores alone may not put the best evidence first.</li>
+            <li><strong>Chat model:</strong> explains selected evidence as an answer and can return structured invoice fields; it does not replace retrieval.</li>
+            <li><strong>Planner and document screening:</strong> planning chooses bounded searches; screening presents evidence-based review cues before approval. Offline screening fails closed.</li>
+            <li><strong>Whisper transcription:</strong> turns supported audio/video into text so it can enter the same screening and approval workflow.</li>
           </ul>
         </section>
         <section class="component-card">
           <h4>Guardrails &amp; usage</h4>
+          <p class="component-purpose"><strong>Why this group exists:</strong> models and files can fail or be misleading; independent validation, access checks, and resource limits reduce risks that prompts alone cannot address.</p>
           <ul>
             <li><strong>Question validation:</strong> question is required and limited to 10,000 characters; unsupported answer modes and oversized filters are rejected.</li>
             <li><strong>Denied-topic policy:</strong> optional comma-separated phrases are matched case-insensitively before planning or retrieval; a match rejects the request.</li>
@@ -610,13 +621,36 @@
         </section>
         <section class="component-card">
           <h4>Operations &amp; boundaries</h4>
+          <p class="component-purpose"><strong>Why this group exists:</strong> initialize dependencies consistently, route traffic deliberately, and keep optional administration and public examples separate from private user data.</p>
           <ul>
-            <li><strong>Compose initializers:</strong> create the S3 bucket and initialize the Keycloak realm account</li>
-            <li><strong>Cloudflare Tunnel:</strong> optional public hostname routing to app and identity endpoints</li>
-            <li><strong>Portainer CE:</strong> optional container management UI, loopback-bound</li>
-            <li><strong>Public demo:</strong> separate fictional showcase; no workspace storage or model calls</li>
+            <li><strong>Compose initializers:</strong> create the S3 bucket and initialize the Keycloak realm account so dependent services have predictable prerequisites.</li>
+            <li><strong>Traefik:</strong> provides one configured entry point for the app and identity service instead of publishing each internal service separately.</li>
+            <li><strong>Cloudflare Tunnel:</strong> optionally routes public hostnames to the app and identity endpoints without publishing service ports directly.</li>
+            <li><strong>Portainer CE:</strong> optional operator container-management UI, bound to loopback so it is not publicly exposed.</li>
+            <li><strong>Public demo:</strong> a separate fictional showcase lets visitors learn the concepts without workspace storage or model calls.</li>
           </ul>
         </section>
+        <section class="component-card">
+          <h4>Caching &amp; observability</h4>
+          <p class="component-purpose"><strong>Why this group exists:</strong> avoid repeating safe-to-cache work and make multi-stage or background processing diagnosable without exposing document content.</p>
+          <ul>
+            <li><strong>Redis:</strong> shared cache for embeddings and verified answers reduces repeated computation; retrieval still runs fresh.</li>
+            <li><strong>OpenTelemetry:</strong> connects related application and background-job spans so slow or failed stages can be traced.</li>
+            <li><strong>Jaeger:</strong> stores and displays traces in the base stack; local development can use Langfuse for trace inspection instead.</li>
+            <li><strong>Langfuse:</strong> optional local observability UI helps inspect model-call traces; it is not part of user-facing chat or required for inference.</li>
+          </ul>
+        </section>
+      </div>
+      <div class="pipeline-lane">
+        <h3 class="pipeline-lane-title">5 · Local verification, CI &amp; deployment</h3>
+        <p class="pipeline-status"><strong>Why separate these stages:</strong> catch regressions before publishing an image, then require an explicit operator decision before changing a VM.</p>
+        <ol class="pipeline-steps" aria-label="Local verification and deployment workflow">
+          <li class="pipeline-step"><strong>Local dev_test</strong>Run tests and offline-model evaluations before pushing</li>
+          <li class="pipeline-step"><strong>Pre-push hook</strong>Blocks a push when the configured local gate fails</li>
+          <li class="pipeline-step"><strong>GitHub Actions</strong>Validates, tests, and builds/publishes the image</li>
+          <li class="pipeline-step"><strong>Manual VM deployment</strong>Operator explicitly triggers the protected deployment workflow</li>
+        </ol>
+        <p class="pipeline-note">The local hook must be installed with <code>git config core.hooksPath .githooks</code>. CI publication does not deploy to a VM; deployment remains a separate manual action.</p>
       </div>
       <p class="pipeline-note"><strong>What the agent does:</strong> For each question it plans focused searches, can compare two indexed documents when requested, combines evidence, then answers with citations. It cannot change or delete files, run arbitrary SQL, or call invoice extraction. Comparison is an exact paragraph diff, not semantic analysis. In offline mode, planning is deterministic unless the optional local Ollama planner is enabled. Tool steps and sources appear under each agent answer.</p>
       <p class="pipeline-note"><strong>Structured extraction is a different task from RAG.</strong> Invoice extraction returns typed fields with quotations and deterministic plausibility warnings. It does not reconcile tax or line items; review consequential results.</p>
@@ -659,6 +693,9 @@
                   <option value="markdown">Markdown</option>
                   <option value="csv">CSV</option>
                   <option value="pdf">PDF</option>
+                  <option value="docx">Word</option>
+                  <option value="xlsx">Excel</option>
+                  <option value="pptx">PowerPoint</option>
                   <option value="media">Audio/video</option>
                 </select>
               </div>
@@ -711,13 +748,13 @@
           <div class="upload-symbol" aria-hidden="true">↥</div>
           <p class="drop-copy"><strong>Drop files here</strong><br>or choose from your device</p>
           <input class="file-input" id="file-input" type="file" multiple
-                 accept=".txt,.md,.csv,.pdf,.mp4,.webm,.mp3,.wav,.m4a,.aac,.ogg,.opus,.wma,.flac"
+                 accept=".txt,.md,.csv,.pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg,.mp4,.webm,.mp3,.wav,.m4a,.aac,.ogg,.opus,.wma,.flac"
                  aria-label="Choose files to upload">
           <input class="folder-input" id="folder-input" type="file" webkitdirectory directory multiple
                  aria-label="Choose a directory to upload">
           <button class="upload-button" id="upload-button" type="button" disabled>Choose files first</button>
           <button class="folder-button" id="folder-button" type="button" disabled>Choose folder</button>
-          <p class="upload-limit">Each file can be up to 20 MiB. Supported formats: text, Markdown, CSV, text-based PDF, and supported Whisper media. Storage and indexed data each have a 1 GB limit.</p>
+          <p class="upload-limit">Each file can be up to 20 MiB. Supported formats: text, Markdown, CSV, PDF, DOCX/XLSX/PPTX, PNG/JPEG, and supported Whisper media. PDF, Office, and image extraction requires the local Docling service. Storage and indexed data each have a 1 GB limit.</p>
         </div>
         <section class="storage-usage" aria-label="Storage usage">
           <div class="storage-meter">
@@ -819,11 +856,11 @@
 
     const stageLabels = {
       QUEUED: "Waiting in the database queue",
-      READING: "ClamAV scan passed; worker is extracting text",
+      READING: "ClamAV scan passed; extracting text with Docling or UTF-8",
       TRANSCRIBING: "ClamAV scan passed; transcribing audio/video with configured service",
-      OCR: "Running local Tesseract OCR on a low-text page or image",
-      VISUAL_ANALYSIS: "Reading low-confidence OCR with the configured local vision model",
-      ORIGINAL_REVIEW: "Checking the transcription against the original image locally",
+      OCR: "Extracting scanned document text with Docling",
+      VISUAL_ANALYSIS: "Extracting document text with Docling",
+      ORIGINAL_REVIEW: "Extracting document text with Docling",
       SCREENING: "Checking extracted content for evidence-based indicators with AI",
       REVIEW_PENDING: "Waiting for your approval before indexing",
       CHUNKING: "Splitting extracted text into chunks",
@@ -1226,7 +1263,7 @@
           details.textContent = "Stored in S3 · this format cannot be indexed";
         }
         const actions = document.createElement("div");
-        const extractionSupported = /\.(txt|md|csv|pdf)$/i.test(file.filename);
+        const extractionSupported = /\.(txt|md|csv|pdf|docx|xlsx|pptx)$/i.test(file.filename);
         if (file.indexable && file.sizeBytes <= maxIndexFileBytes) {
           const indexButton = document.createElement("button");
           const idempotencyKey = crypto.randomUUID();
@@ -1348,14 +1385,14 @@
         const selected = select.value;
         select.replaceChildren(new Option(label, ""));
         for (const file of files.filter(item =>
-          item.indexable && item.sizeBytes <= maxIndexFileBytes && /\.(txt|md|csv|pdf)$/i.test(item.filename))) {
+          item.indexable && item.sizeBytes <= maxIndexFileBytes && /\.(txt|md|csv|pdf|docx|xlsx|pptx)$/i.test(item.filename))) {
           select.add(new Option(file.filename, file.key));
         }
         if (Array.from(select.options).some(option => option.value === selected)) select.value = selected;
       }
       document.getElementById("compare-button").disabled =
         !isAuthenticated || files.filter(item =>
-          item.indexable && item.sizeBytes <= maxIndexFileBytes && /\.(txt|md|csv|pdf)$/i.test(item.filename)).length < 2;
+          item.indexable && item.sizeBytes <= maxIndexFileBytes && /\.(txt|md|csv|pdf|docx|xlsx|pptx)$/i.test(item.filename)).length < 2;
     }
 
     function renderComparison(comparison) {

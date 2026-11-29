@@ -1,15 +1,21 @@
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readFile, realpath, stat } from 'node:fs/promises';
-import path from 'node:path';
-import { RagSession } from './rag-session.mjs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { isTerminalIndexingFailure, RagSession } from './rag-session.mjs';
+import { assertLocalModelPipeline } from './local-provider-guard.mjs';
+import { loadEvaluationCorpus, loadRagasQuestions } from './evaluation-corpus.mjs';
 
 const hsluMode = process.argv.includes('--hslu');
 const agentMode = process.argv.includes('--agent');
-const hsluRepoPath = process.env.HSLU_REPO_PATH;
+const localMode = process.argv.includes('--local');
+const ragasMode = process.argv.includes('--ragas-dataset');
+const INDEXING_WAIT_SECONDS = 900;
 
 if (hsluMode && agentMode) {
   throw new Error('The HSLU and agent evaluations must be run separately.');
+}
+if (ragasMode && (!hsluMode || !localMode || agentMode)) {
+  throw new Error('RAGAS dataset collection requires the local HSLU evaluation mode.');
 }
 
 function loadDotEnv(contents) {
@@ -33,32 +39,45 @@ function runPsql(sql) {
   }
 }
 
-async function loadHsluEvaluationSource() {
-  if (!hsluRepoPath) {
-    throw new Error('Set HSLU_REPO_PATH to the local HSLU repository checkout.');
-  }
-  const root = await realpath(hsluRepoPath);
-  const sourcePath = path.join(root, 'wiki', 'rag-course-architecture.md');
-  const resolvedSource = await realpath(sourcePath);
-  if (!resolvedSource.startsWith(`${root}${path.sep}`)) {
-    throw new Error('The selected HSLU evaluation source must be inside the repository.');
-  }
-  const metadata = await stat(resolvedSource);
-  if (!metadata.isFile() || metadata.size > 64 * 1024) {
-    throw new Error('The selected HSLU evaluation source must be a regular file no larger than 64 KiB.');
-  }
-  const text = await readFile(resolvedSource, 'utf8');
-  if (!text.trim()) throw new Error('The selected HSLU evaluation source is empty.');
-  return {
-    source: 'hslu/wiki/rag-course-architecture.md',
-    text,
+function configureEvaluationEnvironment(env) {
+  const telemetryDisabled = {
+    PROMPTFOO_DISABLE_TELEMETRY: '1',
+    PROMPTFOO_DISABLE_UPDATE: '1',
   };
+  if (localMode) {
+    if (!env.KEYCLOAK_ADMIN_PASSWORD) {
+      throw new Error('Set KEYCLOAK_ADMIN_PASSWORD in the local .env file.');
+    }
+    Object.assign(process.env, env, telemetryDisabled, { RAG_PROVIDER: 'ollama' });
+    for (const name of Object.keys(process.env)) {
+      if (name.startsWith('INFOMANIAK_')) delete process.env[name];
+    }
+    return;
+  }
+
+  const required = [
+    'KEYCLOAK_ADMIN_PASSWORD',
+    'INFOMANIAK_AI_API_KEY',
+    'INFOMANIAK_AI_PRODUCT_ID',
+    'INFOMANIAK_AI_CHAT_MODEL',
+    'INFOMANIAK_AI_EMBEDDING_MODEL',
+    'INFOMANIAK_AI_RERANK_MODEL',
+  ];
+  const missing = required.filter((name) => !env[name] || /^(replace-with|change-me)/i.test(env[name]));
+  if (missing.length) {
+    throw new Error(`Configure these values in .env before a live eval: ${missing.join(', ')}`);
+  }
+  if (env.RAG_PROVIDER !== 'infomaniak') {
+    throw new Error('Set RAG_PROVIDER=infomaniak in .env before a live eval.');
+  }
+  Object.assign(process.env, env, telemetryDisabled);
 }
 
-async function uploadAndIndexText(session, workspaceId, source, text, onUploaded) {
+async function uploadAndIndexFile(session, workspaceId, source, onUploaded) {
   const csrf = await session.get('/api/csrf');
   const form = new FormData();
-  form.set('file', new Blob([text], { type: 'text/plain' }), source);
+  const content = source.content ?? Buffer.from(source.text, 'utf8');
+  form.set('file', new Blob([content], { type: source.contentType || 'text/plain' }), source.source);
   const uploadResponse = await session.fetch(new URL('/api/uploads', session.appUrl), {
     method: 'POST',
     headers: {
@@ -76,7 +95,7 @@ async function uploadAndIndexText(session, workspaceId, source, text, onUploaded
     'X-Workspace-ID': workspaceId,
   });
   let approvalRequested = false;
-  for (let attempt = 0; attempt < 90; attempt++) {
+  for (let attempt = 0; attempt < INDEXING_WAIT_SECONDS; attempt++) {
     const status = await session.get(`/api/indexing-jobs/${job.id}`, {
       'X-Workspace-ID': workspaceId,
     });
@@ -85,54 +104,35 @@ async function uploadAndIndexText(session, workspaceId, source, text, onUploaded
       approvalRequested = true;
     }
     if (status.status === 'COMPLETED') return uploaded.key;
-    if (status.status === 'FAILED') {
-      throw new Error(`Synthetic S3 indexing failed for ${source}; provider error details are omitted.`);
+    if (isTerminalIndexingFailure(status.status)) {
+      throw new Error(
+        `Synthetic S3 indexing ended in ${status.status} for ${source.source}; provider error details are omitted.`);
+    }
+    if (attempt % 30 === 0) {
+      console.log(`Waiting for local indexing of ${source.source} (${status.status}/${status.stage || 'unknown'}).`);
     }
     await new Promise((resolve) => setTimeout(resolve, 1_000));
   }
-  throw new Error(`Synthetic S3 indexing timed out for ${source}.`);
+  throw new Error(`Synthetic S3 indexing timed out for ${source.source}.`);
 }
 
 const env = loadDotEnv(await readFile('.env', 'utf8'));
-const required = [
-  'KEYCLOAK_ADMIN_PASSWORD',
-  'INFOMANIAK_AI_API_KEY',
-  'INFOMANIAK_AI_PRODUCT_ID',
-  'INFOMANIAK_AI_CHAT_MODEL',
-  'INFOMANIAK_AI_EMBEDDING_MODEL',
-  'INFOMANIAK_AI_RERANK_MODEL',
-];
-const missing = required.filter((name) => !env[name] || /^(replace-with|change-me)/i.test(env[name]));
-if (missing.length) {
-  throw new Error(`Configure these values in .env before a live eval: ${missing.join(', ')}`);
-}
-if (env.RAG_PROVIDER !== 'infomaniak') {
-  throw new Error('Set RAG_PROVIDER=infomaniak in .env before a live eval.');
-}
-
-Object.assign(process.env, env, {
-  PROMPTFOO_DISABLE_TELEMETRY: '1',
-  PROMPTFOO_DISABLE_UPDATE: '1',
-});
+configureEvaluationEnvironment(env);
 
 const workspaceName = `Promptfoo live eval ${randomUUID()}`;
 let workspaceId;
 let cleanupError;
 let session;
 const uploadedKeys = [];
+let ragasQuestions = [];
 
 try {
   session = new RagSession();
   await session.login();
-  const workspace = await session.createWorkspace(workspaceName);
-  if (!/^[0-9a-f-]{36}$/i.test(workspace.id || '')) {
-    throw new Error('The local RAG API returned an invalid workspace ID.');
-  }
-  workspaceId = workspace.id;
-  process.env.PROMPTFOO_WORKSPACE_ID = workspaceId;
-
+  if (localMode) assertLocalModelPipeline(await session.get('/api/pipeline-info'));
+  const corpusDirectory = new URL('../testdata/hslu/', import.meta.url);
   const sources = hsluMode
-    ? [await loadHsluEvaluationSource()]
+    ? await loadEvaluationCorpus(corpusDirectory)
     : [
         {
           source: 'promptfoo-observatory.txt',
@@ -161,29 +161,79 @@ try {
             ]
           : []),
       ];
+  if (ragasMode) {
+    const errorsDirectory = new URL('../testdata/ragas-errors/', import.meta.url);
+    const errorSources = await loadEvaluationCorpus(errorsDirectory);
+    ragasQuestions = [
+      ...await loadRagasQuestions(corpusDirectory, sources),
+      ...await loadRagasQuestions(errorsDirectory, errorSources),
+    ];
+    sources.push(...errorSources);
+  }
+  const workspace = await session.createWorkspace(workspaceName);
+  if (!/^[0-9a-f-]{36}$/i.test(workspace.id || '')) {
+    throw new Error('The local RAG API returned an invalid workspace ID.');
+  }
+  workspaceId = workspace.id;
+  process.env.PROMPTFOO_WORKSPACE_ID = workspaceId;
+
   for (const source of sources) {
     if (source.s3) {
-      await uploadAndIndexText(
-        session, workspaceId, source.source, source.text, (key) => uploadedKeys.push(key));
+      await uploadAndIndexFile(session, workspaceId, source, (key) => uploadedKeys.push(key));
     } else {
       await session.indexText(workspaceId, source.source, source.text);
     }
   }
 
-  const promptfoo = process.platform === 'win32' ? 'npx.cmd' : 'npx';
-  const config = hsluMode
-    ? 'promptfoo-hslu.yaml'
-    : agentMode
-      ? 'promptfoo-agent.yaml'
-      : 'promptfoo.yaml';
-  const result = spawnSync(promptfoo, [
-    'promptfoo', 'eval', '--config', config, '--no-cache', '--no-share', '--no-write',
-  ], {
-    stdio: 'inherit',
-    env: process.env,
-  });
-  if (result.error) throw result.error;
-  if (result.status !== 0) process.exitCode = result.status || 1;
+  if (ragasMode) {
+    const records = [];
+    for (const item of ragasQuestions) {
+      const csrf = await session.get('/api/csrf');
+      const answer = await session.post('/api/query', { question: item.user_input }, {
+        'X-XSRF-TOKEN': csrf.token,
+        'X-Workspace-ID': workspaceId,
+      });
+      const sources = answer.sources || [];
+      if (!sources.some((source) => source.source?.endsWith(item.source))) {
+        throw new Error(`RAGAS case did not retrieve its expected fixture: ${item.source}.`);
+      }
+      const retrievedContexts = sources
+        .map((source) => source.excerpt)
+        .filter((excerpt) => typeof excerpt === 'string' && excerpt.trim());
+      if (!answer.answer?.trim() || retrievedContexts.length === 0) {
+        throw new Error(`RAGAS case returned no answer or retrieved passage for ${item.source}.`);
+      }
+      records.push({
+        user_input: item.user_input,
+        response: answer.answer,
+        retrieved_contexts: retrievedContexts,
+        reference: item.reference,
+      });
+      console.log(`Collected local RAGAS case for ${item.source}.`);
+    }
+
+    const datasetPath = new URL('../.ragas-results/hslu-live-dataset.json', import.meta.url);
+    await mkdir(new URL('../.ragas-results/', import.meta.url), { recursive: true });
+    await writeFile(datasetPath, `${JSON.stringify(records, null, 2)}\n`, 'utf8');
+    console.log('Saved the local HSLU RAGAS dataset to .ragas-results/hslu-live-dataset.json.');
+  } else {
+    const promptfoo = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+    const config = hsluMode
+      ? 'promptfoo-hslu.yaml'
+      : agentMode
+        ? 'promptfoo-agent.yaml'
+        : 'promptfoo.yaml';
+    const args = [
+      'promptfoo', 'eval', '--config', config, '--no-cache', '--no-share', '--no-write',
+      ...(localMode ? ['--max-concurrency', '1'] : []),
+    ];
+    const result = spawnSync(promptfoo, args, {
+      stdio: 'inherit',
+      env: process.env,
+    });
+    if (result.error) throw result.error;
+    if (result.status !== 0) process.exitCode = result.status || 1;
+  }
 } finally {
   if (workspaceId) {
     for (const key of uploadedKeys) {

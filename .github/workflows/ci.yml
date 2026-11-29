@@ -4,6 +4,17 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      run_live_agent_e2e:
+        description: Run the paid Infomaniak live evaluations
+        required: false
+        type: boolean
+        default: false
+      deploy_preprod:
+        description: Publish this commit and manually deploy it to preprod_test
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -104,12 +115,6 @@ jobs:
               print(f"{name} provider routing passed.")
           PY
 
-      - name: Install OCR runtime for ingestion pipeline tests
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends tesseract-ocr tesseract-ocr-eng
-          tesseract --list-langs | grep -Fx eng
-
       - name: Run tests
         run: ./mvnw -B test
 
@@ -208,7 +213,16 @@ jobs:
         run: docker compose down --volumes --remove-orphans
 
   publish-image:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (
+        github.event_name == 'push' ||
+        (
+          github.event_name == 'workflow_dispatch' &&
+          inputs.deploy_preprod &&
+          vars.ENABLE_PREPROD_DEPLOY == 'true'
+        )
+      )
     needs:
       - verify
       - ollama-context-browser-e2e
@@ -240,118 +254,11 @@ jobs:
           push: true
           tags: ghcr.io/${{ github.repository }}:${{ github.sha }}
 
-  deploy-dev-test:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: publish-image
-    runs-on: [self-hosted, dev-test]
-    timeout-minutes: 30
-    concurrency:
-      group: dev-test-deploy
-      cancel-in-progress: false
-    environment:
-      name: dev_test
-    permissions:
-      contents: read
-      packages: read
-    env:
-      DEV_TEST_CONFIG_DIR: ${{ vars.DEV_TEST_CONFIG_DIR }}
-      DEV_TEST_PROJECT_DIR: ${{ vars.DEV_TEST_PROJECT_DIR }}
-      RAG_IMAGE: ghcr.io/${{ github.repository }}@${{ needs.publish-image.outputs.image-digest }}
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Validate local dev_test configuration
-        run: |
-          set -eu
-          if [ -z "$DEV_TEST_CONFIG_DIR" ]; then
-            echo "Set the dev_test environment variable DEV_TEST_CONFIG_DIR." >&2
-            exit 1
-          fi
-          if [ -z "$DEV_TEST_PROJECT_DIR" ]; then
-            echo "Set the dev_test environment variable DEV_TEST_PROJECT_DIR." >&2
-            exit 1
-          fi
-          case "$DEV_TEST_CONFIG_DIR" in
-            /*) ;;
-            *) echo "DEV_TEST_CONFIG_DIR must be an absolute path." >&2; exit 1 ;;
-          esac
-          case "$DEV_TEST_PROJECT_DIR" in
-            /*) ;;
-            *) echo "DEV_TEST_PROJECT_DIR must be an absolute path." >&2; exit 1 ;;
-          esac
-          if [ ! -d "$DEV_TEST_CONFIG_DIR" ]; then
-            echo "DEV_TEST_CONFIG_DIR does not exist on the self-hosted runner." >&2
-            exit 1
-          fi
-          if [ ! -d "$DEV_TEST_PROJECT_DIR" ]; then
-            echo "DEV_TEST_PROJECT_DIR does not exist on the self-hosted runner." >&2
-            exit 1
-          fi
-          config_dir="$(cd "$DEV_TEST_CONFIG_DIR" && pwd -P)"
-          project_dir="$(cd "$DEV_TEST_PROJECT_DIR" && pwd -P)"
-          workspace="$(cd "$GITHUB_WORKSPACE" && pwd -P)"
-          case "$config_dir/" in
-            "$workspace/"*)
-              echo "Keep dev_test environment files outside the checked-out workspace." >&2
-              exit 1
-              ;;
-          esac
-          case "$project_dir/" in
-            "$workspace/"*)
-              echo "DEV_TEST_PROJECT_DIR must be outside the checked-out workspace." >&2
-              exit 1
-              ;;
-          esac
-          for file in .env .env.dev_test; do
-            if [ ! -f "$config_dir/$file" ]; then
-              echo "Missing local dev_test configuration file: $config_dir/$file" >&2
-              exit 1
-            fi
-          done
-          docker compose \
-            --project-directory "$project_dir" \
-            --env-file "$config_dir/.env" \
-            --env-file "$config_dir/.env.dev_test" \
-            -f "$GITHUB_WORKSPACE/compose.yaml" \
-            -f "$GITHUB_WORKSPACE/compose.langfuse.yaml" \
-            -f "$GITHUB_WORKSPACE/compose.dev_test.yaml" \
-            config --quiet
-
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-          logout: true
-
-      - name: Deploy tested image to local dev_test
-        run: |
-          set -eu
-          docker compose \
-            --project-directory "$DEV_TEST_PROJECT_DIR" \
-            --env-file "$DEV_TEST_CONFIG_DIR/.env" \
-            --env-file "$DEV_TEST_CONFIG_DIR/.env.dev_test" \
-            -f "$GITHUB_WORKSPACE/compose.yaml" \
-            -f "$GITHUB_WORKSPACE/compose.langfuse.yaml" \
-            -f "$GITHUB_WORKSPACE/compose.dev_test.yaml" \
-            pull app
-          docker compose \
-            --project-directory "$DEV_TEST_PROJECT_DIR" \
-            --env-file "$DEV_TEST_CONFIG_DIR/.env" \
-            --env-file "$DEV_TEST_CONFIG_DIR/.env.dev_test" \
-            -f "$GITHUB_WORKSPACE/compose.yaml" \
-            -f "$GITHUB_WORKSPACE/compose.langfuse.yaml" \
-            -f "$GITHUB_WORKSPACE/compose.dev_test.yaml" \
-            up -d --no-build --pull never --wait --wait-timeout 600 app
-
   deploy-preprod:
     if: >-
-      github.event_name == 'push' &&
+      github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main' &&
+      inputs.deploy_preprod &&
       vars.ENABLE_PREPROD_DEPLOY == 'true'
     needs:
       - publish-image
@@ -437,7 +344,8 @@ jobs:
   live-agent-e2e:
     if: >-
       github.event_name == 'workflow_dispatch' &&
-      github.ref == 'refs/heads/main'
+      github.ref == 'refs/heads/main' &&
+      inputs.run_live_agent_e2e
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 30

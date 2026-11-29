@@ -4,6 +4,11 @@ const APP_URL = process.env.RAG_APP_URL || 'https://app.localhost';
 const LOCAL_HTTP_HOSTS = new Set(['localhost', '127.0.0.1']);
 const LOCAL_HTTPS_HOSTS = new Set(['app.localhost', 'auth.localhost']);
 const LOCAL_TLS_DISPATCHER = new Agent({ connect: { rejectUnauthorized: false } });
+const TERMINAL_INDEXING_FAILURES = new Set(['FAILED', 'DEAD_LETTER', 'REJECTED']);
+
+export function isTerminalIndexingFailure(status) {
+  return TERMINAL_INDEXING_FAILURES.has(status);
+}
 
 function assertLocalUrl(value) {
   const url = new URL(value);
@@ -200,7 +205,7 @@ export class RagSession {
         approvalRequested = true;
       }
       if (status.status === 'COMPLETED') return status;
-      if (status.status === 'FAILED') {
+      if (isTerminalIndexingFailure(status.status)) {
         const failure = String(status.errorMessage || '');
         const failureCode = failure.match(/\b([45]\d{2}) [A-Z_]+\b/)?.[1];
         const validationFailure = failure.match(/failed validation: invalid ([a-z ]+)/i)?.[1];

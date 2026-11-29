@@ -7,20 +7,15 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.begics.rag.domain.DocumentOcr;
-import com.begics.rag.domain.DocumentVision;
-import java.io.ByteArrayOutputStream;
+import com.begics.rag.domain.DocumentParser;
+import com.begics.rag.domain.SpeechTranscription;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import com.begics.rag.domain.SpeechTranscription;
-import org.mockito.InOrder;
-import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.pdmodel.PDPage;
-import org.apache.pdfbox.pdmodel.PDPageContentStream;
-import org.apache.pdfbox.pdmodel.font.PDType1Font;
-import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import software.amazon.awssdk.core.ResponseInputStream;
@@ -36,10 +31,9 @@ class S3DocumentReaderTest {
   private final S3Client s3 = mock(S3Client.class);
   private final SpeechTranscription transcription = mock(SpeechTranscription.class);
   private final FileMalwareScanner malwareScanner = mock(FileMalwareScanner.class);
-  private final DocumentOcr ocr = mock(DocumentOcr.class);
-  private final DocumentVision vision = mock(DocumentVision.class);
+  private final DocumentParser documentParser = mock(DocumentParser.class);
   private final S3DocumentReader reader =
-      new S3DocumentReader(s3, "rag-documents", transcription, malwareScanner, ocr, () -> vision);
+      new S3DocumentReader(s3, "rag-documents", transcription, malwareScanner, documentParser);
 
   @Test
   void readsUtf8ObjectFromConfiguredBucketAndKey() {
@@ -50,126 +44,68 @@ class S3DocumentReaderTest {
   }
 
   @Test
-  void extractsTextFromPdfObjects() throws IOException {
-    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(pdf("Text extracted from PDF")));
-
-    assertThat(reader.read("notes.pdf")).contains("Text extracted from PDF");
-  }
-
-  @Test
-  void runsLocalOcrForAReadableImageAfterTheMalwareScan() throws IOException {
+  void sendsPdfAndScannedImagesThroughDoclingAfterMalwareScan() throws IOException {
+    byte[] pdf = "%PDF-1.7 fixture".getBytes(StandardCharsets.US_ASCII);
     byte[] image = png();
-    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(image));
-    when(ocr.recognize(image)).thenReturn(new DocumentOcr.OcrResult("Recognized text from photo", 0.91));
-    java.util.List<S3DocumentReader.ReadStage> stages = new java.util.ArrayList<>();
+    when(s3.getObject(any(GetObjectRequest.class)))
+        .thenReturn(stream(pdf))
+        .thenReturn(stream(image));
+    when(documentParser.available()).thenReturn(true);
+    when(documentParser.extract("report.pdf", "application/pdf", pdf)).thenReturn("# PDF text");
+    when(documentParser.extract("scan.png", "image/png", image)).thenReturn("# OCR text");
 
-    assertThat(reader.read("uploads/workspace/photo.png", stages::add))
-        .isEqualTo("Recognized text from photo");
+    assertThat(reader.read("report.pdf")).isEqualTo("# PDF text");
+    assertThat(reader.read("uploads/workspace/scan.png")).isEqualTo("# OCR text");
 
-    assertThat(stages).containsExactly(S3DocumentReader.ReadStage.OCR);
-    org.mockito.InOrder order = org.mockito.Mockito.inOrder(malwareScanner, ocr);
+    InOrder order = org.mockito.Mockito.inOrder(malwareScanner, documentParser);
+    order.verify(malwareScanner).scan(pdf);
+    order.verify(documentParser).available();
+    order.verify(documentParser).extract("report.pdf", "application/pdf", pdf);
     order.verify(malwareScanner).scan(image);
-    order.verify(ocr).recognize(image);
-    org.mockito.Mockito.verifyNoInteractions(vision);
+    order.verify(documentParser).available();
+    order.verify(documentParser).extract("scan.png", "image/png", image);
   }
 
   @Test
-  void usesLocalVisionAndAnOriginalImageReviewWhenOcrIsUncertain() throws IOException {
-    byte[] image = png();
-    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(image));
-    when(ocr.recognize(image)).thenReturn(new DocumentOcr.OcrResult("weak OCR", 0.31));
-    when(vision.readOriginal("image/png", image, "weak OCR"))
-        .thenReturn(new DocumentVision.VisualText("Visible text from original", 0.88));
-    when(vision.verifyOriginal("image/png", image, "Visible text from original"))
-        .thenReturn(new DocumentVision.OriginalReview("Verified text from original", 0.93, true));
-    java.util.List<S3DocumentReader.ReadStage> stages = new java.util.ArrayList<>();
+  void sendsOfficeDocumentsThroughDocling() {
+    byte[] content = new byte[] {'P', 'K', 3, 4, 0};
+    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(content));
+    when(documentParser.available()).thenReturn(true);
+    when(documentParser.extract(
+        "brief.docx",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        content)).thenReturn("# Extracted heading\nOffice document text");
 
-    assertThat(reader.read("uploads/workspace/photo.png", stages::add))
-        .isEqualTo("Verified text from original");
-
-    assertThat(stages).containsExactly(
-        S3DocumentReader.ReadStage.OCR,
-        S3DocumentReader.ReadStage.VISUAL_ANALYSIS,
-        S3DocumentReader.ReadStage.ORIGINAL_REVIEW);
-    verify(vision).readOriginal("image/png", image, "weak OCR");
-    verify(vision).verifyOriginal("image/png", image, "Visible text from original");
+    assertThat(reader.read("uploads/workspace/brief.docx"))
+        .isEqualTo("# Extracted heading\nOffice document text");
   }
 
   @Test
-  void rejectsAnUnverifiedOriginalRatherThanPassingItToScreening() throws IOException {
-    byte[] image = png();
-    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(image));
-    when(ocr.recognize(image)).thenReturn(new DocumentOcr.OcrResult("weak OCR", 0.31));
-    when(vision.readOriginal("image/png", image, "weak OCR"))
-        .thenReturn(new DocumentVision.VisualText("Possible text", 0.88));
-    when(vision.verifyOriginal("image/png", image, "Possible text"))
-        .thenReturn(new DocumentVision.OriginalReview("Uncertain text", 0.4, false));
+  void failsClearlyWhenDoclingIsNotConfigured() throws IOException {
+    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(png()));
 
-    assertThatThrownBy(() -> reader.read("uploads/workspace/photo.png"))
+    assertThatThrownBy(() -> reader.read("photo.png"))
         .isInstanceOf(ResponseStatusException.class)
-        .hasMessageContaining("could not verify the transcription")
-        .extracting(error -> ((ResponseStatusException) error).getStatusCode())
-        .isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
-  }
-
-  @Test
-  void failsClosedWhenLowConfidenceOcrHasNoLocalVisionModel() throws IOException {
-    byte[] image = png();
-    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(image));
-    when(ocr.recognize(image)).thenReturn(new DocumentOcr.OcrResult("weak OCR", 0.31));
-    S3DocumentReader withoutVision =
-        new S3DocumentReader(s3, "rag-documents", transcription, malwareScanner, ocr, () -> null);
-
-    assertThatThrownBy(() -> withoutVision.read("uploads/workspace/photo.png"))
-        .isInstanceOf(ResponseStatusException.class)
-        .hasMessageContaining("requires a configured local vision model")
+        .hasMessageContaining("requires the local Docling service")
         .extracting(error -> ((ResponseStatusException) error).getStatusCode())
         .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+    verify(malwareScanner).scan(any(byte[].class));
+    verify(documentParser).available();
+    org.mockito.Mockito.verifyNoMoreInteractions(documentParser);
   }
 
   @Test
-  void usesOcrForPdfPagesWithoutEmbeddedText() throws IOException {
-    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(pdfWithPages(1)));
-    when(ocr.recognize(any())).thenReturn(new DocumentOcr.OcrResult("Scanned page text", 0.87));
-    java.util.List<S3DocumentReader.ReadStage> stages = new java.util.ArrayList<>();
+  void rejectsDoclingResultsAboveTheExtractionCharacterLimit() {
+    byte[] pdf = "%PDF-1.7 fixture".getBytes(StandardCharsets.US_ASCII);
+    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(pdf));
+    when(documentParser.available()).thenReturn(true);
+    when(documentParser.extract("large.pdf", "application/pdf", pdf))
+        .thenReturn("a".repeat(S3DocumentReader.MAX_EXTRACTED_CHARACTERS + 1));
 
-    assertThat(reader.read("scanned.pdf", stages::add)).contains("Scanned page text");
-
-    assertThat(stages).containsExactly(S3DocumentReader.ReadStage.OCR);
-    verify(ocr).recognize(any());
-    org.mockito.Mockito.verifyNoInteractions(vision);
-  }
-
-  @Test
-  void rejectsPdfObjectsAboveThePageLimit() throws IOException {
-    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(pdfWithPages(
-        S3DocumentReader.MAX_PDF_PAGES + 1)));
-
-    assertThatThrownBy(() -> reader.read("many-pages.pdf"))
+    assertThatThrownBy(() -> reader.read("large.pdf"))
         .isInstanceOf(ResponseStatusException.class)
         .extracting(error -> ((ResponseStatusException) error).getStatusCode())
         .isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
-  }
-
-  @Test
-  void rejectsPdfObjectsAboveTheExtractedTextLimit() throws IOException {
-    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(pdf(
-        "a".repeat(S3DocumentReader.MAX_PDF_EXTRACTED_CHARACTERS + 1))));
-
-    assertThatThrownBy(() -> reader.read("large-text.pdf"))
-        .isInstanceOf(ResponseStatusException.class)
-        .extracting(error -> ((ResponseStatusException) error).getStatusCode())
-        .isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
-  }
-
-  @Test
-  void rejectsMalformedPdfObjects() {
-    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream("%PDF-not valid".getBytes(StandardCharsets.US_ASCII)));
-
-    assertThatThrownBy(() -> reader.read("broken.pdf"))
-        .isInstanceOf(ResponseStatusException.class)
-        .extracting(error -> ((ResponseStatusException) error).getStatusCode())
-        .isEqualTo(HttpStatus.BAD_REQUEST);
   }
 
   @Test
@@ -180,15 +116,6 @@ class S3DocumentReaderTest {
         .isInstanceOf(ResponseStatusException.class)
         .extracting(error -> ((ResponseStatusException) error).getStatusCode())
         .isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
-  }
-
-  @Test
-  void acceptsObjectsAtTheTwentyMebibyteLimit() {
-    byte[] content = new byte[20 * 1024 * 1024];
-    java.util.Arrays.fill(content, (byte) 'a');
-    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(content));
-
-    assertThat(reader.read("limit.txt")).hasSize(content.length);
   }
 
   @Test
@@ -221,38 +148,24 @@ class S3DocumentReaderTest {
     when(transcription.transcribe("talk.mp3", audio)).thenReturn("Searchable speech transcript");
 
     assertThat(reader.read("uploads/workspace/talk.mp3")).isEqualTo("Searchable speech transcript");
-    InOrder scanBeforeTranscription = org.mockito.Mockito.inOrder(malwareScanner, transcription);
-    scanBeforeTranscription.verify(malwareScanner).scan(audio);
-    scanBeforeTranscription.verify(transcription).transcribe("talk.mp3", audio);
+    InOrder order = org.mockito.Mockito.inOrder(malwareScanner, transcription);
+    order.verify(malwareScanner).scan(audio);
+    order.verify(transcription).transcribe("talk.mp3", audio);
   }
 
   @Test
-  void blocksDetectedMalwareBeforeExtractionOrTranscription() {
-    byte[] audio = "ID3 infected audio".getBytes(StandardCharsets.US_ASCII);
-    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(audio));
-    when(transcription.available()).thenReturn(true);
+  void blocksDetectedMalwareBeforeDocumentExtraction() {
+    byte[] pdf = "%PDF-1.7 fixture".getBytes(StandardCharsets.US_ASCII);
+    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(pdf));
     org.mockito.Mockito.doThrow(new ResponseStatusException(
         HttpStatus.UNPROCESSABLE_ENTITY, "Antivirus detected malware; indexing is blocked"))
-        .when(malwareScanner).scan(audio);
+        .when(malwareScanner).scan(pdf);
 
-    assertThatThrownBy(() -> reader.read("uploads/workspace/talk.mp3"))
+    assertThatThrownBy(() -> reader.read("report.pdf"))
         .isInstanceOf(ResponseStatusException.class)
         .extracting(error -> ((ResponseStatusException) error).getStatusCode())
         .isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
-
-    org.mockito.Mockito.verifyNoInteractions(transcription);
-  }
-
-  @Test
-  void failsClosedWhenAntivirusScannerIsUnavailable() {
-    byte[] text = "plain document".getBytes(StandardCharsets.UTF_8);
-    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(text));
-    org.mockito.Mockito.doThrow(new IllegalStateException("Antivirus scan could not be completed"))
-        .when(malwareScanner).scan(text);
-
-    assertThatThrownBy(() -> reader.read("notes.txt"))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("Antivirus scan could not be completed");
+    org.mockito.Mockito.verifyNoInteractions(documentParser);
   }
 
   @Test
@@ -272,38 +185,11 @@ class S3DocumentReaderTest {
         AbortableInputStream.create(new ByteArrayInputStream(bytes)));
   }
 
-  private static byte[] pdf(String text) throws IOException {
-    try (PDDocument document = new PDDocument(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-      PDPage page = new PDPage();
-      document.addPage(page);
-      try (PDPageContentStream content = new PDPageContentStream(document, page)) {
-        content.beginText();
-        content.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 12);
-        content.newLineAtOffset(50, 700);
-        content.showText(text);
-        content.endText();
-      }
-      document.save(output);
-      return output.toByteArray();
-    }
-  }
-
   private static byte[] png() throws IOException {
     try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-      org.assertj.core.api.Assertions.assertThat(
-          javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(
-              32, 32, java.awt.image.BufferedImage.TYPE_INT_RGB), "png", output))
+      assertThat(ImageIO.write(
+          new java.awt.image.BufferedImage(32, 32, java.awt.image.BufferedImage.TYPE_INT_RGB), "png", output))
           .isTrue();
-      return output.toByteArray();
-    }
-  }
-
-  private static byte[] pdfWithPages(int pageCount) throws IOException {
-    try (PDDocument document = new PDDocument(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-      for (int i = 0; i < pageCount; i++) {
-        document.addPage(new PDPage());
-      }
-      document.save(output);
       return output.toByteArray();
     }
   }

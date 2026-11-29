@@ -1,0 +1,30 @@
+#!/bin/sh
+set -eu
+
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+head_sha=$(git rev-parse HEAD)
+should_run=false
+zero_sha=0000000000000000000000000000000000000000
+
+while read -r local_ref local_sha remote_ref _; do
+  [ -n "$remote_ref" ] || continue
+  case "$remote_ref" in
+    refs/heads/*) ;;
+    *) continue ;;
+  esac
+  [ "$local_sha" = "$zero_sha" ] && continue
+  if [ "$local_sha" != "$head_sha" ]; then
+    echo "Push the checked-out HEAD separately; the local gate cannot verify $local_ref." >&2
+    exit 1
+  fi
+  should_run=true
+done
+
+if [ "$should_run" = true ]; then
+  if [ -n "$(git status --porcelain --untracked-files=all)" ]; then
+    echo "Commit or remove worktree changes before pushing; the gate must test the exact pushed source." >&2
+    exit 1
+  fi
+  exec ./scripts/pre-push-dev-test.sh
+fi

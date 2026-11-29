@@ -9,12 +9,17 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.begics.rag.domain.SpeechTranscription;
+import com.begics.rag.domain.DocumentParser;
 import com.begics.rag.storage.S3ObjectWriter;
 import com.begics.rag.store.UploadedObjectStore;
 import org.springframework.http.HttpStatus;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.server.ResponseStatusException;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
 
 class DocumentUploadServiceTest {
@@ -22,8 +27,14 @@ class DocumentUploadServiceTest {
   private final UploadedObjectStore uploadedObjects = org.mockito.Mockito.mock(UploadedObjectStore.class);
   private final StorageQuotaService storageQuota = org.mockito.Mockito.mock(StorageQuotaService.class);
   private final SpeechTranscription transcription = org.mockito.Mockito.mock(SpeechTranscription.class);
+  private final DocumentParser documentParser = org.mockito.Mockito.mock(DocumentParser.class);
   private final DocumentUploadService service =
-      new DocumentUploadService(objectWriter, uploadedObjects, storageQuota, transcription);
+      new DocumentUploadService(objectWriter, uploadedObjects, storageQuota, transcription, documentParser);
+
+  @BeforeEach
+  void configureDoclingForUploadTests() {
+    org.mockito.Mockito.when(documentParser.available()).thenReturn(true);
+  }
 
   @Test
   void uploadsTextAndPdfAsIndexableFiles() {
@@ -60,6 +71,35 @@ class DocumentUploadServiceTest {
     assertThat(uploadedJpeg.indexable()).isTrue();
     verify(objectWriter).write(uploadedPng.key(), "image/png", png);
     verify(objectWriter).write(uploadedJpeg.key(), "image/jpeg", jpeg);
+  }
+
+  @Test
+  void uploadsOfficeDocumentsWhenDoclingIsConfigured() {
+    org.mockito.Mockito.when(documentParser.available()).thenReturn(true);
+    for (String filename : new String[] {"brief.docx", "slides.pptx", "budget.xlsx"}) {
+      MockMultipartFile file = new MockMultipartFile(
+          "file", filename, "application/octet-stream", new byte[] {'P', 'K', 3, 4, 0});
+
+      var uploaded = service.upload(file);
+
+      assertThat(uploaded.indexable()).isTrue();
+      assertThat(uploaded.contentType()).startsWith("application/vnd.openxmlformats-officedocument.");
+      verify(objectWriter).write(uploaded.key(), uploaded.contentType(), file);
+    }
+  }
+
+  @Test
+  void rejectsOfficeDocumentsBeforeStorageWhenDoclingIsDisabled() {
+    org.mockito.Mockito.when(documentParser.available()).thenReturn(false);
+    MockMultipartFile file = new MockMultipartFile(
+        "file", "brief.docx", "application/octet-stream", new byte[] {'P', 'K', 3, 4, 0});
+
+    assertThatThrownBy(() -> service.upload(file))
+        .isInstanceOf(ResponseStatusException.class)
+        .hasMessageContaining("requires the local Docling service")
+        .extracting(error -> ((ResponseStatusException) error).getStatusCode())
+        .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+    verifyNoInteractions(objectWriter);
   }
 
   @Test
@@ -193,6 +233,21 @@ class DocumentUploadServiceTest {
     assertThatThrownBy(() -> service.upload(invalidImage))
         .isInstanceOf(ResponseStatusException.class)
         .hasMessageContaining("does not match");
+    verifyNoInteractions(objectWriter);
+  }
+
+  @Test
+  void rejectsGeneratedInvalidBinaryFixturesBeforeWritingToStorage() throws IOException {
+    for (String filename : new String[] {"invalid-pdf.pdf", "invalid-png.png", "invalid-jpeg.jpg"}) {
+      byte[] content = Files.readAllBytes(Path.of("testdata", "invalid", filename));
+      MockMultipartFile file =
+          new MockMultipartFile("file", filename, "application/octet-stream", content);
+
+      assertThatThrownBy(() -> service.upload(file))
+          .as("invalid fixture %s", filename)
+          .isInstanceOf(ResponseStatusException.class)
+          .hasMessageContaining("does not match");
+    }
     verifyNoInteractions(objectWriter);
   }
 

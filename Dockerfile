@@ -10,7 +10,7 @@ RUN ./mvnw -DskipTests package
 
 FROM eclipse-temurin:27-jre
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl tesseract-ocr tesseract-ocr-eng tesseract-ocr-deu \
+    curl \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /workspace/target/genai-rag-mvp-*.jar /app/app.jar

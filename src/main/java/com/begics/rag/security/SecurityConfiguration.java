@@ -43,8 +43,8 @@ public class SecurityConfiguration {
   // CSP hashes authorize only the inline UI blocks; refresh them when those blocks change.
   private static final String CONTENT_SECURITY_POLICY =
       "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
-          + "form-action 'self'; script-src 'self' 'sha256-1nyz/9JJlZyz9So83ssFgka8ruaP9dpdDEhGZrivubA='; "
-          + "style-src 'self' 'sha256-phYStFucjW1/c3Mo5NhubpxfhdBVhUb2j7kAQ8CWNCg='; "
+          + "form-action 'self'; script-src 'self' 'sha256-AfaxW7NG6Mj4B2S5jFXRJNRVCZuSOSQAC9bGYHBZ/04='; "
+          + "style-src 'self' 'sha256-Dd/TNiEUpgGnpiw2heJlhSyREDaH4Y3iGWSbmeYHVgg='; "
           + "img-src 'self' data:; connect-src 'self'";
 
   @Bean

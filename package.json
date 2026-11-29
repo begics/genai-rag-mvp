@@ -5,7 +5,12 @@
   "scripts": {
     "eval:rag:live": "node promptfoo/run-live-eval.mjs",
     "eval:rag:hslu": "node promptfoo/run-live-eval.mjs --hslu",
-    "eval:agent:live": "node promptfoo/run-live-eval.mjs --agent"
+    "eval:agent:live": "node promptfoo/run-live-eval.mjs --agent",
+    "eval:rag:local": "node promptfoo/run-live-eval.mjs --local",
+    "eval:rag:hslu:local": "node promptfoo/run-live-eval.mjs --hslu --local",
+    "eval:agent:local": "node promptfoo/run-live-eval.mjs --agent --local",
+    "eval:ragas:hslu:local": "sh scripts/run-local-hslu-ragas.sh",
+    "test:eval": "node --test promptfoo/*.test.mjs"
   },
   "devDependencies": {
     "promptfoo": "0.126.0",

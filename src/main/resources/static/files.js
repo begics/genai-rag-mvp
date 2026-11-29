@@ -20,9 +20,9 @@ const stageLabels = {
   QUEUED: "Waiting to start",
   READING: "Scanning and extracting text",
   TRANSCRIBING: "Transcribing audio or video with the configured service",
-  OCR: "Running local OCR",
-  VISUAL_ANALYSIS: "Reading a low-confidence page with local vision",
-  ORIGINAL_REVIEW: "Checking the transcription against the original",
+  OCR: "Extracting scanned document text with Docling",
+  VISUAL_ANALYSIS: "Extracting document text with Docling",
+  ORIGINAL_REVIEW: "Extracting document text with Docling",
   SCREENING: "Screening extracted content",
   REVIEW_PENDING: "Waiting for your review",
   CHUNKING: "Preparing text chunks",
@@ -35,7 +35,7 @@ const stageLabels = {
   DEAD_LETTER: "Automatic retries exhausted",
   REJECTED: "Not indexed"
 };
-const documentExtensions = new Set(["txt", "md", "csv", "pdf"]);
+const documentExtensions = new Set(["txt", "md", "csv", "pdf", "docx", "pptx", "xlsx"]);
 const imageExtensions = new Set(["png", "jpg", "jpeg"]);
 const audioExtensions = new Set(["aac", "flac", "m4a", "mp3", "ogg", "opus", "wav", "wma"]);
 const videoExtensions = new Set(["mp4", "webm"]);
@@ -562,9 +562,9 @@ function renderCapabilities(file) {
   const list = document.createElement("p");
   const type = classifyFile(file);
   if (type === "document") {
-    list.textContent = "Text extraction and document screening are available. PDFs with sparse text may use OCR. You can compare readable text documents or extract invoice fields.";
+    list.textContent = "Text extraction and document screening are available. PDF, Office, and image files are parsed locally by Docling. You can compare documents or extract invoice fields.";
   } else if (type === "image") {
-    list.textContent = "Local OCR can extract image text; low-confidence results may use the configured local vision model. Screening and your approval are required before indexing.";
+    list.textContent = "Docling locally extracts text from images. Screening and your approval are required before indexing.";
   } else if (type === "audio" || type === "video") {
     list.textContent = file.indexable
       ? "This media can be transcribed, screened, and indexed after your approval. The original media sent for Whisper transcription is not redacted."

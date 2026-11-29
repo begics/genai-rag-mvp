@@ -107,9 +107,7 @@ public class IndexingJobWorker {
                   ? Stage.TRANSCRIBING : Stage.READING);
               String extracted = ragService.readS3Document(job.objectKey(), readStage ->
                   jobs.updateStage(id, switch (readStage) {
-                    case OCR -> Stage.OCR;
-                    case VISUAL_ANALYSIS -> Stage.VISUAL_ANALYSIS;
-                    case ORIGINAL_REVIEW -> Stage.ORIGINAL_REVIEW;
+                    case DOCLING -> Stage.READING;
                   }));
               readSpan.setAttribute("indexing.extracted_character_count", extracted.length());
               jobs.saveScreeningText(id, extracted);

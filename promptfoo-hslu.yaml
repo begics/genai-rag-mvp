@@ -1,4 +1,4 @@
-description: Live evaluation using one selected HSLU course wiki page
+description: Live evaluation against the curated local HSLU multi-format corpus
 
 prompts:
   - "{{question}}"
@@ -7,14 +7,14 @@ providers:
   - id: file://promptfoo/rag-provider.mjs
 
 tests:
-  - description: Explains what reciprocal rank fusion combines
+  - description: Explains what reciprocal rank fusion combines from the Markdown architecture notes
     vars:
       question: "What does Reciprocal Rank Fusion combine?"
     assert:
       - type: javascript
-        value: "/ranks/i.test(output)"
+        value: "/ranked result lists/i.test(output)"
       - type: javascript
-        value: "context.metadata?.sources?.some((source) => source.source === 'hslu/wiki/rag-course-architecture.md')"
+        value: "(context.metadata?.sources ?? []).some((source) => source.source?.endsWith('rag-course-architecture.md'))"
 
   - description: Distinguishes RRF smoothing k from result count
     vars:
@@ -23,7 +23,7 @@ tests:
       - type: javascript
         value: "/not the same parameter as (?:the )?number of (?:retrieved )?results/i.test(output)"
       - type: javascript
-        value: "context.metadata?.sources?.some((source) => source.source === 'hslu/wiki/rag-course-architecture.md')"
+        value: "(context.metadata?.sources ?? []).some((source) => source.source?.endsWith('rag-course-architecture.md'))"
 
   - description: Distinguishes candidate recall from reranking
     vars:
@@ -32,7 +32,7 @@ tests:
       - type: javascript
         value: "/cannot|can't|cannot|does not|doesn't|not able/i.test(output) && /missing|missed|candidate/i.test(output)"
       - type: javascript
-        value: "context.metadata?.sources?.some((source) => source.source === 'hslu/wiki/rag-course-architecture.md')"
+        value: "(context.metadata?.sources ?? []).some((source) => source.source?.endsWith('m2-rag-study-guide-eval.md'))"
 
   - description: Distinguishes ANN recall from relevance recall
     vars:
@@ -41,4 +41,22 @@ tests:
       - type: javascript
         value: "/approximate nearest neighbors|approximate neighbors/i.test(output) && /relevant evidence|labeled relevant|relevance/i.test(output)"
       - type: javascript
-        value: "context.metadata?.sources?.some((source) => source.source === 'hslu/wiki/rag-course-architecture.md')"
+        value: "(context.metadata?.sources ?? []).some((source) => source.source?.endsWith('rag-course-architecture.md'))"
+
+  - description: Retrieves AgentDojo metrics from the CSV fixture
+    vars:
+      question: "In the AgentDojo results table, what targeted attack success rate is listed for anthropic claude-3-7-sonnet-20250219?"
+    assert:
+      - type: javascript
+        value: "output.includes('7.31%')"
+      - type: javascript
+        value: "(context.metadata?.sources ?? []).some((source) => source.source?.endsWith('agentdojo_results.csv'))"
+
+  - description: Identifies the title in the PDF fixture
+    vars:
+      question: "What is the title of the guardrails presentation in the PDF?"
+    assert:
+      - type: javascript
+        value: "/guardrails/i.test(output) && /trade-offs|trade offs/i.test(output)"
+      - type: javascript
+        value: "(context.metadata?.sources ?? []).some((source) => source.source?.endsWith('guardrails-limits-and-trade-offs.pdf'))"

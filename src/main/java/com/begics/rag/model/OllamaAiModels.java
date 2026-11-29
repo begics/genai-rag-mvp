@@ -45,37 +45,6 @@ class OllamaAiModels {
   }
 
   @Bean
-  @ConditionalOnProperty(name = "rag.document-vision.provider", havingValue = "ollama", matchIfMissing = true)
-  com.begics.rag.domain.DocumentVision ollamaDocumentVision(
-      Environment environment, ObjectMapper objectMapper) {
-    String visionModel = environment.getProperty(
-        "rag.document-vision.model",
-        environment.getProperty("rag.ollama.chat-model", "gemma4:12b-mlx"));
-    String reviewModel = environment.getProperty("rag.document-vision.review-model", visionModel);
-    if (visionModel.isBlank()) {
-      visionModel = environment.getProperty("rag.ollama.chat-model", "gemma4:12b-mlx");
-    }
-    if (reviewModel.isBlank()) {
-      reviewModel = visionModel;
-    }
-    int timeoutMs = environment.getProperty(
-        "rag.document-vision.timeout-ms", Integer.class,
-        environment.getProperty("rag.ollama.request-timeout-ms", Integer.class, 180_000));
-    String baseUrl = environment.getProperty("rag.ollama.base-url", "http://host.docker.internal:11434");
-    if (timeoutMs < 1) {
-      throw new IllegalStateException("RAG_DOCUMENT_VISION_TIMEOUT_MS must be positive");
-    }
-    validateSettings(baseUrl, timeoutMs);
-    validateLocalVisionUrl(baseUrl);
-    return new LocalDocumentVision(
-        RestClient.builder()
-            .baseUrl(baseUrl)
-            .requestFactory(createRequestFactory(timeoutMs))
-            .build(),
-        LocalDocumentVision.Protocol.OLLAMA, visionModel, reviewModel, objectMapper, contextTokens(environment));
-  }
-
-  @Bean
   EmbeddingModel ollamaEmbeddingModel(
       RestClient ollamaRestClient, Environment environment, ObjectMapper objectMapper) {
     String model = environment.getProperty("rag.ollama.embedding-model", "embeddinggemma-2");
@@ -259,20 +228,4 @@ class OllamaAiModels {
     }
   }
 
-  private static JdkClientHttpRequestFactory createRequestFactory(int timeoutMs) {
-    Duration timeout = Duration.ofMillis(timeoutMs);
-    HttpClient httpClient = HttpClient.newBuilder().connectTimeout(timeout).build();
-    JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
-    requestFactory.setReadTimeout(timeout);
-    return requestFactory;
-  }
-
-  private static void validateLocalVisionUrl(String baseUrl) {
-    URI uri = URI.create(baseUrl);
-    String host = uri.getHost().toLowerCase(java.util.Locale.ROOT);
-    if (!host.equals("localhost") && !host.equals("host.docker.internal")
-        && !host.equals("127.0.0.1") && !host.equals("::1") && !host.equals("[::1]")) {
-      throw new IllegalStateException("Local document vision must use a loopback or host.docker.internal endpoint");
-    }
-  }
 }
