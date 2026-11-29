@@ -1,4 +1,6 @@
 const { randomUUID } = require("node:crypto");
+const { mkdirSync, writeFileSync } = require("node:fs");
+const path = require("node:path");
 const { chromium } = require("playwright");
 
 const baseUrl = process.env.AGENT_E2E_BASE_URL || "https://app.localhost";
@@ -188,6 +190,7 @@ async function run() {
     }
 
     const question = "What is the reference code for the fictional project LUMEN?";
+    const reference = `The reference code for the fictional project LUMEN is ${syntheticCode}.`;
     await page.locator("#question").fill(question);
     const agenticEnabled = await page.locator("#agentic-enabled").isChecked();
     const queryPath = agenticEnabled ? "/api/agent/query" : "/api/query";
@@ -214,6 +217,25 @@ async function run() {
       if (!completedTools.has("planner") || !completedTools.has("evidence-and-answer")) {
         throw new Error("The local agent did not complete planning and evidence-backed answering.");
       }
+    }
+
+    if (process.env.RAGAS_BROWSER_EVAL === "true") {
+      const retrievedContexts = answer.sources
+        .filter((source) => source.source.endsWith(filename))
+        .map((source) => source.excerpt)
+        .filter((excerpt) => typeof excerpt === "string" && excerpt.trim().length > 0);
+      if (retrievedContexts.length === 0) {
+        throw new Error("The browser response did not include retrieved excerpts for RAGAS.");
+      }
+      const datasetPath = path.join(".ragas-results", "browser-live-dataset.json");
+      mkdirSync(path.dirname(datasetPath), { recursive: true });
+      writeFileSync(datasetPath, `${JSON.stringify([{
+        user_input: question,
+        response: answer.answer,
+        retrieved_contexts: retrievedContexts,
+        reference,
+      }], null, 2)}\n`, "utf8");
+      console.log(`Captured the synthetic browser response and retrieved passages for RAGAS: ${datasetPath}`);
     }
 
     console.log("Local model browser E2E passed.");
