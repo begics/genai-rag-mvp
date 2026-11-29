@@ -7,6 +7,7 @@ kubeconfig
 .env
 .env.*
 !.env.example
+!.env.*.example
 .local-certs/
 .venv-mlx-whisper/
 .mlx-whisper-cache/

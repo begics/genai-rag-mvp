@@ -198,6 +198,7 @@ services:
       retries: 4
       start_period: 120s
   app:
+    image: ${RAG_IMAGE:-genai-rag-mvp:local}
     build: .
     restart: unless-stopped
     depends_on:
@@ -213,6 +214,12 @@ services:
         condition: service_started
     env_file:
       - .env
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8080/actuator/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
     environment:
       DATABASE_URL: jdbc:postgresql://postgres:5432/rag
       S3_ENDPOINT: http://rustfs:9000
