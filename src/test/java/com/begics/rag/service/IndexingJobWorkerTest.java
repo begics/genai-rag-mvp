@@ -245,4 +245,31 @@ class IndexingJobWorkerTest {
 
     verify(jobs).handleFailure(eq(id), org.mockito.ArgumentMatchers.anyString(), eq(true));
   }
+
+  @Test
+  void reportsIndexingProviderFailureAndDoesNotCompleteTheJob() {
+    UUID id = UUID.randomUUID();
+    UUID workspaceId = UUID.randomUUID();
+    String key = "uploads/" + workspaceId + "/file/notes.txt";
+    DocumentRiskScreening screening = Mockito.mock(DocumentRiskScreening.class);
+    IndexingJobWorker screeningWorker =
+        new IndexingJobWorker(jobs, ragService, screening, new ObjectMapper());
+    IndexingJob approved = new IndexingJob(
+        id, key, null, "approved source text", "PROCESSING", Stage.READING, 0, null, "INDEX", workspaceId,
+        "[]", Instant.now(), "uploader", "owner", Instant.now(), null, null, null, null);
+    when(jobs.markProcessing(id)).thenReturn(true);
+    when(jobs.get(id)).thenReturn(Optional.of(approved));
+    when(ragService.indexText(eq(key), eq("approved source text"), eq(workspaceId), eq(id), any()))
+        .thenThrow(new org.springframework.web.client.HttpServerErrorException(
+            org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, "embedding service unavailable"));
+
+    screeningWorker.process(id);
+
+    verify(jobs).handleFailure(
+        id, "503 embedding service unavailable", true);
+    Mockito.verify(jobs, Mockito.never()).complete(
+        org.mockito.ArgumentMatchers.eq(id), org.mockito.ArgumentMatchers.anyString(),
+        org.mockito.ArgumentMatchers.anyInt());
+    Mockito.verifyNoInteractions(screening);
+  }
 }

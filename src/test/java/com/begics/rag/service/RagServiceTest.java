@@ -61,6 +61,47 @@ class RagServiceTest {
   }
 
   @Test
+  void rejectsDocumentsWithoutExtractableTextBeforeEmbeddingOrPersistence() {
+    org.assertj.core.api.Assertions.assertThatThrownBy(
+        () -> service.ingest(new ApiModels.IngestRequest(" \n\t ", "empty.txt")))
+        .isInstanceOf(ResponseStatusException.class)
+        .hasMessageContaining("Document contains no extractable text")
+        .extracting(error -> ((ResponseStatusException) error).getStatusCode())
+        .isEqualTo(org.springframework.http.HttpStatus.BAD_REQUEST);
+
+    Mockito.verifyNoInteractions(store);
+  }
+
+  @Test
+  void rejectsIncompleteEmbeddingBatchesWithoutPersistingPartialVectors() {
+    EmbeddingModel incompleteEmbeddings = new EmbeddingModel() {
+      @Override
+      public float[] embed(String text) {
+        return new float[] {1, 0};
+      }
+
+      @Override
+      public List<float[]> embedAll(List<String> texts) {
+        return List.of();
+      }
+
+      @Override
+      public String modelId() {
+        return "test-model-v1";
+      }
+    };
+    RagService incompleteService =
+        new RagService(store, incompleteEmbeddings, chat, reranker, s3DocumentReader, new TextChunker());
+
+    org.assertj.core.api.Assertions.assertThatThrownBy(
+        () -> incompleteService.ingest(new ApiModels.IngestRequest("valid source text", "source.txt")))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("Embedding provider returned a different number of vectors than inputs");
+
+    Mockito.verifyNoInteractions(store);
+  }
+
+  @Test
   void splitsTextAtTheConfiguredChunkBoundary() {
     when(store.save(any(UUID.class), anyString(), anyList(), anyList(), anyString(), any())).thenReturn("doc-1");
     String text = "word ".repeat(1_501);
@@ -373,6 +414,47 @@ class RagServiceTest {
         () -> failingProviderService.query(new ApiModels.QueryRequest("question")))
         .isInstanceOf(IllegalStateException.class).hasMessage("provider unavailable");
     assertThat(chatCalls).hasValue(2);
+  }
+
+  @Test
+  void reportsRerankerFailureWithoutCallingTheAnswerModel() {
+    when(store.search(any(UUID.class), anyString(), any(), anyString(), any(Integer.class))).thenReturn(List.of(
+        new RetrievedChunk("doc-1", "source.txt", 0, "retrieved text", 0.9)));
+    Reranker failingReranker = (question, candidates, limit) -> {
+      throw new IllegalStateException("reranker unavailable");
+    };
+    RagService failingService =
+        new RagService(store, embeddings, chat, failingReranker, s3DocumentReader, new TextChunker());
+
+    org.assertj.core.api.Assertions.assertThatThrownBy(
+        () -> failingService.query(new ApiModels.QueryRequest("question")))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("reranker unavailable");
+  }
+
+  @Test
+  void reportsGroundingVerifierFailureAndDoesNotCacheTheUnverifiedAnswer() {
+    when(store.search(any(UUID.class), anyString(), any(), anyString(), any(Integer.class))).thenReturn(List.of(
+        new RetrievedChunk("doc-1", "source.txt", 0, "retrieved text", 0.9)));
+    AtomicInteger answerCalls = new AtomicInteger();
+    AtomicInteger verificationCalls = new AtomicInteger();
+    RagService failingService = new RagService(store, embeddings,
+        (question, context) -> "answer-" + answerCalls.incrementAndGet(), reranker, s3DocumentReader,
+        new TextChunker(), new RequestGuardrails(""),
+        (question, answer, context) -> {
+          verificationCalls.incrementAndGet();
+          throw new IllegalStateException("grounding verifier unavailable");
+        });
+
+    for (int attempt = 0; attempt < 2; attempt++) {
+      org.assertj.core.api.Assertions.assertThatThrownBy(
+          () -> failingService.query(new ApiModels.QueryRequest("question")))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessage("grounding verifier unavailable");
+    }
+
+    assertThat(answerCalls).hasValue(2);
+    assertThat(verificationCalls).hasValue(2);
   }
 
   @Test

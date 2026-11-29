@@ -49,7 +49,9 @@ class RagControllerTest {
   @Test
   void rejectsBlankQueries() throws Exception {
     mvc.perform(post("/api/query").contentType(MediaType.APPLICATION_JSON)
-        .content("{\"question\":\" \"}")).andExpect(status().isBadRequest());
+        .content("{\"question\":\" \"}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("invalid request"));
   }
 
   @Test
@@ -57,7 +59,8 @@ class RagControllerTest {
     String oversizedQuestion = "x".repeat(10_001);
     mvc.perform(post("/api/query").contentType(MediaType.APPLICATION_JSON)
         .content("{\"question\":\"" + oversizedQuestion + "\"}"))
-        .andExpect(status().isBadRequest());
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("invalid request"));
   }
 
   @Test

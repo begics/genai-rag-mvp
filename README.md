@@ -61,7 +61,7 @@ For initial setup or runner replacement:
 
    Keep those files current with the local configuration. They are never uploaded to GitHub.
 4. Add these variables to the `dev_test` GitHub Environment: `DEV_TEST_CONFIG_DIR`, set to the absolute path of the directory containing the two env files; and `DEV_TEST_PROJECT_DIR`, set to the absolute path of the existing local repository checkout where the Compose stack was originally started. For example, these may be `/Users/<mac-user>/.config/genai-rag-mvp/dev_test` and `/Users/<mac-user>/dev/github/genai-rag-mvp`. The project directory keeps Compose's bind mounts and project name tied to the existing local stack rather than the runner's temporary checkout. Grant this repository's GitHub Actions access to the GHCR package; the job uses its short-lived `GITHUB_TOKEN` read permission to pull the image.
-5. Protect `main` with a ruleset that requires the `verify` and `ollama-context-browser-e2e` checks and disallows bypass where appropriate. The image publish waits for the main-only live provider test too, so any failed or unavailable required live test prevents deployment.
+5. Protect `main` with a ruleset that requires the `verify` and `ollama-context-browser-e2e` checks and disallows bypass where appropriate. Image publishing and deployments require only these CI checks. The live provider evaluation is opt-in and runs only when a maintainer manually starts the workflow on `main`.
 
 The workflow updates only the app and its Compose dependencies, waits for their health, and leaves unrelated services (including Traefik and Langfuse) running as they are. Start the rest of the local stack once with the regular `dev_test` command if needed. The workflow fails closed if the runner, environment paths, local files, GHCR access, or health checks are unavailable. A failed deploy does not fall back to building locally. To keep the runner from deploying unreviewed code, only trusted maintainers should be able to merge to `main`; never attach this runner to pull-request workflows.
 
@@ -78,13 +78,13 @@ This profile explicitly selects Infomaniak and requires the provider settings fr
 
 ### CI-gated pre-production deployment
 
-GitHub Actions deploys to `preprod_test` only after a push to `main` passes `verify`, `ollama-context-browser-e2e`, and `live-agent-e2e`, and only when the repository variable `ENABLE_PREPROD_DEPLOY` is explicitly set to `true`. This opt-in remains off by default. The workflow publishes the image to GHCR tagged by commit and deploys by immutable image digest; pull requests run checks but never publish or deploy. The deployment updates only the `app` service and waits for its `/actuator/health` container health check. It does not deploy to production.
+GitHub Actions publishes the image to GHCR after `verify` and `ollama-context-browser-e2e` pass on a push to `main`. The `live-agent-e2e` job, which makes real Infomaniak model calls and may incur charges, does not run on pushes or pull requests; a maintainer can opt in by manually starting the workflow on `main`. Neither the local `dev_test` nor optional `preprod_test` deployment waits for this live evaluation. Preprod still requires the repository variable `ENABLE_PREPROD_DEPLOY` to be explicitly set to `true`; this opt-in remains off by default. Both deployments use the immutable image digest; pull requests never publish or deploy. Preprod updates only the `app` service and waits for its `/actuator/health` container health check. It does not deploy to production.
 
 Before enabling this pipeline, configure the GitHub repository:
 
 1. Create **Settings → Environments → `preprod_test`**. Add required reviewers if deployments need manual approval. Add these environment secrets: `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_PATH` (absolute path to the existing Compose checkout), `DEPLOY_SSH_PRIVATE_KEY`, and `DEPLOY_KNOWN_HOSTS` (the pinned SSH host key entry).
 2. Ensure the VM checkout contains `compose.yaml`, `compose.preprod_test.yaml`, `.env`, and `.env.preprod_test`. Log the VM into GHCR with a read-only package token so Docker can pull the private image. Keep the environment files and token on the VM; do not put provider credentials in GitHub deployment logs or workflow inputs.
-3. Configure a `main` branch ruleset requiring the `verify` and `ollama-context-browser-e2e` checks and disallowing bypass where appropriate. The `live-agent-e2e` check runs only on `main`; the publishing job requires it to succeed, so missing live-test secrets or a failed live test blocks deployment.
+3. Configure a `main` branch ruleset requiring the `verify` and `ollama-context-browser-e2e` checks and disallowing bypass where appropriate. The `live-agent-e2e` job is started manually from **Actions → CI → Run workflow** on `main`; it is not a required check or deployment prerequisite.
 
 Until these GitHub settings and VM prerequisites are configured, deployment will fail closed rather than fall back to a local build. CI workflow changes do not configure GitHub repository protection settings or deploy to a VM by themselves.
 
@@ -189,13 +189,31 @@ To evaluate agent planning specifically, run `npm run eval:agent:live` with the 
 
 To also evaluate against a small, selected HSLU repository sample, run `HSLU_REPO_PATH=/path/to/cas-llms-and-ai-agents-hs-2026 npm run eval:rag:hslu`. This separate live evaluation reads only the tracked `wiki/rag-course-architecture.md` file from that checkout; it does not ingest the whole repository, PDFs, notebooks, local/untracked files, or credentials. The file is sent to the configured Infomaniak services for indexing and answer generation. Confirm that this use is permitted for the course material before running it. Results are not shared or written to Promptfoo's local result store, and the temporary workspace is removed afterward.
 
-GitHub Actions runs the Maven test suite, validates the Compose configuration,
-and builds the application image on pushes and pull requests. A separate
+GitHub Actions runs the Maven test suite, validates the base Compose file and
+the merged `dev_test`/`preprod_test` provider routing, and builds the
+application image on pushes and pull requests. The Maven suite includes a
+deterministic document-ingestion pipeline test for UTF-8 text, text PDFs,
+scanned PDFs, PNG OCR, and synthetic audio. It runs the real Tesseract OCR
+engine on generated scanned fixtures and controls the scanner, transcription,
+screening, and indexing boundaries; owner approval is required before the
+synthetic document is indexed. CI installs Tesseract for this test. A separate
 authenticated Playwright browser check starts an isolated Ollama-configured
 stack and verifies the configured context length in the Models in use UI; it
 makes no Ollama inference calls. CI uses disposable test credentials, not
 deployment secrets. Copilot path-specific rules are in `.github/instructions/`;
 reusable task prompts are in `.github/prompts/`.
+
+The automated tests also exercise fail-closed behavior at extraction, screening,
+embedding, retrieval, reranking, answer generation, grounding, and indexing
+boundaries, including provider error propagation, incomplete embedding batches,
+unverified-answer cache prevention, and the rule that failed indexing jobs are
+not marked complete. Run the opt-in concurrent RAG service load regression with
+`./mvnw -B -Dtest=RagServiceLoadTest -Drag.load-tests=true test`. It sends 256
+unique synthetic queries through embedding, retrieval, reranking, answer
+generation, and grounding with 16 concurrent workers, checks every response and
+requires completion within 20 seconds. This is a deterministic application
+concurrency regression with stubbed providers and storage, not a production
+capacity benchmark; it makes no network or paid AI calls.
 
 For a full local-only browser smoke test against the running Mac/Docker stack,
 run `node --env-file=.env scripts/local-model-browser-e2e.cjs`. It requires

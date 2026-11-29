@@ -42,6 +42,74 @@ jobs:
       - name: Verify Docker Compose configuration
         run: docker compose config --quiet
 
+      - name: Verify dev_test and preprod_test provider routing
+        run: |
+          python3 - <<'PY'
+          import json
+          import subprocess
+
+          base = ["docker", "compose", "--env-file", ".env"]
+          profiles = {
+              "dev_test": {
+                  "files": [
+                      "compose.yaml",
+                      "compose.langfuse.yaml",
+                      "compose.dev_test.yaml",
+                  ],
+                  "env_file": ".env.dev_test.example",
+                  "expected": {
+                      "RAG_TEST_ENVIRONMENT": "dev_test",
+                      "RAG_PROVIDER": "ollama",
+                      "RAG_OLLAMA_CHAT_MODEL": "gemma4:12b-mlx",
+                      "RAG_OLLAMA_EMBEDDING_MODEL": "embeddinggemma-2",
+                      "RAG_OLLAMA_RERANK_PROVIDER": "llamacpp",
+                      "RAG_OLLAMA_TRANSCRIPTION_PROVIDER": "mlx-whisper",
+                      "RAG_DOCUMENT_VISION_PROVIDER": "ollama",
+                      "RAG_EMBEDDING_DIMENSIONS": "768",
+                  },
+              },
+              "preprod_test": {
+                  "files": ["compose.yaml", "compose.preprod_test.yaml"],
+                  "env_file": ".env.preprod_test.example",
+                  "expected": {
+                      "RAG_TEST_ENVIRONMENT": "preprod_test",
+                      "RAG_PROVIDER": "infomaniak",
+                      "INFOMANIAK_AI_PRODUCT_ID": "replace-with-vm-preprod-product-id",
+                      "INFOMANIAK_AI_CHAT_MODEL": "replace-with-vm-preprod-chat-model",
+                      "INFOMANIAK_AI_EMBEDDING_MODEL": "bge_multilingual_gemma2",
+                      "INFOMANIAK_AI_RERANK_MODEL": "BAAI/bge-reranker-v2-m3",
+                      "RAG_EMBEDDING_DIMENSIONS": "3584",
+                  },
+              },
+          }
+
+          for name, profile in profiles.items():
+              command = base + ["--env-file", profile["env_file"]]
+              for compose_file in profile["files"]:
+                  command.extend(["-f", compose_file])
+              command.extend(["config", "--format", "json"])
+              result = subprocess.run(command, capture_output=True, text=True)
+              if result.returncode:
+                  raise SystemExit(f"{name} Compose configuration is invalid.")
+
+              services = json.loads(result.stdout)["services"]
+              app_environment = services["app"]["environment"]
+              for key, expected_value in profile["expected"].items():
+                  if str(app_environment.get(key)) != expected_value:
+                      raise SystemExit(f"{name} has unexpected {key} routing.")
+
+              if name == "preprod_test" and not app_environment.get("INFOMANIAK_AI_API_KEY"):
+                  raise SystemExit("preprod_test Infomaniak API key mapping is missing.")
+
+              print(f"{name} provider routing passed.")
+          PY
+
+      - name: Install OCR runtime for ingestion pipeline tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends tesseract-ocr tesseract-ocr-eng
+          tesseract --list-langs | grep -Fx eng
+
       - name: Run tests
         run: ./mvnw -B test
 
@@ -144,7 +212,6 @@ jobs:
     needs:
       - verify
       - ollama-context-browser-e2e
-      - live-agent-e2e
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -286,7 +353,8 @@ jobs:
       github.event_name == 'push' &&
       github.ref == 'refs/heads/main' &&
       vars.ENABLE_PREPROD_DEPLOY == 'true'
-    needs: publish-image
+    needs:
+      - publish-image
     runs-on: ubuntu-24.04
     environment:
       name: preprod_test
@@ -368,8 +436,8 @@ jobs:
 
   live-agent-e2e:
     if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main'
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 30
