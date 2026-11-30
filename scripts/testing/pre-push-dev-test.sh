@@ -80,6 +80,8 @@ compose_dev_test() {
   docker compose \
     --env-file .env \
     --env-file .env.dev_test \
+    --profile docling \
+    --profile llama-reranker \
     -f compose.yaml \
     -f compose.langfuse.yaml \
     -f compose.dev_test.yaml \
@@ -99,7 +101,8 @@ NODE_PATH="$root/tests/promptfoo/node_modules" node --env-file=.env scripts/test
 if [ "$deep_ingestion" = true ]; then
   echo "Running the HSLU ingestion evaluation (Docling)."
   docker compose --env-file .env --env-file .env.dev_test \
-    --profile docling -f compose.yaml -f compose.langfuse.yaml \
+    --profile docling --profile llama-reranker \
+    -f compose.yaml -f compose.langfuse.yaml \
     -f compose.dev_test.yaml up -d --build --wait --wait-timeout 1200 || warn "HSLU ingestion stack failed"
   npm --prefix tests/promptfoo run eval:rag:hslu:local || warn "eval:rag:hslu:local failed"
 fi

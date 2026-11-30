@@ -110,7 +110,8 @@ class S3DocumentReaderTest {
 
   @Test
   void rejectsOversizedObjects() {
-    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(new byte[20 * 1024 * 1024 + 1]));
+    when(s3.getObject(any(GetObjectRequest.class)))
+        .thenReturn(stream(new byte[S3DocumentReader.MAX_INDEX_DOCUMENT_BYTES + 1]));
 
     assertThatThrownBy(() -> reader.read("large.txt"))
         .isInstanceOf(ResponseStatusException.class)
@@ -121,11 +122,11 @@ class S3DocumentReaderTest {
   @Test
   void rejectsOversizedObjectsBeforeCreatingAnIndexingJob() {
     when(s3.headObject(any(HeadObjectRequest.class))).thenReturn(
-        HeadObjectResponse.builder().contentLength(20L * 1024 * 1024 + 1).build());
+        HeadObjectResponse.builder().contentLength(100L * 1024 * 1024 + 1).build());
 
     assertThatThrownBy(() -> reader.validateIndexableSize("large.txt"))
         .isInstanceOf(ResponseStatusException.class)
-        .hasMessageContaining("Only files up to 20 MiB can be indexed")
+        .hasMessageContaining("Only files up to 100 MiB can be indexed")
         .extracting(error -> ((ResponseStatusException) error).getStatusCode())
         .isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
   }
@@ -133,7 +134,7 @@ class S3DocumentReaderTest {
   @Test
   void acceptsObjectsAtTheIndexingLimitBeforeCreatingAnIndexingJob() {
     when(s3.headObject(any(HeadObjectRequest.class))).thenReturn(
-        HeadObjectResponse.builder().contentLength(20L * 1024 * 1024).build());
+        HeadObjectResponse.builder().contentLength(100L * 1024 * 1024).build());
 
     reader.validateIndexableSize("limit.txt");
 

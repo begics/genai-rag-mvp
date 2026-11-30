@@ -134,7 +134,7 @@ class DocumentIngestionPipelineTest {
     assertThat(text).isEqualTo(extractedValue);
     verify(jobs).saveScreeningText(id, text);
     verify(jobs).awaitApproval(id, text, "[]");
-    verify(indexingTarget, never()).indexChunks(any());
+    verify(indexingTarget, never()).indexDocument(any());
     verify(screening).evaluate(text);
     verify(scanner).scan(content);
     if (useDocling) {
@@ -155,14 +155,14 @@ class DocumentIngestionPipelineTest {
         id, key, null, text, "PROCESSING", Stage.READING, 0, null, "INDEX", WORKSPACE_ID,
         "[]", Instant.now(), "uploader", "owner", Instant.now(), null, null, null, null);
     when(jobs.get(id)).thenReturn(Optional.of(approved));
-    when(indexingTarget.indexChunks(eq(
-        new IndexingTarget.IndexChunksRequest(key, List.of(text), WORKSPACE_ID, id))))
+    when(indexingTarget.indexDocument(eq(
+        new IndexingTarget.IndexDocumentRequest(key, WORKSPACE_ID, id))))
         .thenReturn(new IndexingTarget.IndexingResult("synthetic-document-id", 1));
 
     worker.process(id);
 
-    verify(indexingTarget).indexChunks(
-        new IndexingTarget.IndexChunksRequest(key, List.of(text), WORKSPACE_ID, id));
+    verify(indexingTarget).indexDocument(
+        new IndexingTarget.IndexDocumentRequest(key, WORKSPACE_ID, id));
     verify(jobs).complete(id, "synthetic-document-id", 1);
   }
 

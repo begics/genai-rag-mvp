@@ -14,7 +14,9 @@ const typeFilter = document.getElementById("type-filter");
 const bulkToolbar = document.getElementById("bulk-toolbar");
 const selectedKeys = new Set();
 const activeStatuses = new Set(["QUEUED", "PROCESSING", "RETRY_WAIT"]);
-const maxIndexFileBytes = 20 * 1024 * 1024;
+const maxIndexFileBytes = 100 * 1024 * 1024;
+const maxUploadBatchFiles = 100;
+const maxUploadBatchBytes = 500 * 1024 * 1024;
 const storageLimitBytes = 1_000_000_000;
 const stageLabels = {
   QUEUED: "Waiting to start",
@@ -218,7 +220,7 @@ function statusDetail(file, job) {
   const status = statusOf(file);
   switch (status) {
     case "UPLOADED":
-      if (file.sizeBytes > maxIndexFileBytes) return "Too large to process (20 MiB maximum)";
+      if (file.sizeBytes > maxIndexFileBytes) return "Too large to process (100 MiB maximum)";
       if (canSubmitForScreening(file)) return "Stored · ready for screening";
       if ((classifyFile(file) === "audio" || classifyFile(file) === "video") && !file.indexable) {
         return "Transcription unavailable with the current provider";
@@ -880,17 +882,23 @@ function renderUploadQueue() {
   queue.hidden = files.length === 0;
   document.getElementById("queue-count").textContent =
     `${files.length} file${files.length === 1 ? "" : "s"} selected`;
+  const totalBytes = files.reduce((total, file) => total + file.size, 0);
+  const batchTooLarge = totalBytes > maxUploadBatchBytes;
+  const tooManyFiles = files.length > maxUploadBatchFiles;
   const uploadableBytes = files.filter(file => file.size <= maxIndexFileBytes)
     .reduce((total, file) => total + file.size, 0);
   const quotaExceeded = currentStorage
     && currentStorage.s3UsedBytes + uploadableBytes > currentStorage.s3LimitBytes;
   const oversizedCount = files.filter(file => file.size > maxIndexFileBytes).length;
-  const canUpload = files.length > oversizedCount && !quotaExceeded && !isUploading && isAuthenticated;
+  const canUpload = files.length > 0 && !oversizedCount && !tooManyFiles && !batchTooLarge
+    && !quotaExceeded && !isUploading && isAuthenticated;
   const button = document.getElementById("upload-button");
   button.disabled = !canUpload;
   button.textContent = isUploading ? "Uploading…" : quotaExceeded ? "Over storage limit"
-    : `Upload ${files.length - oversizedCount} file${files.length - oversizedCount === 1 ? "" : "s"}`
-      + (oversizedCount ? ` · ${oversizedCount} over limit` : "");
+    : tooManyFiles ? "Select at most 100 files"
+      : batchTooLarge ? "Batch exceeds 500 MiB"
+        : oversizedCount ? `${oversizedCount} file(s) exceed 100 MiB`
+          : `Upload ${files.length} file${files.length === 1 ? "" : "s"}`;
 }
 
 async function uploadSelectedFiles() {
@@ -898,46 +906,38 @@ async function uploadSelectedFiles() {
   const folderInput = document.getElementById("folder-input");
   const files = Array.from(folderInput.files || []).length
     ? Array.from(folderInput.files) : Array.from(fileInput.files || []);
-  if (!files.length || isUploading) return;
+  if (!files.length || files.length > maxUploadBatchFiles || isUploading
+      || files.some(file => file.size > maxIndexFileBytes)
+      || files.reduce((total, file) => total + file.size, 0) > maxUploadBatchBytes) return;
   isUploading = true;
   renderUploadQueue();
-  let uploaded = 0;
-  const failures = [];
-  for (const file of files) {
-    if (file.size > maxIndexFileBytes) {
-      failures.push(`${file.name}: exceeds the 20 MiB per-file limit`);
-      continue;
+  showNotice(`Uploading ${files.length} files (${formatBytes(files.reduce((total, file) => total + file.size, 0))})…`);
+  try {
+    const form = new FormData();
+    for (const file of files) {
+      form.append("files", file);
+      form.append("relativePaths", file.webkitRelativePath || "");
     }
-    showNotice(`Uploading ${file.webkitRelativePath || file.name}…`);
-    try {
-      const form = new FormData();
-      form.append("file", file);
-      if (file.webkitRelativePath) form.append("relativePath", file.webkitRelativePath);
-      await apiRequest("/api/uploads", {
-        method: "POST",
-        headers: { "Idempotency-Key": crypto.randomUUID() },
-        body: form
-      });
-      uploaded++;
-    } catch (error) {
-      if (error.status === 401) {
-        isUploading = false;
-        showAuthenticationRequired();
-        return;
-      }
-      failures.push(`${file.name}: ${error.message}`);
+    await apiRequest("/api/uploads/batch", {
+      method: "POST",
+      headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: form
+    });
+    fileInput.value = "";
+    folderInput.value = "";
+    showNotice(`${files.length} file${files.length === 1 ? "" : "s"} uploaded. Choose “Screen” on a supported file to start review.`);
+    await refreshData();
+  } catch (error) {
+    if (error.status === 401) {
+      isUploading = false;
+      showAuthenticationRequired();
+      return;
     }
+    showNotice(`Upload batch failed: ${error.message}. Refresh the library to confirm the result.`, true);
+  } finally {
+    isUploading = false;
+    renderUploadQueue();
   }
-  fileInput.value = "";
-  folderInput.value = "";
-  isUploading = false;
-  renderUploadQueue();
-  if (failures.length) {
-    showNotice(`${uploaded} uploaded; ${failures.length} failed. ${failures.slice(0, 3).join(" · ")}`, true);
-  } else {
-    showNotice(`${uploaded} file${uploaded === 1 ? "" : "s"} uploaded. Choose “Screen” on a supported file to start review.`);
-  }
-  await refreshData();
 }
 
 async function bulkSubmit() {

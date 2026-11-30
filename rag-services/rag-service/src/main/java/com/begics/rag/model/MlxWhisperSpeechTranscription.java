@@ -13,7 +13,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
 
 final class MlxWhisperSpeechTranscription implements SpeechTranscription {
-  private static final int MAX_FILE_BYTES = 20 * 1024 * 1024;
+  private static final int MAX_FILE_BYTES = 100 * 1024 * 1024;
   private static final String TRANSCRIPTION_PATH = "/v1/transcriptions";
 
   private final RestClient restClient;
@@ -54,7 +54,7 @@ final class MlxWhisperSpeechTranscription implements SpeechTranscription {
     }
     if (content.length > MAX_FILE_BYTES) {
       throw new ResponseStatusException(
-          HttpStatus.PAYLOAD_TOO_LARGE, "Audio/video transcription requires a file up to 20 MiB");
+          HttpStatus.PAYLOAD_TOO_LARGE, "Audio/video transcription requires a file up to 100 MiB");
     }
     String extension = filename.substring(filename.lastIndexOf('.') + 1).toLowerCase(java.util.Locale.ROOT);
     Transcript response = restClient.post()

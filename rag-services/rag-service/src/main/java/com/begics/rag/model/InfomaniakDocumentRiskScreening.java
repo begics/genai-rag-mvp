@@ -62,7 +62,7 @@ public class InfomaniakDocumentRiskScreening implements DocumentRiskScreening {
     }
     if (text.length() > MAX_SCREENING_CHARACTERS) {
       throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE,
-          "AI screening is limited to 100,000 extracted characters per document");
+          "AI screening requests are limited to 100,000 extracted characters");
     }
     String providerText = redactor.redact(text);
     ScreeningResponseException lastFailure = null;

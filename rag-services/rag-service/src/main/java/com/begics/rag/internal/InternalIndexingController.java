@@ -19,10 +19,10 @@ public class InternalIndexingController {
     this.rag = rag;
   }
 
-  @PostMapping("/chunks")
-  public IndexingTarget.IndexingResult indexChunks(
-      @Valid @RequestBody IndexingTarget.IndexChunksRequest request) {
-    return rag.indexChunks(request);
+  @PostMapping("/document")
+  public IndexingTarget.IndexingResult indexDocument(
+      @Valid @RequestBody IndexingTarget.IndexDocumentRequest request) {
+    return rag.indexDocument(request);
   }
 
   @PostMapping("/reindex")

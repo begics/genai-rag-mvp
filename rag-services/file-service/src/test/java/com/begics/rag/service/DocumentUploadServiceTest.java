@@ -17,11 +17,14 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 @Tag("negative")
 class DocumentUploadServiceTest {
@@ -105,35 +108,80 @@ class DocumentUploadServiceTest {
   }
 
   @Test
-  void acceptsFilesAtTheTwentyMebibyteUploadLimit() {
-    byte[] content = new byte[20 * 1024 * 1024];
-    java.util.Arrays.fill(content, (byte) 'a');
-    MockMultipartFile file = new MockMultipartFile("file", "large.txt", "text/plain", content);
+  void acceptsFilesAtTheHundredMebibyteUploadLimit() throws IOException {
+    MultipartFile file = textFile("large.txt", 100L * 1024 * 1024);
 
     var uploaded = service.upload(file);
 
-    assertThat(uploaded.sizeBytes()).isEqualTo(20L * 1024 * 1024);
+    assertThat(uploaded.sizeBytes()).isEqualTo(100L * 1024 * 1024);
     verify(objectWriter).write(uploaded.key(), uploaded.contentType(), file);
   }
 
   @Test
-  void rejectsFilesOverTheTwentyMebibyteLimitForEveryFileType() {
-    byte[] content = new byte[20 * 1024 * 1024 + 1];
-    java.util.Arrays.fill(content, (byte) 'a');
-    MockMultipartFile textFile = new MockMultipartFile("file", "large.txt", "text/plain", content);
-    content[0] = 'I';
-    content[1] = 'D';
-    content[2] = '3';
-    MockMultipartFile audioFile = new MockMultipartFile("file", "large.mp3", "audio/mpeg", content);
+  void rejectsFilesOverTheHundredMebibyteLimitForEveryFileType() {
+    MultipartFile textFile = textFile("large.txt", 100L * 1024 * 1024 + 1);
+    MultipartFile audioFile = textFile("large.mp3", 100L * 1024 * 1024 + 1);
 
-    for (MockMultipartFile file : new MockMultipartFile[] {textFile, audioFile}) {
+    for (MultipartFile file : new MultipartFile[] {textFile, audioFile}) {
       assertThatThrownBy(() -> service.upload(file))
           .isInstanceOf(ResponseStatusException.class)
-          .hasMessageContaining("Files must be 20 MiB or smaller")
+          .hasMessageContaining("Files must be 100 MiB or smaller")
           .extracting(error -> ((ResponseStatusException) error).getStatusCode())
           .isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
     }
     verifyNoInteractions(objectWriter);
+  }
+
+  @Test
+  void enforcesBatchCountAndAggregateSizeBeforeWritingAnyObject() {
+    var file = new MockMultipartFile("files", "one.txt", "text/plain", "x".getBytes(StandardCharsets.UTF_8));
+    assertThatThrownBy(() -> service.uploadBatch(
+        java.util.Collections.nCopies(101, file), null,
+        WorkspaceAccessService.LEGACY_WORKSPACE_ID, "subject", null))
+        .isInstanceOf(ResponseStatusException.class)
+        .hasMessageContaining("at most 100 files");
+
+    List<MultipartFile> overLimit = java.util.stream.IntStream.range(0, 6)
+        .mapToObj(index -> textFile("large-" + index + ".txt", 100L * 1024 * 1024))
+        .toList();
+    assertThatThrownBy(() -> service.uploadBatch(
+        overLimit, null, WorkspaceAccessService.LEGACY_WORKSPACE_ID, "subject", null))
+        .isInstanceOf(ResponseStatusException.class)
+        .hasMessageContaining("cannot exceed 500 MiB");
+    verifyNoInteractions(objectWriter);
+  }
+
+  @Test
+  void acceptsAnAggregateBatchAtTheFiveHundredMebibyteLimit() {
+    List<MultipartFile> files = java.util.stream.IntStream.range(0, 5)
+        .mapToObj(index -> textFile("large-" + index + ".txt", 100L * 1024 * 1024))
+        .toList();
+
+    var uploaded = service.uploadBatch(
+        files, null, WorkspaceAccessService.LEGACY_WORKSPACE_ID, "subject", null);
+
+    assertThat(uploaded).hasSize(5);
+    assertThat(uploaded.stream().map(item -> item.sizeBytes()).toList())
+        .containsOnly(100L * 1024 * 1024);
+  }
+
+  @Test
+  void uploadsBatchFilesAndPreservesRelativePaths() {
+    var first = new MockMultipartFile("files", "one.txt", "text/plain", "one".getBytes(StandardCharsets.UTF_8));
+    var second = new MockMultipartFile("files", "two.txt", "text/plain", "two".getBytes(StandardCharsets.UTF_8));
+    org.mockito.Mockito.when(uploadedObjects.record(
+        org.mockito.ArgumentMatchers.anyString(), eq(WorkspaceAccessService.LEGACY_WORKSPACE_ID),
+        eq("subject"), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
+        .thenReturn(true);
+
+    var uploaded = service.uploadBatch(
+        List.of(first, second), List.of("", "root/folder/two.txt"),
+        WorkspaceAccessService.LEGACY_WORKSPACE_ID, "subject", "batch-token");
+
+    assertThat(uploaded).hasSize(2);
+    assertThat(uploaded.get(1).key()).endsWith("/folder/two.txt");
+    verify(objectWriter).write(uploaded.get(0).key(), "text/plain", first);
+    verify(objectWriter).write(uploaded.get(1).key(), "text/plain", second);
   }
 
   @Test
@@ -346,5 +394,36 @@ class DocumentUploadServiceTest {
     } finally {
       org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
     }
+  }
+
+  private static MultipartFile textFile(String filename, long size) {
+    MultipartFile file = org.mockito.Mockito.mock(MultipartFile.class);
+    org.mockito.Mockito.when(file.isEmpty()).thenReturn(false);
+    org.mockito.Mockito.when(file.getSize()).thenReturn(size);
+    org.mockito.Mockito.when(file.getOriginalFilename()).thenReturn(filename);
+    try {
+      org.mockito.Mockito.when(file.getInputStream()).thenAnswer(invocation -> new InputStream() {
+        private long remaining = size;
+
+        @Override
+        public int read() {
+          if (remaining == 0) return -1;
+          remaining--;
+          return 'a';
+        }
+
+        @Override
+        public int read(byte[] buffer, int offset, int length) {
+          if (remaining == 0) return -1;
+          int count = (int) Math.min(remaining, length);
+          java.util.Arrays.fill(buffer, offset, offset + count, (byte) 'a');
+          remaining -= count;
+          return count;
+        }
+      });
+    } catch (IOException exception) {
+      throw new IllegalStateException(exception);
+    }
+    return file;
   }
 }

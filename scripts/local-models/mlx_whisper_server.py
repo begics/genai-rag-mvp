@@ -12,7 +12,7 @@ from pathlib import Path
 import mlx.core as mx
 import mlx_whisper
 
-MAX_FILE_BYTES = 20 * 1024 * 1024
+MAX_FILE_BYTES = 100 * 1024 * 1024
 SUPPORTED_EXTENSIONS = {
     "aac", "flac", "m4a", "mp3", "mp4", "ogg", "opus", "wav", "webm", "wma",
 }
@@ -54,7 +54,7 @@ class TranscriptionHandler(BaseHTTPRequestHandler):
             self.respond(400, {"error": "empty audio/video"})
             return
         if length > MAX_FILE_BYTES:
-            self.respond(413, {"error": "audio/video exceeds 20 MiB"})
+            self.respond(413, {"error": "audio/video exceeds 100 MiB"})
             return
         extension = self.headers.get("X-File-Extension", "").lower().lstrip(".")
         if extension not in SUPPORTED_EXTENSIONS:

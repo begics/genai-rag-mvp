@@ -2,7 +2,7 @@
 
 ## What changed
 
-New document indexing requests scan original uploaded bytes with ClamAV before extraction or transcription. Files with malware detections or scanner outages are blocked before any text/media is sent to AI. A file that passes the scanner proceeds to text extraction and model screening, then pauses for a person's approval. Only an explicit approval starts chunking, embedding, and saving the document in the RAG index. Rejection clears the extracted text and does not index it.
+New document indexing requests scan original uploaded bytes with ClamAV before extraction or transcription. Files with malware detections or scanner outages are blocked before any text/media is sent to AI. A file that passes the scanner proceeds to text extraction and model screening, then pauses for a person's approval. Only an explicit approval sends its extracted text to rag-service, where it is chunked, embedded, and saved in the RAG index. Rejection clears the extracted text and does not index it.
 
 The model returns observations with exact quoted evidence, a source location, an indicator category, and uncertainty or missing information. It does not issue a fraud/not-fraud or safe/unsafe verdict. Neither model screening nor antivirus proves that a document is safe; the reviewer still needs to inspect it and verify important claims independently.
 
@@ -26,7 +26,7 @@ These are not a reactive rewrite and do not reduce provider latency. A query sti
 2. The indexing job extracts text and persists it temporarily so the worker can recover without repeating extraction unnecessarily.
 3. Before extraction, the S3 reader sends the original file bytes to the private ClamAV daemon using its INSTREAM protocol. It continues only for a clean scanner response; a detection or communication/protocol failure blocks the workflow.
 4. The screening adapter sends extracted text through the existing provider PII redactor. It requests a bounded JSON result with at most eight evidence-based findings and no verdict or risk score.
-5. Before storing a finding, the app checks that its evidence is an exact quotation from the text sent to the model and that its location matches the deterministic line/page position of the quote. The screening limit is 100,000 characters; invalid model output and offline screening fail closed.
+5. Text up to 5 million characters is split into overlapping windows of at most 100,000 characters. Before storing a finding, the app checks that its evidence is an exact quotation from the submitted window and preserves the excerpt's source offset and local line/page position. Large documents can trigger roughly 50 model calls. Invalid model output and offline screening fail closed.
 6. The job enters `AWAITING_APPROVAL`. The owner can approve or reject it. Approval queues the job for indexing; rejection clears its text.
 7. The job records submitter, upload, screen, reviewer, and indexing metadata for later review.
 
@@ -124,7 +124,7 @@ The summary distinguishes the *plan* (searches/comparison) from the *evidence re
 
 ## Learning note: showing the embedding and model data flow
 
-The signed-in system details now trace a document from input to searchable index. Uploaded originals are held in RustFS and scanned before extraction; extracted text (or a transcript) is screened before owner approval. After approval, the application splits the text into chunks of up to 800 estimated tokens with 100-token overlap. The embedding model turns each chunk into a vector. PostgreSQL stores the chunk text, vector, and embedding model ID, and maintains a full-text index; the original upload is separate from those indexed text records.
+The signed-in system details now trace a document from input to searchable index. Uploaded originals are held in RustFS and scanned before extraction; extracted text (or a transcript) is screened before owner approval. After approval, file-service splits the text into ordered chunks of up to 800 estimated tokens with 100-token overlap and stages the workspace/job-bound artifact in RustFS. RAG retrieves that artifact through the protected internal endpoint, embeds each chunk, and persists chunk text, vectors, and embedding model IDs in PostgreSQL with the full-text index. The original upload remains separate from the temporary text/chunk artifacts and indexed records.
 
 On a question, the application embeds the question with that same embedding model, combines PostgreSQL full-text and vector retrieval, and reranks the candidates by relevance to the question. The reranker sees the question and candidate passage text; up to five ordered passages become answer context. It only selects evidence candidates: it does not write the answer or establish that a claim is true. Deterministic offline mode leaves candidates in their retrieval order. The answer model receives the question and selected passages; a grounding checker gets the question, draft answer, and passages. Agent planning is a different request: it sees the question plus a bounded list of document IDs, names, and types, not document contents. Optional invoice extraction is another path and receives the selected document's text without changing its RAG index.
 

@@ -5,6 +5,7 @@ import com.begics.rag.service.DocumentUploadService;
 import com.begics.rag.service.WorkspaceAccessService;
 import jakarta.validation.constraints.NotNull;
 import java.util.UUID;
+import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -41,6 +42,18 @@ public class UploadController {
     return relativePath == null
         ? uploadService.upload(file, workspaceId, authentication.getName(), null, idempotencyKey)
         : uploadService.upload(file, workspaceId, authentication.getName(), relativePath, idempotencyKey);
+  }
+
+  @PostMapping(path = "/batch", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+  @ResponseStatus(HttpStatus.CREATED)
+  public List<ApiModels.UploadResponse> uploadBatch(Authentication authentication,
+      @RequestHeader(name = "X-Workspace-ID", required = false) String workspace,
+      @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
+      @RequestPart("files") List<MultipartFile> files,
+      @RequestParam(name = "relativePaths", required = false) List<String> relativePaths) {
+    UUID workspaceId = workspaces.resolve(authentication, workspace);
+    return uploadService.uploadBatch(
+        files, relativePaths, workspaceId, authentication.getName(), idempotencyKey);
   }
 
   @DeleteMapping

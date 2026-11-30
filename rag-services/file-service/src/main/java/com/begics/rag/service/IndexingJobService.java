@@ -7,9 +7,12 @@ import com.begics.rag.observability.TraceOperations;
 import com.begics.rag.store.IndexingJobStore;
 import com.begics.rag.store.IndexingJobStore.IndexingJob;
 import com.begics.rag.storage.S3DocumentReader;
+import com.begics.rag.storage.S3ObjectWriter;
 import io.opentelemetry.api.OpenTelemetry;
 import java.util.UUID;
 import java.util.concurrent.RejectedExecutionException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -18,22 +21,25 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class IndexingJobService {
+  private static final Logger logger = LoggerFactory.getLogger(IndexingJobService.class);
   private static final int DISPATCH_PAGE_SIZE = 100;
 
   private final IndexingJobStore jobs;
   private final IndexingJobWorker worker;
   private final S3DocumentReader documents;
+  private final S3ObjectWriter approvedTextObjects;
   private final IndexingJobDispatchTracker dispatchTracker;
   private final TraceOperations tracing;
   private volatile boolean recoveryComplete;
 
   @Autowired
   public IndexingJobService(
-      IndexingJobStore jobs, IndexingJobWorker worker, S3DocumentReader documents,
+      IndexingJobStore jobs, IndexingJobWorker worker, S3DocumentReader documents, S3ObjectWriter approvedTextObjects,
       IndexingJobDispatchTracker dispatchTracker, OpenTelemetry openTelemetry) {
     this.jobs = jobs;
     this.worker = worker;
     this.documents = documents;
+    this.approvedTextObjects = approvedTextObjects;
     this.dispatchTracker = dispatchTracker;
     this.tracing = new TraceOperations(openTelemetry);
   }
@@ -41,7 +47,13 @@ public class IndexingJobService {
   public IndexingJobService(
       IndexingJobStore jobs, IndexingJobWorker worker, S3DocumentReader documents,
       IndexingJobDispatchTracker dispatchTracker) {
-    this(jobs, worker, documents, dispatchTracker, OpenTelemetry.noop());
+    this(jobs, worker, documents, null, dispatchTracker, OpenTelemetry.noop());
+  }
+
+  public IndexingJobService(
+      IndexingJobStore jobs, IndexingJobWorker worker, S3DocumentReader documents,
+      IndexingJobDispatchTracker dispatchTracker, OpenTelemetry openTelemetry) {
+    this(jobs, worker, documents, null, dispatchTracker, openTelemetry);
   }
 
   public IndexingJobService(IndexingJobStore jobs, IndexingJobWorker worker, S3DocumentReader documents) {
@@ -143,6 +155,14 @@ public class IndexingJobService {
       span.setAttribute("indexing.job_id", id.toString());
       if (!jobs.reject(id, workspaceId, reviewer)) {
         throw new ResponseStatusException(HttpStatus.CONFLICT, "This job is not awaiting approval");
+      }
+      if (approvedTextObjects != null && job.contentRef() != null) {
+        try {
+          approvedTextObjects.delete(job.contentRef());
+        } catch (RuntimeException exception) {
+          logger.warn("Rejected document content cleanup for job {} failed ({})",
+              id, exception.getClass().getSimpleName());
+        }
       }
       return get(id, workspaceId);
     }));

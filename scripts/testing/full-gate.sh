@@ -31,7 +31,8 @@ compose_dev_test() {
 
 echo "Building and starting the full local dev_test stack (Docling + Langfuse)."
 docker compose --env-file .env --env-file .env.dev_test \
-  --profile docling -f compose.yaml -f compose.langfuse.yaml \
+  --profile docling --profile llama-reranker \
+  -f compose.yaml -f compose.langfuse.yaml \
   -f compose.dev_test.yaml up -d --build --wait --wait-timeout 1200
 
 echo "Running the HSLU ingestion evaluation."

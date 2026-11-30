@@ -1,9 +1,12 @@
 package com.begics.rag.service;
 
 import com.begics.rag.contract.IndexingTarget;
+import com.begics.rag.contract.IndexingTarget.IndexingChunk;
+import com.begics.rag.contract.IndexingTarget.IndexingChunkArtifact;
 import com.begics.rag.model.DocumentRiskScreening;
 import com.begics.rag.model.ScreeningResponseException;
 import com.begics.rag.storage.S3DocumentReader;
+import com.begics.rag.storage.S3ObjectWriter;
 import com.begics.rag.store.IndexingJobStore;
 import com.begics.rag.store.IndexingJobStore.IndexingJob;
 import com.begics.rag.store.IndexingJobStore.Stage;
@@ -81,6 +84,29 @@ class IndexingJobWorkerTest {
   }
 
   @Test
+  void screensLongDocumentsInOverlappingRequestsWithinTheModelLimit() {
+    UUID id = UUID.randomUUID();
+    String key = "uploads/" + WorkspaceAccessService.LEGACY_WORKSPACE_ID + "/file/long.txt";
+    String text = "x".repeat(200_001);
+    DocumentRiskScreening screening = Mockito.mock(DocumentRiskScreening.class);
+    IndexingJobWorker screeningWorker =
+        new IndexingJobWorker(jobs, indexingTarget, documents, screening, new ObjectMapper());
+    when(jobs.markProcessing(id)).thenReturn(true);
+    when(jobs.get(id)).thenReturn(Optional.of(new IndexingJob(
+        id, key, key, null, "PROCESSING", Stage.READING, 0, null, "INDEX",
+        WorkspaceAccessService.LEGACY_WORKSPACE_ID)));
+    when(documents.read(eq(key), any())).thenReturn(text);
+    when(screening.evaluate(any())).thenReturn(new DocumentRiskScreening.ScreeningResult(List.of()));
+
+    screeningWorker.process(id);
+
+    org.mockito.ArgumentCaptor<String> windows = org.mockito.ArgumentCaptor.forClass(String.class);
+    verify(screening, Mockito.times(3)).evaluate(windows.capture());
+    assertThat(windows.getAllValues()).allSatisfy(window -> assertThat(window.length()).isLessThanOrEqualTo(100_000));
+    verify(jobs).awaitApproval(id, text, "[]");
+  }
+
+  @Test
   void indexesOnlyAPreviouslyScreenedAndApprovedJob() {
     UUID id = UUID.randomUUID();
     UUID workspaceId = UUID.randomUUID();
@@ -92,21 +118,21 @@ class IndexingJobWorkerTest {
         id, "reviewed.txt", null, "approved source text", "PROCESSING", Stage.READING, 0, null, "INDEX",
         workspaceId, "[]", java.time.Instant.now(),
         "uploader", "owner", java.time.Instant.now(), null, null, null, null)));
-    when(indexingTarget.indexChunks(org.mockito.ArgumentMatchers.eq(
-        new IndexingTarget.IndexChunksRequest(
-            "reviewed.txt", List.of("approved source text"), workspaceId, id))))
+    when(indexingTarget.indexDocument(org.mockito.ArgumentMatchers.eq(
+        new IndexingTarget.IndexDocumentRequest(
+            "reviewed.txt", workspaceId, id))))
         .thenReturn(new IndexingTarget.IndexingResult("document-id", 2));
 
     screeningWorker.process(id);
 
-    verify(indexingTarget).indexChunks(new IndexingTarget.IndexChunksRequest(
-        "reviewed.txt", List.of("approved source text"), workspaceId, id));
+    verify(indexingTarget).indexDocument(new IndexingTarget.IndexDocumentRequest(
+        "reviewed.txt", workspaceId, id));
     verify(jobs).complete(id, "document-id", 2);
     Mockito.verifyNoInteractions(screening);
   }
 
   @Test
-  void chunksApprovedTextBeforeCallingTheRagIndexingTarget() {
+  void sendsOnlyAnApprovedDocumentReferenceToTheRagIndexingTarget() {
     UUID id = UUID.randomUUID();
     UUID workspaceId = UUID.randomUUID();
     String text = "word ".repeat(1_501);
@@ -115,17 +141,49 @@ class IndexingJobWorkerTest {
         "[]", Instant.now(), "uploader", "owner", Instant.now(), null, null, null, null);
     when(jobs.markProcessing(id)).thenReturn(true);
     when(jobs.get(id)).thenReturn(Optional.of(approved));
-    when(indexingTarget.indexChunks(any())).thenReturn(new IndexingTarget.IndexingResult("document-id", 3));
+    when(indexingTarget.indexDocument(any())).thenReturn(new IndexingTarget.IndexingResult("document-id", 3));
 
     worker.process(id);
 
-    org.mockito.ArgumentCaptor<IndexingTarget.IndexChunksRequest> request =
-        org.mockito.ArgumentCaptor.forClass(IndexingTarget.IndexChunksRequest.class);
-    verify(indexingTarget).indexChunks(request.capture());
-    assertThat(request.getValue().chunks()).hasSizeGreaterThan(1);
-    assertThat(request.getValue().chunks()).doesNotContain(text);
-    assertThat(request.getValue().chunks()).allMatch(chunk ->
-        new org.springframework.ai.tokenizer.JTokkitTokenCountEstimator().estimate(chunk) <= 800);
+    verify(indexingTarget).indexDocument(new IndexingTarget.IndexDocumentRequest(
+        "reviewed.txt", workspaceId, id));
+  }
+
+  @Test
+  void chunksApprovedTextAndStagesTheChunkArtifactBeforeCallingRag() {
+    UUID id = UUID.randomUUID();
+    UUID workspaceId = UUID.randomUUID();
+    String contentRef = "approved-text/" + workspaceId + "/" + id + ".txt";
+    String chunksRef = "approved-chunks/" + workspaceId + "/" + id + ".json";
+    String text = "Approved content ready for indexing.";
+    S3ObjectWriter objects = Mockito.mock(S3ObjectWriter.class);
+    IndexingJob approved = new IndexingJob(
+        id, "reviewed.txt", null, null, "PROCESSING", Stage.CHUNKING, 0, null, "INDEX", workspaceId,
+        "[]", Instant.now(), "uploader", "owner", Instant.now(), null, null, null, null,
+        null, 1, null, contentRef);
+    IndexingJobWorker stagedWorker = new IndexingJobWorker(
+        jobs, indexingTarget, documents, objects, textValue -> {
+          throw new AssertionError("Approved text must not be screened again");
+        }, new ObjectMapper(), new com.begics.rag.service.IndexingJobDispatchTracker());
+    when(jobs.markProcessing(id)).thenReturn(true);
+    when(jobs.get(id)).thenReturn(Optional.of(approved));
+    when(objects.readApprovedText(contentRef)).thenReturn(text);
+    when(objects.writeApprovedChunks(any(IndexingChunkArtifact.class))).thenReturn(chunksRef);
+    when(indexingTarget.indexDocument(any())).thenReturn(new IndexingTarget.IndexingResult("doc-id", 1));
+
+    stagedWorker.process(id);
+
+    var artifactCaptor = org.mockito.ArgumentCaptor.forClass(IndexingChunkArtifact.class);
+    verify(objects).writeApprovedChunks(artifactCaptor.capture());
+    assertThat(artifactCaptor.getValue().workspaceId()).isEqualTo(workspaceId);
+    assertThat(artifactCaptor.getValue().indexingJobId()).isEqualTo(id);
+    assertThat(artifactCaptor.getValue().chunks()).containsExactly(
+        new IndexingChunk(0, text));
+    verify(jobs).saveChunksReference(id, chunksRef);
+    verify(indexingTarget).indexDocument(new IndexingTarget.IndexDocumentRequest("reviewed.txt", workspaceId, id));
+    verify(jobs).complete(id, "doc-id", 1);
+    verify(objects).delete(contentRef);
+    verify(objects).delete(chunksRef);
   }
 
   @Test
@@ -153,8 +211,8 @@ class IndexingJobWorkerTest {
     });
     when(screening.evaluate(text))
         .thenReturn(new DocumentRiskScreening.ScreeningResult(List.of()));
-    when(indexingTarget.indexChunks(eq(new IndexingTarget.IndexChunksRequest(
-        key, List.of(text), workspaceId, id))))
+    when(indexingTarget.indexDocument(eq(new IndexingTarget.IndexDocumentRequest(
+        key, workspaceId, id))))
         .thenReturn(new IndexingTarget.IndexingResult("document-id", 3));
     Mockito.doAnswer(invocation -> {
       stages.add(invocation.getArgument(1));
@@ -169,8 +227,8 @@ class IndexingJobWorkerTest {
     verify(jobs).saveScreeningText(id, text);
     verify(screening).evaluate(text);
     verify(jobs).awaitApproval(id, text, "[]");
-    verify(indexingTarget).indexChunks(
-        new IndexingTarget.IndexChunksRequest(key, List.of(text), workspaceId, id));
+    verify(indexingTarget).indexDocument(
+        new IndexingTarget.IndexDocumentRequest(key, workspaceId, id));
     verify(jobs).complete(id, "document-id", 3);
   }
 
@@ -192,7 +250,7 @@ class IndexingJobWorkerTest {
     verify(jobs).handleFailure(id, "malware scan failed", false);
     Mockito.verifyNoInteractions(screening);
     Mockito.verify(documents).read(eq(key), any());
-    Mockito.verify(indexingTarget, Mockito.never()).indexChunks(any());
+    Mockito.verify(indexingTarget, Mockito.never()).indexDocument(any());
   }
 
   @Test
@@ -237,7 +295,7 @@ class IndexingJobWorkerTest {
     verify(jobs).handleFailure(id, "invalid screening output", false);
     verify(jobs).saveScreeningText(id, text);
     Mockito.verify(jobs, Mockito.never()).awaitApproval(any(), any(), any());
-    Mockito.verify(indexingTarget, Mockito.never()).indexChunks(any());
+    Mockito.verify(indexingTarget, Mockito.never()).indexDocument(any());
   }
 
   @Test
@@ -316,8 +374,8 @@ class IndexingJobWorkerTest {
         "[]", Instant.now(), "uploader", "owner", Instant.now(), null, null, null, null);
     when(jobs.markProcessing(id)).thenReturn(true);
     when(jobs.get(id)).thenReturn(Optional.of(approved));
-    when(indexingTarget.indexChunks(eq(new IndexingTarget.IndexChunksRequest(
-        key, List.of("approved source text"), workspaceId, id))))
+    when(indexingTarget.indexDocument(eq(new IndexingTarget.IndexDocumentRequest(
+        key, workspaceId, id))))
         .thenThrow(new org.springframework.web.client.HttpServerErrorException(
             org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, "embedding service unavailable"));
 

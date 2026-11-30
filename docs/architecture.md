@@ -19,10 +19,12 @@ rag-services/
 ```
 
 - `file-service` owns upload/document/workspace APIs, malware scanning,
-  extraction/transcription, screening and review, chunking, quota checks,
-  indexing-job state and recovery, and the static UI assets.
+  extraction/transcription, screening and review, quota checks,
+  indexing-job state and recovery, approved-text chunking, temporary chunk
+  artifacts, and the static UI assets.
 - `rag-service` owns query/retrieval/answering, agent planning, feedback and
-  self-improvement, embedding and re-embedding, and the document/chunk store.
+  self-improvement, embedding and re-embedding, and the
+  document/chunk store.
 - Both services initially share PostgreSQL. `rag-service` is the only Flyway
   migration owner; RustFS remains the shared original-object store.
 
@@ -36,11 +38,33 @@ service, not an end user, and does not replace workspace authorization at the
 edge. Keep RAG's `/internal/**` routes off public ingress and the host network.
 
 `IndexingJobWorker` depends on the shared `IndexingTarget` contract rather than
-`RagService`. It reads, scans, parses, screens, waits for review, and chunks
-approved text in file-service before sending chunks to RAG; `RagService` embeds
-and persists them. The file-service always uses the private HTTP adapter in
-Compose. Remote jobs remain in the file-side `CHUNKING` stage until the RAG
-request returns because no progress-event contract exists yet.
+`RagService`. It reads, scans, parses, screens, and waits for review in
+file-service. The extracted text is staged in RustFS under a workspace/job key;
+the PostgreSQL job row keeps only its `content_ref`. After owner approval,
+file-service chunks the approved text, writes an ordered chunk artifact to
+RustFS, and stores its reference in `chunks_ref`. It posts only the source,
+workspace ID, and job ID to the private indexing API. RAG retrieves the chunk
+artifact through a token-protected file-service endpoint that releases chunks
+only for an approved, active job, then embeds and persists them. The artifact
+contains workspace/job identity and chunk sequence numbers, with optional
+page/time fields for extractors that provide structured locations. Current
+extractors return text without those structured anchors. Both temporary artifacts remain
+available across bounded retries and are deleted after completion or terminal
+failure. This keeps document text and chunks out of the indexing request and
+job table.
+Uploads accept up to 100 files per batch, 100 MiB per file, 500 MiB total, and
+5 million extracted characters per document. Screening uses overlapping
+100,000-character requests. The file-service always uses the private HTTP
+adapter in Compose. Remote jobs remain in the file-side `CHUNKING` stage until
+the indexing request completes because no progress-event contract exists yet.
+
+This follows Microsoft's logical separation of a document data pipeline from
+the query-serving/orchestration flow; it does not require each pipeline stage
+to be a separate microservice. The agent plans searches and invokes retrieval
+through the RAG query path; it can issue multiple planned searches before
+forming an answer. Keep retrieval available as a bounded tool operation rather
+than giving the agent direct database access. Standard RAG remains the simpler
+path for questions resolved by one search.
 
 File-side services depend on the `FileWorkflowDocumentAccess` contract for
 document listing, source-chunk reads, deletion, and indexed-usage accounting.

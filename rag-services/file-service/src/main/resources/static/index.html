@@ -619,7 +619,7 @@
             <li><strong>Answer grounding:</strong> Infomaniak and Local Ollama answers receive a second structured model check and abstain when support is not confirmed; offline mode uses a deterministic passage-membership check.</li>
             <li><strong>Completion length:</strong> Infomaniak chat calls have a configurable completion-token ceiling (default 512, maximum 8,192); it does not cap input, embeddings, reranking, transcription, or total cost.</li>
             <li><strong>Invoice extraction:</strong> structured output is checked for allowed fields and valid types, dates, amounts, and source quotations; review extracted values before use.</li>
-            <li><strong>Upload validation:</strong> uploads are limited to 20 MiB and checked by file signature or strict UTF-8 rather than trusting the supplied MIME type; each user has 1 GB object and indexed-data quotas aggregated across workspaces.</li>
+            <li><strong>Upload validation:</strong> batches allow up to 100 files, 100 MiB per file, and 500 MiB total; file signatures or strict UTF-8 are checked rather than trusting the supplied MIME type. Each user has 1 GB object and indexed-data quotas aggregated across workspaces.</li>
             <li><strong>Not implemented:</strong> comprehensive PII detection, general-purpose moderation, distributed rate limits, and a monetary cost cap.</li>
             <li><strong>Document review:</strong> findings include exact quotations, validated extracted-text locations, indicator categories, and uncertainty or missing context; the model does not issue a fraud/safety verdict, and workspace-owner approval is required.</li>
             <li><strong>Malware:</strong> ClamAV scans original uploaded bytes before extraction or transcription; detections and scanner outages block further processing. A clean scan does not prove a file is safe.</li>
@@ -769,7 +769,7 @@
                  aria-label="Choose a directory to upload">
           <button class="upload-button" id="upload-button" type="button" disabled>Choose files first</button>
           <button class="folder-button" id="folder-button" type="button" disabled>Choose folder</button>
-          <p class="upload-limit">Each file can be up to 20 MiB. Supported formats: text, Markdown, CSV, PDF, DOCX/XLSX/PPTX, PNG/JPEG, and supported Whisper media. PDF, Office, and image extraction requires the local Docling service. Storage and indexed data each have a 1 GB limit.</p>
+          <p class="upload-limit">Upload up to 100 files per batch, 100 MiB per file, and 500 MiB total. Supported formats: text, Markdown, CSV, PDF, DOCX/XLSX/PPTX, PNG/JPEG, and supported Whisper media. PDF, Office, and image extraction requires the local Docling service. Extracted text is limited to 5 million characters. Storage and indexed data each have a 1 GB limit.</p>
         </div>
         <section class="storage-usage" aria-label="Storage usage">
           <div class="storage-meter">
@@ -860,7 +860,9 @@
     const screeningPrivacyDescription = document.getElementById("screening-privacy-description");
     const transcriptionPrivacyDescription = document.getElementById("transcription-privacy-description");
     const modelDataRouteDescription = document.getElementById("model-data-route-description");
-    const maxIndexFileBytes = 20 * 1024 * 1024;
+    const maxIndexFileBytes = 100 * 1024 * 1024;
+    const maxUploadBatchFiles = 100;
+    const maxUploadBatchBytes = 500 * 1024 * 1024;
     let activeWorkspaceId = sessionStorage.getItem("rag-workspace-id");
     let isAuthenticated = false;
     let csrfToken;
@@ -1161,8 +1163,14 @@
       const files = selectedFiles;
       const selectedBytes = files.reduce((total, file) => total + file.size, 0);
       const exceedsQuota = currentStorage && currentStorage.s3UsedBytes + selectedBytes > currentStorage.s3LimitBytes;
-      uploadButton.disabled = !isAuthenticated || files.length === 0 || exceedsQuota;
-      uploadButton.textContent = files.length
+      const exceedsFileLimit = files.some(file => file.size > maxIndexFileBytes);
+      const exceedsBatch = files.length > maxUploadBatchFiles || selectedBytes > maxUploadBatchBytes;
+      uploadButton.disabled = !isAuthenticated || files.length === 0 || exceedsQuota || exceedsFileLimit || exceedsBatch;
+      uploadButton.textContent = exceedsQuota ? "Over storage limit"
+        : exceedsFileLimit ? "A file exceeds 100 MiB"
+          : files.length > maxUploadBatchFiles ? "Select at most 100 files"
+            : selectedBytes > maxUploadBatchBytes ? "Batch exceeds 500 MiB"
+              : files.length
         ? `Upload ${files.length} selected file${files.length === 1 ? "" : "s"}`
         : "Choose files first";
       if (exceedsQuota) {
@@ -1267,10 +1275,10 @@
           details.textContent = "Awaiting approval · review the quoted findings and uncertainty";
         } else if (file.indexed) {
           details.textContent = `Indexed · ${file.chunks} chunks · ${formatBytes(file.indexedBytes)} index data`
-            + (file.sizeBytes > maxIndexFileBytes ? " · re-indexing unavailable above 20 MiB" : "");
+            + (file.sizeBytes > maxIndexFileBytes ? " · re-indexing unavailable above 100 MiB" : "");
         } else if (file.indexable) {
           details.textContent = file.sizeBytes > maxIndexFileBytes
-            ? "Stored in S3 · too large to index (20 MiB maximum)"
+            ? "Stored in S3 · too large to index (100 MiB maximum)"
             : "Stored in S3 · ready to index";
         } else if (isTranscribableName(file.filename)) {
           details.textContent = "Stored in S3 · audio/video transcription is not configured in this mode";
@@ -1453,31 +1461,43 @@
       return { row, status };
     }
 
-    async function uploadFile(file) {
-      const { row, status } = addFileRow(file);
+    async function uploadFiles(files) {
+      const rows = files.map(addFileRow);
       try {
         const data = new FormData();
-        data.append("file", file);
-        if (file.webkitRelativePath) data.append("relativePath", file.webkitRelativePath);
-        const uploaded = await responseJson(await apiFetch("/api/uploads", {
+        const relativePaths = files.map(file => file.webkitRelativePath);
+        for (const file of files) {
+          data.append("files", file);
+        }
+        if (relativePaths.every(path => path)) {
+          for (const relativePath of relativePaths) {
+            data.append("relativePaths", relativePath);
+          }
+        }
+        const uploadedFiles = await responseJson(await apiFetch("/api/uploads/batch", {
           method: "POST",
           headers: { "Idempotency-Key": crypto.randomUUID() },
           body: data
         }));
-        status.textContent = `Stored in private storage · ${(uploaded.sizeBytes / 1024 / 1024).toFixed(2)} MiB`;
+        uploadedFiles.forEach((uploaded, index) => {
+          const status = rows[index].status;
+          status.textContent = `Stored in private storage · ${(uploaded.sizeBytes / 1024 / 1024).toFixed(2)} MiB`;
+          if (uploaded.indexable && uploaded.sizeBytes > maxIndexFileBytes) {
+            status.textContent += " · Files over 100 MiB cannot be indexed.";
+          } else if (!uploaded.indexable) {
+            status.textContent += isTranscribableName(uploaded.filename)
+              ? " · Audio/video transcription is not configured in this mode."
+              : " · This format cannot be indexed.";
+          } else if (isTranscribableName(uploaded.filename)) {
+            status.textContent += " · Whisper transcription and AI screening run only after you submit it for review.";
+          }
+        });
         await loadStorage();
-        if (uploaded.indexable && uploaded.sizeBytes > maxIndexFileBytes) {
-          status.textContent += " · Files over 20 MiB cannot be indexed.";
-        } else if (!uploaded.indexable) {
-          status.textContent += isTranscribableName(uploaded.filename)
-            ? " · Audio/video transcription is not configured in this mode."
-            : " · This format cannot be indexed.";
-        } else if (isTranscribableName(uploaded.filename)) {
-          status.textContent += " · Whisper transcription and AI screening run only after you submit it for review.";
-        }
       } catch (error) {
-        status.textContent = error.message;
-        status.classList.add("error");
+        for (const { status } of rows) {
+          status.textContent = `Batch upload failed: ${error.message}. Refresh the library to confirm the result.`;
+          status.classList.add("error");
+        }
       }
     }
 
@@ -1494,13 +1514,12 @@
     folderButton.addEventListener("click", () => folderInput.click());
     uploadButton.addEventListener("click", async () => {
       const files = selectedFiles;
-      if (!files.length) return;
+      if (!files.length || files.length > maxUploadBatchFiles
+          || files.some(file => file.size > maxIndexFileBytes)
+          || files.reduce((total, file) => total + file.size, 0) > maxUploadBatchBytes) return;
       uploadButton.disabled = true;
-      uploadButton.textContent = `Uploading 0 of ${files.length}...`;
-      for (let i = 0; i < files.length; i++) {
-        uploadButton.textContent = `Uploading ${i + 1} of ${files.length}...`;
-        await uploadFile(files[i]);
-      }
+      uploadButton.textContent = `Uploading ${files.length} files...`;
+      await uploadFiles(files);
       fileInput.value = "";
       folderInput.value = "";
       selectedFiles = [];

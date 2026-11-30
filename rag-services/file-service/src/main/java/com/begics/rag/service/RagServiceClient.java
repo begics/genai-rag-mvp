@@ -28,8 +28,8 @@ public class RagServiceClient implements IndexingTarget, FileWorkflowDocumentAcc
   }
 
   @Override
-  public IndexingResult indexChunks(IndexChunksRequest request) {
-    return post("/internal/indexing/chunks", request, IndexingResult.class);
+  public IndexingResult indexDocument(IndexDocumentRequest request) {
+    return post("/internal/indexing/document", request, IndexingResult.class);
   }
 
   @Override

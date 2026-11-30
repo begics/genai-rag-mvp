@@ -10,7 +10,7 @@ import java.util.UUID;
 
 public final class ApiModels {
   private ApiModels() {}
-  public record IngestRequest(@NotBlank @Size(max = 1_000_000) String text,
+  public record IngestRequest(@NotBlank @Size(max = 5_000_000) String text,
                               @NotBlank @Size(max = 500) String source) {}
   public record S3IngestRequest(@NotBlank @Size(max = 500) String key) {}
   public record IngestResponse(String documentId, int chunks) {}

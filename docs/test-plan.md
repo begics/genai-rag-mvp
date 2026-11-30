@@ -46,8 +46,8 @@ Run it when the change touches any of these:
 
 | Changed path | Run |
 | --- | --- |
-| `file-service/**/DoclingDocumentParser`, `S3DocumentReader`, upload or indexing services, `model/*Vision*` | `--profile docling` plus `eval:rag:hslu:local` |
-| `rag-service/**/RagService`, `JdbcDocumentStore`, rerankers, prompts, migrations, or `file-service/**/TextChunker` | `eval:ragas:hslu:local` (stop Langfuse first) |
+| `file-service/**/DoclingDocumentParser`, `S3DocumentReader`, upload or indexing services, `model/*Vision*` | `--profile docling --profile llama-reranker` plus `eval:rag:hslu:local` |
+| `rag-service/**/RagService`, `TextChunker`, `JdbcDocumentStore`, rerankers, prompts, or migrations | `eval:ragas:hslu:local` (stop Langfuse first) |
 | `AgentService`, `AgentPlanner` | `eval:agent:local` (several minutes, as README notes) |
 
 This tier also runs before a release, or on a schedule if you want nightly coverage.

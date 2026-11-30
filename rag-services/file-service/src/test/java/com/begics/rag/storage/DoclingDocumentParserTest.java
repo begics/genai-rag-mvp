@@ -97,7 +97,20 @@ class DoclingDocumentParserTest {
 
     assertThatThrownBy(() -> parser.extract("report.pdf", "application/pdf", new byte[] {1}))
         .isInstanceOf(ResponseStatusException.class)
-        .hasMessageContaining("100,000 character");
+        .hasMessageContaining("5,000,000 character");
+  }
+
+  @Test
+  void acceptsExtractedTextAtTheFiveMillionCharacterLimit() {
+    String text = "x".repeat(DoclingDocumentParser.MAX_EXTRACTED_CHARACTERS);
+    String response = "{\"status\":\"success\",\"document\":{\"md_content\":\"" + text + "\"}}";
+    server.expect(requestTo("http://localhost:5001/v1/convert/file"))
+        .andRespond(withSuccess(response, MediaType.APPLICATION_JSON));
+    DoclingDocumentParser parser =
+        new DoclingDocumentParser("http://localhost:5001", builder.build(), JsonMapper.builder().build());
+
+    assertThat(parser.extract("report.pdf", "application/pdf", new byte[] {1}))
+        .hasSize(DoclingDocumentParser.MAX_EXTRACTED_CHARACTERS);
   }
 
   @Test

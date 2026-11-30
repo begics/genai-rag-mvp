@@ -195,12 +195,12 @@ class SecurityConfigurationTest {
                 .andExpect(status().isOk())
                 .andExpect(content().json("[]"));
 
-        when(ragService.indexChunks(any())).thenReturn(new IndexingTarget.IndexingResult("indexed-document", 2));
-        mvc.perform(post("/internal/indexing/chunks")
+        when(ragService.indexDocument(any())).thenReturn(new IndexingTarget.IndexingResult("indexed-document", 2));
+        mvc.perform(post("/internal/indexing/document")
                         .header("Authorization", "Bearer test-internal-service-token")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"source":"uploads/file.txt","chunks":["approved text"],"workspaceId":"%s","documentId":null}
+                                {"source":"uploads/file.txt","workspaceId":"%s","indexingJobId":"9a74f39d-c3fa-4c08-9ad5-c49fab27da45"}
                                 """.formatted(WORKSPACE_ID)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.documentId").value("indexed-document"))

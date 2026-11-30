@@ -38,7 +38,7 @@ class IndexingControllerTest {
 
   @Test
   void rejectsOversizedIngestRequests() throws Exception {
-    String oversizedText = "x".repeat(1_000_001);
+    String oversizedText = "x".repeat(5_000_001);
     mvc.perform(post("/api/documents").contentType(MediaType.APPLICATION_JSON)
         .content("{\"source\":\"x\",\"text\":\"" + oversizedText + "\"}"))
         .andExpect(status().isBadRequest());

@@ -13,8 +13,8 @@ import org.springframework.mock.web.MockHttpServletResponse;
 class InternalServiceAuthFilterTest {
   @Test
   void rejectsInternalRequestsWhenTheServiceTokenIsNotConfigured() throws Exception {
-    MockHttpServletRequest request = new MockHttpServletRequest("POST", "/internal/indexing/chunks");
-    request.setServletPath("/internal/indexing/chunks");
+    MockHttpServletRequest request = new MockHttpServletRequest("POST", "/internal/indexing/document");
+    request.setServletPath("/internal/indexing/document");
     MockHttpServletResponse response = new MockHttpServletResponse();
     FilterChain chain = mock(FilterChain.class);
 
@@ -26,8 +26,8 @@ class InternalServiceAuthFilterTest {
 
   @Test
   void rejectsMissingOrIncorrectServiceTokens() throws Exception {
-    MockHttpServletRequest request = new MockHttpServletRequest("POST", "/internal/indexing/chunks");
-    request.setServletPath("/internal/indexing/chunks");
+    MockHttpServletRequest request = new MockHttpServletRequest("POST", "/internal/indexing/document");
+    request.setServletPath("/internal/indexing/document");
     request.addHeader("Authorization", "Bearer wrong-token");
     MockHttpServletResponse response = new MockHttpServletResponse();
     FilterChain chain = mock(FilterChain.class);
@@ -40,8 +40,8 @@ class InternalServiceAuthFilterTest {
 
   @Test
   void acceptsTheConfiguredServiceTokenOnlyForInternalRoutes() throws Exception {
-    MockHttpServletRequest request = new MockHttpServletRequest("POST", "/internal/indexing/chunks");
-    request.setServletPath("/internal/indexing/chunks");
+    MockHttpServletRequest request = new MockHttpServletRequest("POST", "/internal/indexing/document");
+    request.setServletPath("/internal/indexing/document");
     request.addHeader("Authorization", "Bearer expected-token");
     MockHttpServletResponse response = new MockHttpServletResponse();
     FilterChain chain = mock(FilterChain.class);

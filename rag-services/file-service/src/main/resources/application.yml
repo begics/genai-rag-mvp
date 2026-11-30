@@ -11,8 +11,8 @@ spring:
     enabled: false
   servlet:
     multipart:
-      max-file-size: 20MB
-      max-request-size: 21MB
+      max-file-size: 100MB
+      max-request-size: 520MB
   security:
     oauth2:
       client:
@@ -39,6 +39,9 @@ spring:
           jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8180/realms/rag/protocol/openid-connect/certs}
 server:
   forward-headers-strategy: framework
+  tomcat:
+    max-http-form-post-size: 520MB
+    max-swallow-size: 520MB
   servlet:
     session:
       cookie:

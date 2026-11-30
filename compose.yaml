@@ -99,6 +99,10 @@ services:
   clamav:
     image: clamav/clamav:1.5.5-debian
     restart: unless-stopped
+    environment:
+      CLAMD_CONF_MaxFileSize: "110M"
+      CLAMD_CONF_MaxScanSize: "150M"
+      CLAMD_CONF_StreamMaxLength: "110M"
   docling:
     image: quay.io/docling-project/docling-serve-cpu:v1.40.0
     profiles: ["docling"]
@@ -106,7 +110,7 @@ services:
     mem_limit: 6g
     environment:
       DOCLING_SERVE_MAX_NUM_PAGES: "200"
-      DOCLING_SERVE_MAX_FILE_SIZE: "20971520"
+      DOCLING_SERVE_MAX_FILE_SIZE: "104857600"
       DOCLING_SERVE_MAX_SYNC_WAIT: "300"
       DOCLING_SERVE_ENG_LOC_NUM_WORKERS: "1"
       DOCLING_SERVE_ENABLE_CALLBACKS: "false"

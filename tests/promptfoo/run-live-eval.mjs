@@ -227,6 +227,8 @@ try {
       'exec', '--prefix', 'tests/promptfoo', '--', 'promptfoo', 'eval',
       '--config', config, '--no-cache', '--no-share', '--no-write',
       ...(localMode ? ['--max-concurrency', '1'] : []),
+      ...process.argv.slice(2).filter((argument) =>
+        !['--hslu', '--agent', '--local', '--ragas-dataset'].includes(argument)),
     ];
     const result = spawnSync(npm, args, {
       stdio: 'inherit',

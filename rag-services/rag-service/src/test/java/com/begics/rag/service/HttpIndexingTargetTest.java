@@ -8,7 +8,6 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import com.begics.rag.contract.IndexingTarget;
-import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
@@ -25,19 +24,19 @@ class HttpIndexingTargetTest {
     MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
     HttpIndexingTarget target = new HttpIndexingTarget(builder, "http://rag-service:8080", SERVICE_TOKEN);
     UUID workspaceId = UUID.randomUUID();
-    UUID documentId = UUID.randomUUID();
-    server.expect(requestTo("http://rag-service:8080/internal/indexing/chunks"))
+    UUID indexingJobId = UUID.randomUUID();
+    server.expect(requestTo("http://rag-service:8080/internal/indexing/document"))
         .andExpect(method(HttpMethod.POST))
         .andExpect(header("Authorization", "Bearer " + SERVICE_TOKEN))
         .andExpect(content().json("""
-            {"source":"uploads/file.txt","chunks":["approved text"],"workspaceId":"%s","documentId":"%s"}
-            """.formatted(workspaceId, documentId)))
+            {"source":"uploads/file.txt","workspaceId":"%s","indexingJobId":"%s"}
+            """.formatted(workspaceId, indexingJobId)))
         .andRespond(withSuccess("""
             {"documentId":"indexed-document","chunks":3}
             """, MediaType.APPLICATION_JSON));
 
-    IndexingTarget.IndexingResult result = target.indexChunks(new IndexingTarget.IndexChunksRequest(
-        "uploads/file.txt", List.of("approved text"), workspaceId, documentId));
+    IndexingTarget.IndexingResult result = target.indexDocument(new IndexingTarget.IndexDocumentRequest(
+        "uploads/file.txt", workspaceId, indexingJobId));
 
     assertThat(result).isEqualTo(new IndexingTarget.IndexingResult("indexed-document", 3));
     server.verify();
