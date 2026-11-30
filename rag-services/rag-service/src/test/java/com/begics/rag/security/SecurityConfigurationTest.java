@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.begics.rag.api.CsrfController;
 import com.begics.rag.api.AgentController;
 import com.begics.rag.api.FeedbackController;
+import com.begics.rag.api.HomeController;
 import com.begics.rag.api.PipelineInfoController;
 import com.begics.rag.api.RagController;
 import com.begics.rag.api.SelfImprovementController;
@@ -35,10 +36,15 @@ import com.begics.rag.service.SelfImprovementService;
 import com.begics.rag.service.WorkspaceAccessService;
 
 import java.time.Instant;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.List;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.UUID;
+import java.util.Base64;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -55,7 +61,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 @WebMvcTest(controllers = {
-        RagController.class, AgentController.class, FeedbackController.class,
+        HomeController.class, RagController.class, AgentController.class, FeedbackController.class,
         PipelineInfoController.class, SelfImprovementController.class
 }, properties = {
         "spring.security.oauth2.client.registration.keycloak.client-id=test-client",
@@ -131,6 +137,32 @@ class SecurityConfigurationTest {
                 .andExpect(header().string("Referrer-Policy", "strict-origin-when-cross-origin"))
                 .andExpect(header().string("Permissions-Policy",
                         "camera=(), microphone=(), geolocation=()"));
+    }
+
+    @Test
+    void contentSecurityPolicyHashesMatchTheInlineChatUiBlocks() throws Exception {
+        var response = mvc.perform(get("/"))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse();
+        String policy = response.getHeader("Content-Security-Policy");
+        org.assertj.core.api.Assertions.assertThat(policy).isNotNull();
+        String html;
+        try (var stream = getClass().getResourceAsStream("/static/index.html")) {
+            org.assertj.core.api.Assertions.assertThat(stream).isNotNull();
+            html = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        }
+
+        for (String tag : List.of("script", "style")) {
+            Matcher matcher = Pattern.compile("<" + tag + "(?:\\s[^>]*)?>(.*?)</" + tag + ">", Pattern.DOTALL)
+                    .matcher(html);
+            org.assertj.core.api.Assertions.assertThat(matcher.find())
+                    .as("inline %s block exists", tag).isTrue();
+            String digest = Base64.getEncoder().encodeToString(
+                    MessageDigest.getInstance("SHA-256").digest(
+                            matcher.group(1).getBytes(StandardCharsets.UTF_8)));
+            org.assertj.core.api.Assertions.assertThat(policy).contains("'sha256-" + digest + "'");
+        }
     }
 
     @Test

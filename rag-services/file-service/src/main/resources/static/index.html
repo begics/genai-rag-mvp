@@ -92,6 +92,9 @@
     .message.user .message-body { color: white; background: var(--blue); border-color: var(--blue); border-bottom-right-radius: 5px; }
     .message.assistant .message-body { border-bottom-left-radius: 5px; }
     .message.error .message-body { color: #9c2c32; background: #fff6f5; border-color: #f4d8d5; }
+    .chat-auth-link { display: inline-block; margin-top: 10px; padding: 7px 10px; border: 1px solid #e8b9b6; border-radius: 7px; color: #84252a; background: #fff; font-size: .8rem; font-weight: 650; text-decoration: none; }
+    .chat-auth-link:hover { border-color: #cf8c88; background: #fffafa; }
+    .chat-auth-link:focus-visible { outline: 3px solid #9db5ff; outline-offset: 2px; }
     .source-empty { margin: 10px 0 0; color: #78869a; font-size: .78rem; }
     .sources { margin: 2px 0 0; padding: 12px 0 0 18px; border-top: 1px solid #e9edf4; color: #607087; font-size: .78rem; }
     .sources li + li { margin-top: 5px; }
@@ -852,6 +855,12 @@
     const questionInput = document.getElementById("question");
     const askButton = document.getElementById("ask-button");
     const chatStatus = document.getElementById("chat-status");
+    const pendingQuestionKey = "rag-pending-question";
+    const pendingQuestion = sessionStorage.getItem(pendingQuestionKey);
+    if (pendingQuestion !== null) {
+      questionInput.value = pendingQuestion;
+      sessionStorage.removeItem(pendingQuestionKey);
+    }
     const fileCount = document.getElementById("file-count");
     const workspaceSelect = document.getElementById("workspace-select");
     const loginLink = document.getElementById("login-link");
@@ -958,7 +967,9 @@
       let payload;
       try { payload = body ? JSON.parse(body) : {}; } catch { payload = {}; }
       if (!response.ok) {
-        throw new Error(payload.detail || payload.message || payload.error || `Request failed (${response.status})`);
+        const error = new Error(payload.detail || payload.message || payload.error || `Request failed (${response.status})`);
+        error.status = response.status;
+        throw error;
       }
       return payload;
     }
@@ -2037,8 +2048,24 @@
         }
       } catch (error) {
         thinking.remove();
-        addMessage(error.message, "assistant error");
-        chatStatus.textContent = "Your question is back in the box so you can edit it or try again.";
+        const authenticationRequired = error.status === 401;
+        const errorMessage = authenticationRequired
+          ? "Your session has expired. Sign in again to continue."
+          : error.message;
+        const errorMessageElement = addMessage(errorMessage, "assistant error");
+        if (authenticationRequired) {
+          const signIn = document.createElement("a");
+          signIn.className = "chat-auth-link";
+          signIn.href = "/oauth2/authorization/keycloak";
+          signIn.textContent = "Sign in again";
+          signIn.addEventListener("click", () => {
+            sessionStorage.setItem(pendingQuestionKey, question);
+          });
+          errorMessageElement.querySelector(".message-body").append(signIn);
+        }
+        chatStatus.textContent = authenticationRequired
+          ? "Your question is still in the box. Sign in to continue."
+          : "Your question is back in the box so you can edit it or try again.";
         chatStatus.classList.add("error");
         questionInput.value = question;
         if (agentic) {

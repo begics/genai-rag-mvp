@@ -3,6 +3,7 @@ package com.begics.fileservice;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -18,6 +19,9 @@ import com.begics.rag.api.IndexingController;
 import com.begics.rag.api.PipelineInfoController;
 import com.begics.rag.api.WorkspaceController;
 import com.begics.rag.contract.ApiModels.PipelineInfoResponse;
+import com.begics.rag.contract.IndexingTarget.IndexingChunk;
+import com.begics.rag.contract.IndexingTarget.IndexingChunkArtifact;
+import com.begics.rag.internal.InternalApprovedChunksController;
 import com.begics.rag.security.SecurityConfiguration;
 import com.begics.rag.service.IndexedDocumentService;
 import com.begics.rag.service.IndexingJobService;
@@ -25,7 +29,12 @@ import com.begics.rag.service.InvoiceExtractionService;
 import com.begics.rag.service.PipelineInfoService;
 import com.begics.rag.service.StorageQuotaService;
 import com.begics.rag.service.WorkspaceAccessService;
+import com.begics.rag.storage.S3ObjectWriter;
+import com.begics.rag.store.IndexingJobStore;
+import com.begics.rag.store.IndexingJobStore.IndexingJob;
+import com.begics.rag.store.IndexingJobStore.Stage;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.nio.charset.StandardCharsets;
@@ -34,6 +43,7 @@ import java.util.Base64;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -43,9 +53,12 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(controllers = {
-        IndexingController.class, HomeController.class, PipelineInfoController.class, WorkspaceController.class
+        IndexingController.class, HomeController.class, PipelineInfoController.class, WorkspaceController.class,
+        InternalApprovedChunksController.class
 }, properties = {
         "app.file-service.enabled=true",
+        "app.internal-service.enabled=true",
+        "app.internal-service.token=test-internal-service-token",
         "spring.security.oauth2.client.registration.keycloak.client-id=test-client",
         "spring.security.oauth2.client.provider.keycloak.authorization-uri=http://localhost:8180/realms/rag/protocol/openid-connect/auth",
         "spring.security.oauth2.client.provider.keycloak.token-uri=http://localhost:8180/realms/rag/protocol/openid-connect/token",
@@ -53,6 +66,7 @@ import org.springframework.test.web.servlet.MockMvc;
         "spring.security.oauth2.client.provider.keycloak.jwk-set-uri=http://localhost:8180/realms/rag/protocol/openid-connect/certs"
 })
 @Import(SecurityConfiguration.class)
+@Tag("security")
 class FileServiceSecurityTest {
     private static final UUID WORKSPACE_ID = UUID.randomUUID();
 
@@ -78,12 +92,58 @@ class FileServiceSecurityTest {
     private StorageQuotaService storage;
 
     @MockitoBean
+    private IndexingJobStore indexingJobs;
+
+    @MockitoBean
+    private S3ObjectWriter objects;
+
+    @MockitoBean
     private JwtDecoder jwtDecoder;
 
     @Test
     void rejectsUnauthenticatedIndexingJobRequests() throws Exception {
         mvc.perform(get("/api/indexing-jobs")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/pipeline-info")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void requiresTheInternalServiceTokenForApprovedChunkRequests() throws Exception {
+        UUID jobId = UUID.randomUUID();
+
+        mvc.perform(get("/internal/indexing/jobs/{jobId}/approved-chunks", jobId)
+                        .queryParam("workspaceId", WORKSPACE_ID.toString()))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/internal/indexing/jobs/{jobId}/approved-chunks", jobId)
+                        .queryParam("workspaceId", WORKSPACE_ID.toString())
+                        .header("Authorization", "Bearer incorrect-token"))
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(indexingJobs, objects);
+    }
+
+    @Test
+    void servesApprovedChunksToTheAuthenticatedRagService() throws Exception {
+        UUID jobId = UUID.randomUUID();
+        String chunksRef = "approved-chunks/" + WORKSPACE_ID + "/" + jobId + ".json";
+        IndexingChunkArtifact artifact = new IndexingChunkArtifact(
+                WORKSPACE_ID, jobId, List.of(new IndexingChunk(0, "approved passage")));
+        when(indexingJobs.get(jobId, WORKSPACE_ID)).thenReturn(java.util.Optional.of(new IndexingJob(
+                jobId, "source.txt", null, null, "PROCESSING", Stage.CHUNKING, 0, null,
+                "INDEX", WORKSPACE_ID, "[]", Instant.now(), "uploader", "owner", Instant.now(),
+                null, null, null, null, null, 0, null, null, chunksRef)));
+        when(objects.readApprovedChunks(chunksRef, WORKSPACE_ID, jobId)).thenReturn(artifact);
+
+        mvc.perform(get("/internal/indexing/jobs/{jobId}/approved-chunks", jobId)
+                        .queryParam("workspaceId", WORKSPACE_ID.toString())
+                        .header("Authorization", "Bearer test-internal-service-token"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.workspaceId").value(WORKSPACE_ID.toString()))
+                .andExpect(jsonPath("$.indexingJobId").value(jobId.toString()))
+                .andExpect(jsonPath("$.chunks[0].sequence").value(0))
+                .andExpect(jsonPath("$.chunks[0].content").value("approved passage"));
+
+        verify(indexingJobs).get(jobId, WORKSPACE_ID);
+        verify(objects).readApprovedChunks(chunksRef, WORKSPACE_ID, jobId);
     }
 
     @Test

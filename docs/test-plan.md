@@ -37,7 +37,7 @@ Run the cheapest test that can catch the kind of change that was made. Select th
 ### Tier 1: dev_test smoke, only when a module's `src/main` or prompts changed, target about 5 to 10 minutes
 - Start Traefik, `file-service`, `rag-service`, and their dependencies. Leave Docling and Langfuse off. Use `--build` only when sources changed; Docker's layer cache keeps rebuilds short.
 - `npm --prefix tests/promptfoo run eval:rag:local` (3 synthetic text cases, no PDF or image).
-- `scripts/testing/ollama-context-browser-e2e.cjs` (no inference).
+- `scripts/testing/ollama-context-browser-e2e.cjs` (no inference; also checks expired-session sign-in recovery and question preservation).
 - Keep one inference browser test, `scripts/testing/local-model-browser-e2e.cjs`.
 - Do not stop or restart Langfuse in this tier.
 

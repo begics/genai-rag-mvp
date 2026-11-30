@@ -22,8 +22,12 @@ async function run() {
   });
   const page = await browser.newPage({ viewport: { width: 1365, height: 900 } });
   const failedApiRequests = new Set();
+  let simulatingUnauthorizedResponse = false;
   page.on("console", (message) => {
-    if (message.type() === "error") console.error(`Browser console error: ${message.text()}`);
+    if (message.type() === "error"
+        && !(simulatingUnauthorizedResponse && message.text().includes("401 (Unauthorized)"))) {
+      console.error(`Browser console error: ${message.text()}`);
+    }
   });
   page.on("requestfailed", (request) => {
     const url = new URL(request.url());
@@ -74,6 +78,39 @@ async function run() {
         && pipeline.transcriptionService !== process.env.EXPECTED_TRANSCRIPTION_SERVICE) {
       throw new Error("Pipeline info did not report the expected transcription service.");
     }
+
+    const pendingQuestion = "Check that my question survives signing in again.";
+    simulatingUnauthorizedResponse = true;
+    await page.route("**/api/agent/query", (route) => route.fulfill({
+      status: 401,
+      contentType: "application/json",
+      body: JSON.stringify({ detail: "Unauthorized" }),
+    }));
+    await page.locator("#question").fill(pendingQuestion);
+    await page.locator("#ask-form").evaluate((form) => form.requestSubmit());
+    const signInLink = page.getByRole("link", { name: "Sign in again" });
+    await signInLink.waitFor({ state: "visible", timeout: 10_000 });
+    simulatingUnauthorizedResponse = false;
+    if (await page.locator("#question").inputValue() !== pendingQuestion) {
+      throw new Error("The chat did not preserve the question after an expired session.");
+    }
+    if (!(await page.locator("#chat-status").textContent()).includes("Your question is still in the box")) {
+      throw new Error("The chat did not explain how to recover from an expired session.");
+    }
+    await page.route("**/oauth2/authorization/keycloak", (route) => route.fulfill({
+      status: 200,
+      contentType: "text/plain",
+      body: "Simulated Keycloak sign-in redirect.",
+    }));
+    await signInLink.click();
+    await page.waitForURL((url) => url.pathname === "/oauth2/authorization/keycloak", { timeout: 10_000 });
+    await page.goto(`${baseUrl}/`, { waitUntil: "domcontentloaded" });
+    await page.waitForFunction((question) => document.querySelector("#question")?.value === question,
+      pendingQuestion, { timeout: 10_000 });
+    if (await page.evaluate(() => sessionStorage.getItem("rag-pending-question")) !== null) {
+      throw new Error("The restored question was not cleared from session storage.");
+    }
+
     if (failedApiRequests.size) {
       throw new Error(`Browser API requests failed: ${[...failedApiRequests].join(", ")}.`);
     }
@@ -81,6 +118,7 @@ async function run() {
     console.log("Ollama context browser E2E passed.");
     console.log(`Authenticated Models in use UI shows a configured ${expectedContextTokens.toLocaleString("en-US")}-token context.`);
     console.log(`Models in use UI shows transcription route: ${pipeline.transcriptionService}.`);
+    console.log("Chat recovery after a simulated expired session preserved the question through sign-in.");
     console.log("No inference requests were made.");
   } finally {
     if (!page.isClosed()) {
