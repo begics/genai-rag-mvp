@@ -25,6 +25,8 @@ import com.begics.rag.service.IndexingJobService;
 import com.begics.rag.service.InvoiceExtractionService;
 import com.begics.rag.service.AnswerFeedbackService;
 import com.begics.rag.service.PipelineInfoService;
+import com.begics.rag.service.PromptVersionService;
+import com.begics.rag.service.SelfImprovementService;
 import com.begics.rag.service.StorageQuotaService;
 import com.begics.rag.service.DocumentCompareService;
 import com.begics.rag.service.DocumentContentService;
@@ -112,6 +114,12 @@ class SecurityConfigurationTest {
 
   @MockitoBean
   private PipelineInfoService pipelineInfoService;
+
+  @MockitoBean
+  private SelfImprovementService selfImprovementService;
+
+  @MockitoBean
+  private PromptVersionService promptVersionService;
 
   @MockitoBean
   private JwtDecoder jwtDecoder;

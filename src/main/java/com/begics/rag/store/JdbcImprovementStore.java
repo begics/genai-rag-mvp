@@ -1,0 +1,161 @@
+package com.begics.rag.store;
+
+import com.begics.rag.domain.FailureMode;
+import com.begics.rag.domain.RetrievalConfig;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+
+@Repository
+public class JdbcImprovementStore implements ImprovementStore {
+  private final JdbcTemplate jdbc;
+
+  public JdbcImprovementStore(JdbcTemplate jdbc) {
+    this.jdbc = jdbc;
+  }
+
+  @Override
+  public List<UnhelpfulFeedback> unclassifiedFeedback(UUID workspaceId, int limit) {
+    return jdbc.query("""
+        select f.id, f.question, f.answer, f.comment
+        from answer_feedback f
+        left join feedback_classifications c on c.feedback_id = f.id
+        where f.workspace_id = ? and f.helpful = false and c.feedback_id is null
+        order by f.created_at asc
+        limit ?
+        """, (rs, i) -> new UnhelpfulFeedback(
+            rs.getLong("id"), rs.getString("question"), rs.getString("answer"), rs.getString("comment")),
+        workspaceId, limit);
+  }
+
+  @Override
+  public void saveClassification(long feedbackId, UUID workspaceId, FailureMode mode, double confidence) {
+    jdbc.update("""
+        insert into feedback_classifications(feedback_id, workspace_id, failure_mode, confidence)
+        values (?, ?, ?, ?)
+        on conflict (feedback_id) do update
+          set failure_mode = excluded.failure_mode, confidence = excluded.confidence,
+              classified_at = now()
+        """, feedbackId, workspaceId, mode.name(), confidence);
+  }
+
+  @Override
+  public void recordKnowledgeGap(UUID workspaceId, String topic, String representativeQuestion) {
+    jdbc.update("""
+        insert into knowledge_gaps(workspace_id, topic, representative_question, unhelpful_count)
+        values (?, ?, ?, 1)
+        on conflict (workspace_id, topic) do update
+          set unhelpful_count = knowledge_gaps.unhelpful_count + 1,
+              representative_question = excluded.representative_question,
+              last_seen_at = now()
+        """, workspaceId, topic, representativeQuestion);
+  }
+
+  @Override
+  public List<KnowledgeGap> topKnowledgeGaps(UUID workspaceId, int limit) {
+    return jdbc.query("""
+        select topic, representative_question, unhelpful_count
+        from knowledge_gaps
+        where workspace_id = ?
+        order by unhelpful_count desc, last_seen_at desc
+        limit ?
+        """, (rs, i) -> new KnowledgeGap(
+            rs.getString("topic"), rs.getString("representative_question"), rs.getInt("unhelpful_count")),
+        workspaceId, limit);
+  }
+
+  @Override
+  public RetrievalConfig retrievalConfig(UUID workspaceId) {
+    return jdbc.query("""
+        select max_results, candidate_results from retrieval_configs where workspace_id = ?
+        """, rs -> rs.next()
+            ? new RetrievalConfig(rs.getInt("max_results"), rs.getInt("candidate_results"))
+            : RetrievalConfig.defaults(),
+        workspaceId);
+  }
+
+  @Override
+  public void saveRetrievalConfig(UUID workspaceId, RetrievalConfig config) {
+    jdbc.update("""
+        insert into retrieval_configs(workspace_id, max_results, candidate_results)
+        values (?, ?, ?)
+        on conflict (workspace_id) do update
+          set max_results = excluded.max_results,
+              candidate_results = excluded.candidate_results,
+              updated_at = now()
+        """, workspaceId, config.maxResults(), config.candidateResults());
+  }
+
+  @Override
+  public String activePrompt(UUID workspaceId) {
+    return jdbc.query("""
+        select instruction from prompt_versions
+        where workspace_id = ? and status = 'ACTIVE'
+        order by id desc limit 1
+        """, rs -> rs.next() ? rs.getString(1) : null, workspaceId);
+  }
+
+  @Override
+  public void savePrompt(UUID workspaceId, String version, String instruction, String status) {
+    jdbc.update("""
+        insert into prompt_versions(workspace_id, version, instruction, status)
+        values (?, ?, ?, ?)
+        on conflict (workspace_id, version) do update
+          set instruction = excluded.instruction, status = excluded.status
+        """, workspaceId, version, instruction, status);
+  }
+
+  @Override
+  @Transactional
+  public void promotePrompt(UUID workspaceId, String version) {
+    jdbc.update("""
+        update prompt_versions set status = 'RETIRED'
+        where workspace_id = ? and status = 'ACTIVE'
+        """, workspaceId);
+    jdbc.update("""
+        update prompt_versions set status = 'ACTIVE'
+        where workspace_id = ? and version = ?
+        """, workspaceId, version);
+  }
+
+  @Override
+  public List<PromptVersion> promptVersions(UUID workspaceId) {
+    return jdbc.query("""
+        select version, instruction, status from prompt_versions
+        where workspace_id = ?
+        order by id desc
+        """, (rs, i) -> new PromptVersion(
+            rs.getString("version"), rs.getString("instruction"), rs.getString("status")),
+        workspaceId);
+  }
+
+  @Override
+  public List<ImprovementEvent> improvementEvents(UUID workspaceId, int limit) {
+    return jdbc.query("""
+        select event_type, detail::text, created_at from improvement_events
+        where workspace_id = ?
+        order by created_at desc
+        limit ?
+        """, (rs, i) -> new ImprovementEvent(
+            rs.getString("event_type"), rs.getString("detail"),
+            rs.getTimestamp("created_at").toInstant()),
+        workspaceId, limit);
+  }
+
+  @Override
+  public long classifiedFeedbackCount(UUID workspaceId) {
+    Long count = jdbc.queryForObject(
+        "select count(*) from feedback_classifications where workspace_id = ?", Long.class, workspaceId);
+    return count == null ? 0 : count;
+  }
+
+  @Override
+  public void recordEvent(UUID workspaceId, String eventType, String detailJson) {
+    jdbc.update("""
+        insert into improvement_events(workspace_id, event_type, detail)
+        values (?, ?, ?::jsonb)
+        """, workspaceId, eventType, detailJson);
+  }
+}

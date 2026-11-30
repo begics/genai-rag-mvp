@@ -122,4 +122,17 @@ public final class ApiModels {
   public record StorageUsageResponse(
       long s3UsedBytes, long s3LimitBytes, long indexUsedBytes, long indexLimitBytes,
       List<StorageFileResponse> files) {}
+
+  public record SelfImprovementCycleResponse(
+      int classified, java.util.Map<String, Integer> failureModes, int gapsRecorded, boolean retrievalTuned) {}
+  public record KnowledgeGapResponse(String topic, String representativeQuestion, int unhelpfulCount) {}
+  public record RetrievalConfigResponse(int maxResults, int candidateResults) {}
+  public record RetrievalConfigRequest(
+      @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(20) int maxResults,
+      @jakarta.validation.constraints.Min(5) @jakarta.validation.constraints.Max(100) int candidateResults) {}
+  public record PromptVersionResponse(String version, String instruction, String status) {}
+  public record PromptVersionRequest(
+      @NotBlank @Size(max = 40) String version,
+      @NotBlank @Size(max = 20_000) String instruction) {}
+  public record ImprovementEventResponse(String eventType, String detail, Instant createdAt) {}
 }

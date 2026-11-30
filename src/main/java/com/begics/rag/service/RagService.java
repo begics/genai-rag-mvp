@@ -1,6 +1,7 @@
 package com.begics.rag.service;
 
 import com.begics.rag.contract.ApiModels;
+import com.begics.rag.domain.RetrievalConfig;
 import com.begics.rag.domain.RetrievedChunk;
 import com.begics.rag.model.ChatModel;
 import com.begics.rag.model.EmbeddingModel;
@@ -8,6 +9,8 @@ import com.begics.rag.model.GroundingVerifier;
 import com.begics.rag.model.Reranker;
 import com.begics.rag.observability.TraceOperations;
 import com.begics.rag.store.DocumentStore;
+import com.begics.rag.store.ImprovementStore;
+import com.begics.rag.store.NoopImprovementStore;
 import com.begics.rag.storage.S3DocumentReader;
 import com.begics.rag.store.IndexingJobStore.Stage;
 import io.opentelemetry.api.OpenTelemetry;
@@ -24,8 +27,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class RagService {
-  private static final int MAX_RESULTS = 5;
-  private static final int CANDIDATE_RESULTS = 20;
   private static final int REEMBED_BATCH_SIZE = 100;
   private static final int EMBEDDING_BATCH_SIZE = 100;
   private final DocumentStore store;
@@ -38,13 +39,14 @@ public class RagService {
   private final GroundingVerifier groundingVerifier;
   private final RagQueryCache queryCache;
   private final TraceOperations tracing;
+  private final ImprovementStore improvementStore;
 
   @Autowired
   public RagService(
       DocumentStore store, EmbeddingModel embeddings, ChatModel chat,
       Reranker reranker, S3DocumentReader s3DocumentReader, TextChunker chunker,
       RequestGuardrails requestGuardrails, GroundingVerifier groundingVerifier,
-      RagQueryCache queryCache, OpenTelemetry openTelemetry) {
+      RagQueryCache queryCache, OpenTelemetry openTelemetry, ImprovementStore improvementStore) {
     this.store = store; this.embeddings = embeddings; this.chat = chat;
     this.reranker = reranker;
     this.s3DocumentReader = s3DocumentReader;
@@ -53,6 +55,7 @@ public class RagService {
     this.groundingVerifier = groundingVerifier;
     this.queryCache = queryCache;
     this.tracing = new TraceOperations(openTelemetry);
+    this.improvementStore = improvementStore;
   }
 
   public RagService(
@@ -60,7 +63,7 @@ public class RagService {
       Reranker reranker, S3DocumentReader s3DocumentReader, TextChunker chunker,
       RequestGuardrails requestGuardrails, GroundingVerifier groundingVerifier, RagQueryCache queryCache) {
     this(store, embeddings, chat, reranker, s3DocumentReader, chunker, requestGuardrails, groundingVerifier,
-        queryCache, OpenTelemetry.noop());
+        queryCache, OpenTelemetry.noop(), new NoopImprovementStore());
   }
 
   public RagService(DocumentStore store, EmbeddingModel embeddings, ChatModel chat,
@@ -73,7 +76,8 @@ public class RagService {
   public RagService(DocumentStore store, EmbeddingModel embeddings, ChatModel chat,
       Reranker reranker, S3DocumentReader s3DocumentReader, TextChunker chunker) {
     this(store, embeddings, chat, reranker, s3DocumentReader, chunker,
-        new RequestGuardrails(""), (question, answer, context) -> true);
+        new RequestGuardrails(""), (question, answer, context) -> true,
+        new RagQueryCache(1_000, Duration.ofMinutes(5), new SimpleMeterRegistry()));
   }
   public ApiModels.IngestResponse ingest(ApiModels.IngestRequest request, UUID workspaceId) {
     return ingestText(request.source(), request.text(), workspaceId, null);
@@ -162,6 +166,13 @@ public class RagService {
     validateQuestion(question);
     queryCache.purgeExpired();
     String assistantInstruction = assistantInstruction(assistantMode);
+    String activePrompt = improvementStore.activePrompt(workspaceId);
+    if (activePrompt != null && !activePrompt.isBlank()) {
+      assistantInstruction = activePrompt + "\n" + assistantInstruction;
+    }
+    RetrievalConfig retrievalConfig = improvementStore.retrievalConfig(workspaceId);
+    int candidateResults = retrievalConfig.candidateResults();
+    int maxResults = retrievalConfig.maxResults();
     java.util.LinkedHashMap<String, RetrievedChunk> uniqueCandidates = new java.util.LinkedHashMap<>();
     for (String searchQuery : searchQueries) {
       float[] searchEmbedding = queryCache.embedding(
@@ -171,7 +182,7 @@ public class RagService {
             return embeddings.embed(searchQuery);
           }));
       List<RetrievedChunk> results = tracing.span("rag.retrieval", span -> {
-        span.setAttribute("rag.retrieval.limit", CANDIDATE_RESULTS);
+        span.setAttribute("rag.retrieval.limit", candidateResults);
         span.setAttribute("rag.retrieval.filtered",
             filter != null && ((filter.source() != null && !filter.source().isBlank())
                 || (filter.documentType() != null && !filter.documentType().isBlank())));
@@ -179,9 +190,9 @@ public class RagService {
             || ((filter.source() == null || filter.source().isBlank())
                 && (filter.documentType() == null || filter.documentType().isBlank()))
             ? store.search(workspaceId, searchQuery, searchEmbedding,
-                embeddings.modelId(), CANDIDATE_RESULTS)
+                embeddings.modelId(), candidateResults)
             : store.search(workspaceId, searchQuery, searchEmbedding,
-                embeddings.modelId(), CANDIDATE_RESULTS, filter);
+                embeddings.modelId(), candidateResults, filter);
         span.setAttribute("rag.retrieval.result_count", retrieved.size());
         return retrieved;
       });
@@ -192,9 +203,9 @@ public class RagService {
     querySpan.setAttribute("rag.retrieval.unique_candidate_count", uniqueCandidates.size());
     List<RetrievedChunk> matches = tracing.span("rag.rerank", span -> {
       span.setAttribute("rag.rerank.candidate_count", uniqueCandidates.size());
-      span.setAttribute("rag.rerank.result_limit", MAX_RESULTS);
+      span.setAttribute("rag.rerank.result_limit", maxResults);
       List<RetrievedChunk> reranked =
-          reranker.rerank(question, List.copyOf(uniqueCandidates.values()), MAX_RESULTS);
+          reranker.rerank(question, List.copyOf(uniqueCandidates.values()), maxResults);
       span.setAttribute("rag.rerank.result_count", reranked.size());
       return reranked;
     });
