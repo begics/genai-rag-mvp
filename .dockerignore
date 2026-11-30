@@ -4,6 +4,16 @@
 .env.*
 !.env.example
 target
+# Local tooling and model caches are not needed to build the image.
+.venv-mlx-ragas
+.venv-mlx-whisper
+.mlx-ragas-cache
+.mlx-whisper-cache
+.ragas-results
+node_modules
+test-results
+.local-certs
+**/__pycache__
 *-kubeconfig
 *.kubeconfig
 kubeconfig

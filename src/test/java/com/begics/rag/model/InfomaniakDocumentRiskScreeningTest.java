@@ -7,11 +7,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.mockito.ArgumentCaptor;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
 
+@Tag("error")
 class InfomaniakDocumentRiskScreeningTest {
   private final StructuredChatModel chat = org.mockito.Mockito.mock(StructuredChatModel.class);
   private final InfomaniakDocumentRiskScreening screening =
@@ -70,11 +72,11 @@ class InfomaniakDocumentRiskScreeningTest {
             """);
 
     assertThatThrownBy(() -> screening.evaluate("Please update the account."))
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(ScreeningResponseException.class)
         .satisfies(error -> {
-          var response = (ResponseStatusException) error;
-          assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
-          assertThat(response.getReason()).contains("invalid evidence");
+          var response = (ScreeningResponseException) error;
+          assertThat(response.field()).isEqualTo("evidence");
+          assertThat(response.getMessage()).contains("invalid evidence");
         });
     verify(chat, times(2)).answerWithSchema(
         org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
@@ -122,9 +124,9 @@ class InfomaniakDocumentRiskScreeningTest {
             """);
 
     assertThatThrownBy(() -> screening.evaluate("Document text"))
-        .isInstanceOf(ResponseStatusException.class)
-        .extracting(error -> ((ResponseStatusException) error).getStatusCode())
-        .isEqualTo(HttpStatus.BAD_GATEWAY);
+        .isInstanceOf(ScreeningResponseException.class)
+        .extracting(error -> ((ScreeningResponseException) error).field())
+        .isEqualTo("structure");
   }
 
   @Test

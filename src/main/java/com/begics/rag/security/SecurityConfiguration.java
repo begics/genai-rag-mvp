@@ -44,7 +44,7 @@ public class SecurityConfiguration {
   private static final String CONTENT_SECURITY_POLICY =
       "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
           + "form-action 'self'; script-src 'self' 'sha256-AfaxW7NG6Mj4B2S5jFXRJNRVCZuSOSQAC9bGYHBZ/04='; "
-          + "style-src 'self' 'sha256-Dd/TNiEUpgGnpiw2heJlhSyREDaH4Y3iGWSbmeYHVgg='; "
+          + "style-src 'self' 'sha256-2Tt72PKGRlkAxAArQeQtG8ejc32Lb9M3JlBDBKYj4OU='; "
           + "img-src 'self' data:; connect-src 'self'";
 
   @Bean

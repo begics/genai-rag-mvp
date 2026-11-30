@@ -13,6 +13,7 @@ import com.begics.rag.domain.DocumentParser;
 import com.begics.rag.storage.S3ObjectWriter;
 import com.begics.rag.store.UploadedObjectStore;
 import org.springframework.http.HttpStatus;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.mock.web.MockMultipartFile;
@@ -22,6 +23,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
 
+@Tag("negative")
 class DocumentUploadServiceTest {
   private final S3ObjectWriter objectWriter = org.mockito.Mockito.mock(S3ObjectWriter.class);
   private final UploadedObjectStore uploadedObjects = org.mockito.Mockito.mock(UploadedObjectStore.class);

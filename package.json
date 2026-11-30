@@ -10,7 +10,9 @@
     "eval:rag:hslu:local": "node promptfoo/run-live-eval.mjs --hslu --local",
     "eval:agent:local": "node promptfoo/run-live-eval.mjs --agent --local",
     "eval:ragas:hslu:local": "sh scripts/run-local-hslu-ragas.sh",
-    "test:eval": "node --test promptfoo/*.test.mjs"
+    "test:eval": "node --test promptfoo/*.test.mjs",
+    "gate:full": "sh scripts/full-gate.sh",
+    "smoke:preprod": "sh scripts/preprod-smoke.sh"
   },
   "devDependencies": {
     "promptfoo": "0.126.0",

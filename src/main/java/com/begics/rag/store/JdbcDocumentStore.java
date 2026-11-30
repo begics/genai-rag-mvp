@@ -41,12 +41,14 @@ public class JdbcDocumentStore implements DocumentStore {
                                         document_type = excluded.document_type
         """, id, source, workspaceId, documentType(source));
     jdbc.update("delete from chunks where document_id = ?::uuid", id);
+    List<Object[]> chunkRows = new java.util.ArrayList<>(chunks.size());
     for (int i = 0; i < chunks.size(); i++) {
-      jdbc.update("""
-          insert into chunks(document_id, chunk_no, content, embedding, embedding_model)
-          values (?::uuid, ?, ?, ?::halfvec, ?)
-          """, id, i, chunks.get(i), vector(embeddings.get(i)), embeddingModel);
+      chunkRows.add(new Object[] {id, i, chunks.get(i), vector(embeddings.get(i)), embeddingModel});
     }
+    jdbc.batchUpdate("""
+        insert into chunks(document_id, chunk_no, content, embedding, embedding_model)
+        values (?::uuid, ?, ?, ?::halfvec, ?)
+        """, chunkRows);
     long indexedBytes = owner == null ? 0 : indexedBytesForOwner(owner);
     if (owner != null && indexedBytes > StorageLimits.USER_LIMIT_BYTES) {
       throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE,
@@ -73,6 +75,19 @@ public class JdbcDocumentStore implements DocumentStore {
          order by d.created_at desc, d.source
         """, (rs, row) -> new IndexedDocument(rs.getString(1), rs.getString(2), rs.getInt(3), rs.getLong(4)),
         workspaceId);
+  }
+
+  @Override
+  public List<IndexedDocument> listIndexedDocumentsForPlanning(UUID workspaceId, int limit) {
+    return jdbc.query("""
+        select d.id::text, d.source, count(c.id)::integer
+          from documents d join chunks c on c.document_id = d.id
+         where d.workspace_id = ?
+         group by d.id, d.source, d.created_at
+         order by d.created_at desc, d.source
+         limit ?
+        """, (rs, row) -> new IndexedDocument(rs.getString(1), rs.getString(2), rs.getInt(3), 0L),
+        workspaceId, limit);
   }
 
   @Override
@@ -200,17 +215,34 @@ public class JdbcDocumentStore implements DocumentStore {
   @Override
   @Transactional
   public void updateEmbedding(UUID workspaceId, long chunkId, float[] embedding, String embeddingModel) {
+    updateEmbeddings(workspaceId, List.of(new EmbeddingUpdate(chunkId, embedding)), embeddingModel);
+  }
+
+  @Override
+  @Transactional
+  public void updateEmbeddings(UUID workspaceId, List<EmbeddingUpdate> updates, String embeddingModel) {
+    if (updates.isEmpty()) {
+      return;
+    }
     String owner = ownerOf(workspaceId);
     if (owner != null) {
       lockUser(owner);
     }
-    int updated = jdbc.update("""
+    List<Object[]> batchArgs = new java.util.ArrayList<>(updates.size());
+    for (EmbeddingUpdate update : updates) {
+      batchArgs.add(new Object[] {
+          vector(update.embedding()), embeddingModel, workspaceId, update.chunkId()});
+    }
+    int[] counts = jdbc.batchUpdate("""
         update chunks c set embedding = ?::halfvec, embedding_model = ?
           from documents d
          where c.document_id = d.id and d.workspace_id = ? and c.id = ?
-        """, vector(embedding), embeddingModel, workspaceId, chunkId);
-    if (updated != 1) {
-      throw new IllegalStateException("Expected to update one embedding for chunk " + chunkId);
+        """, batchArgs);
+    for (int i = 0; i < counts.length; i++) {
+      if (counts[i] == 0) {
+        throw new IllegalStateException(
+            "Expected to update one embedding for chunk " + updates.get(i).chunkId());
+      }
     }
     long indexedBytes = owner == null ? 0 : indexedBytesForOwner(owner);
     if (owner != null && indexedBytes > StorageLimits.USER_LIMIT_BYTES) {

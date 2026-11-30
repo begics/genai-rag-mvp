@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import com.begics.rag.contract.ApiModels.ReindexResponse;
 import com.begics.rag.contract.ApiModels.IngestResponse;
 import com.begics.rag.model.DocumentRiskScreening;
+import com.begics.rag.model.ScreeningResponseException;
 import com.begics.rag.store.IndexingJobStore;
 import com.begics.rag.store.IndexingJobStore.IndexingJob;
 import com.begics.rag.store.IndexingJobStore.Stage;
@@ -18,9 +19,11 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import tools.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+@Tag("error")
 class IndexingJobWorkerTest {
   private final IndexingJobStore jobs = Mockito.mock(IndexingJobStore.class);
   private final RagService ragService = Mockito.mock(RagService.class);
@@ -241,6 +244,26 @@ class IndexingJobWorkerTest {
     screeningWorker.process(id);
 
     verify(jobs).handleFailure(eq(id), org.mockito.ArgumentMatchers.anyString(), eq(true));
+  }
+
+  @Test
+  void failsTheJobWithoutRetryWhenScreeningResponseFailsValidation() {
+    UUID id = UUID.randomUUID();
+    String key = "uploads/" + WorkspaceAccessService.LEGACY_WORKSPACE_ID + "/file/notes.txt";
+    DocumentRiskScreening screening = Mockito.mock(DocumentRiskScreening.class);
+    IndexingJobWorker screeningWorker =
+        new IndexingJobWorker(jobs, ragService, screening, new ObjectMapper());
+    when(jobs.markProcessing(id)).thenReturn(true);
+    when(jobs.get(id)).thenReturn(Optional.of(new IndexingJob(
+        id, key, key, null, "PROCESSING", Stage.READING, 0, null, "INDEX",
+        WorkspaceAccessService.LEGACY_WORKSPACE_ID)));
+    when(ragService.readS3Document(eq(key), any())).thenReturn("Source text.");
+    when(screening.evaluate("Source text.")).thenThrow(new ScreeningResponseException("evidence"));
+
+    screeningWorker.process(id);
+
+    verify(jobs).handleFailure(eq(id), org.mockito.ArgumentMatchers.anyString(), eq(false));
+    Mockito.verify(jobs, Mockito.never()).awaitApproval(any(), any(), any());
   }
 
   @Test

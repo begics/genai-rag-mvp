@@ -165,6 +165,12 @@
     .side-copy { margin: 0 0 17px; color: var(--muted); font-size: .81rem; line-height: 1.55; }
     .workflow-hint { margin: 0 0 14px; padding: 10px 11px; border-radius: 9px; color: #526174; background: #f7f8ff; font-size: .73rem; line-height: 1.55; }
     .workflow-hint strong { color: #354359; }
+    .workflow-steps { display: grid; gap: 5px; margin: 8px 0 0; padding: 0; list-style: none; }
+    .workflow-steps li { display: flex; align-items: center; gap: 8px; }
+    .workflow-steps span {
+      width: 18px; height: 18px; flex: 0 0 18px; display: grid; place-items: center;
+      border-radius: 6px; color: var(--blue); background: #eaf0ff; font-size: .62rem; font-weight: 750;
+    }
     .drop-zone { padding: 18px 12px; border: 1.5px dashed #cbd4e1; border-radius: 12px; background: #fafbfe; text-align: center; transition: .15s ease; }
     .drop-zone.dragging { border-color: var(--blue); background: #f0f4ff; }
     .upload-symbol { width: 38px; height: 38px; margin: 0 auto 10px; display: grid; place-items: center; border-radius: 12px; color: var(--blue); background: #edf1ff; font-size: 1.1rem; }
@@ -723,7 +729,7 @@
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 19V5m0 0L6 11m6-6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
           </form>
-          <div class="composer-hint"><span>Enter to send · Shift + Enter for a new line</span><span>Check the cited passages</span></div>
+          <div class="composer-hint"><span>Enter to send · Shift + Enter for a new line</span><span>Answers show plan, evidence &amp; sources — not raw model reasoning</span></div>
           <p class="chat-status" id="chat-status" role="status" aria-live="polite"></p>
         </div>
       </section>
@@ -740,7 +746,15 @@
           <button class="workspace-create" id="workspace-create" type="button" disabled>New</button>
         </div>
         <p class="side-copy">Add files here. They become searchable after screening and your approval.</p>
-        <p class="workflow-hint"><strong>How it works:</strong> Upload a file, choose “Screen and request approval,” review the findings, then approve it to add it to search.</p>
+        <div class="workflow-hint">
+          <strong>How it works</strong>
+          <ol class="workflow-steps">
+            <li><span>1</span>Upload a file</li>
+            <li><span>2</span>Screen &amp; request approval</li>
+            <li><span>3</span>Review findings, then approve</li>
+            <li><span>4</span>Ask with cited sources</li>
+          </ol>
+        </div>
         <details class="feedback-details">
           <summary>Workspace answer feedback</summary>
           <p class="feedback-summary" id="feedback-summary" role="status">Answer feedback · loading…</p>

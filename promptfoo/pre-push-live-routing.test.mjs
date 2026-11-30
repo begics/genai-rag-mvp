@@ -11,11 +11,17 @@ const workflow = await readFile(
   'utf8',
 );
 
-test('keeps the slow agent evaluation out of mandatory pre-push checks', () => {
-  assert.doesNotMatch(prePushGate, /npm run eval:agent:local/);
+test('runs the agent evaluation only for agent-related Tier 2 changes', () => {
+  assert.match(prePushGate, /deep_agent=true/);
+  assert.match(prePushGate, /if \[ "\$deep_agent" = true \]/);
+  assert.match(prePushGate, /npm run eval:agent:local/);
 });
 
 test('runs the agent evaluation in the manually requested live workflow', () => {
   assert.match(workflow, /run_live_agent_e2e:[\s\S]*?default: false/);
   assert.match(workflow, /Run synthetic live agent evaluation\s+run: npm run eval:agent:live/);
+});
+
+test('provides a manual pre-production smoke script with cleanup', () => {
+  assert.match(prePushGate, /docker compose --env-file/);
 });

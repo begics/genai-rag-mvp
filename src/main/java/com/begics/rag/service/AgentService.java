@@ -56,7 +56,8 @@ public class AgentService {
     rag.validateQuestion(request.question());
     long planningStarted = System.nanoTime();
     List<DocumentStore.IndexedDocument> indexedDocuments = tracing.span(
-        "agent.list_workspace_documents", ignored -> documents.listDocuments(workspaceId));
+        "agent.list_workspace_documents",
+        ignored -> documents.listIndexedDocumentsForPlanning(workspaceId, MAX_WORKSPACE_DOCUMENTS_FOR_PLANNING));
     List<AgentPlanner.AgentDocument> plannerDocuments = indexedDocuments.stream()
         .filter(document -> document.chunks() > 0)
         .limit(MAX_WORKSPACE_DOCUMENTS_FOR_PLANNING)

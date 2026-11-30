@@ -42,7 +42,7 @@ class AgentServiceTest {
 
   @Test
   void executesPlannerSearchPlanAndReturnsVisibleTrace() {
-    when(documents.listDocuments(WORKSPACE_ID)).thenReturn(List.of(
+    when(documents.listIndexedDocumentsForPlanning(WORKSPACE_ID, 100)).thenReturn(List.of(
         new DocumentStore.IndexedDocument("doc-1", "uploads/" + WORKSPACE_ID + "/manual.txt", 2, 100)));
     when(planner.plan(eq("How does setup work?"), any())).thenReturn(
         new AgentPlanner.AgentPlan(List.of("setup overview", "setup prerequisites"), null, null, null));
@@ -69,7 +69,7 @@ class AgentServiceTest {
   void executesComparisonOnlyForTwoListedWorkspaceTextDocuments() {
     String firstSource = "uploads/" + WORKSPACE_ID + "/policy-v1.txt";
     String secondSource = "uploads/" + WORKSPACE_ID + "/policy-v2.pdf";
-    when(documents.listDocuments(WORKSPACE_ID)).thenReturn(List.of(
+    when(documents.listIndexedDocumentsForPlanning(WORKSPACE_ID, 100)).thenReturn(List.of(
         new DocumentStore.IndexedDocument("first", firstSource, 1, 50),
         new DocumentStore.IndexedDocument("second", secondSource, 1, 50)));
     when(planner.plan(eq("Compare the policies"), any())).thenReturn(
@@ -94,7 +94,7 @@ class AgentServiceTest {
 
   @Test
   void rejectsPlansWithTooManySearchQueries() {
-    when(documents.listDocuments(WORKSPACE_ID)).thenReturn(List.of());
+    when(documents.listIndexedDocumentsForPlanning(WORKSPACE_ID, 100)).thenReturn(List.of());
     when(planner.plan(any(), any())).thenReturn(
         new AgentPlanner.AgentPlan(List.of("one", "two", "three", "four"), null, null, null));
 
@@ -106,7 +106,7 @@ class AgentServiceTest {
 
   @Test
   void rejectsOversizedPlannerSearchQueriesBeforeRunningTools() {
-    when(documents.listDocuments(WORKSPACE_ID)).thenReturn(List.of());
+    when(documents.listIndexedDocumentsForPlanning(WORKSPACE_ID, 100)).thenReturn(List.of());
     when(planner.plan(any(), any())).thenReturn(
         new AgentPlanner.AgentPlan(List.of("x".repeat(501)), null, null, null));
 
@@ -122,7 +122,7 @@ class AgentServiceTest {
 
   @Test
   void rejectsComparisonWhenPlannerInventsAnUnknownDocumentIdBeforeSearching() {
-    when(documents.listDocuments(WORKSPACE_ID)).thenReturn(List.of(
+    when(documents.listIndexedDocumentsForPlanning(WORKSPACE_ID, 100)).thenReturn(List.of(
         new DocumentStore.IndexedDocument("known", "uploads/" + WORKSPACE_ID + "/known.txt", 1, 10)));
     when(planner.plan(any(), any())).thenReturn(
         new AgentPlanner.AgentPlan(List.of("question"), "known", "invented", "compare"));
@@ -139,7 +139,7 @@ class AgentServiceTest {
 
   @Test
   void rejectsIncompleteComparisonIdsBeforeSearching() {
-    when(documents.listDocuments(WORKSPACE_ID)).thenReturn(List.of(
+    when(documents.listIndexedDocumentsForPlanning(WORKSPACE_ID, 100)).thenReturn(List.of(
         new DocumentStore.IndexedDocument("known", "uploads/" + WORKSPACE_ID + "/known.txt", 1, 10)));
     when(planner.plan(any(), any())).thenReturn(
         new AgentPlanner.AgentPlan(List.of("question"), "known", null, null));
@@ -160,7 +160,7 @@ class AgentServiceTest {
         .mapToObj(index -> new DocumentStore.IndexedDocument(
             "doc-" + index, "uploads/" + WORKSPACE_ID + "/document-" + index + ".txt", 1, 10))
         .toList();
-    when(documents.listDocuments(WORKSPACE_ID)).thenReturn(indexedDocuments);
+    when(documents.listIndexedDocumentsForPlanning(WORKSPACE_ID, 100)).thenReturn(indexedDocuments);
     when(planner.plan(eq("question"), any())).thenReturn(
         new AgentPlanner.AgentPlan(List.of("question"), "doc-0", "doc-100", "compare"));
 

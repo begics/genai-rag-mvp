@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationVersion;
@@ -30,6 +31,7 @@ import org.springframework.security.authentication.TestingAuthenticationToken;
 import java.io.IOException;
 import java.io.InputStream;
 
+@Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
 class JdbcDocumentStoreIntegrationTest {
   private static final int INITIAL_VECTOR_DIMENSIONS = 768;
@@ -104,6 +106,47 @@ class JdbcDocumentStoreIntegrationTest {
         select embedding_model from chunks c join documents d on d.id = c.document_id
          where d.id = ?::uuid
         """, String.class, secondDocumentId)).isEqualTo("old-model");
+  }
+
+  @Test
+  void updatesEmbeddingsInOneBatchAndRejectsChunksOutsideTheWorkspace() {
+    store.save("batch.txt", List.of("first chunk", "second chunk"),
+        List.of(vector(0, 1), vector(0, 1)), "old-model", null);
+    List<DocumentStore.ChunkToEmbed> pending = store.findChunksWithStaleEmbeddings("new-model", 100);
+    assertThat(pending).hasSize(2);
+
+    store.updateEmbeddings(WorkspaceAccessService.LEGACY_WORKSPACE_ID, List.of(
+        new DocumentStore.EmbeddingUpdate(pending.get(0).id(), vector(1, 0)),
+        new DocumentStore.EmbeddingUpdate(pending.get(1).id(), vector(1, 0))), "new-model");
+
+    assertThat(store.findChunksWithStaleEmbeddings("new-model", 100)).isEmpty();
+
+    UUID otherWorkspace = UUID.randomUUID();
+    new JdbcTemplate(dataSource).update(
+        "insert into workspaces(id, name) values (?, ?)", otherWorkspace, "Other");
+    assertThatThrownBy(() -> store.updateEmbeddings(otherWorkspace, List.of(
+        new DocumentStore.EmbeddingUpdate(pending.getFirst().id(), vector(0, 1))), "other-model"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining(Long.toString(pending.getFirst().id()));
+  }
+
+  @Test
+  void listsIndexedDocumentsForPlanningWithoutByteSizesAndHonoursTheLimit() {
+    store.save("older.txt", List.of("older"), List.of(vector(1, 0)), "test-model", null);
+    store.save("newer.txt", List.of("newer one", "newer two"),
+        List.of(vector(1, 0), vector(0, 1)), "test-model", null);
+
+    List<DocumentStore.IndexedDocument> all = store.listIndexedDocumentsForPlanning(
+        WorkspaceAccessService.LEGACY_WORKSPACE_ID, 10);
+    List<DocumentStore.IndexedDocument> limited = store.listIndexedDocumentsForPlanning(
+        WorkspaceAccessService.LEGACY_WORKSPACE_ID, 1);
+
+    assertThat(all).extracting(DocumentStore.IndexedDocument::source)
+        .containsExactlyInAnyOrder("older.txt", "newer.txt");
+    assertThat(all).extracting(DocumentStore.IndexedDocument::indexedBytes).containsOnly(0L);
+    assertThat(all).filteredOn(document -> document.source().equals("newer.txt"))
+        .extracting(DocumentStore.IndexedDocument::chunks).containsExactly(2);
+    assertThat(limited).hasSize(1);
   }
 
   @Test

@@ -4,6 +4,7 @@ import com.begics.rag.store.IndexingJobStore;
 import com.begics.rag.store.IndexingJobStore.IndexingJob;
 import com.begics.rag.store.IndexingJobStore.Stage;
 import com.begics.rag.model.DocumentRiskScreening;
+import com.begics.rag.model.ScreeningResponseException;
 import com.begics.rag.observability.TraceOperations;
 import com.begics.rag.storage.S3DocumentReader;
 import io.opentelemetry.api.OpenTelemetry;
@@ -164,6 +165,9 @@ public class IndexingJobWorker {
 
   private static boolean isRetryable(Throwable exception) {
     for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+      if (cause instanceof ScreeningResponseException) {
+        return false;
+      }
       if (cause instanceof ResourceAccessException
           || cause instanceof ConnectException
           || cause instanceof SocketTimeoutException

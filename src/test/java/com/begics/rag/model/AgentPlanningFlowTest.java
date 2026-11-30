@@ -55,7 +55,7 @@ class AgentPlanningFlowTest {
   @BeforeEach
   void setUpWorkspace() {
     when(workspaces.resolve(any(), eq(WORKSPACE_HEADER))).thenReturn(WORKSPACE_ID);
-    when(documents.listDocuments(WORKSPACE_ID)).thenReturn(List.of(
+    when(documents.listIndexedDocumentsForPlanning(WORKSPACE_ID, 100)).thenReturn(List.of(
         new DocumentStore.IndexedDocument("manual-1", SOURCE, 2, 128)));
   }
 
@@ -127,7 +127,7 @@ class AgentPlanningFlowTest {
   void comparesOnlyTheTwoWorkspaceDocumentsSelectedByThePlanner() throws Exception {
     String firstSource = "uploads/" + WORKSPACE_HEADER + "/policy-2025.txt";
     String secondSource = "uploads/" + WORKSPACE_HEADER + "/policy-2026.pdf";
-    when(documents.listDocuments(WORKSPACE_ID)).thenReturn(List.of(
+    when(documents.listIndexedDocumentsForPlanning(WORKSPACE_ID, 100)).thenReturn(List.of(
         new DocumentStore.IndexedDocument("policy-2025", firstSource, 1, 50),
         new DocumentStore.IndexedDocument("policy-2026", secondSource, 1, 50)));
     when(plannerChat.answerWithSchema(anyString(), anyString(), anyString()))

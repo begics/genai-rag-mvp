@@ -50,11 +50,12 @@ git config core.hooksPath .githooks
 ```
 
 Before any branch push, the hook requires a clean worktree and verifies the
-exact checked-out commit. It runs the Maven suite and opt-in load regression,
-the Promptfoo unit tests, builds and starts the local `dev_test` Compose stack
-(including Docling), then runs the local RAG, agent, HSLU, RAGAS, context-UI,
-and authenticated browser evaluations. Any failure blocks the push; the local
-stack remains running for investigation.
+exact checked-out commit. It selects Tier 0 for docs/tests-only changes, Tier 1
+for application or prompt changes, and Tier 2 for ingestion, RAG/retrieval,
+or agent paths. It merges the opt-in load regression into the Maven run and
+installs Node/Playwright dependencies only when the selected tier requires them.
+Tier 2 runs the matching HSLU, RAGAS, or agent evaluation. Any failure blocks
+the push; the local stack remains running for investigation.
 No Infomaniak live evaluation is part of this gate. To run it explicitly
 without pushing, use `./scripts/pre-push-dev-test.sh`.
 
@@ -82,6 +83,22 @@ docker compose --env-file .env --env-file .env.preprod_test \
 ```
 
 This profile explicitly selects Infomaniak and requires the provider settings from the VM-only file. Provider credentials use `PREPROD_`-prefixed names so they cannot silently fall back to similarly named values in the VM's common `.env`. It can incur provider charges and changes the app configuration on that VM; run it only against the designated pre-production VM after confirming the target and credentials. Do not copy `.env.preprod_test` to the local machine or commit either populated profile file. The existing VM's current provider configuration is unchanged until this profile is deliberately applied there.
+
+After a confirmed pre-production deploy, run the manual smoke with an SSH tunnel
+or another network route to the loopback-only app and Keycloak services:
+
+```sh
+PREPROD_SMOKE_BASE_URL=https://app.localhost \
+KEYCLOAK_ADMIN_USERNAME=admin \
+KEYCLOAK_ADMIN_PASSWORD='...' \
+npm run smoke:preprod
+```
+
+The smoke verifies Infomaniak chat, embedding and rerank routing, uploads and
+indexes one synthetic text file, asks one answerable and one no-evidence
+question, and deletes the temporary uploaded object/index. It leaves an empty
+temporary workspace. It is not run by the local pre-push hook and can incur
+provider charges.
 
 ### CI-gated pre-production deployment
 
@@ -201,7 +218,29 @@ curl -X POST -H "Authorization: Bearer $ACCESS_TOKEN" \
 
 The response contains a job ID; poll `GET /api/indexing-jobs/{id}` with the same Bearer and workspace headers until `COMPLETED` or `FAILED`. Reindex jobs only process chunks in the selected workspace with missing or stale model versions and are safe to retry. Requests are validated; blank and oversized input is rejected.
 
-Run tests with `./mvnw test`. ArchUnit enforces package dependency boundaries and cycle-free slices. PostgreSQL integration tests use a disposable Testcontainer and are skipped when Docker is unavailable. The small deterministic retrieval evaluation corpus is in `src/test/resources/retrieval-evaluation.json`; its integration test checks Recall@5 ≥ 1.0 and MRR ≥ 0.75. It exercises lexical and vector retrieval only, not live model answer quality.
+Run tests with `./mvnw test`, or use the friendly wrapper `./scripts/test.sh` to
+select a suite by tag. Tests are grouped with JUnit 5 `@Tag` annotations and
+selected through Maven profiles:
+
+| Command | Runs |
+| --- | --- |
+| `./mvnw test` (default) | Everything except `integration` and `load` |
+| `./scripts/test.sh unit` / `./mvnw -Punit test` | Fast unit tests only |
+| `./scripts/test.sh integration` / `./mvnw -Pintegration test` | Testcontainers-backed store tests (needs Docker) |
+| `./scripts/test.sh security` / `./mvnw -Psecurity test` | OIDC/CSRF/authorization tests |
+| `./scripts/test.sh error` / `./mvnw -Perror test` | Fail-closed and error-propagation tests |
+| `./scripts/test.sh negative` / `./mvnw -Pnegative test` | Rejection/validation tests |
+| `./scripts/test.sh load` / `./mvnw -Pload test` | Concurrent RAG load regression |
+| `./scripts/test.sh all` / `./mvnw -Pall test` | Every suite, including load |
+
+`./scripts/test.sh` forwards any extra arguments to Maven (for example
+`./scripts/test.sh unit -Dtest=RagServiceTest`). ArchUnit enforces package
+dependency boundaries and cycle-free slices. PostgreSQL integration tests use a
+disposable Testcontainer and are skipped when Docker is unavailable. The small
+deterministic retrieval evaluation corpus is in
+`src/test/resources/retrieval-evaluation.json`; its integration test checks
+Recall@5 ≥ 1.0 and MRR ≥ 0.75. It exercises lexical and vector retrieval only,
+not live model answer quality.
 
 For an end-to-end evaluation with **local models only**, start the local `dev_test` Compose stack as documented above, install the Node dependencies once with `npm ci`, then run `npm run eval:rag:local` and/or `npm run eval:agent:local`. These commands use the synthetic Promptfoo cases against the running Ollama/llama.cpp stack; the API pipeline is checked before any workspace or evaluation data is created, and the run aborts if any route is Infomaniak or offline demo mode. Infomaniak variables are removed from the Promptfoo process environment. The runner requires `KEYCLOAK_ADMIN_PASSWORD` in `.env`, cleans up its temporary workspace and uploaded comparison files, and does not require Infomaniak credentials. This local Ollama path is distinct from deterministic `RAG_PROVIDER=offline` mode, which is not a live model evaluation.
 
@@ -233,7 +272,7 @@ embedding, retrieval, reranking, answer generation, grounding, and indexing
 boundaries, including provider error propagation, incomplete embedding batches,
 unverified-answer cache prevention, and the rule that failed indexing jobs are
 not marked complete. Run the opt-in concurrent RAG service load regression with
-`./mvnw -B -Dtest=RagServiceLoadTest -Drag.load-tests=true test`. It sends 256
+`./mvnw -Pload test` (or `./scripts/test.sh load`). It sends 256
 unique synthetic queries through embedding, retrieval, reranking, answer
 generation, and grounding with 16 concurrent workers, checks every response and
 requires completion within 20 seconds. This is a deterministic application

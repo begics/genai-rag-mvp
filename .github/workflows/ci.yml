@@ -26,13 +26,6 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v7
 
-      - name: Set up Java
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: "27"
-          cache: maven
-
       - name: Create non-secret test environment
         run: |
           cat > .env <<'EOF'
@@ -131,14 +124,46 @@ jobs:
               print(f"{name} provider routing passed.")
           PY
 
-      - name: Run tests
-        run: ./mvnw -B test
+  test:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        profile:
+          - unit
+          - integration
+          - security
+          - error
+          - negative
+          - load
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "27"
+          cache: maven
+
+      - name: Run ${{ matrix.profile }} tests
+        run: ./mvnw -B -P${{ matrix.profile }} test
+
+  build-image:
+    needs: test
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
 
       - name: Build application image
         run: docker build --tag genai-rag-mvp:ci .
 
   ollama-context-browser-e2e:
-    needs: verify
+    needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

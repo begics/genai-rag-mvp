@@ -304,13 +304,13 @@ public class RagService {
         throw new IllegalStateException("Embedding provider returned a different number of vectors than inputs");
       }
       stageUpdater.accept(Stage.SAVING);
+      List<DocumentStore.EmbeddingUpdate> updates = new java.util.ArrayList<>(batch.size());
       for (int i = 0; i < batch.size(); i++) {
-        DocumentStore.ChunkToEmbed chunk = batch.get(i);
-        float[] vector = vectors.get(i);
-        tracing.span("rag.persist_embedding", () ->
-            store.updateEmbedding(workspaceId, chunk.id(), vector, embeddings.modelId()));
-        total++;
+        updates.add(new DocumentStore.EmbeddingUpdate(batch.get(i).id(), vectors.get(i)));
       }
+      tracing.span("rag.persist_embedding", () ->
+          store.updateEmbeddings(workspaceId, updates, embeddings.modelId()));
+      total += updates.size();
     }
     return new ApiModels.ReindexResponse(total);
   }

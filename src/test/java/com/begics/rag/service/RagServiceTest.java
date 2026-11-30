@@ -466,8 +466,14 @@ class RagServiceTest {
     ApiModels.ReindexResponse response = service.reindexMissingEmbeddings();
 
     assertThat(response.chunksEmbedded()).isEqualTo(2);
-    verify(store).updateEmbedding(WorkspaceAccessService.LEGACY_WORKSPACE_ID, 7, new float[] {1, 0}, "test-model-v1");
-    verify(store).updateEmbedding(WorkspaceAccessService.LEGACY_WORKSPACE_ID, 8, new float[] {1, 0}, "test-model-v1");
+    org.mockito.ArgumentCaptor<List<DocumentStore.EmbeddingUpdate>> updates =
+        org.mockito.ArgumentCaptor.forClass(List.class);
+    verify(store).updateEmbeddings(
+        eq(WorkspaceAccessService.LEGACY_WORKSPACE_ID), updates.capture(), eq("test-model-v1"));
+    assertThat(updates.getValue()).extracting(DocumentStore.EmbeddingUpdate::chunkId)
+        .containsExactly(7L, 8L);
+    assertThat(updates.getValue()).extracting(DocumentStore.EmbeddingUpdate::embedding)
+        .containsExactly(new float[] {1, 0}, new float[] {1, 0});
   }
 
   @Test

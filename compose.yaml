@@ -53,7 +53,11 @@ services:
           >/dev/null 2>&1; do
           attempts=$$((attempts + 1))
           if [ "$$attempts" -ge 60 ]; then
-            echo "Unable to authenticate to Keycloak; check its bootstrap admin credentials." >&2
+            if [ -n "$$(wget -qO- http://keycloak:8080/realms/rag/.well-known/openid-configuration 2>/dev/null || true)" ]; then
+              echo "Keycloak realm already initialized; skipping bootstrap updates because master credentials differ." >&2
+              exit 0
+            fi
+            echo "Unable to authenticate to Keycloak and the rag realm is unavailable." >&2
             exit 1
           fi
           sleep 2
@@ -148,6 +152,7 @@ services:
     image: quay.io/docling-project/docling-serve-cpu:v1.40.0
     profiles: ["docling"]
     restart: unless-stopped
+    mem_limit: 6g
     environment:
       DOCLING_SERVE_MAX_NUM_PAGES: "200"
       DOCLING_SERVE_MAX_FILE_SIZE: "20971520"

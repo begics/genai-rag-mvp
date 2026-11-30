@@ -26,5 +26,6 @@ if [ "$should_run" = true ]; then
     echo "Commit or remove worktree changes before pushing; the gate must test the exact pushed source." >&2
     exit 1
   fi
-  exec ./scripts/pre-push-dev-test.sh
+  base_sha=$(git merge-base "$remote_ref" "$head_sha" 2>/dev/null || git rev-parse "$remote_ref" 2>/dev/null || git rev-parse HEAD^)
+  exec ./scripts/pre-push-dev-test.sh "$base_sha"
 fi
