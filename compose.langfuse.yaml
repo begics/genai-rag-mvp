@@ -1,7 +1,7 @@
 services:
   jaeger:
     profiles: ["legacy-jaeger"]
-  app:
+  rag-service:
     depends_on:
       langfuse-web:
         condition: service_started
@@ -10,6 +10,10 @@ services:
       RAG_OLLAMA_RERANK_PROVIDER: llamacpp
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://langfuse-web:3000/api/public/otel/v1/traces
       SPRING_PROFILES_INCLUDE: langfuse
+  file-service:
+    environment:
+      RAG_PROVIDER: ollama
+      RAG_OLLAMA_RERANK_PROVIDER: llamacpp
   langfuse-postgres:
     image: postgres:17-alpine
     restart: unless-stopped

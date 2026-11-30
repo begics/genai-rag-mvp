@@ -1,10 +1,10 @@
 http:
   routers:
     app:
-      rule: Host(`app.localhost`)
+      rule: Host(`app.localhost`) && !PathPrefix(`/internal/`)
       entryPoints:
         - websecure
-      service: rag-app
+      service: file-service
       tls: {}
     keycloak:
       rule: Host(`auth.localhost`)
@@ -13,10 +13,10 @@ http:
       service: keycloak
       tls: {}
   services:
-    rag-app:
+    file-service:
       loadBalancer:
         servers:
-          - url: http://app:8080
+          - url: http://file-service:8080
     keycloak:
       loadBalancer:
         servers:

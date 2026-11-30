@@ -34,8 +34,8 @@ Run the cheapest test that can catch the kind of change that was made. Select th
 - `npm run test:eval`. Run `npm ci` only if `package-lock.json` changed, and install Playwright only if a browser tier will run.
 - `docker compose config --quiet` for the base, `dev_test` and `preprod_test` files. CI already checks the provider routing.
 
-### Tier 1: dev_test smoke, only when `src/main` or prompts changed, target about 5 to 10 minutes
-- Start `traefik app` plus its dependencies. Leave Docling and Langfuse off. Use `--build` only when sources changed; Docker's layer cache keeps rebuilds short.
+### Tier 1: dev_test smoke, only when a module's `src/main` or prompts changed, target about 5 to 10 minutes
+- Start Traefik, `file-service`, `rag-service`, and their dependencies. Leave Docling and Langfuse off. Use `--build` only when sources changed; Docker's layer cache keeps rebuilds short.
 - `npm run eval:rag:local` (3 synthetic text cases, no PDF or image).
 - `scripts/ollama-context-browser-e2e.cjs` (no inference).
 - Keep one inference browser test, `scripts/local-model-browser-e2e.cjs`.
@@ -46,8 +46,8 @@ Run it when the change touches any of these:
 
 | Changed path | Run |
 | --- | --- |
-| `storage/DoclingDocumentParser`, `S3DocumentReader`, upload or indexing services, `model/*Vision*` | `--profile docling` plus `eval:rag:hslu:local` |
-| `RagService`, `JdbcDocumentStore`, rerankers, prompts, `TextChunker`, migrations | `eval:ragas:hslu:local` (stop Langfuse first) |
+| `file-service/**/DoclingDocumentParser`, `S3DocumentReader`, upload or indexing services, `model/*Vision*` | `--profile docling` plus `eval:rag:hslu:local` |
+| `rag-service/**/RagService`, `JdbcDocumentStore`, rerankers, prompts, migrations, or `file-service/**/TextChunker` | `eval:ragas:hslu:local` (stop Langfuse first) |
 | `AgentService`, `AgentPlanner` | `eval:agent:local` (several minutes, as README notes) |
 
 This tier also runs before a release, or on a schedule if you want nightly coverage.

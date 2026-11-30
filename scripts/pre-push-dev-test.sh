@@ -17,7 +17,7 @@ deep_ingestion=false
 deep_rag=false
 deep_agent=false
 
-printf '%s\n' "$changed_files" | grep -Eq '^src/main/|^pom\.xml$|^package(-lock)?\.json$|^promptfoo/|^scripts/.*\.mjs$|^scripts/.*\.sh$' \
+printf '%s\n' "$changed_files" | grep -Eq '(^|/)src/main/|(^|/)pom\.xml$|^package(-lock)?\.json$|^promptfoo/|^scripts/.*\.mjs$|^scripts/.*\.sh$' \
   && tier=1
 
 # Tier 2 deep suites, triggered only by the subsystem they exercise.
@@ -45,9 +45,9 @@ fi
 npm run test:eval
 
 echo "Validating the local dev_test Compose configurations."
-CLOUDFLARED_TUNNEL_TOKEN=dummy docker compose --env-file .env.example --env-file .env.dev_test.example \
+CLOUDFLARED_TUNNEL_TOKEN=dummy RAG_INTERNAL_SERVICE_TOKEN=dummy docker compose --env-file .env.example --env-file .env.dev_test.example \
   -f compose.yaml -f compose.dev_test.yaml config --quiet
-CLOUDFLARED_TUNNEL_TOKEN=dummy docker compose --env-file .env.example --env-file .env.preprod_test.example \
+CLOUDFLARED_TUNNEL_TOKEN=dummy RAG_INTERNAL_SERVICE_TOKEN=dummy docker compose --env-file .env.example --env-file .env.preprod_test.example \
   -f compose.yaml -f compose.preprod_test.yaml config --quiet
 
 if [ "$tier" = "0" ]; then

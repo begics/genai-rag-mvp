@@ -1,72 +1,66 @@
 # Architecture
 
-## Current state: a modular monolith with clean seams
+## Current state: two services, three Maven modules
 
-The RAG MVP is a single Spring Boot deployable (`com.begics.rag`) that already
-enforces the boundaries a microservice split would need. `ArchitectureTest`
-(ArchUnit) verifies the dependency direction at build time:
+The Maven reactor contains `contract`, `file-service`, and `rag-service`.
+`contract` holds shared transport DTOs, pure domain types, and service ports.
+The two Spring Boot applications are independently packaged and deployed:
 
+```text
+file-service: browser/API edge -> ingestion workflow -> private RAG clients
+rag-service:  private APIs -> retrieval / answer / agent -> chunk store + models
+                         ^                         |
+                         +---- file comparison ----+
+               contract module (DTOs + ports)
 ```
-api (controllers)  →  service  →  store / storage (providers)
-        ↑                    ↑
-   contract (DTOs)      domain (pure types)
-        ↑                    ↑
-   model (AI adapters)   security / observability (cross-cutting)
-```
 
-- `api/` — HTTP surface (Agent, Csrf, Document, Feedback, Home, PipelineInfo,
-  Rag, Upload, Workspace controllers).
-- `service/` — orchestration and business rules (RagService, AgentService,
-  IndexingJobWorker, guardrails, quota, caching).
-- `store/` + `storage/` — persistence (JdbcDocumentStore, IndexingJobStore) and
-  external providers (S3/RustFS, ClamAV, Docling).
-- `model/` — AI provider adapters (Infomaniak, Ollama, LlamaCpp, MLX Whisper,
-  reranker, grounding verifier) behind small interfaces.
-- `contract/` + `domain/` — DTOs and pure domain types with no framework deps.
+- `file-service` owns upload/document/workspace APIs, malware scanning,
+  extraction/transcription, screening and review, chunking, quota checks,
+  indexing-job state and recovery, and the static UI assets.
+- `rag-service` owns query/retrieval/answering, agent planning, feedback and
+  self-improvement, embedding and re-embedding, and the document/chunk store.
+- Both services initially share PostgreSQL. `rag-service` is the only Flyway
+  migration owner; RustFS remains the shared original-object store.
 
-## Why not split into microservices now
+## Service communication and trust boundary
 
-The product is a single-user / small-team RAG assistant with one deployable and
-one database. A full microservice split would add, without a matching payoff:
+The file-service is the OIDC and workspace-authorization edge. It proxies
+query, agent, feedback, and self-improvement calls to private RAG endpoints
+after resolving the authenticated user's workspace. Service-to-service calls
+use the shared `RAG_INTERNAL_SERVICE_TOKEN`; this authenticates the calling
+service, not an end user, and does not replace workspace authorization at the
+edge. Keep RAG's `/internal/**` routes off public ingress and the host network.
 
-- distributed transactions across indexing, storage, and vector search;
-- duplicated auth (Keycloak OIDC) and workspace-scoped authorization;
-- network hops on the hot query path (retrieve → rerank → answer → ground);
-- operational cost (service discovery, tracing, per-service deploys).
+`IndexingJobWorker` depends on the contract `IndexingTarget` rather than
+`RagService`. It reads, scans, parses, screens, waits for review, and chunks
+approved text in file-service before sending chunks to RAG; `RagService` embeds
+and persists them. The file-service always uses the private HTTP adapter in
+Compose. Remote jobs remain in the file-side `CHUNKING` stage until the RAG
+request returns because no progress-event contract exists yet.
 
-The pragmatic target is therefore a **modular monolith with extraction seams**:
-keep the current boundaries, and extract a service only when a concrete
-operational driver appears.
+File-side services depend on the `FileWorkflowDocumentAccess` contract for
+document listing, source-chunk reads, deletion, and indexed-usage accounting.
+RAG implements that contract through its document store. The agent's
+exact-paragraph comparison calls back from rag-service to file-service over
+the same token-protected private network. This preserves file-service
+ownership of original-object reads, but introduces a runtime dependency in
+both directions for that agent feature; a future contract could remove the
+cycle. This trust model does not protect against a compromised trusted service.
 
-## Extraction seams (candidate future services)
-
-Each seam is already isolated behind an interface and a single package, so
-extraction is a packaging/deployment change, not a rewrite.
-
-| Seam | Package | Extract when | Interface |
-|------|---------|--------------|-----------|
-| Indexing worker | `service/IndexingJobWorker` + `IndexingJobStore` | Indexing throughput or memory (Docling) competes with query latency | `IndexingJobService` |
-| Inference providers | `model/*` | Provider-specific scaling, per-provider rate limits, or GPU placement | `EmbeddingModel`, `Reranker`, `GroundingVerifier`, chat lambda |
-| Document extraction | `storage/DoclingDocumentParser` | CPU/memory-heavy extraction needs dedicated, horizontally-scaled workers | `DocumentParser` |
-| Malware scanning | `storage/ClamAvFileMalwareScanner` | Scanning latency or isolation requirements | `FileMalwareScanner` |
-| Agent planner | `service/AgentService` | Multi-step agent reasoning needs its own concurrency/state | `AgentService.query` |
-
-## Extraction rules (when a seam becomes a service)
-
-1. Extract behind the existing interface; do not widen it.
-2. Keep workspace-scoped authorization at the edge (API gateway / BFF), not
-   duplicated per service.
-3. Share the database only where transactional consistency is required
-   (indexing job state); otherwise use the S3/RustFS object store as the
-   integration point.
-4. Preserve the ArchUnit rules; add a rule per extracted module so the
-   direction stays enforced.
+Both services initially use the same database because file workflows still
+depend on shared workspace, job, upload-metadata, and document state. This is
+not an independent-database boundary; keep the services in one coordinated
+release until direct database coupling is removed. Remote progress reporting
+and partial-failure semantics also need a defined contract.
 
 ## Deployment topology
 
-- **Local / dev**: Docker Compose (Traefik → app, Keycloak, Postgres/pgvector,
-  RustFS, ClamAV, Docling, Redis, Jaeger, llama-reranker). Loopback-only.
-- **VM / pre-prod**: same Compose stack behind UFW (`deploy/ufw/`), with the
-  optional Infomaniak provider enabled via `.env`.
-- **Kubernetes (optional)**: manifests in `deploy/k8s/` mirror the Compose
-  services; use them only if the VM outgrows a single host.
+- **Local / dev**: Docker Compose, with Traefik routing public app traffic to
+  file-service and no host-published RAG port. PostgreSQL/pgvector, RustFS,
+  ClamAV, Docling, Redis, Keycloak, and model providers remain shared
+  dependencies. Published Compose ports stay bound to loopback.
+- **VM / pre-prod**: coordinated deployment of both images against the shared
+  database and object store. Do not deploy or change firewall settings without
+  explicit authorization.
+- **Kubernetes**: manifests are preparation artifacts and may not yet reflect
+  the two-service topology; treat Compose as the current runtime definition.
