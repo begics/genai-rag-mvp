@@ -46,7 +46,7 @@ public class SecurityConfiguration {
   private static final String CONTENT_SECURITY_POLICY =
       "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
           + "form-action 'self'; script-src 'self' 'sha256-VB4OEbpfAOu6QjvbVozl9NOuj5AsdaWE/+Pa4oWs5AY='; "
-          + "style-src 'self' 'sha256-1sk5ebCzG4ydh4IDqV2RtyU3Y/60zVxqNeUxceuUxwU='; "
+          + "style-src 'self' 'sha256-BWqt0oifi1lvByTWi3kApy1+Wh3dHW/iznnm0kZ0Wxs='; "
           + "img-src 'self' data:; connect-src 'self'";
 
   @Bean
@@ -82,9 +82,8 @@ public class SecurityConfiguration {
             .ignoringRequestMatchers(SecurityConfiguration::isBearerRequest))
         .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
         .authorizeHttpRequests(authorize -> authorize
-            .requestMatchers("/", "/index.html", "/files", "/files/sign-in", "/files.html", "/files.css", "/files.js",
-                "/demo.html", "/demo.css", "/demo.js", "/rag-flow.css", "/favicon.ico",
-                "/actuator/health", "/actuator/health/**", "/oauth2/**", "/login/**").permitAll()
+            .requestMatchers("/files/sign-in", "/actuator/health", "/actuator/health/**", "/oauth2/**", "/login/**")
+            .permitAll()
             .anyRequest().authenticated())
         .exceptionHandling(exceptions -> exceptions.defaultAuthenticationEntryPointFor(
             new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),

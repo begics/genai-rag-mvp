@@ -55,6 +55,7 @@ let selectedFileKey;
 let selectedChunk = 0;
 let previewText;
 let invoiceResult;
+let activeLibraryView = "all";
 
 function extensionOf(name) {
   const dot = name.lastIndexOf(".");
@@ -294,11 +295,15 @@ function filteredFiles() {
   const type = typeFilter.value;
   return (currentStorage?.files || []).filter(file => {
     const fileStatus = statusOf(file);
+    const matchesView = activeLibraryView === "all"
+      || (activeLibraryView === "review" && fileStatus === "AWAITING_APPROVAL")
+      || (activeLibraryView === "active" && activeStatuses.has(fileStatus))
+      || (activeLibraryView === "indexed" && file.indexed);
     const matchesSearch = !search || file.filename.toLocaleLowerCase().includes(search);
     const matchesStatus = status === "all" || (status === "active"
       ? activeStatuses.has(fileStatus) : fileStatus === status);
     const matchesType = type === "all" || classifyFile(file) === type;
-    return matchesSearch && matchesStatus && matchesType;
+    return matchesView && matchesSearch && matchesStatus && matchesType;
   });
 }
 
@@ -310,6 +315,12 @@ function renderStats(storage) {
   document.getElementById("approval-count").textContent =
     storage ? String(files.filter(file => statusOf(file) === "AWAITING_APPROVAL").length) : "—";
   document.getElementById("indexed-count").textContent =
+    storage ? String(files.filter(file => file.indexed).length) : "—";
+  document.getElementById("review-tab-count").textContent =
+    storage ? String(files.filter(file => statusOf(file) === "AWAITING_APPROVAL").length) : "—";
+  document.getElementById("active-tab-count").textContent =
+    storage ? String(files.filter(file => activeStatuses.has(statusOf(file))).length) : "—";
+  document.getElementById("indexed-tab-count").textContent =
     storage ? String(files.filter(file => file.indexed).length) : "—";
   document.getElementById("s3-usage-label").textContent = storage
     ? `${formatBytes(storage.s3UsedBytes)} / 1 GB` : "—";
@@ -343,6 +354,7 @@ function renderFiles() {
     const job = jobForFile(file);
     const reviewJob = reviewJobForFile(file);
     const row = document.createElement("tr");
+    row.classList.toggle("is-selected", file.key === selectedFileKey);
 
     const selectCell = document.createElement("td");
     selectCell.className = "file-select";
@@ -713,13 +725,12 @@ function renderInvoiceResult(result) {
   return list;
 }
 
-async function selectFile(key) {
+function selectFile(key) {
   selectedFileKey = key;
   selectedChunk = 0;
   previewText = undefined;
   invoiceResult = undefined;
-  const file = currentStorage?.files.find(item => item.key === key);
-  renderDetail(file);
+  renderFiles();
   document.getElementById("detail-panel").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
@@ -864,6 +875,8 @@ async function compareDocuments() {
 
 function renderUploadQueue() {
   const queue = document.getElementById("upload-queue");
+  const uploadProgress = document.getElementById("upload-progress");
+  const uploadPanel = document.getElementById("upload-panel");
   const list = document.getElementById("upload-list");
   const selected = Array.from(document.getElementById("file-input").files || []);
   const folderFiles = Array.from(document.getElementById("folder-input").files || []);
@@ -893,6 +906,8 @@ function renderUploadQueue() {
   const canUpload = files.length > 0 && !oversizedCount && !tooManyFiles && !batchTooLarge
     && !quotaExceeded && !isUploading && isAuthenticated;
   const button = document.getElementById("upload-button");
+  uploadProgress.hidden = !isUploading;
+  uploadPanel.setAttribute("aria-busy", String(isUploading));
   button.disabled = !canUpload;
   button.textContent = isUploading ? "Uploading…" : quotaExceeded ? "Over storage limit"
     : tooManyFiles ? "Select at most 100 files"
@@ -1005,6 +1020,7 @@ async function refreshData() {
   refreshInProgress = true;
   const workspaceId = activeWorkspaceId;
   refreshButton.disabled = true;
+  fileRows.setAttribute("aria-busy", "true");
   try {
     const [storage, jobs, documents] = await Promise.all([
       apiRequest("/api/storage"),
@@ -1033,6 +1049,7 @@ async function refreshData() {
     }
   } finally {
     refreshInProgress = false;
+    fileRows.setAttribute("aria-busy", "false");
     refreshButton.disabled = !activeWorkspaceId || !isAuthenticated;
     if (refreshPending) {
       refreshPending = false;
@@ -1042,6 +1059,7 @@ async function refreshData() {
 }
 
 async function loadWorkspaces() {
+  fileRows.setAttribute("aria-busy", "true");
   showNotice("Loading your workspaces…");
   try {
     const workspaces = await apiRequest("/api/workspaces");
@@ -1062,6 +1080,7 @@ async function loadWorkspaces() {
     document.getElementById("folder-button").disabled = false;
     await refreshData();
   } catch (error) {
+    fileRows.setAttribute("aria-busy", "false");
     if (error.status === 401) {
       showAuthenticationRequired();
     } else {
@@ -1092,8 +1111,28 @@ workspaceSelect.addEventListener("change", () => {
 refreshButton.addEventListener("click", refreshData);
 retryButton.addEventListener("click", loadWorkspaces);
 searchInput.addEventListener("input", renderFiles);
-statusFilter.addEventListener("change", renderFiles);
+statusFilter.addEventListener("change", () => {
+  activeLibraryView = "all";
+  document.querySelectorAll("[data-library-view]").forEach(tab => {
+    const selected = tab.dataset.libraryView === activeLibraryView;
+    tab.classList.toggle("is-active", selected);
+    tab.setAttribute("aria-pressed", String(selected));
+  });
+  renderFiles();
+});
 typeFilter.addEventListener("change", renderFiles);
+document.querySelectorAll("[data-library-view]").forEach(button => {
+  button.addEventListener("click", () => {
+    activeLibraryView = button.dataset.libraryView;
+    statusFilter.value = "all";
+    document.querySelectorAll("[data-library-view]").forEach(tab => {
+      const selected = tab === button;
+      tab.classList.toggle("is-active", selected);
+      tab.setAttribute("aria-pressed", String(selected));
+    });
+    renderFiles();
+  });
+});
 document.getElementById("select-all").addEventListener("change", event => {
   for (const file of filteredFiles()) {
     if (event.target.checked) selectedKeys.add(file.key);

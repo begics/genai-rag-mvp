@@ -7,9 +7,6 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.forwardedUrl;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -34,12 +31,14 @@ import com.begics.rag.store.IndexingJobStore;
 import com.begics.rag.store.IndexingJobStore.IndexingJob;
 import com.begics.rag.store.IndexingJobStore.Stage;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.util.Base64;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -159,34 +158,17 @@ class FileServiceSecurityTest {
     }
 
     @Test
-    void servesPublicUiRoutesWithRestrictiveSecurityHeaders() throws Exception {
-        mvc.perform(get("/"))
-                .andExpect(status().isOk())
-                .andExpect(forwardedUrl("/index.html"))
-                .andExpect(header().string("Content-Security-Policy",
-                        org.hamcrest.Matchers.containsString("frame-ancestors 'none'")));
-
-        mvc.perform(get("/files"))
-                .andExpect(status().isOk())
-                .andExpect(forwardedUrl("/files.html"));
-
-        mvc.perform(get("/demo.html"))
-                .andExpect(status().isOk())
-                .andExpect(header().string("X-Frame-Options", "DENY"))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString(
-                        "The model does not discover or launch arbitrary tools")));
+    void backendDoesNotServeFrontendRoutes() throws Exception {
+        for (String path : List.of("/", "/files", "/index.html", "/files.html", "/files.css", "/demo.html")) {
+            mvc.perform(get(path))
+                    .andExpect(status().isUnauthorized());
+            mvc.perform(get(path).with(oidcLogin()))
+                    .andExpect(status().isNotFound());
+        }
     }
 
     @Test
     void protectsFileDataAndProvidesThePublicSignInFlow() throws Exception {
-        mvc.perform(get("/files.html"))
-                .andExpect(status().isOk())
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Document library")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("/files/sign-in")));
-        mvc.perform(get("/files.css")).andExpect(status().isOk());
-        mvc.perform(get("/files.js"))
-                .andExpect(status().isOk())
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("/api/storage")));
         mvc.perform(get("/api/workspaces")).andExpect(status().isUnauthorized());
         var signIn = mvc.perform(get("/files/sign-in"))
                 .andExpect(status().is3xxRedirection())
@@ -210,14 +192,14 @@ class FileServiceSecurityTest {
 
     @Test
     void contentSecurityPolicyHashesMatchInlineUiBlocks() throws Exception {
-        var response = mvc.perform(get("/")).andExpect(status().isOk()).andReturn().getResponse();
-        String policy = response.getHeader("Content-Security-Policy");
-        org.assertj.core.api.Assertions.assertThat(policy).isNotNull();
-        String html;
-        try (var stream = getClass().getResourceAsStream("/static/index.html")) {
-            org.assertj.core.api.Assertions.assertThat(stream).isNotNull();
-            html = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-        }
+        String html = Files.readString(Path.of("../../frontend-service/public/index.html"));
+        String policy = Files.readString(Path.of("../../frontend-service/nginx/security-headers.conf"));
+        String backendPolicy = mvc.perform(get("/files/sign-in"))
+                .andExpect(status().is3xxRedirection())
+                .andReturn()
+                .getResponse()
+                .getHeader("Content-Security-Policy");
+        org.assertj.core.api.Assertions.assertThat(backendPolicy).isNotNull();
 
         for (String tag : List.of("script", "style")) {
             Matcher matcher = Pattern.compile("<" + tag + "(?:\\s[^>]*)?>(.*?)</" + tag + ">",
@@ -227,7 +209,10 @@ class FileServiceSecurityTest {
             String digest = Base64.getEncoder().encodeToString(
                     MessageDigest.getInstance("SHA-256").digest(
                             matcher.group(1).getBytes(StandardCharsets.UTF_8)));
-            org.assertj.core.api.Assertions.assertThat(policy).contains("'sha256-" + digest + "'");
+            String hashSource = "'sha256-" + digest + "'";
+            org.assertj.core.api.Assertions.assertThat(policy).contains(hashSource);
+            org.assertj.core.api.Assertions.assertThat(backendPolicy).contains(hashSource);
         }
+        org.assertj.core.api.Assertions.assertThat(policy).contains("frame-ancestors 'none'");
     }
 }

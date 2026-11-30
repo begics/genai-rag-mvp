@@ -21,10 +21,15 @@ rag-services/
 - `file-service` owns upload/document/workspace APIs, malware scanning,
   extraction/transcription, screening and review, quota checks,
   indexing-job state and recovery, approved-text chunking, temporary chunk
-  artifacts, and the static UI assets.
+  artifacts, OIDC login, and workspace authorization.
 - `rag-service` owns query/retrieval/answering, agent planning, feedback and
   self-improvement, embedding and re-embedding, and the
   document/chunk store.
+- `frontend-service` serves the static Assistant, Files, and public demo pages.
+  It reverse-proxies same-origin API and OIDC routes to `file-service`, which
+  remains responsible for sessions, authentication, and workspace-scoped
+  authorization. This keeps browser cookies and CSRF behavior same-origin
+  without moving application security into the static server.
 - Both services initially share PostgreSQL. `rag-service` is the only Flyway
   migration owner; RustFS remains the shared original-object store.
 
@@ -90,7 +95,10 @@ at the repository root. This avoids maintaining duplicate platform service
 definitions that can drift from the full stack.
 
 - **Local / dev**: Docker Compose, with Traefik routing public app traffic to
-  file-service and no host-published RAG port. PostgreSQL/pgvector, RustFS,
+  `frontend-service`; it serves the UI and proxies API/OIDC requests to
+  `file-service`. The Cloudflare Tunnel uses the same frontend origin for the
+  private app and demo, while the authentication hostname routes to Keycloak.
+  No host-published RAG port is configured. PostgreSQL/pgvector, RustFS,
   ClamAV, Docling, Redis, Keycloak, and model providers remain shared
   dependencies. Published Compose ports stay bound to loopback.
 - **VM / pre-prod**: coordinated deployment of both images against the shared

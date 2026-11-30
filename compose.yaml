@@ -264,6 +264,20 @@ services:
       KEYCLOAK_USER_INFO_URI: http://keycloak:8080/realms/rag/protocol/openid-connect/userinfo
       KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/rag/protocol/openid-connect/certs
       KEYCLOAK_END_SESSION_URI: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag/protocol/openid-connect/logout
+  frontend:
+    image: ${FRONTEND_IMAGE:-genai-frontend:local}
+    build:
+      context: .
+      dockerfile: frontend-service/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      file-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
   cloudflared:
     image: cloudflare/cloudflared:2026.11.2
     profiles: ["cloudflare-tunnel"]
@@ -271,8 +285,8 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
-      file-service:
-        condition: service_started
+      frontend:
+        condition: service_healthy
     command: ["tunnel", "--no-autoupdate", "run"]
     environment:
       TUNNEL_TOKEN: ${CLOUDFLARED_TUNNEL_TOKEN:?set CLOUDFLARED_TUNNEL_TOKEN}

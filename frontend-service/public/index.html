@@ -56,6 +56,8 @@
     .account-name { max-width: 190px; overflow: hidden; color: #526174; font-size: .78rem; text-overflow: ellipsis; white-space: nowrap; }
     .account-link, .account-button { padding: 8px 11px; border: 1px solid #dfe5ef; border-radius: 8px; color: #394a61; background: white; font-size: .78rem; font-weight: 650; text-decoration: none; }
     .account-link:hover, .account-button:hover { border-color: #b6c6ff; color: var(--blue-dark); background: #f7f8ff; }
+    .app-nav { display: flex; align-items: center; gap: 5px; }
+    .account-link[aria-current="page"] { border-color: #dce5ff; color: var(--blue-dark); background: #eff3ff; }
     main { max-width: 1220px; margin: 0 auto; padding: 30px 24px 38px; display: flex; flex-direction: column; }
     .page-heading { order: 1; margin-bottom: 22px; }
     .eyebrow { color: var(--blue); font-size: .72rem; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; }
@@ -383,7 +385,10 @@
       </div>
     </div>
     <div class="account-actions">
-      <a class="account-link" href="/files">Document library</a>
+      <nav class="app-nav" aria-label="Primary navigation">
+        <a class="account-link" href="/" aria-current="page">Assistant</a>
+        <a class="account-link" href="/files">Files</a>
+      </nav>
       <a class="account-link" href="/demo.html">Public demo</a>
       <span class="account-name" id="account-name"></span>
       <a class="account-link" id="login-link" href="/oauth2/authorization/keycloak">Sign in</a>
@@ -480,12 +485,12 @@
           <li class="pipeline-step" data-pipeline-node="extract"><strong>Extract / transcribe</strong>Docling · UTF-8 · configured Whisper service</li>
           <li class="pipeline-step" data-pipeline-node="screening"><strong>AI evidence screening</strong>Quoted indicators · source locations · uncertainty<small data-pipeline-model="document-screening-step">Loading screening model…</small></li>
           <li class="pipeline-step" data-pipeline-node="review"><strong>Workspace owner</strong>Required approval before indexing</li>
-          <li class="pipeline-step" data-pipeline-node="chunks"><strong>Chunk approved text</strong>Up to 800 tokens · 100 overlap</li>
+          <li class="pipeline-step" data-pipeline-node="chunks"><strong>Chunk approved text</strong>Configured token limit · overlap</li>
           <li class="pipeline-step" data-pipeline-node="embeddings"><strong>AI embeddings</strong><small data-pipeline-service="embedding">Loading service…</small><small data-pipeline-model="embedding">Loading model…</small><small>Up to 100 chunks per batch</small></li>
           <li class="pipeline-step" data-pipeline-node="index"><strong>PostgreSQL</strong>Chunks · full-text · pgvector</li>
         </ol>
         <p class="pipeline-note"><strong>Media path:</strong> ClamAV scans the uploaded original before extraction or transcription. Supported audio/video is transcribed by the configured service only after a clean scan; the resulting transcript is screened before approval. Direct text submissions have no uploaded file to scan. Detection or scanner outage blocks processing. <span id="provider-capability-note">Transcription availability depends on the configured provider.</span></p>
-        <p class="pipeline-note"><strong>From input text to index:</strong> new text is screened before it waits for workspace-owner approval. After approval, the app splits it into chunks of up to 800 estimated tokens with a 100-token overlap. Each chunk's text and embedding vector, plus its embedding-model ID, are stored in PostgreSQL/pgvector with a full-text index; the original uploaded file remains in RustFS. Embeddings represent text as numbers for similarity search—they do not generate answers.</p>
+        <p class="pipeline-note"><strong>From input text to index:</strong> new text is screened before it waits for workspace-owner approval. After approval, the app splits it into chunks using the configured token limit and overlap (estimated with CL100K). Each chunk's text and embedding vector, plus its embedding-model ID, are stored in PostgreSQL/pgvector with a full-text index; the original uploaded file remains in RustFS. Embeddings represent text as numbers for similarity search—they do not generate answers.</p>
       </div>
       <div class="pipeline-lane">
         <h3 class="pipeline-lane-title">2 · Question &amp; answer</h3>

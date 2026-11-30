@@ -4,7 +4,7 @@ http:
       rule: Host(`app.localhost`) && !PathPrefix(`/internal/`)
       entryPoints:
         - websecure
-      service: file-service
+      service: frontend
       tls: {}
     keycloak:
       rule: Host(`auth.localhost`)
@@ -13,10 +13,10 @@ http:
       service: keycloak
       tls: {}
   services:
-    file-service:
+    frontend:
       loadBalancer:
         servers:
-          - url: http://file-service:8080
+          - url: http://frontend:8080
     keycloak:
       loadBalancer:
         servers:
