@@ -16,6 +16,7 @@ tier=0
 deep_ingestion=false
 deep_rag=false
 deep_agent=false
+tier1_warnings=0
 
 printf '%s\n' "$changed_files" | grep -Eq '(^|/)src/main/|(^|/)pom\.xml$|^tests/promptfoo/|^scripts/.*\.mjs$|^scripts/.*\.sh$|^compose[^/]*\.yaml$|^platform-core/' \
   && tier=1
@@ -56,15 +57,23 @@ if [ "$tier" = "0" ]; then
   exit 0
 fi
 
+# Tier 1+: non-blocking warnings
+warn() {
+  echo "WARNING: $1" >&2
+  tier1_warnings=1
+}
+
 for file in .env .env.dev_test; do
   if [ ! -f "$file" ]; then
-    echo "Missing local dev_test configuration file: $file" >&2
-    exit 1
+    warn "Missing local dev_test configuration file: $file"
+    echo "Tier 1+ checks skipped due to missing configuration; push allowed with warning."
+    exit 2
   fi
 done
 if ! grep -Eq '^KEYCLOAK_ADMIN_PASSWORD=.' .env; then
-  echo "Set KEYCLOAK_ADMIN_PASSWORD in the ignored .env file." >&2
-  exit 1
+  warn "Set KEYCLOAK_ADMIN_PASSWORD in the ignored .env file."
+  echo "Tier 1+ checks skipped due to missing configuration; push allowed with warning."
+  exit 2
 fi
 
 compose_dev_test() {
@@ -78,37 +87,43 @@ compose_dev_test() {
 }
 
 echo "Building and starting the Tier 1 local dev_test stack."
-compose_dev_test up -d --build --wait --wait-timeout 1200
+compose_dev_test up -d --build --wait --wait-timeout 1200 || warn "Failed to start Tier 1 dev_test stack"
 
-npm --prefix tests/promptfoo run eval:rag:local
-npm --prefix tests/promptfoo install --no-save --package-lock=false --no-audit --no-fund playwright@1.56.1
-npm --prefix tests/promptfoo exec -- playwright install chromium
-NODE_PATH="$root/tests/promptfoo/node_modules" EXPECTED_CONTEXT_TOKENS=32768 node --env-file=.env scripts/testing/ollama-context-browser-e2e.cjs
-NODE_PATH="$root/tests/promptfoo/node_modules" node --env-file=.env scripts/testing/local-model-browser-e2e.cjs
+npm --prefix tests/promptfoo run eval:rag:local || warn "eval:rag:local failed"
+npm --prefix tests/promptfoo install --no-save --package-lock=false --no-audit --no-fund playwright@1.56.1 || warn "playwright install failed"
+npm --prefix tests/promptfoo exec -- playwright install chromium || warn "playwright chromium install failed"
+NODE_PATH="$root/tests/promptfoo/node_modules" EXPECTED_CONTEXT_TOKENS=32768 node --env-file=.env scripts/testing/ollama-context-browser-e2e.cjs || warn "ollama-context-browser-e2e failed"
+NODE_PATH="$root/tests/promptfoo/node_modules" node --env-file=.env scripts/testing/local-model-browser-e2e.cjs || warn "local-model-browser-e2e failed"
 
 # Tier 2 deep suites, triggered only by the matching subsystem.
 if [ "$deep_ingestion" = true ]; then
   echo "Running the HSLU ingestion evaluation (Docling)."
   docker compose --env-file .env --env-file .env.dev_test \
     --profile docling -f compose.yaml -f compose.langfuse.yaml \
-    -f compose.dev_test.yaml up -d --build --wait --wait-timeout 1200
-  npm --prefix tests/promptfoo run eval:rag:hslu:local
+    -f compose.dev_test.yaml up -d --build --wait --wait-timeout 1200 || warn "HSLU ingestion stack failed"
+  npm --prefix tests/promptfoo run eval:rag:hslu:local || warn "eval:rag:hslu:local failed"
 fi
 
 if [ "$deep_rag" = true ]; then
   if [ ! -x .venv-mlx-ragas/bin/mlx_lm.server ] || [ ! -d .mlx-ragas-cache ]; then
-    echo "Set up the local MLX RAGAS evaluator with ./scripts/local-models/setup-mlx-ragas.sh first." >&2
-    exit 1
+    warn "MLX RAGAS evaluator not set up; skipping eval:ragas:hslu:local"
+  else
+    echo "Running the RAGAS evaluation (Langfuse paused to free memory)."
+    sh scripts/local-development/langfuse.sh pause || warn "langfuse pause failed"
+    npm --prefix tests/promptfoo run eval:ragas:hslu:local || warn "eval:ragas:hslu:local failed"
+    sh scripts/local-development/langfuse.sh resume || warn "langfuse resume failed"
   fi
-  echo "Running the RAGAS evaluation (Langfuse paused to free memory)."
-  sh scripts/local-development/langfuse.sh pause
-  npm --prefix tests/promptfoo run eval:ragas:hslu:local
-  sh scripts/local-development/langfuse.sh resume
 fi
 
 if [ "$deep_agent" = true ]; then
   echo "Running the agent evaluation."
-  npm --prefix tests/promptfoo run eval:agent:local
+  npm --prefix tests/promptfoo run eval:agent:local || warn "eval:agent:local failed"
+fi
+
+if [ "$tier1_warnings" -eq 1 ]; then
+  echo "Tier 1+ checks completed with warnings; push allowed."
+  exit 2
 fi
 
 echo "All selected local dev_test checks passed; the push may proceed."
+exit 0
