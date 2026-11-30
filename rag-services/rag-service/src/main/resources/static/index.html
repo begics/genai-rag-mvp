@@ -480,12 +480,12 @@
           <li class="pipeline-step" data-pipeline-node="extract"><strong>Extract / transcribe</strong>Docling · UTF-8 · configured Whisper service</li>
           <li class="pipeline-step" data-pipeline-node="screening"><strong>AI evidence screening</strong>Quoted indicators · source locations · uncertainty<small data-pipeline-model="document-screening-step">Loading screening model…</small></li>
           <li class="pipeline-step" data-pipeline-node="review"><strong>Workspace owner</strong>Required approval before indexing</li>
-          <li class="pipeline-step" data-pipeline-node="chunks"><strong>Chunk approved text</strong>Up to 800 tokens · 100 overlap</li>
+          <li class="pipeline-step" data-pipeline-node="chunks"><strong>Chunk approved text</strong>Configured token limit · overlap</li>
           <li class="pipeline-step" data-pipeline-node="embeddings"><strong>AI embeddings</strong><small data-pipeline-service="embedding">Loading service…</small><small data-pipeline-model="embedding">Loading model…</small><small>Up to 100 chunks per batch</small></li>
           <li class="pipeline-step" data-pipeline-node="index"><strong>PostgreSQL</strong>Chunks · full-text · pgvector</li>
         </ol>
         <p class="pipeline-note"><strong>Media path:</strong> ClamAV scans the uploaded original before extraction or transcription. Supported audio/video is transcribed by the configured service only after a clean scan; the resulting transcript is screened before approval. Direct text submissions have no uploaded file to scan. Detection or scanner outage blocks processing. <span id="provider-capability-note">Transcription availability depends on the configured provider.</span></p>
-        <p class="pipeline-note"><strong>From input text to index:</strong> new text is screened before it waits for workspace-owner approval. After approval, the app splits it into chunks of up to 800 estimated tokens with a 100-token overlap. Each chunk's text and embedding vector, plus its embedding-model ID, are stored in PostgreSQL/pgvector with a full-text index; the original uploaded file remains in RustFS. Embeddings represent text as numbers for similarity search—they do not generate answers.</p>
+        <p class="pipeline-note"><strong>From input text to index:</strong> new text is screened before it waits for workspace-owner approval. After approval, the app splits it into chunks using the configured token limit and overlap (estimated with CL100K). Each chunk's text and embedding vector, plus its embedding-model ID, are stored in PostgreSQL/pgvector with a full-text index; the original uploaded file remains in RustFS. Embeddings represent text as numbers for similarity search—they do not generate answers.</p>
       </div>
       <div class="pipeline-lane">
         <h3 class="pipeline-lane-title">2 · Question &amp; answer</h3>

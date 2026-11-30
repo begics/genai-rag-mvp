@@ -5,17 +5,32 @@ import java.util.List;
 import java.util.stream.Collectors;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.transformer.splitter.TokenTextSplitter;
-import org.springframework.stereotype.Component;
 
-@Component
 public class TextChunker {
-  private final TokenTextSplitter splitter = TokenTextSplitter.builder()
-      .withChunkSize(800)
-      .withChunkOverlap(100)
-      .withMinChunkSizeChars(350)
-      .withMinChunkLengthToEmbed(0)
-      .withKeepSeparator(true)
-      .build();
+  public static final int DEFAULT_CHUNK_SIZE = 800;
+  public static final int DEFAULT_CHUNK_OVERLAP = 100;
+
+  private final TokenTextSplitter splitter;
+
+  public TextChunker() {
+    this(DEFAULT_CHUNK_SIZE, DEFAULT_CHUNK_OVERLAP);
+  }
+
+  public TextChunker(int chunkSize, int chunkOverlap) {
+    if (chunkSize < 1) {
+      throw new IllegalArgumentException("Chunk size must be positive");
+    }
+    if (chunkOverlap < 0 || chunkOverlap >= chunkSize) {
+      throw new IllegalArgumentException("Chunk overlap must be non-negative and smaller than chunk size");
+    }
+    this.splitter = TokenTextSplitter.builder()
+        .withChunkSize(chunkSize)
+        .withChunkOverlap(chunkOverlap)
+        .withMinChunkSizeChars(350)
+        .withMinChunkLengthToEmbed(0)
+        .withKeepSeparator(true)
+        .build();
+  }
 
   public List<IndexingChunk> split(String text) {
     if (text == null || text.isBlank()) {

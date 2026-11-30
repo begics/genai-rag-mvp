@@ -79,6 +79,9 @@ app:
   docling:
     base-url: ${DOCLING_BASE_URL:}
     timeout-ms: ${DOCLING_TIMEOUT_MS:310000}
+  chunking:
+    chunk-size: ${RAG_CHUNK_SIZE:800}
+    chunk-overlap: ${RAG_CHUNK_OVERLAP:100}
 rag:
   cache:
     max-entries: 1000

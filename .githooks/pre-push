@@ -27,7 +27,9 @@ if [ "$should_run" = true ]; then
     exit 1
   fi
   base_sha=$(git merge-base "$remote_ref" "$head_sha" 2>/dev/null || git rev-parse "$remote_ref" 2>/dev/null || git rev-parse HEAD^)
-  if ! ./scripts/testing/pre-push-dev-test.sh "$base_sha"; then
+  if ./scripts/testing/pre-push-dev-test.sh "$base_sha"; then
+    :
+  else
     exit_code=$?
     if [ "$exit_code" -eq 2 ]; then
       echo "Pre-push gate passed with Tier 1 warnings; push allowed." >&2
