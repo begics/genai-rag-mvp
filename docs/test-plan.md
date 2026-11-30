@@ -1,7 +1,7 @@
 # Test plan: dev_test and the preprod VM
 
-Status: Tier 0-2 selection and Tier 3 smoke tooling are implemented. The VM
-smoke is manual because it can incur provider charges.
+Status: Tier 0-2 selection is implemented. Tier 3 smoke tooling exists but runs
+manually because it can incur provider charges.
 
 ## Why the current gate is slow
 
@@ -72,8 +72,15 @@ Open item: `tests/promptfoo/rag-session.mjs` only accepts `localhost`, `127.0.0.
 ### Tier 4: paid live evaluation, release gate only
 Keep the existing opt-in `live-agent-e2e` job (browser E2E, RAG and agent evaluations with real Infomaniak models). Run it before a release or after changing the planner, never per push.
 
-The local hook blocks pushes for Tier 0-2. Tier 3 is manual after a VM deploy,
-and Tier 4 remains opt-in in CI.
+## Exit codes
+
+| Exit code | Meaning | Push result |
+| --- | --- | --- |
+| 0 | All checks passed | Allowed |
+| 1 | Tier 0 failure (Maven, Compose config) | Blocked |
+| 2 | Tier 1+ warning (Docker stack, Eval, Browser, Deep suite) | Allowed with warning |
+
+The pre-push hook (`.githooks/pre-push`) translates exit code 2 into `exit 0` with a warning message, so Tier 1+ problems never block a push locally. CI remains the authoritative gate for Tier 0.
 
 ## Implemented changes
 
@@ -93,5 +100,5 @@ and Tier 4 remains opt-in in CI.
    friendly wrapper. CI runs the six non-`all` profiles as a parallel matrix.
 
 ## Decisions needed
-- Should the local hook keep blocking pushes for Tier 1, or only warn and leave Tier 1 and above to manual or scheduled runs? CI already covers Tier 0.
-- For Tier 3, should the guard be relaxed for one allow-listed VM host, or should the smoke run through an SSH tunnel?
+
+- For Tier 3, should the guard in `tests/promptfoo/rag-session.mjs` be relaxed for one allow-listed VM host, or should the smoke run through an SSH tunnel to the VM's loopback ports? The guard currently accepts only `localhost`, `127.0.0.1`, `app.localhost` and `auth.localhost`.
