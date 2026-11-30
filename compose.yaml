@@ -14,8 +14,8 @@ services:
       - "127.0.0.1:80:80"
       - "127.0.0.1:443:443"
     volumes:
-      - "./traefik/dynamic.yml:/etc/traefik/dynamic/dynamic.yml:ro"
-      - "./.local-certs:/etc/traefik/certs:ro"
+      - "./platform-core/proxy/traefik/config/dynamic.yml:/etc/traefik/dynamic/dynamic.yml:ro"
+      - "./platform-core/certs:/etc/traefik/certs:ro"
   keycloak:
     image: quay.io/keycloak/keycloak:26.4
     restart: unless-stopped
@@ -29,71 +29,22 @@ services:
       KC_PROXY_HEADERS: xforwarded
       KC_HTTP_ENABLED: "true"
     volumes:
-      - "./keycloak/rag-realm.json:/opt/keycloak/data/import/rag-realm.json:ro"
+      - "./platform-core/auth/keycloak/realm/rag-realm.json:/opt/keycloak/data/import/rag-realm.json:ro"
       - "keycloak-data:/opt/keycloak/data"
   keycloak-admin-init:
     image: quay.io/keycloak/keycloak:26.4
     depends_on:
       keycloak:
         condition: service_started
-    entrypoint: ["/bin/sh", "-c"]
+    volumes:
+      - "./platform-core/auth/keycloak/init/admin-init.sh:/opt/admin-init.sh:ro"
+    entrypoint: ["/bin/sh", "/opt/admin-init.sh"]
     environment:
       KEYCLOAK_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:-admin}
       KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set KEYCLOAK_ADMIN_PASSWORD}
       KEYCLOAK_ADMIN_EMAIL: ${KEYCLOAK_ADMIN_EMAIL:-admin@localhost}
       KEYCLOAK_ADMIN_FIRST_NAME: ${KEYCLOAK_ADMIN_FIRST_NAME:-RAG}
       KEYCLOAK_ADMIN_LAST_NAME: ${KEYCLOAK_ADMIN_LAST_NAME:-Administrator}
-    command:
-      - |
-        set -eu
-        attempts=0
-        until /opt/keycloak/bin/kcadm.sh config credentials \
-          --server http://keycloak:8080 --realm master \
-          --user "$$KEYCLOAK_ADMIN_USERNAME" --password "$$KEYCLOAK_ADMIN_PASSWORD" \
-          >/dev/null 2>&1; do
-          attempts=$$((attempts + 1))
-          if [ "$$attempts" -ge 60 ]; then
-            if [ -n "$$(wget -qO- http://keycloak:8080/realms/rag/.well-known/openid-configuration 2>/dev/null || true)" ]; then
-              echo "Keycloak realm already initialized; skipping bootstrap updates because master credentials differ." >&2
-              exit 0
-            fi
-            echo "Unable to authenticate to Keycloak and the rag realm is unavailable." >&2
-            exit 1
-          fi
-          sleep 2
-        done
-        /opt/keycloak/bin/kcadm.sh update realms/rag -s registrationEmailAsUsername=false
-        if ! /opt/keycloak/bin/kcadm.sh get users -r rag \
-          -q username="$$KEYCLOAK_ADMIN_USERNAME" \
-          | grep -Fq "\"username\" : \"$$KEYCLOAK_ADMIN_USERNAME\""; then
-          /opt/keycloak/bin/kcadm.sh create users -r rag \
-            -s username="$$KEYCLOAK_ADMIN_USERNAME" -s email="$$KEYCLOAK_ADMIN_EMAIL" \
-            -s firstName="$$KEYCLOAK_ADMIN_FIRST_NAME" -s lastName="$$KEYCLOAK_ADMIN_LAST_NAME" \
-            -s emailVerified=true -s enabled=true
-          /opt/keycloak/bin/kcadm.sh set-password -r rag \
-            --username "$$KEYCLOAK_ADMIN_USERNAME" --new-password "$$KEYCLOAK_ADMIN_PASSWORD"
-        fi
-        user_id=$$(/opt/keycloak/bin/kcadm.sh get users -r rag \
-          -q username="$$KEYCLOAK_ADMIN_USERNAME" \
-          | sed -n 's/.*"id" : "\([^"]*\)".*/\1/p' | head -n 1)
-        if [ -z "$$user_id" ]; then
-          echo "Unable to find the configured Keycloak realm admin user." >&2
-          exit 1
-        fi
-        /opt/keycloak/bin/kcadm.sh update "users/$$user_id" -r rag \
-          -s firstName="$$KEYCLOAK_ADMIN_FIRST_NAME" -s lastName="$$KEYCLOAK_ADMIN_LAST_NAME"
-        /opt/keycloak/bin/kcadm.sh add-roles -r rag \
-          --uusername "$$KEYCLOAK_ADMIN_USERNAME" --rolename ADMIN
-        client_id=$$(/opt/keycloak/bin/kcadm.sh get clients -r rag -q clientId=rag-assistant \
-          | sed -n 's/.*"id" : "\([^"]*\)".*/\1/p' | head -n 1)
-        if [ -z "$$client_id" ]; then
-          echo "Unable to find the rag-assistant OIDC client." >&2
-          exit 1
-        fi
-        /opt/keycloak/bin/kcadm.sh update "clients/$$client_id" -r rag \
-          -s 'redirectUris=["http://localhost:8080/login/oauth2/code/keycloak","https://app.localhost/login/oauth2/code/keycloak","https://ai-rag.begic.ch/login/oauth2/code/keycloak"]' \
-          -s 'webOrigins=["http://localhost:8080","https://app.localhost","https://ai-rag.begic.ch"]' \
-          -s 'attributes={"pkce.code.challenge.method":"S256","post.logout.redirect.uris":"http://localhost:8080/*##https://app.localhost/*##https://ai-rag.begic.ch/*"}'
   postgres:
     image: pgvector/pgvector:pg17
     restart: unless-stopped
@@ -189,13 +140,6 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
-  jaeger:
-    image: jaegertracing/all-in-one:1.76.0
-    restart: unless-stopped
-    environment:
-      COLLECTOR_OTLP_ENABLED: "true"
-    ports:
-      - "127.0.0.1:16686:16686"
   llama-reranker:
     image: ghcr.io/ggml-org/llama.cpp:server-b12826
     profiles: ["llama-reranker"]
@@ -226,7 +170,9 @@ services:
       start_period: 120s
   rag-service:
     image: ${RAG_IMAGE:-genai-rag-mvp:local}
-    build: .
+    build:
+      context: .
+      dockerfile: rag-services/rag-service/docker/Dockerfile
     restart: unless-stopped
     depends_on:
       postgres:
@@ -258,19 +204,8 @@ services:
       DATABASE_URL: jdbc:postgresql://postgres:5432/rag
       RAG_PROVIDER: ${RAG_PROVIDER:-offline}
       RAG_EMBEDDING_DIMENSIONS: ${RAG_EMBEDDING_DIMENSIONS:-3584}
-      RAG_OLLAMA_CHAT_MODEL: ${RAG_OLLAMA_CHAT_MODEL:-gemma4:12b-mlx}
-      RAG_OLLAMA_CONTEXT_TOKENS: ${RAG_OLLAMA_CONTEXT_TOKENS:-32768}
-      RAG_OLLAMA_EMBEDDING_MODEL: ${RAG_OLLAMA_EMBEDDING_MODEL:-embeddinggemma-2}
-      RAG_OLLAMA_RERANK_PROVIDER: ${RAG_OLLAMA_RERANK_PROVIDER:-infomaniak}
-      RAG_OLLAMA_RERANK_MODEL: ${RAG_OLLAMA_RERANK_MODEL:-AuditAid/Qwen3_Reranker:0.6B_Q8}
-      RAG_OLLAMA_TRANSCRIPTION_PROVIDER: ${RAG_OLLAMA_TRANSCRIPTION_PROVIDER:-disabled}
-      INFOMANIAK_AI_AGENT_PLANNER_MODEL: ${INFOMANIAK_AI_AGENT_PLANNER_MODEL:-google/gemma-4-31B-it}
-      INFOMANIAK_AI_EMBEDDING_MODEL: ${INFOMANIAK_AI_EMBEDDING_MODEL:-}
-      INFOMANIAK_AI_RERANK_MODEL: ${INFOMANIAK_AI_RERANK_MODEL:-}
-      INFOMANIAK_AI_CHAT_MODEL: ${INFOMANIAK_AI_CHAT_MODEL:-}
       RAG_CACHE_REDIS_HOST: redis
-      RAG_LLAMACPP_RERANK_BASE_URL: http://llama-reranker:8081
-      MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: ${RAG_OTLP_TRACING_ENDPOINT:-http://jaeger:4318/v1/traces}
+      MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: ${RAG_OTLP_TRACING_ENDPOINT:-http://langfuse-web:3000/api/public/otel/v1/traces}
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${RAG_TRACING_SAMPLING_PROBABILITY:-1.0}
       KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag
       KEYCLOAK_AUTHORIZATION_URI: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag/protocol/openid-connect/auth
@@ -282,7 +217,7 @@ services:
     image: ${FILE_IMAGE:-genai-file-service:local}
     build:
       context: .
-      dockerfile: Dockerfile.file-service
+      dockerfile: rag-services/file-service/docker/Dockerfile
     restart: unless-stopped
     depends_on:
       postgres:
@@ -319,16 +254,6 @@ services:
       DOCLING_TIMEOUT_MS: "310000"
       RAG_PROVIDER: ${RAG_PROVIDER:-offline}
       RAG_EMBEDDING_DIMENSIONS: ${RAG_EMBEDDING_DIMENSIONS:-3584}
-      RAG_OLLAMA_CHAT_MODEL: ${RAG_OLLAMA_CHAT_MODEL:-gemma4:12b-mlx}
-      RAG_OLLAMA_CONTEXT_TOKENS: ${RAG_OLLAMA_CONTEXT_TOKENS:-32768}
-      RAG_OLLAMA_EMBEDDING_MODEL: ${RAG_OLLAMA_EMBEDDING_MODEL:-embeddinggemma-2}
-      RAG_OLLAMA_RERANK_PROVIDER: ${RAG_OLLAMA_RERANK_PROVIDER:-infomaniak}
-      RAG_OLLAMA_RERANK_MODEL: ${RAG_OLLAMA_RERANK_MODEL:-AuditAid/Qwen3_Reranker:0.6B_Q8}
-      RAG_OLLAMA_TRANSCRIPTION_PROVIDER: ${RAG_OLLAMA_TRANSCRIPTION_PROVIDER:-disabled}
-      INFOMANIAK_AI_AGENT_PLANNER_MODEL: ${INFOMANIAK_AI_AGENT_PLANNER_MODEL:-google/gemma-4-31B-it}
-      INFOMANIAK_AI_EMBEDDING_MODEL: ${INFOMANIAK_AI_EMBEDDING_MODEL:-}
-      INFOMANIAK_AI_RERANK_MODEL: ${INFOMANIAK_AI_RERANK_MODEL:-}
-      INFOMANIAK_AI_CHAT_MODEL: ${INFOMANIAK_AI_CHAT_MODEL:-}
       KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag
       KEYCLOAK_AUTHORIZATION_URI: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag/protocol/openid-connect/auth
       KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/rag/protocol/openid-connect/token

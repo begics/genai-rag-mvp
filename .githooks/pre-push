@@ -27,5 +27,5 @@ if [ "$should_run" = true ]; then
     exit 1
   fi
   base_sha=$(git merge-base "$remote_ref" "$head_sha" 2>/dev/null || git rev-parse "$remote_ref" 2>/dev/null || git rev-parse HEAD^)
-  exec ./scripts/pre-push-dev-test.sh "$base_sha"
+  exec ./scripts/testing/pre-push-dev-test.sh "$base_sha"
 fi

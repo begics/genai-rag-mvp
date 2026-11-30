@@ -3,12 +3,6 @@ services:
     environment:
       RAG_TEST_ENVIRONMENT: dev_test
       RAG_PROVIDER: ollama
-      RAG_OLLAMA_CHAT_MODEL: gemma4:12b-mlx
-      RAG_OLLAMA_CONTEXT_TOKENS: "32768"
-      RAG_OLLAMA_EMBEDDING_MODEL: embeddinggemma-2
-      RAG_EMBEDDING_DIMENSIONS: "768"
-      RAG_OLLAMA_RERANK_PROVIDER: llamacpp
-      RAG_OLLAMA_TRANSCRIPTION_PROVIDER: mlx-whisper
   rag-service:
     env_file:
       - .env.dev_test
@@ -17,12 +11,15 @@ services:
       RAG_PROVIDER: ollama
       RAG_OLLAMA_BASE_URL: http://host.docker.internal:11434
       RAG_OLLAMA_CHAT_MODEL: gemma4:12b-mlx
+      RAG_OLLAMA_CONTEXT_TOKENS: "32768"
       RAG_OLLAMA_REQUEST_TIMEOUT_MS: "600000"
       RAG_LLAMACPP_RERANK_TIMEOUT_MS: "600000"
       RAG_OLLAMA_EMBEDDING_MODEL: embeddinggemma-2
       RAG_EMBEDDING_DIMENSIONS: "768"
       RAG_OLLAMA_RERANK_PROVIDER: llamacpp
       RAG_OLLAMA_TRANSCRIPTION_PROVIDER: mlx-whisper
+      RAG_LLAMACPP_RERANK_BASE_URL: http://llama-reranker:8081
+      RAG_LLAMACPP_RERANK_MODEL: paulalesius/Qwen3-Reranker-0.6B-GGUF:Q6_K
       RAG_MLX_WHISPER_BASE_URL: http://host.docker.internal:18766
     healthcheck:
       start_period: 360s

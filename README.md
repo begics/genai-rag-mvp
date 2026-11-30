@@ -1,6 +1,44 @@
 # GenAI RAG MVP
 
-This repository builds two Spring Boot 4.2 services from a three-module Maven reactor. The `file-service` owns uploads, malware scanning, extraction/transcription, screening and review, chunking, and indexing-job orchestration. The `rag-service` owns query/retrieval/answer generation, embeddings, and document/chunk persistence; both initially share PostgreSQL/pgvector, with Flyway run only by `rag-service`. The `contract` module contains shared DTOs and ports. File-service calls RAG over private token-protected endpoints; public ingress terminates at file-service, and RAG has no published host port. Compose host ports remain loopback-bound.
+This repository builds two Spring Boot 4.2 services from a three-module Maven reactor. The `file-service` owns uploads, malware scanning, extraction/transcription, screening and review, chunking, and indexing-job orchestration. The `rag-service` owns query/retrieval/answer generation, embeddings, and document/chunk persistence; both initially share PostgreSQL/pgvector, with Flyway run only by `rag-service`. The `shared-libs-and-api` module contains shared API DTOs, service ports, and pure domain types. File-service calls RAG over private token-protected endpoints; public ingress terminates at file-service, and RAG has no published host port. Compose host ports remain loopback-bound.
+
+## Repository layout
+
+```text
+platform-core/                 Shared infrastructure configuration and assets
+  auth/ proxy/ data/ storage/  Keycloak, Traefik, PostgreSQL, Redis, RustFS
+  processing/ security/        Docling and ClamAV
+  models/                       Local model configuration
+rag-services/
+  shared-libs-and-api/         Shared API DTOs, service ports, and domain types
+  file-service/                Upload, review, and indexing workflow application
+  rag-service/                 Retrieval, answer, model, and document-store application
+compose*.yaml                  Shared stack and environment/component overlays
+docs/                          Architecture and test guidance
+scripts/
+  testing/                     Test profiles, CI gates, browser checks, smoke tests
+  local-models/                Local MLX Whisper and RAGAS setup/runtime
+  local-development/           TLS, Langfuse, and model-inspection helpers
+tests/
+  promptfoo/                   Promptfoo code/config, npm manifests, and Node tests
+  evaluation-documents/        RAG quality-check documents and expected answers
+  load/                         k6 load-test scenarios
+  upload-validation/           Intentionally invalid files for upload tests
+  results/                     Ignored generated evaluation results
+```
+
+The Promptfoo package is isolated under `tests/promptfoo/`; run its commands
+from the repository root as `npm --prefix tests/promptfoo run <command>`. The
+root `compose.yaml` defines shared services; the application defaults to offline
+unless the environment configuration selects a provider.
+`compose.dev_test.yaml` selects local Ollama/llama.cpp/MLX settings,
+`compose.preprod_test.yaml` selects Infomaniak, and `compose.langfuse.yaml`
+adds the tracing stack used by both environments.
+Combine the base with the relevant overlays as shown below. Service
+configuration and supporting assets live under `platform-core/` and
+`rag-services/`. Maven modules and tests are run from the repository root with
+`./mvnw`; see [docs/architecture.md](docs/architecture.md) for ownership and
+service boundaries.
 
 The system ingests text, PDF, DOCX/XLSX/PPTX, PNG/JPEG, and supported audio/video files from RustFS, retrieves stored chunks with hybrid PostgreSQL full-text and pgvector search, and returns answers with source passages. Docling locally parses PDF, Office, and image uploads; Infomaniak AI Services provides chat, embeddings, reranking, and Whisper transcription through its APIs, while local Ollama mode can use Apple Silicon MLX Whisper for transcription. Set a unique high-entropy `RAG_INTERNAL_SERVICE_TOKEN` in the ignored `.env` before starting Compose; the same value authenticates private service-to-service requests and is never an end-user credential.
 
@@ -12,17 +50,17 @@ Start Docling with `docker compose --profile docling up -d`. The Compose service
 
 ## Local audio/video transcription on Apple Silicon
 
-With `RAG_PROVIDER=ollama`, set `RAG_OLLAMA_TRANSCRIPTION_PROVIDER=mlx-whisper` to use MLX Whisper on the Mac host; the Spring app remains in Docker and calls the host service at `http://host.docker.internal:18766`. The `dev_test` Compose profile already selects this local route. For other startup modes, select `RAG_PROVIDER=ollama` explicitly. Run `./scripts/setup-mlx-whisper.sh` once, then start `./scripts/run-mlx-whisper.sh` in a separate terminal before submitting audio/video. The setup creates a Python 3.12 virtual environment, installs FFmpeg and `mlx-whisper`, generates an API token in the ignored `.env`, and pre-downloads the default `mlx-community/whisper-large-v3-turbo` checkpoint into the ignored `.mlx-whisper-cache`. Set `RAG_MLX_WHISPER_MODEL` before setup to choose another MLX checkpoint, or set `RAG_MLX_WHISPER_LANGUAGE=de` to pin German. Transcription supports the same audio/video extensions as the upload flow and is limited to 20 MiB and five minutes per request.
+With `RAG_PROVIDER=ollama`, set `RAG_OLLAMA_TRANSCRIPTION_PROVIDER=mlx-whisper` to use MLX Whisper on the Mac host; the Spring app remains in Docker and calls the host service at `http://host.docker.internal:18766`. The `dev_test` Compose profile already selects this local route. For other startup modes, select `RAG_PROVIDER=ollama` explicitly. Run `./scripts/local-models/setup-mlx-whisper.sh` once, then start `./scripts/local-models/run-mlx-whisper.sh` in a separate terminal before submitting audio/video. The setup creates a Python 3.12 virtual environment, installs FFmpeg and `mlx-whisper`, generates an API token in the ignored `.env`, and pre-downloads the default `mlx-community/whisper-large-v3-turbo` checkpoint into the ignored `.mlx-whisper-cache`. Set `RAG_MLX_WHISPER_MODEL` before setup to choose another MLX checkpoint, or set `RAG_MLX_WHISPER_LANGUAGE=de` to pin German. Transcription supports the same audio/video extensions as the upload flow and is limited to 20 MiB and five minutes per request.
 
 The helper binds only to Mac loopback, requires the generated bearer token, writes temporary media to a temporary file, does not persist transcripts, and handles one inference at a time. MLX frees its temporary Metal cache after each request to reduce competition with the Ollama chat, embedding, and vision models. The default Turbo checkpoint is selected to keep transcription practical alongside the other local models on this 24 GB Apple Silicon notebook; local model workloads still share unified memory, so avoid simultaneous large vision/chat requests during long transcriptions. Video support here means extracting and transcribing its audio track, not interpreting video frames. If `RAG_PROVIDER=infomaniak` is selected, the existing Infomaniak Whisper integration remains in effect instead.
 
 ## Local RAGAS evaluation with MLX Qwen3
 
-The separate host-side evaluator uses `mlx-community/Qwen3-8B-4bit` through MLX-LM and RAGAS; it does not change the application's Ollama or Infomaniak routing. Run `./scripts/setup-mlx-ragas.sh` once to create an isolated Python 3.12 environment and download the model into ignored `.mlx-ragas-cache`. Run `./scripts/run-mlx-ragas-eval.sh` to start the OpenAI-compatible MLX-LM server on `127.0.0.1:18800`, evaluate the synthetic fixture, write metric-only scores to ignored `.ragas-results/evaluation.json`, and stop the server. RAGAS telemetry and model-hub telemetry are disabled for the run. The initial setup downloads packages and model weights; evaluation requests are local.
+The separate host-side evaluator uses `mlx-community/Qwen3-8B-4bit` through MLX-LM and RAGAS; it does not change the application's Ollama or Infomaniak routing. Run `./scripts/local-models/setup-mlx-ragas.sh` once to create an isolated Python 3.12 environment and download the model into ignored `.mlx-ragas-cache`. Run `./scripts/local-models/run-mlx-ragas-eval.sh` to start the OpenAI-compatible MLX-LM server on `127.0.0.1:18800`, evaluate the synthetic fixture, write metric-only scores to ignored `tests/results/ragas/evaluation.json`, and stop the server. RAGAS telemetry and model-hub telemetry are disabled for the run. The initial setup downloads packages and model weights; evaluation requests are local.
 
-To evaluate your own RAG runs, pass a local JSON file with a non-empty array of records containing `user_input`, `response`, `retrieved_contexts` (a non-empty array of passage strings), and `reference`, for example: `./scripts/run-mlx-ragas-eval.sh --dataset path/to/eval.json --output .ragas-results/my-run.json`. The evaluator reports faithfulness, context recall, context precision, and factual correctness. This evaluates the supplied records; it does not itself query the application or collect its retrieved passages. Use synthetic data for the initial check and keep private document contents in ignored local files. The 8B model shares the notebook's 24 GB unified memory with Ollama and Whisper, so avoid running large local model workloads concurrently.
+To evaluate your own RAG runs, pass a local JSON file with a non-empty array of records containing `user_input`, `response`, `retrieved_contexts` (a non-empty array of passage strings), and `reference`, for example: `./scripts/local-models/run-mlx-ragas-eval.sh --dataset path/to/eval.json --output tests/results/ragas/my-run.json`. The evaluator reports faithfulness, context recall, context precision, and factual correctness. This evaluates the supplied records; it does not itself query the application or collect its retrieved passages. Use synthetic data for the initial check and keep private document contents in ignored local files. The 8B model shares the notebook's 24 GB unified memory with Ollama and Whisper, so avoid running large local model workloads concurrently.
 
-To evaluate an actual local RAG response end to end, run `RAGAS_BROWSER_EVAL=true node --env-file=.env scripts/local-model-browser-e2e.cjs` first. The authenticated Playwright flow creates and indexes a fictional document, captures the answer and returned passage excerpts into the ignored `.ragas-results/browser-live-dataset.json`, then verifies cleanup. After the browser run finishes, pass that dataset to `./scripts/run-mlx-ragas-eval.sh --dataset .ragas-results/browser-live-dataset.json --output .ragas-results/browser-live-evaluation.json`. The browser test requires local Ollama routing and refuses Infomaniak model calls; the RAGAS evaluator runs separately on loopback.
+To evaluate an actual local RAG response end to end, run `RAGAS_BROWSER_EVAL=true node --env-file=.env scripts/testing/local-model-browser-e2e.cjs` first. The authenticated Playwright flow creates and indexes a fictional document, captures the answer and returned passage excerpts into the ignored `tests/results/ragas/browser-live-dataset.json`, then verifies cleanup. After the browser run finishes, pass that dataset to `./scripts/local-models/run-mlx-ragas-eval.sh --dataset tests/results/ragas/browser-live-dataset.json --output tests/results/ragas/browser-live-evaluation.json`. The browser test requires local Ollama routing and refuses Infomaniak model calls; the RAGAS evaluator runs separately on loopback.
 
 ## IntelliJ and local startup
 
@@ -30,7 +68,25 @@ The project targets JDK 27, and IntelliJ's project language level and SDK refere
 
 ## Test environments: `dev_test` and `preprod_test`
 
-Keep local development and VM pre-production configuration separate. Neither profile file contains secrets in Git; copy its example to the ignored profile filename and add the environment-specific settings there.
+Keep local development and VM pre-production configuration separate. The
+`.env.*.example` files are templates with placeholders, not ready-to-use
+credentials. Copy `.env.example` to the ignored common `.env`, then copy the
+matching environment template to `.env.dev_test` or `.env.preprod_test`. Never
+commit populated environment files.
+
+| File | Purpose |
+|---|---|
+| `compose.yaml` | Shared infrastructure and both application services; provider defaults to offline. |
+| `compose.dev_test.yaml` | Local development overrides: Ollama and local model routing. |
+| `compose.preprod_test.yaml` | Pre-production overrides: Infomaniak routing and required model settings. |
+| `compose.langfuse.yaml` | Langfuse tracing services and app exporter settings, combined with either environment. |
+| `.env.example` → `.env` | Template for common configuration and local shared secrets. |
+| `.env.dev_test.example` → `.env.dev_test` | Local-only provider/model settings. |
+| `.env.preprod_test.example` → `.env.preprod_test` | Pre-production VM settings; do not copy to a developer machine. |
+
+Compose combines the base with the environment overlay and Langfuse layer using
+the `-f` options below. Keep populated `.env` files ignored and use separate
+Langfuse credentials for each environment.
 
 `dev_test` is local Docker on the developer Mac. Create `.env.dev_test` from `.env.dev_test.example`, then run:
 
@@ -59,11 +115,11 @@ installs Node/Playwright dependencies only when the selected tier requires them.
 Tier 2 runs the matching HSLU, RAGAS, or agent evaluation. Any failure blocks
 the push; the local stack remains running for investigation.
 No Infomaniak live evaluation is part of this gate. To run it explicitly
-without pushing, use `./scripts/pre-push-dev-test.sh`.
+without pushing, use `./scripts/testing/pre-push-dev-test.sh`.
 
 The gate requires `.env`, `.env.dev_test`, Docker Desktop, Node dependencies,
 an empty owner workspace for browser cleanup-safe tests, and the MLX RAGAS
-setup/model cache from `./scripts/setup-mlx-ragas.sh`. It may take a long time
+setup/model cache from `./scripts/local-models/setup-mlx-ragas.sh`. It may take a long time
 on first run while Docker images and Docling model artifacts are downloaded.
 Local Promptfoo queries run one at a time to avoid overloading the CPU-based
 llama.cpp reranker. The local screening and reranking request timeouts are 10
@@ -79,12 +135,13 @@ necessary.
 
 ```sh
 docker compose --env-file .env --env-file .env.preprod_test \
-  -f compose.yaml -f compose.preprod_test.yaml config --quiet
+  -f compose.yaml -f compose.langfuse.yaml -f compose.preprod_test.yaml config --quiet
 docker compose --env-file .env --env-file .env.preprod_test \
-  -f compose.yaml -f compose.preprod_test.yaml up -d --build rag-service file-service
+  -f compose.yaml -f compose.langfuse.yaml -f compose.preprod_test.yaml \
+  up -d --build rag-service file-service
 ```
 
-This profile explicitly selects Infomaniak on `rag-service` and requires the provider settings from the VM-only file. Provider credentials use `PREPROD_`-prefixed names so they cannot silently fall back to similarly named values in the VM's common `.env`. It can incur provider charges and changes both application services on that VM; run it only against the designated pre-production VM after confirming the target and credentials. Do not copy `.env.preprod_test` to the local machine or commit either populated profile file. The existing VM's current provider configuration is unchanged until this profile is deliberately applied there.
+This profile explicitly selects Infomaniak on `rag-service` and requires the provider and Langfuse settings from the VM-only file. Provider credentials use `PREPROD_`-prefixed names so they cannot silently fall back to similarly named values in the VM's common `.env`; Langfuse credentials are also set in `.env.preprod_test` and should be unique to this environment. It can incur provider charges and changes both application services on that VM; run it only against the designated pre-production VM after confirming the target and credentials. Do not copy `.env.preprod_test` to the local machine or commit either populated profile file. The existing VM's current provider configuration is unchanged until this profile is deliberately applied there.
 
 After a confirmed pre-production deploy, run the manual smoke with an SSH tunnel
 or another network route to the loopback-only app and Keycloak services:
@@ -93,7 +150,7 @@ or another network route to the loopback-only app and Keycloak services:
 PREPROD_SMOKE_BASE_URL=https://app.localhost \
 KEYCLOAK_ADMIN_USERNAME=admin \
 KEYCLOAK_ADMIN_PASSWORD='...' \
-npm run smoke:preprod
+npm --prefix tests/promptfoo run smoke:preprod
 ```
 
 The smoke verifies Infomaniak chat, embedding and rerank routing, uploads and
@@ -122,16 +179,16 @@ Pull requests never publish or deploy.
 Before enabling this pipeline, configure the GitHub repository:
 
 1. Create **Settings → Environments → `preprod_test`**. Add required reviewers if deployments need manual approval. Add these environment secrets: `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_PATH` (absolute path to the existing Compose checkout), `DEPLOY_SSH_PRIVATE_KEY`, and `DEPLOY_KNOWN_HOSTS` (the pinned SSH host key entry).
-2. Ensure the VM checkout contains `compose.yaml`, `compose.preprod_test.yaml`, `.env`, and `.env.preprod_test`. Log the VM into GHCR with a read-only package token so Docker can pull the private image. Keep the environment files and token on the VM; do not put provider credentials in GitHub deployment logs or workflow inputs.
+2. Ensure the VM checkout contains `compose.yaml`, `compose.langfuse.yaml`, `compose.preprod_test.yaml`, `.env`, and `.env.preprod_test`. Log the VM into GHCR with a read-only package token so Docker can pull the private image. Keep the environment files and token on the VM; do not put provider credentials in GitHub deployment logs or workflow inputs.
 3. Configure a `main` branch ruleset requiring the `verify` and `ollama-context-browser-e2e` checks and disallowing bypass where appropriate. The `live-agent-e2e` paid evaluation is separately started with its workflow input; it is not a required check or deployment prerequisite.
 
 Until these GitHub settings and VM prerequisites are configured, deployment will fail closed rather than fall back to a local build. CI workflow changes do not configure GitHub repository protection settings or deploy to a VM by themselves.
 
 Each user has a 1 GB (1,000,000,000-byte) S3 object quota and a separate 1 GB indexed-data quota, aggregated across all owned workspaces. The UI shows both totals and lets users delete stored files (including their index) or submit supported files for AI screening and human approval before indexing. Indexed-data usage counts persisted chunk text, embeddings, and full-text search vectors; it does not include PostgreSQL table, WAL, or vector-index overhead.
 
-Copy `.env.example` to `.env` and replace the placeholder credentials and AI service settings. For an existing `.env`, add the Langfuse variables without replacing current values. The Langfuse-specific secrets, initial local login, project API keys, and their Basic authorization header must all be unique random values; the encryption key must be 64 hex characters. The local Compose override initializes a Langfuse user and project from these variables, stores event/media objects in dedicated buckets on the existing loopback-only RustFS service, and routes app traces to Langfuse. It also explicitly forces `RAG_PROVIDER=ollama` and `RAG_OLLAMA_RERANK_PROVIDER=llamacpp`, so local Docker never selects Infomaniak models even if Infomaniak credentials are present in `.env`. Start the local stack with `docker compose -f compose.yaml -f compose.langfuse.yaml up -d --build`, then open `http://localhost:3000` and sign in with `LANGFUSE_INIT_USER_EMAIL` and `LANGFUSE_INIT_USER_PASSWORD` from the ignored `.env`. The Langfuse UI binds to loopback on port 3000; there is no separate MinIO service or public port. The override is local-only; the base `compose.yaml` remains available for the existing Jaeger-backed deployment.
+Copy `.env.example` to `.env` for local development and replace its placeholder credentials. Langfuse is part of both `dev_test` and `preprod_test` through `compose.langfuse.yaml`; it runs Langfuse with dedicated PostgreSQL, Redis, and ClickHouse storage, and stores event/media objects in separate buckets on the existing RustFS service. Keep Langfuse credentials unique to each environment: use `.env` for local `dev_test`, and `.env.preprod_test` on the pre-production VM. The project API keys and their Basic authorization header must match; the encryption key must be 64 hex characters. In local development, start the `dev_test` stack as documented above, then open `http://localhost:3000` and sign in with the local `LANGFUSE_INIT_USER_EMAIL` and `LANGFUSE_INIT_USER_PASSWORD`. On preprod, include `compose.langfuse.yaml` in the Compose commands shown above and reach the Langfuse UI through an SSH tunnel to loopback port 3000. The Langfuse UI remains loopback-bound in both environments. Langfuse does not select or override the AI provider; `compose.dev_test.yaml` selects local Ollama, while `compose.preprod_test.yaml` selects Infomaniak.
 
-Install `mkcert` (`brew install mkcert` on macOS), then run `./scripts/setup-local-tls.sh` once to create a locally trusted certificate for `app.localhost` and `auth.localhost`. Open `https://app.localhost/`; sign-in uses `https://auth.localhost/`. Traefik is the only published app/identity entry point and binds HTTPS on loopback; the app and Keycloak have no direct host-published ports. Local certificates and private keys live under ignored `.local-certs/`. Keycloak self-registration is enabled for local development. Compose seeds a `ROLE_ADMIN` account in the `rag` realm using `KEYCLOAK_ADMIN_USERNAME` (default `admin`), `KEYCLOAK_ADMIN_PASSWORD`, `KEYCLOAK_ADMIN_EMAIL`, `KEYCLOAK_ADMIN_FIRST_NAME`, and `KEYCLOAK_ADMIN_LAST_NAME`; use the configured username and password to sign in to the app and Keycloak's admin console. The realm admin account is created on first startup and is not reset when its password is changed later.
+Install `mkcert` (`brew install mkcert` on macOS), then run `./scripts/local-development/setup-local-tls.sh` once to create a locally trusted certificate for `app.localhost` and `auth.localhost`. Open `https://app.localhost/`; sign-in uses `https://auth.localhost/`. Traefik is the only published app/identity entry point and binds HTTPS on loopback; the app and Keycloak have no direct host-published ports. Local certificates and private keys live under ignored `platform-core/certs/`. Keycloak self-registration is enabled for local development. Compose seeds a `ROLE_ADMIN` account in the `rag` realm using `KEYCLOAK_ADMIN_USERNAME` (default `admin`), `KEYCLOAK_ADMIN_PASSWORD`, `KEYCLOAK_ADMIN_EMAIL`, `KEYCLOAK_ADMIN_FIRST_NAME`, and `KEYCLOAK_ADMIN_LAST_NAME`; use the configured username and password to sign in to the app and Keycloak's admin console. The realm admin account is created on first startup and is not reset when its password is changed later.
 
 The local HTTPS hostnames and proxy topology are intended to mirror a TLS-terminating production reverse proxy; the local `mkcert` certificate is not a production certificate or a production TLS configuration. Trusting mkcert's local CA may require macOS administrator approval; if setup is run non-interactively, run `mkcert -install` in a user Terminal and approve the prompt. Keep production certificate issuance, trusted proxy/firewall rules, Keycloak production mode, and the public issuer/redirect URLs configured for the actual deployment. PostgreSQL, RustFS, and the operational UIs remain loopback-only; Redis, ClamAV, and the model reranker are private to the Compose network.
 
@@ -147,7 +204,7 @@ With `RAG_PROVIDER=infomaniak`, agent planning uses the separately configurable 
 
 Infomaniak provider calls have configurable bounded concurrency and timeouts: `RAG_PROVIDER_MAX_CONCURRENT_CALLS` defaults to 8 per application process across chat, structured chat, embeddings, reranking, and transcription HTTP requests; saturation fails fast with HTTP 503 rather than queueing more provider work. `INFOMANIAK_AI_REQUEST_TIMEOUT_MS` (60,000), `INFOMANIAK_AI_CONNECT_TIMEOUT_MS` (10,000), and `INFOMANIAK_AI_READ_TIMEOUT_MS` (60,000) bound provider requests; `INFOMANIAK_AI_MAX_RETRIES` defaults to 1 (allowed 0–5). OpenAI-compatible chat/embedding use the request timeout for connect/read/write/call; reranking and transcription use the separate connect/read limits. Whisper's `INFOMANIAK_AI_TRANSCRIPTION_TIMEOUT_MS` (300,000) is an overall deadline for submit, polling, and download; each transcription HTTP request is capped by the remaining time. Authenticated users can inspect low-cardinality provider and indexing executor metrics at `/actuator/metrics`, including call latency/counts, provider errors/rejections, and worker queue depth/capacity. The indexing executor remains bounded at two workers and 100 queued tasks; when full, a newly submitted job is recorded as failed and the API returns `503 Service Unavailable` instead of claiming acceptance. Persisted queued jobs that do not fit during startup recovery remain queued and are retried as executor capacity becomes available. Recovery fetches bounded batches while excluding already-dispatched job IDs, avoiding a full-backlog load or repeated scans of accepted tasks. Synchronized dispatch reservations serialize concurrent recovery and API submissions so an API request cannot mistake an in-progress rejected dispatch for acceptance.
 
-The Langfuse local override exports OpenTelemetry traces over authenticated OTLP/HTTP to `http://localhost:3000`. Without the override, the base Compose stack continues to use Jaeger at `http://localhost:16686` (the VM UI is reachable through an SSH tunnel). Traces include HTTP requests and nested agent planning, retrieval, reranking, answer/grounding, and indexing spans. Indexing jobs persist their W3C trace context so asynchronous reading/parsing, screening, owner approval, and post-approval indexing remain in the originating trace, including after application restarts. Custom span attributes contain operation names, outcomes, and counts, not query/document text or workspace IDs; do not add sensitive content to spans. Langfuse persists data in its dedicated PostgreSQL and ClickHouse volumes and uses separate event/media buckets in RustFS. The local self-hosted stack adds several services and may compete for memory with Ollama and MLX models. Sampling defaults to 100%; adjust `RAG_TRACING_SAMPLING_PROBABILITY` between 0 and 1 for higher-volume deployments. A natively run application should set `RAG_OTLP_TRACING_ENDPOINT=http://localhost:3000/api/public/otel/v1/traces`.
+Compose exports OpenTelemetry traces over authenticated OTLP/HTTP to `http://langfuse-web:3000/api/public/otel/v1/traces` in both `dev_test` and `preprod_test`. Traces include HTTP requests and nested agent planning, retrieval, reranking, answer/grounding, and indexing spans. Indexing jobs persist their W3C trace context so asynchronous reading/parsing, screening, owner approval, and post-approval indexing remain in the originating trace, including after application restarts. Custom span attributes contain operation names, outcomes, and counts, not query/document text or workspace IDs; do not add sensitive content to spans. Langfuse persists data in its dedicated PostgreSQL and ClickHouse volumes and uses separate event/media buckets in RustFS. Its self-hosted services add resource overhead and may compete for memory with Ollama and MLX models in local development. Sampling defaults to 100%; adjust `RAG_TRACING_SAMPLING_PROBABILITY` between 0 and 1 for higher-volume deployments. A natively run application should enable the `langfuse` Spring profile, set `LANGFUSE_OTEL_AUTHORIZATION` to its Langfuse project authorization value, and use `RAG_OTLP_TRACING_ENDPOINT=http://localhost:3000/api/public/otel/v1/traces`.
 
 RAG query caching uses private Redis as a shared L2 cache across application replicas, with a bounded in-process L1 cache. `RAG_CACHE_MAX_ENTRIES` (default 1,000) bounds each local cache; `RAG_CACHE_TTL_SECONDS` (default 300, maximum 3,600) sets expiry in both layers. Redis memory is capped by `RAG_CACHE_REDIS_MAX_MEMORY` (default 128 MiB) and evicts least-recently-used entries when full. Query embeddings are keyed by model ID and exact search text. Grounded answers are keyed by workspace, effective question/profile, and the exact ordered source citations; retrieval and reranking still run for every request, so changed evidence cannot reuse an old answer. Only answers that pass grounding verification are cached; empty retrieval, failed provider calls, and ungrounded answers are not. Cache contents are shared across app replicas but are not persisted across Redis restarts; entries can contain query text, source excerpts, embeddings, and answers in memory until expiration or eviction. App-to-Redis connection and command timeouts default to 500 ms (`RAG_CACHE_REDIS_CONNECT_TIMEOUT`, `RAG_CACHE_REDIS_TIMEOUT`). If Redis is unavailable, the app logs and counts the cache failure, continues with its local cache, and still performs normal retrieval/answer generation. Cache hit/miss/eviction/error counters and local entry gauges are exposed through authenticated `/actuator/metrics`. Provider-side prompt caching is not explicitly configurable through the documented Infomaniak API; any automatic model/provider caching is opportunistic and not guaranteed.
 
@@ -220,23 +277,23 @@ curl -X POST -H "Authorization: Bearer $ACCESS_TOKEN" \
 
 The response contains a job ID; poll `GET /api/indexing-jobs/{id}` with the same Bearer and workspace headers until `COMPLETED` or `FAILED`. Reindex jobs only process chunks in the selected workspace with missing or stale model versions and are safe to retry. Requests are validated; blank and oversized input is rejected.
 
-Run tests with `./mvnw test`, or use the friendly wrapper `./scripts/test.sh` to
+Run tests with `./mvnw test`, or use the friendly wrapper `./scripts/testing/test.sh` to
 select a suite by tag. Tests are grouped with JUnit 5 `@Tag` annotations and
 selected through Maven profiles:
 
 | Command | Runs |
 | --- | --- |
 | `./mvnw test` (default) | Everything except `integration` and `load` |
-| `./scripts/test.sh unit` / `./mvnw -Punit test` | Fast unit tests only |
-| `./scripts/test.sh integration` / `./mvnw -Pintegration test` | Testcontainers-backed store tests (needs Docker) |
-| `./scripts/test.sh security` / `./mvnw -Psecurity test` | OIDC/CSRF/authorization tests |
-| `./scripts/test.sh error` / `./mvnw -Perror test` | Fail-closed and error-propagation tests |
-| `./scripts/test.sh negative` / `./mvnw -Pnegative test` | Rejection/validation tests |
-| `./scripts/test.sh load` / `./mvnw -Pload test` | Concurrent RAG load regression |
-| `./scripts/test.sh all` / `./mvnw -Pall test` | Every suite, including load |
+| `./scripts/testing/test.sh unit` / `./mvnw -Punit test` | Fast unit tests only |
+| `./scripts/testing/test.sh integration` / `./mvnw -Pintegration test` | Testcontainers-backed store tests (needs Docker) |
+| `./scripts/testing/test.sh security` / `./mvnw -Psecurity test` | OIDC/CSRF/authorization tests |
+| `./scripts/testing/test.sh error` / `./mvnw -Perror test` | Fail-closed and error-propagation tests |
+| `./scripts/testing/test.sh negative` / `./mvnw -Pnegative test` | Rejection/validation tests |
+| `./scripts/testing/test.sh load` / `./mvnw -Pload test` | Concurrent RAG load regression |
+| `./scripts/testing/test.sh all` / `./mvnw -Pall test` | Every suite, including load |
 
-`./scripts/test.sh` forwards any extra arguments to Maven (for example
-`./scripts/test.sh unit -Dtest=RagServiceTest`). ArchUnit enforces package
+`./scripts/testing/test.sh` forwards any extra arguments to Maven (for example
+`./scripts/testing/test.sh unit -Dtest=RagServiceTest`). ArchUnit enforces package
 dependency boundaries and cycle-free slices. PostgreSQL integration tests use a
 disposable Testcontainer and are skipped when Docker is unavailable. The small
 deterministic retrieval evaluation corpus is in
@@ -244,17 +301,17 @@ deterministic retrieval evaluation corpus is in
 Recall@5 ≥ 1.0 and MRR ≥ 0.75. It exercises lexical and vector retrieval only,
 not live model answer quality.
 
-For an end-to-end evaluation with **local models only**, start the local `dev_test` Compose stack as documented above, install the Node dependencies once with `npm ci`, then run `npm run eval:rag:local` and/or `npm run eval:agent:local`. These commands use the synthetic Promptfoo cases against the running Ollama/llama.cpp stack; the API pipeline is checked before any workspace or evaluation data is created, and the run aborts if any route is Infomaniak or offline demo mode. Infomaniak variables are removed from the Promptfoo process environment. The runner requires `KEYCLOAK_ADMIN_PASSWORD` in `.env`, cleans up its temporary workspace and uploaded comparison files, and does not require Infomaniak credentials. This local Ollama path is distinct from deterministic `RAG_PROVIDER=offline` mode, which is not a live model evaluation.
+For an end-to-end evaluation with **local models only**, start the local `dev_test` Compose stack as documented above, install the Node dependencies once with `npm --prefix tests/promptfoo ci`, then run `npm --prefix tests/promptfoo run eval:rag:local` and/or `npm --prefix tests/promptfoo run eval:agent:local`. These commands use the synthetic Promptfoo cases against the running Ollama/llama.cpp stack; the API pipeline is checked before any workspace or evaluation data is created, and the run aborts if any route is Infomaniak or offline demo mode. Infomaniak variables are removed from the Promptfoo process environment. The runner requires `KEYCLOAK_ADMIN_PASSWORD` in `.env`, cleans up its temporary workspace and uploaded comparison files, and does not require Infomaniak credentials. This local Ollama path is distinct from deterministic `RAG_PROVIDER=offline` mode, which is not a live model evaluation.
 
-The local agent evaluation checks answer/source grounding, abstention, avoiding an unnecessary comparison, and comparing two synthetic policy versions. It remains available as `npm run eval:agent:local` for an explicit local run, but is no longer part of the mandatory pre-push gate because local model inference takes several minutes. The opt-in GitHub `live-agent-e2e` job runs the same agent scenarios with real Infomaniak models after starting its isolated live-test stack; use the `run_live_agent_e2e` workflow input on `main`. Those calls may incur charges. Comparison documents are uploaded through the S3 workflow because the comparison tool reads the originals; objects and temporary workspace records are removed afterward. The existing Infomaniak-backed `npm run eval:rag:live` and `npm run eval:agent:live` commands remain available for the explicitly configured provider. To evaluate the curated multi-format HSLU course corpus using local models, start Docling with `docker compose --profile docling up -d`, then run `npm run eval:rag:hslu:local`. No external HSLU checkout or path is needed; the checked-in manifest uploads two Markdown files, a CSV, a PDF, and a PNG through the normal upload and indexing workflow.
+The local agent evaluation checks answer/source grounding, abstention, avoiding an unnecessary comparison, and comparing two synthetic policy versions. It remains available as `npm --prefix tests/promptfoo run eval:agent:local` for an explicit local run, but is no longer part of the mandatory pre-push gate because local model inference takes several minutes. The opt-in GitHub `live-agent-e2e` job runs the same agent scenarios with real Infomaniak models after starting its isolated live-test stack; use the `run_live_agent_e2e` workflow input on `main`. Those calls may incur charges. Comparison documents are uploaded through the S3 workflow because the comparison tool reads the originals; objects and temporary workspace records are removed afterward. The existing Infomaniak-backed `npm --prefix tests/promptfoo run eval:rag:live` and `npm --prefix tests/promptfoo run eval:agent:live` commands remain available for the explicitly configured provider. To evaluate the curated multi-format HSLU course corpus using local models, start Docling with `docker compose --profile docling up -d`, then run `npm --prefix tests/promptfoo run eval:rag:hslu:local`. No external HSLU checkout or path is needed; the checked-in manifest uploads two Markdown files, a CSV, a PDF, and a PNG through the normal upload and indexing workflow.
 
-To run those five HSLU reference cases through the app and score their actual responses and retrieved passages with local RAGAS, start Docling with `docker compose --profile docling up -d`, then use `npm run eval:ragas:hslu:local`. It first checks local Ollama/llama.cpp routing, indexes the manifested HSLU fixtures, captures one answer and its retrieved excerpts per reference question, cleans up the temporary workspace and uploaded objects, then starts the loopback-only MLX Qwen3 RAGAS evaluator. Results are saved under ignored `.ragas-results/`; the app-side model calls and RAGAS scoring both use local models only. This command requires the local `dev_test` app stack and the MLX RAGAS model setup described above.
+To run those five HSLU reference cases through the app and score their actual responses and retrieved passages with local RAGAS, start Docling with `docker compose --profile docling up -d`, then use `npm --prefix tests/promptfoo run eval:ragas:hslu:local`. It first checks local Ollama/llama.cpp routing, indexes the manifested HSLU documents, captures one answer and its retrieved excerpts per reference question, cleans up the temporary workspace and uploaded objects, then starts the loopback-only MLX Qwen3 RAGAS evaluator. Results are saved under ignored `tests/results/ragas/`; the app-side model calls and RAGAS scoring both use local models only. This command requires the local `dev_test` app stack and the MLX RAGAS model setup described above.
 
-The same RAGAS command also indexes four authored error fixtures from `testdata/ragas-errors/`: conflicting approved values, a superseded policy version, a missing response deadline, and an ambiguous OCR amount. Their reference cases expect conflict recognition, current-version selection, abstention, and explicit uncertainty respectively. Corrupt PDF/PNG/JPEG files live separately under `testdata/invalid/`; the upload unit test checks they are rejected before storage, since malformed binary files cannot be meaningfully evaluated by RAGAS.
+The same RAGAS command also indexes four synthetic error-case documents from `tests/evaluation-documents/rag-error-cases/`: conflicting approved values, a superseded policy version, a missing response deadline, and an ambiguous OCR amount. Their reference cases expect conflict recognition, current-version selection, abstention, and explicit uncertainty respectively. Deliberately malformed PDF/PNG/JPEG files live separately under `tests/upload-validation/invalid-files/`; the upload unit test checks they are rejected before storage, since malformed binary files cannot be meaningfully evaluated by RAGAS.
 
-Six additional observatory QA cases were generated with Meta's [Synthetic Data Kit](https://github.com/meta-llama/synthetic-data-kit) from `promptfoo/fixtures/synthetic-planner-seed.txt`, manually checked against that fictional source, and included in the live evaluation. See `promptfoo/fixtures/synthetic-planner-qa.json` for the expected facts. These cases are held-out quality checks, not training data.
+Six additional observatory QA cases were generated with Meta's [Synthetic Data Kit](https://github.com/meta-llama/synthetic-data-kit) from `tests/promptfoo/evaluation-scenarios/synthetic-planner-seed.txt`, manually checked against that fictional source, and included in the live evaluation. See `tests/promptfoo/evaluation-scenarios/synthetic-planner-qa.json` for the expected facts. These cases are held-out quality checks, not training data.
 
-The Infomaniak-backed `npm run eval:rag:hslu` uses the same checked-in corpus and requires the Infomaniak configuration described above. It is an optional live evaluation and may incur provider usage. Both HSLU corpus commands create a temporary workspace, ingest only files listed in `testdata/hslu/manifest.json`, and remove uploaded objects and workspace records afterward.
+The Infomaniak-backed `npm --prefix tests/promptfoo run eval:rag:hslu` uses the same checked-in evaluation documents and requires the Infomaniak configuration described above. It is an optional live evaluation and may incur provider usage. Both HSLU evaluation commands create a temporary workspace, ingest only files listed in `tests/evaluation-documents/hslu/manifest.json`, and remove uploaded objects and workspace records afterward.
 
 GitHub Actions runs the Maven test suite, validates the base Compose file and
 the merged `dev_test`/`preprod_test` provider routing, and builds the
@@ -274,7 +331,7 @@ embedding, retrieval, reranking, answer generation, grounding, and indexing
 boundaries, including provider error propagation, incomplete embedding batches,
 unverified-answer cache prevention, and the rule that failed indexing jobs are
 not marked complete. Run the opt-in concurrent RAG service load regression with
-`./mvnw -Pload test` (or `./scripts/test.sh load`). It sends 256
+`./mvnw -Pload test` (or `./scripts/testing/test.sh load`). It sends 256
 unique synthetic queries through embedding, retrieval, reranking, answer
 generation, and grounding with 16 concurrent workers, checks every response and
 requires completion within 20 seconds. This is a deterministic application
@@ -282,7 +339,7 @@ concurrency regression with stubbed providers and storage, not a production
 capacity benchmark; it makes no network or paid AI calls.
 
 For a full local-only browser smoke test against the running Mac/Docker stack,
-run `node --env-file=.env scripts/local-model-browser-e2e.cjs`. It requires
+run `node --env-file=.env scripts/testing/local-model-browser-e2e.cjs`. It requires
 Playwright, Keycloak admin credentials in the ignored `.env`, `RAG_PROVIDER=ollama`,
 and the local MLX Whisper route. The test refuses Infomaniak model routing,
 requires an existing empty owner workspace, uploads a unique synthetic text
@@ -290,14 +347,10 @@ file, screens and approves only that test file, verifies a cited local RAG
 answer, and removes the test file and index after waiting for any active job.
 It does not delete workspaces or volumes and does not make Infomaniak calls.
 
-## Kubernetes preparation
-
-Review `deploy/k8s/` and customize the image, storage class, resource limits, product/model IDs, embedding dimension, external S3 endpoint, Keycloak issuer/endpoints, client redirect URI, and secret values for the target operator. Configure a reachable Keycloak realm; the sample manifests do not deploy an identity provider. PostgreSQL is a ClusterIP service with an explicit PVC and health probes. `secret.example.yaml` contains placeholders only; replace them before applying any resources. The Dockerfile builds the application image with JDK 27. These manifests are preparation artifacts: this repository never applies them or accesses a cluster.
-
 Local RustFS stores original files; the application reads UTF-8 text and sends PDF, Office, and PNG/JPEG originals to the private Docling service for Markdown extraction. Other binary formats, distributed workers, ingress/DNS/TLS and backup automation are intentionally deferred from this MVP. Configure TLS at the ingress or reverse proxy before exposing the API beyond a trusted private network.
 
 The Compose stack also includes Portainer CE at `https://localhost:9443` for Docker management. Its port is bound to loopback; connect to the VM through SSH port forwarding rather than exposing the UI publicly. Portainer has access to the Docker socket and therefore effectively has host-level control.
 
 To use Cloudflare Tunnel, create a remotely managed tunnel in Cloudflare Zero Trust and add its token as `CLOUDFLARED_TUNNEL_TOKEN` in `.env`. Configure public hostnames `ai-rag.begic.ch` and `ai-demo.begic.ch` → `http://file-service:8080`, and `auth.begic.ch` → `http://keycloak:8080` in the tunnel dashboard, then start the tunnel with `docker compose --profile cloudflare-tunnel up -d cloudflared`. This creates the profile-enabled connector with an `unless-stopped` restart policy; Docker will restart it on host boot along with both application services, Keycloak, PostgreSQL, and RustFS. The Docker daemon itself must be enabled at boot, and the tunnel must have been started once with this profile. The cloudflared container joins the Compose network and makes outbound connections only; it does not publish ports.
 
-On the Ubuntu VM, install UFW and the persistent host-firewall service with `sudo ./deploy/ufw/install.sh` from this checkout. It denies unsolicited inbound and routed traffic, allows outbound traffic, and permits SSH only from the Compose Docker bridge used by the Cloudflare connector. The systemd unit recalculates the bridge interface and subnet after Docker starts, including after Docker restarts. Keep `sshd` running for the tunnel, but do not open public port 22. Review the script and confirm the Compose network name (`genai-rag_default`) before using a different project name. UFW complements, rather than replaces, the Infomaniak/OpenStack ingress firewall.
+Host firewall rules are managed outside this repository; keep inbound access restricted to the intended tunnel and administration paths, and retain the Infomaniak/OpenStack ingress firewall. The supported application deployment uses Docker Compose.

@@ -9,10 +9,10 @@ target
 .venv-mlx-whisper
 .mlx-ragas-cache
 .mlx-whisper-cache
-.ragas-results
+tests
 node_modules
-test-results
 .local-certs
+platform-core/certs
 **/__pycache__
 *-kubeconfig
 *.kubeconfig

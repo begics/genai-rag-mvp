@@ -1,0 +1,21 @@
+{
+  "name": "genai-rag-mvp-evaluations",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "eval:rag:live": "cd ../.. && node tests/promptfoo/run-live-eval.mjs",
+    "eval:rag:hslu": "cd ../.. && node tests/promptfoo/run-live-eval.mjs --hslu",
+    "eval:agent:live": "cd ../.. && node tests/promptfoo/run-live-eval.mjs --agent",
+    "eval:rag:local": "cd ../.. && node tests/promptfoo/run-live-eval.mjs --local",
+    "eval:rag:hslu:local": "cd ../.. && node tests/promptfoo/run-live-eval.mjs --hslu --local",
+    "eval:agent:local": "cd ../.. && node tests/promptfoo/run-live-eval.mjs --agent --local",
+    "eval:ragas:hslu:local": "cd ../.. && sh scripts/testing/run-local-hslu-ragas.sh",
+    "test:eval": "cd ../.. && node --test tests/promptfoo/*.test.mjs",
+    "gate:full": "cd ../.. && sh scripts/testing/full-gate.sh",
+    "smoke:preprod": "cd ../.. && sh scripts/testing/preprod-smoke.sh"
+  },
+  "devDependencies": {
+    "promptfoo": "0.126.0",
+    "undici": "7.30.2"
+  }
+}

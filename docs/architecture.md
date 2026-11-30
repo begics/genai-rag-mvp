@@ -2,16 +2,20 @@
 
 ## Current state: two services, three Maven modules
 
-The Maven reactor contains `contract`, `file-service`, and `rag-service`.
-`contract` holds shared transport DTOs, pure domain types, and service ports.
-The two Spring Boot applications are independently packaged and deployed:
+The Maven reactor contains `rag-services/shared-libs-and-api`,
+`rag-services/file-service`, and `rag-services/rag-service`. The
+`shared-libs-and-api` module holds shared transport DTOs, pure domain types,
+and service ports. The two Spring Boot applications
+are independently packaged and deployed:
 
 ```text
-file-service: browser/API edge -> ingestion workflow -> private RAG clients
-rag-service:  private APIs -> retrieval / answer / agent -> chunk store + models
-                         ^                         |
-                         +---- file comparison ----+
-               contract module (DTOs + ports)
+platform-core/: shared infrastructure configuration and assets
+rag-services/
+  shared-libs-and-api: shared DTOs, domain types, and ports
+  file-service: browser/API edge -> ingestion workflow -> private RAG clients
+  rag-service:  private APIs -> retrieval / answer / agent -> chunk store + models
+                           ^                         |
+                           +---- file comparison ----+
 ```
 
 - `file-service` owns upload/document/workspace APIs, malware scanning,
@@ -31,7 +35,7 @@ use the shared `RAG_INTERNAL_SERVICE_TOKEN`; this authenticates the calling
 service, not an end user, and does not replace workspace authorization at the
 edge. Keep RAG's `/internal/**` routes off public ingress and the host network.
 
-`IndexingJobWorker` depends on the contract `IndexingTarget` rather than
+`IndexingJobWorker` depends on the shared `IndexingTarget` contract rather than
 `RagService`. It reads, scans, parses, screens, waits for review, and chunks
 approved text in file-service before sending chunks to RAG; `RagService` embeds
 and persists them. The file-service always uses the private HTTP adapter in
@@ -53,7 +57,13 @@ not an independent-database boundary; keep the services in one coordinated
 release until direct database coupling is removed. Remote progress reporting
 and partial-failure semantics also need a defined contract.
 
-## Deployment topology
+## Repository and deployment topology
+
+The root `compose.yaml` is the canonical full-stack Compose definition. It
+references shared configuration and assets under `platform-core/` and service
+Dockerfiles under `rag-services/`; environment-specific Compose overlays remain
+at the repository root. This avoids maintaining duplicate platform service
+definitions that can drift from the full stack.
 
 - **Local / dev**: Docker Compose, with Traefik routing public app traffic to
   file-service and no host-published RAG port. PostgreSQL/pgvector, RustFS,
@@ -62,5 +72,6 @@ and partial-failure semantics also need a defined contract.
 - **VM / pre-prod**: coordinated deployment of both images against the shared
   database and object store. Do not deploy or change firewall settings without
   explicit authorization.
-- **Kubernetes**: manifests are preparation artifacts and may not yet reflect
-  the two-service topology; treat Compose as the current runtime definition.
+
+Docker Compose is the maintained runtime definition. No Kubernetes deployment
+manifests are maintained in this repository.

@@ -14,9 +14,9 @@
   <packaging>pom</packaging>
   <name>GenAI RAG MVP</name>
   <modules>
-    <module>contract</module>
-    <module>file-service</module>
-    <module>rag-service</module>
+    <module>rag-services/shared-libs-and-api</module>
+    <module>rag-services/file-service</module>
+    <module>rag-services/rag-service</module>
   </modules>
   <properties>
     <java.version>27</java.version>
@@ -53,6 +53,21 @@
       </dependency>
     </dependencies>
   </dependencyManagement>
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <groups>${surefire.groups}</groups>
+          <excludedGroups>${surefire.excludedGroups}</excludedGroups>
+          <systemPropertyVariables>
+            <rag.load-tests>${rag.load-tests}</rag.load-tests>
+          </systemPropertyVariables>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
   <profiles>
     <profile>
       <id>unit</id>
