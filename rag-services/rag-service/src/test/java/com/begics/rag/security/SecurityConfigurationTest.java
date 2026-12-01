@@ -1,0 +1,242 @@
+package com.begics.rag.security;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.begics.rag.api.CsrfController;
+import com.begics.rag.api.AgentController;
+import com.begics.rag.api.FeedbackController;
+import com.begics.rag.api.PipelineInfoController;
+import com.begics.rag.api.RagController;
+import com.begics.rag.api.SelfImprovementController;
+import com.begics.rag.contract.ApiModels.AgentQueryResponse;
+import com.begics.rag.contract.ApiModels.AgentStepResponse;
+import com.begics.rag.contract.ApiModels.AnswerFeedbackSummaryResponse;
+import com.begics.rag.contract.ApiModels.QueryRequest;
+import com.begics.rag.contract.ApiModels.QueryResponse;
+import com.begics.rag.contract.IndexingTarget;
+import com.begics.rag.internal.InternalDocumentController;
+import com.begics.rag.internal.InternalIndexingController;
+import com.begics.rag.service.AgentService;
+import com.begics.rag.service.AnswerFeedbackService;
+import com.begics.rag.service.PipelineInfoService;
+import com.begics.rag.service.PromptVersionService;
+import com.begics.rag.service.RagDocumentAccessService;
+import com.begics.rag.service.RagService;
+import com.begics.rag.service.SelfImprovementService;
+import com.begics.rag.service.WorkspaceAccessService;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.UUID;
+
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+@WebMvcTest(controllers = {
+        RagController.class, AgentController.class, FeedbackController.class,
+        PipelineInfoController.class, SelfImprovementController.class
+}, properties = {
+        "spring.security.oauth2.client.registration.keycloak.client-id=test-client",
+        "spring.security.oauth2.client.provider.keycloak.authorization-uri=http://localhost:8180/realms/rag/protocol/openid-connect/auth",
+        "spring.security.oauth2.client.provider.keycloak.token-uri=http://localhost:8180/realms/rag/protocol/openid-connect/token",
+        "spring.security.oauth2.client.provider.keycloak.user-info-uri=http://localhost:8180/realms/rag/protocol/openid-connect/userinfo",
+        "spring.security.oauth2.client.provider.keycloak.jwk-set-uri=http://localhost:8180/realms/rag/protocol/openid-connect/certs",
+        "app.internal-service.token=test-internal-service-token",
+        "app.internal-service.enabled=true"
+})
+@Tag("security")
+@Import({SecurityConfiguration.class, CsrfController.class, InternalIndexingController.class,
+        InternalDocumentController.class})
+class SecurityConfigurationTest {
+    private static final UUID WORKSPACE_ID = UUID.fromString("37cbf0e2-8657-40f8-8933-8161f14a46e1");
+
+    @Autowired
+    private MockMvc mvc;
+
+    @Autowired
+    private ClientRegistrationRepository clientRegistrations;
+
+    @MockitoBean
+    private RagService ragService;
+
+    @MockitoBean
+    private WorkspaceAccessService workspaces;
+
+    @MockitoBean
+    private AgentService agentService;
+
+    @MockitoBean
+    private AnswerFeedbackService answerFeedbackService;
+
+    @MockitoBean
+    private PipelineInfoService pipelineInfoService;
+
+    @MockitoBean
+    private PromptVersionService promptVersionService;
+
+    @MockitoBean
+    private SelfImprovementService selfImprovementService;
+
+    @MockitoBean
+    private JwtDecoder jwtDecoder;
+
+    @MockitoBean
+    private RagDocumentAccessService ragDocumentAccessService;
+
+    @Test
+    void rejectsUnauthenticatedApiRequests() throws Exception {
+        mvc.perform(withCsrf(post("/api/query"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"test\"}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void acceptsAuthenticatedOidcQueryAndAppliesSecurityHeaders() throws Exception {
+        when(workspaces.resolve(any(), any())).thenReturn(WORKSPACE_ID);
+        when(ragService.query(any(QueryRequest.class), eq(WORKSPACE_ID)))
+                .thenReturn(new QueryResponse("answer", List.of()));
+
+        mvc.perform(withCsrf(post("/api/query")
+                        .with(oidcLogin().clientRegistration(clientRegistrations.findByRegistrationId("keycloak")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"test\"}")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer").value("answer"))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().string("Content-Security-Policy",
+                        org.hamcrest.Matchers.containsString("frame-ancestors 'none'")))
+                .andExpect(header().string("Referrer-Policy", "strict-origin-when-cross-origin"))
+                .andExpect(header().string("Permissions-Policy",
+                        "camera=(), microphone=(), geolocation=()"));
+    }
+
+    @Test
+    void requiresCsrfForAuthenticatedStateChangingRequests() throws Exception {
+        mvc.perform(post("/api/query")
+                        .with(oidcLogin().clientRegistration(clientRegistrations.findByRegistrationId("keycloak")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"test\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void acceptsBearerApiRequestsWithoutBrowserCsrfTokens() throws Exception {
+        when(workspaces.resolve(any(), any())).thenReturn(WORKSPACE_ID);
+        when(ragService.query(any(QueryRequest.class), eq(WORKSPACE_ID)))
+                .thenReturn(new QueryResponse("answer", List.of()));
+        Instant now = Instant.now();
+        when(jwtDecoder.decode("test-token")).thenReturn(Jwt.withTokenValue("test-token")
+                .header("alg", "none")
+                .claim("sub", "agent-sub")
+                .issuedAt(now)
+                .expiresAt(now.plusSeconds(60))
+                .build());
+
+        mvc.perform(post("/api/query")
+                        .header("Authorization", "Bearer test-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"test\"}"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void runsAgentQueriesAndFeedbackSummaryWithinTheAuthenticatedWorkspace() throws Exception {
+        when(workspaces.resolve(any(), any())).thenReturn(WORKSPACE_ID);
+        when(agentService.query(any(), eq(WORKSPACE_ID))).thenReturn(new AgentQueryResponse(
+                "Grounded answer", List.of(), List.of(
+                new AgentStepResponse("planner", "completed", "Plan the task", "Selected one search query.", 2)),
+                null, 6));
+        when(answerFeedbackService.summary(WORKSPACE_ID))
+                .thenReturn(new AnswerFeedbackSummaryResponse(10, 7, 3, 70.0));
+
+        mvc.perform(withCsrf(post("/api/agent/query").with(oidcLogin())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"Where is the policy?\"}")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer").value("Grounded answer"))
+                .andExpect(jsonPath("$.steps[0].tool").value("planner"))
+                .andExpect(jsonPath("$.maxSteps").value(6));
+        mvc.perform(get("/api/feedback/summary").with(oidcLogin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalResponses").value(10))
+                .andExpect(jsonPath("$.helpfulRatePercent").value(70.0));
+    }
+
+    @Test
+    void protectsInternalRagEndpointsWithTheServiceToken() throws Exception {
+        mvc.perform(get("/internal/documents/workspaces/" + WORKSPACE_ID))
+                .andExpect(status().isUnauthorized());
+        when(ragDocumentAccessService.listDocuments(WORKSPACE_ID)).thenReturn(List.of());
+        mvc.perform(get("/internal/documents/workspaces/" + WORKSPACE_ID)
+                        .header("Authorization", "Bearer test-internal-service-token"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("[]"));
+
+        when(ragService.indexDocument(any())).thenReturn(new IndexingTarget.IndexingResult("indexed-document", 2));
+        mvc.perform(post("/internal/indexing/document")
+                        .header("Authorization", "Bearer test-internal-service-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"source":"uploads/file.txt","workspaceId":"%s","indexingJobId":"9a74f39d-c3fa-4c08-9ad5-c49fab27da45"}
+                                """.formatted(WORKSPACE_ID)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.documentId").value("indexed-document"))
+                .andExpect(jsonPath("$.chunks").value(2));
+    }
+
+    @Test
+    void issuesCsrfTokensForAuthenticatedBrowsers() throws Exception {
+        mvc.perform(get("/api/csrf").with(oidcLogin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token").isNotEmpty());
+    }
+
+    @Test
+    void mapsOnlyValidKeycloakRealmRolesToAuthorities() {
+        var authorities = new HashSet<GrantedAuthority>();
+        SecurityConfiguration.addRealmRoles(authorities, Map.of(
+                "roles", List.of("USER", "ADMIN", "invalid role", 17)));
+
+        org.assertj.core.api.Assertions.assertThat(authorities)
+                .extracting(GrantedAuthority::getAuthority)
+                .containsExactlyInAnyOrder("ROLE_USER", "ROLE_ADMIN");
+    }
+
+    @Test
+    void signsOutThroughKeycloakAndReturnsToTheApplication() throws Exception {
+        mvc.perform(withCsrf(post("/logout").with(oidcLogin()
+                        .clientRegistration(clientRegistrations.findByRegistrationId("keycloak")))))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string("Location",
+                        org.hamcrest.Matchers.containsString("/protocol/openid-connect/logout")))
+                .andExpect(header().string("Location",
+                        org.hamcrest.Matchers.containsString("post_logout_redirect_uri")));
+    }
+
+    private static MockHttpServletRequestBuilder withCsrf(MockHttpServletRequestBuilder request) {
+        return request.with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf());
+    }
+}

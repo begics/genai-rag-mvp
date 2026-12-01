@@ -1,4 +1,4 @@
-# Infomaniak Kubernetes credentials
+# Cluster credentials
 *-kubeconfig
 *.kubeconfig
 kubeconfig
@@ -7,12 +7,13 @@ kubeconfig
 .env
 .env.*
 !.env.example
+!.env.*.example
 .local-certs/
+/platform-core/certs/*.pem
 .venv-mlx-whisper/
 .mlx-whisper-cache/
 .venv-mlx-ragas/
 .mlx-ragas-cache/
-.ragas-results/
 __pycache__/
 *.pyc
 
@@ -21,7 +22,7 @@ target/
 
 # Node.js evaluation dependencies
 node_modules/
-test-results/
+/tests/results/
 .promptfoo/
 
 # Local IDE configuration

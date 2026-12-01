@@ -1,6 +1,6 @@
 ---
 description: Project conventions for Java production source
-applyTo: "src/main/java/**/*.java"
+applyTo: "**/src/main/java/**/*.java"
 ---
 
 - Keep the existing controller → service → store/provider boundaries.

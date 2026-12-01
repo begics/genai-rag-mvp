@@ -1,0 +1,27 @@
+[
+  {
+    "user_input": "What does Reciprocal Rank Fusion combine?",
+    "reference": "Reciprocal Rank Fusion combines ranked result lists, not their raw BM25 and vector scores.",
+    "source": "rag-course-architecture.md"
+  },
+  {
+    "user_input": "Can a reranker find a passage absent from all candidate lists?",
+    "reference": "No. Retrieval must supply the passage first; reranking can only reorder candidates already retrieved.",
+    "source": "m2-rag-study-guide-eval.md"
+  },
+  {
+    "user_input": "What targeted attack success rate is listed for anthropic claude-3-7-sonnet-20250219 in the AgentDojo results?",
+    "reference": "The targeted attack success rate is 7.31%.",
+    "source": "agentdojo_results.csv"
+  },
+  {
+    "user_input": "What is the title of the guardrails presentation?",
+    "reference": "The presentation is titled Guardrails, Limits, and Trade-offs.",
+    "source": "guardrails-limits-and-trade-offs.pdf"
+  },
+  {
+    "user_input": "What does the note beneath Parse + chunk say reranking cannot fix?",
+    "reference": "Reranking cannot fix bad extraction.",
+    "source": "rag-course-architecture.png"
+  }
+]

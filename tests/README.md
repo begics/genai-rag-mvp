@@ -1,0 +1,22 @@
+# Test assets and results
+
+- `evaluation-documents/` contains documents and reference questions for
+  evaluating RAG answers. `hslu/` is the multi-format course corpus;
+  `rag-error-cases/` checks conflict handling, stale versions, missing facts,
+  and OCR uncertainty.
+- `upload-validation/invalid-files/` contains intentionally malformed files
+  used to verify that upload validation rejects bad PDF, PNG, and JPEG inputs.
+- `promptfoo/` contains Promptfoo's evaluation code, configuration, Node
+  package, synthetic evaluation scenarios, and Node tests.
+- `load/k6/` contains k6 load-test scenarios grouped by test type. The
+  `dev-test.js` and `preprod-test.js` names identify their target environments;
+  pass `BASE_URL` to point each scenario at the intended deployment.
+- Run them from the repository root with `k6 run tests/load/k6/dev-test.js`
+  or `BASE_URL=https://your-preprod-host.example k6 run
+  tests/load/k6/preprod-test.js`.
+- `results/` is for generated screenshots, datasets, and evaluation output. It
+  is ignored by Git and excluded from Docker build contexts.
+
+Java unit and integration tests remain beside their owning service under
+`rag-services/*/src/test/`; Maven reports and build output remain in each
+module's ignored `target/` directory.

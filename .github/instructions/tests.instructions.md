@@ -1,6 +1,6 @@
 ---
 description: Project conventions for automated tests
-applyTo: "src/test/java/**/*.java"
+applyTo: "**/src/test/java/**/*.java"
 ---
 
 - Follow the repository's JUnit 5, Spring test, Mockito, and Testcontainers

@@ -1,0 +1,139 @@
+package com.begics.rag.security;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
+
+import jakarta.servlet.FilterChain;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+
+class RateLimitFilterTest {
+  @Test
+  void limitsExpensiveQueriesPerClientAndReturnsRetryAfter() throws Exception {
+    RateLimitFilter filter = new RateLimitFilter(
+        Clock.fixed(Instant.parse("2026-11-25T18:00:00Z"), ZoneOffset.UTC));
+    FilterChain chain = mock(FilterChain.class);
+
+    for (int i = 0; i < 30; i++) {
+      filter.doFilter(request("/api/query", "192.0.2.1"), new MockHttpServletResponse(), chain);
+    }
+
+    MockHttpServletResponse limited = new MockHttpServletResponse();
+    filter.doFilter(request("/api/query", "192.0.2.1"), limited, chain);
+
+    assertThat(limited.getStatus()).isEqualTo(429);
+    assertThat(limited.getHeader("Retry-After")).isEqualTo("60");
+    verify(chain, times(30)).doFilter(
+        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+  }
+
+  @Test
+  void limitsMoreExpensiveAgentRunsToTenPerClientAndMinute() throws Exception {
+    RateLimitFilter filter = new RateLimitFilter(
+        Clock.fixed(Instant.parse("2026-11-25T18:00:00Z"), ZoneOffset.UTC));
+    FilterChain chain = mock(FilterChain.class);
+
+    for (int i = 0; i < 10; i++) {
+      filter.doFilter(request("/api/agent/query", "192.0.2.1"),
+          new MockHttpServletResponse(), chain);
+    }
+
+    MockHttpServletResponse limited = new MockHttpServletResponse();
+    filter.doFilter(request("/api/agent/query", "192.0.2.1"), limited, chain);
+
+    assertThat(limited.getStatus()).isEqualTo(429);
+    assertThat(limited.getHeader("Retry-After")).isEqualTo("60");
+    verify(chain, times(10)).doFilter(
+        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+  }
+
+  @Test
+  void tracksClientsIndependentlyAndDoesNotLimitReads() throws Exception {
+    RateLimitFilter filter = new RateLimitFilter(
+        Clock.fixed(Instant.parse("2026-11-25T18:00:00Z"), ZoneOffset.UTC));
+    FilterChain chain = mock(FilterChain.class);
+
+    for (int i = 0; i < 30; i++) {
+      filter.doFilter(request("/api/query", "192.0.2.1"), new MockHttpServletResponse(), chain);
+    }
+    MockHttpServletResponse differentClient = new MockHttpServletResponse();
+    filter.doFilter(request("/api/query", "192.0.2.2"), differentClient, chain);
+    MockHttpServletResponse readRequest = new MockHttpServletResponse();
+    filter.doFilter(new MockHttpServletRequest("GET", "/api/indexing-jobs/123"), readRequest, chain);
+
+    assertThat(differentClient.getStatus()).isEqualTo(200);
+    assertThat(readRequest.getStatus()).isEqualTo(200);
+  }
+
+  @Test
+  void keepsIndexingJobReadsAndSubmissionsInSeparateLimitBuckets() throws Exception {
+    RateLimitFilter filter = new RateLimitFilter(
+        Clock.fixed(Instant.parse("2026-11-25T18:00:00Z"), ZoneOffset.UTC));
+    FilterChain chain = mock(FilterChain.class);
+
+    for (int i = 0; i < 20; i++) {
+      MockHttpServletRequest read = new MockHttpServletRequest("GET", "/api/indexing-jobs");
+      read.setRemoteAddr("192.0.2.1");
+      filter.doFilter(read, new MockHttpServletResponse(), chain);
+    }
+
+    MockHttpServletResponse submission = new MockHttpServletResponse();
+    filter.doFilter(request("/api/indexing-jobs", "192.0.2.1"), submission, chain);
+
+    assertThat(submission.getStatus()).isEqualTo(200);
+    verify(chain, times(21)).doFilter(
+        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+  }
+
+  @Test
+  void enforcesGlobalLimitEvenWhenRequestsUseDifferentPaths() throws Exception {
+    RateLimitFilter filter = new RateLimitFilter(
+        Clock.fixed(Instant.parse("2026-11-25T18:00:00Z"), ZoneOffset.UTC));
+    FilterChain chain = mock(FilterChain.class);
+
+    for (int i = 0; i < 300; i++) {
+      filter.doFilter(new MockHttpServletRequest("GET", "/page-" + i),
+          new MockHttpServletResponse(), chain);
+    }
+    MockHttpServletResponse limited = new MockHttpServletResponse();
+    filter.doFilter(new MockHttpServletRequest("GET", "/another-page"), limited, chain);
+
+    assertThat(limited.getStatus()).isEqualTo(429);
+  }
+
+  @Test
+  void sharesQuotaBucketAcrossDistinctIndexingJobIds() throws Exception {
+    RateLimitFilter filter = new RateLimitFilter(
+        Clock.fixed(Instant.parse("2026-11-25T18:00:00Z"), ZoneOffset.UTC));
+    FilterChain chain = mock(FilterChain.class);
+
+    for (int i = 0; i < 120; i++) {
+      MockHttpServletRequest read = new MockHttpServletRequest(
+          "GET", "/api/indexing-jobs/job-" + i);
+      read.setRemoteAddr("192.0.2.9");
+      filter.doFilter(read, new MockHttpServletResponse(), chain);
+    }
+
+    MockHttpServletRequest overflow = new MockHttpServletRequest(
+        "GET", "/api/indexing-jobs/job-overflow");
+    overflow.setRemoteAddr("192.0.2.9");
+    MockHttpServletResponse limited = new MockHttpServletResponse();
+    filter.doFilter(overflow, limited, chain);
+
+    assertThat(limited.getStatus()).isEqualTo(429);
+    verify(chain, times(120)).doFilter(
+        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+  }
+
+  private static MockHttpServletRequest request(String path, String remoteAddress) {
+    MockHttpServletRequest request = new MockHttpServletRequest("POST", path);
+    request.setRemoteAddr(remoteAddress);
+    return request;
+  }
+}

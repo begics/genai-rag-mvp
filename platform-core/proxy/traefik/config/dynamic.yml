@@ -1,0 +1,27 @@
+http:
+  routers:
+    app:
+      rule: Host(`app.localhost`) && !PathPrefix(`/internal/`)
+      entryPoints:
+        - websecure
+      service: frontend
+      tls: {}
+    keycloak:
+      rule: Host(`auth.localhost`)
+      entryPoints:
+        - websecure
+      service: keycloak
+      tls: {}
+  services:
+    frontend:
+      loadBalancer:
+        servers:
+          - url: http://frontend:8080
+    keycloak:
+      loadBalancer:
+        servers:
+          - url: http://keycloak:8080
+tls:
+  certificates:
+    - certFile: /etc/traefik/certs/local.pem
+      keyFile: /etc/traefik/certs/local-key.pem

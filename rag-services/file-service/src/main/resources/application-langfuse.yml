@@ -1,0 +1,12 @@
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          headers:
+            Authorization: ${LANGFUSE_OTEL_AUTHORIZATION:}
+            x-langfuse-ingestion-version: "4"

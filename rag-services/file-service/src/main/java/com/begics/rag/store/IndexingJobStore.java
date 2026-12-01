@@ -1,0 +1,439 @@
+package com.begics.rag.store;
+
+import com.begics.rag.domain.IdempotencyConflictException;
+import com.begics.rag.domain.IdempotencyKeys;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.sql.Timestamp;
+import java.time.Instant;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public class IndexingJobStore {
+  private static final String SELECT_JOB = """
+      select j.id, j.source, j.object_key, j.content, j.status, j.stage, j.chunk_count,
+             j.error_message, j.job_type, j.workspace_id, j.review_findings::text,
+             j.screened_at, j.submitted_by, j.reviewed_by, j.reviewed_at,
+             j.indexed_document_id, j.indexed_at, u.uploaded_by, u.uploaded_at, j.traceparent,
+             j.attempt_count, j.next_attempt_at, j.content_ref, j.chunks_ref
+        from indexing_jobs j
+        left join uploaded_objects u on u.object_key = j.source and u.workspace_id = j.workspace_id
+      """;
+  private final JdbcTemplate jdbc;
+
+  public IndexingJobStore(JdbcTemplate jdbc) {
+    this.jdbc = jdbc;
+  }
+
+  public IndexingJob create(UUID workspaceId, String source, String objectKey, String content) {
+    return create(workspaceId, source, objectKey, content, "system");
+  }
+
+  public IndexingJob create(
+      UUID workspaceId, String source, String objectKey, String content, String submittedBy) {
+    return create(workspaceId, source, objectKey, content, submittedBy, null);
+  }
+
+  public IndexingJob create(
+      UUID workspaceId, String source, String objectKey, String content,
+      String submittedBy, String traceparent) {
+    return create(workspaceId, source, objectKey, content, submittedBy, traceparent, null);
+  }
+
+  public IndexingJob create(
+      UUID workspaceId, String source, String objectKey, String content,
+      String submittedBy, String traceparent, String idempotencyKey) {
+    String keyHash = IdempotencyKeys.hash(idempotencyKey);
+    String fingerprint = requestFingerprint(source, objectKey, content, keyHash);
+    UUID id = UUID.randomUUID();
+    int inserted = jdbc.update("""
+        insert into indexing_jobs(
+          id, source, object_key, content, status, stage, workspace_id, submitted_by,
+          review_required, traceparent, idempotency_key_hash, request_fingerprint)
+        values (?, ?, ?, ?, 'QUEUED', 'QUEUED', ?, ?, true, ?, ?, ?)
+        on conflict (workspace_id, submitted_by, idempotency_key_hash)
+          where idempotency_key_hash is not null do nothing
+        """, id, source, objectKey, content, workspaceId, submittedBy, traceparent, keyHash, fingerprint);
+    if (inserted == 0) {
+      var existing = jdbc.query("""
+          select id, request_fingerprint from indexing_jobs
+           where workspace_id = ? and submitted_by = ? and idempotency_key_hash = ?
+          """, (rs, row) -> new IdempotentJob(
+              rs.getObject("id", UUID.class), rs.getString("request_fingerprint")),
+          workspaceId, submittedBy, keyHash).stream().findFirst()
+          .orElseThrow(() -> new IllegalStateException("Idempotent indexing job could not be loaded"));
+      if (!fingerprint.equals(existing.fingerprint())) {
+        throw new IdempotencyConflictException();
+      }
+      id = existing.id();
+    }
+    return get(id).orElseThrow(() -> new IllegalStateException("Created indexing job could not be loaded"));
+  }
+
+  public Optional<IndexingJob> findIdempotent(
+      UUID workspaceId, String submittedBy, String idempotencyKey,
+      String source, String objectKey, String content) {
+    String keyHash = IdempotencyKeys.hash(idempotencyKey);
+    if (keyHash == null) {
+      return Optional.empty();
+    }
+    String fingerprint = requestFingerprint(source, objectKey, content, keyHash);
+    return jdbc.query("""
+        select id, request_fingerprint from indexing_jobs
+         where workspace_id = ? and submitted_by = ? and idempotency_key_hash = ?
+        """, (rs, row) -> new IdempotentJob(
+            rs.getObject("id", UUID.class), rs.getString("request_fingerprint")),
+        workspaceId, submittedBy, keyHash).stream().findFirst().map(existing -> {
+          if (!fingerprint.equals(existing.fingerprint())) {
+            throw new IdempotencyConflictException();
+          }
+          return get(existing.id()).orElseThrow(
+              () -> new IllegalStateException("Idempotent indexing job could not be loaded"));
+        });
+  }
+
+  private static String requestFingerprint(String source, String objectKey, String content, String keyHash) {
+    return keyHash == null ? null : IdempotencyKeys.fingerprint("INDEX", source, objectKey, content);
+  }
+
+  public IndexingJob createReembed(UUID workspaceId) {
+    return createReembed(workspaceId, null);
+  }
+
+  public IndexingJob createReembed(UUID workspaceId, String traceparent) {
+    UUID id = UUID.randomUUID();
+    jdbc.update("""
+        insert into indexing_jobs(id, source, job_type, status, stage, workspace_id, traceparent)
+        values (?, 'embedding-reindex', 'REEMBED', 'QUEUED', 'QUEUED', ?, ?)
+        """, id, workspaceId, traceparent);
+    return get(id).orElseThrow(() -> new IllegalStateException("Created re-embedding job could not be loaded"));
+  }
+
+  public Optional<IndexingJob> get(UUID id) {
+    return jdbc.query(SELECT_JOB + " where j.id = ?", IndexingJobStore::mapJob, id).stream().findFirst();
+  }
+
+  public Optional<String> traceparent(UUID id) {
+    List<String> values = jdbc.query("select traceparent from indexing_jobs where id = ?",
+        (rs, row) -> rs.getString(1), id);
+    return values.isEmpty() ? Optional.empty() : Optional.ofNullable(values.getFirst());
+  }
+
+  public Optional<IndexingJob> get(UUID id, UUID workspaceId) {
+    return jdbc.query(SELECT_JOB + " where j.id = ? and j.workspace_id = ?",
+        IndexingJobStore::mapJob, id, workspaceId).stream().findFirst();
+  }
+
+  public List<IndexingJob> recent(UUID workspaceId) {
+    return jdbc.query(SELECT_JOB + """
+         where j.workspace_id = ?
+           and (j.status = 'AWAITING_APPROVAL'
+                or j.id in (select recent.id from indexing_jobs recent
+                             where recent.workspace_id = j.workspace_id
+                             order by recent.updated_at desc, recent.created_at desc limit 20))
+         order by j.updated_at desc, j.created_at desc
+        """, IndexingJobStore::mapJob, workspaceId);
+  }
+
+  public List<FileIndexingStatus> latestFileStatuses(UUID workspaceId) {
+    return jdbc.query("""
+         select source, status, stage, error_message
+           from indexing_jobs
+          where id in (
+           select distinct on (source) id
+             from indexing_jobs
+            where workspace_id = ? and job_type = 'INDEX'
+            order by source, created_at desc, id desc
+         )
+         order by source
+        """, (rs, row) -> new FileIndexingStatus(
+            rs.getString("source"), rs.getString("status"), Stage.valueOf(rs.getString("stage")),
+            rs.getString("error_message")), workspaceId);
+  }
+
+  public boolean hasActiveObjectKey(UUID workspaceId, String objectKey) {
+    return Boolean.TRUE.equals(jdbc.queryForObject("""
+        select exists (select 1 from indexing_jobs
+                        where workspace_id = ? and source = ?
+                          and status in ('QUEUED', 'PROCESSING', 'RETRY_WAIT', 'AWAITING_APPROVAL'))
+        """, Boolean.class, workspaceId, objectKey));
+  }
+
+  public List<UUID> queuedPage(List<UUID> excludedIds, int limit) {
+    if (excludedIds == null || limit < 1) {
+      throw new IllegalArgumentException("Queued-job exclusions must be provided and page size must be positive");
+    }
+    StringBuilder sql = new StringBuilder(
+        "select id from indexing_jobs where (status = 'QUEUED' "
+            + "or (status = 'RETRY_WAIT' and next_attempt_at <= now())) ");
+    List<Object> parameters = new java.util.ArrayList<>();
+    if (!excludedIds.isEmpty()) {
+      sql.append("and id not in (")
+          .append(String.join(",", java.util.Collections.nCopies(excludedIds.size(), "?")))
+          .append(") ");
+      parameters.addAll(excludedIds);
+    }
+    sql.append("order by created_at, id limit ?");
+    parameters.add(limit);
+    return jdbc.query(sql.toString(), (rs, row) -> rs.getObject(1, UUID.class), parameters.toArray());
+  }
+
+  public void recoverProcessingJobs() {
+    jdbc.update("""
+        update indexing_jobs
+           set status = 'FAILED',
+               error_message = 'Application restarted during Whisper transcription. Re-index the file to retry.',
+               object_key = null, content = null, content_ref = null, chunks_ref = null, updated_at = now()
+         where status = 'PROCESSING' and stage = 'TRANSCRIBING'
+        """);
+    jdbc.update("""
+        update indexing_jobs
+           set status = case when attempt_count >= 4 then 'DEAD_LETTER' else 'QUEUED' end,
+               stage = case when attempt_count >= 4 then 'DEAD_LETTER' else 'QUEUED' end,
+               error_message = case when attempt_count >= 4
+                 then 'Processing was interrupted too many times; job moved to the dead-letter queue.'
+                 else error_message end,
+               object_key = case when attempt_count >= 4 then null else object_key end,
+               content = case when attempt_count >= 4 then null else content end,
+               content_ref = case when attempt_count >= 4 then null else content_ref end,
+               chunks_ref = case when attempt_count >= 4 then null else chunks_ref end,
+               updated_at = now()
+         where status = 'PROCESSING' and stage <> 'TRANSCRIBING'
+        """);
+  }
+
+  public boolean markProcessing(UUID id) {
+    return jdbc.update("""
+        update indexing_jobs
+           set status = 'PROCESSING', stage = 'READING', attempt_count = attempt_count + 1,
+               next_attempt_at = null, updated_at = now(), error_message = null
+         where id = ? and status in ('QUEUED', 'RETRY_WAIT')
+           and attempt_count < 4
+           and (status = 'QUEUED' or next_attempt_at <= now())
+           and (not review_required or screened_at is null or reviewed_at is not null)
+        """, id) == 1;
+  }
+
+  public void updateStage(UUID id, Stage stage) {
+    if (stage == Stage.QUEUED || stage == Stage.RETRY_WAIT || stage == Stage.REVIEW_PENDING
+        || stage == Stage.REJECTED || stage == Stage.COMPLETED || stage == Stage.FAILED
+        || stage == Stage.DEAD_LETTER) {
+      throw new IllegalArgumentException("Stage is not an active processing stage: " + stage);
+    }
+    jdbc.update("""
+        update indexing_jobs
+           set stage = ?, updated_at = now()
+         where id = ? and status = 'PROCESSING'
+        """, stage.name(), id);
+  }
+
+  public void saveScreeningText(UUID id, String contentRef) {
+    int updated = jdbc.update("""
+        update indexing_jobs set content = null, content_ref = ?, updated_at = now()
+         where id = ? and status = 'PROCESSING'
+        """, contentRef, id);
+    if (updated != 1) {
+      throw new IllegalStateException("Could not save screening text for job " + id);
+    }
+  }
+
+  public void saveChunksReference(UUID id, String chunksRef) {
+    int updated = jdbc.update("""
+        update indexing_jobs set chunks_ref = ?, updated_at = now()
+         where id = ? and status = 'PROCESSING' and reviewed_at is not null
+        """, chunksRef, id);
+    if (updated != 1) {
+      throw new IllegalStateException("Could not save approved chunks for job " + id);
+    }
+  }
+
+  public void awaitApproval(UUID id, String contentRef, String findingsJson) {
+    int updated = jdbc.update("""
+        update indexing_jobs
+           set status = 'AWAITING_APPROVAL', stage = 'REVIEW_PENDING', object_key = null,
+               content = null, content_ref = ?,
+               review_findings = ?::jsonb, screened_at = now(),
+               updated_at = now()
+         where id = ? and status = 'PROCESSING' and screened_at is null and reviewed_at is null
+           and review_required
+        """, contentRef, findingsJson, id);
+    if (updated != 1) {
+      throw new IllegalStateException("Could not place job into approval review: " + id);
+    }
+  }
+
+  public boolean approve(UUID id, UUID workspaceId, String reviewer) {
+    return jdbc.update("""
+        update indexing_jobs
+           set status = 'QUEUED', stage = 'QUEUED', reviewed_by = ?, reviewed_at = now(),
+               updated_at = now()
+         where id = ? and workspace_id = ? and status = 'AWAITING_APPROVAL'
+        """, reviewer, id, workspaceId) == 1;
+  }
+
+  public boolean reject(UUID id, UUID workspaceId, String reviewer) {
+    return jdbc.update("""
+        update indexing_jobs
+           set status = 'REJECTED', stage = 'REJECTED', content = null, content_ref = null,
+               chunks_ref = null, object_key = null,
+               reviewed_by = ?, reviewed_at = now(), updated_at = now()
+         where id = ? and workspace_id = ? and status = 'AWAITING_APPROVAL'
+        """, reviewer, id, workspaceId) == 1;
+  }
+
+  public void complete(UUID id, String documentId, int chunks) {
+    int updated = jdbc.update("""
+        update indexing_jobs
+           set status = 'COMPLETED', stage = 'COMPLETED', chunk_count = ?,
+               object_key = null, content = null, content_ref = null, chunks_ref = null,
+               indexed_document_id = case when review_required then ? else null end,
+               indexed_at = case when review_required then now() else null end, updated_at = now()
+         where id = ? and status = 'PROCESSING'
+           and (not review_required or (screened_at is not null and reviewed_at is not null))
+        """, chunks, documentId, id);
+    if (updated != 1) {
+      throw new IllegalStateException("Cannot complete an unapproved or inactive indexing job: " + id);
+    }
+  }
+
+  public void complete(UUID id, int chunks) {
+    complete(id, null, chunks);
+  }
+
+  public void fail(UUID id, String message) {
+    jdbc.update("""
+        update indexing_jobs
+           set status = 'FAILED', error_message = ?,
+               object_key = null, content = null, content_ref = null, chunks_ref = null, updated_at = now()
+         where id = ?
+        """, safeMessage(message), id);
+  }
+
+  public void handleFailure(UUID id, String message, boolean retryable) {
+    jdbc.update("""
+        update indexing_jobs
+           set status = case
+                 when ? and attempt_count < 4 then 'RETRY_WAIT'
+                 when ? then 'DEAD_LETTER'
+                 else 'FAILED'
+               end,
+               stage = case
+                 when ? and attempt_count < 4 then 'RETRY_WAIT'
+                 when ? then 'DEAD_LETTER'
+                 else stage
+               end,
+               next_attempt_at = case
+                 when ? and attempt_count < 4
+                   then now() + make_interval(secs => least(300, 5 * power(2, attempt_count - 1))::integer)
+                 else null
+               end,
+               error_message = ?,
+               object_key = case when ? and attempt_count < 4 then object_key else null end,
+               content = case when ? and attempt_count < 4 then content else null end,
+               content_ref = case when ? and attempt_count < 4 then content_ref else null end,
+               chunks_ref = case when ? and attempt_count < 4 then chunks_ref else null end,
+               updated_at = now()
+         where id = ? and status = 'PROCESSING'
+        """, retryable, retryable, retryable, retryable, retryable, safeMessage(message),
+        retryable, retryable, retryable, retryable, id);
+  }
+
+  public boolean failQueued(UUID id, String message) {
+    return jdbc.update("""
+        update indexing_jobs
+           set status = 'FAILED', stage = 'FAILED', error_message = ?,
+               object_key = null, content = null, content_ref = null, chunks_ref = null, updated_at = now()
+         where id = ? and status = 'QUEUED'
+        """, safeMessage(message), id) == 1;
+  }
+
+  private static String safeMessage(String message) {
+    if (message == null || message.isBlank()) {
+      return "Indexing failed; check application logs.";
+    }
+    String sanitized = message.replaceAll("[\\r\\n\\t]", " ");
+    return sanitized.substring(0, Math.min(sanitized.length(), 1_000));
+  }
+
+  private static IndexingJob mapJob(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
+    return new IndexingJob(
+        rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4),
+        rs.getString(5), Stage.valueOf(rs.getString(6)), rs.getInt(7), rs.getString(8), rs.getString(9),
+        rs.getObject(10, UUID.class), rs.getString(11), instant(rs.getTimestamp(12)),
+        rs.getString(13), rs.getString(14), instant(rs.getTimestamp(15)),
+        rs.getString(16), instant(rs.getTimestamp(17)), rs.getString(18), instant(rs.getTimestamp(19)),
+        rs.getString(20), rs.getInt(21), instant(rs.getTimestamp(22)), rs.getString(23), rs.getString(24));
+  }
+
+  private static Instant instant(Timestamp timestamp) {
+    return timestamp == null ? null : timestamp.toInstant();
+  }
+
+  public record IndexingJob(
+      UUID id, String source, String objectKey, String content, String status, Stage stage, int chunks,
+      String errorMessage, String jobType, UUID workspaceId, String reviewFindings, Instant screenedAt,
+      String submittedBy, String reviewedBy, Instant reviewedAt,
+      String indexedDocumentId, Instant indexedAt, String uploadedBy, Instant uploadedAt, String traceparent,
+      int attemptCount, Instant nextAttemptAt, String contentRef, String chunksRef) {
+    public IndexingJob(
+        UUID id, String source, String objectKey, String content, String status, Stage stage, int chunks,
+        String errorMessage, String jobType, UUID workspaceId, String reviewFindings, Instant screenedAt,
+        String submittedBy, String reviewedBy, Instant reviewedAt,
+        String indexedDocumentId, Instant indexedAt, String uploadedBy, Instant uploadedAt, String traceparent,
+        int attemptCount, Instant nextAttemptAt, String contentRef) {
+      this(id, source, objectKey, content, status, stage, chunks, errorMessage, jobType, workspaceId,
+          reviewFindings, screenedAt, submittedBy, reviewedBy, reviewedAt,
+          indexedDocumentId, indexedAt, uploadedBy, uploadedAt, traceparent, attemptCount, nextAttemptAt,
+          contentRef, null);
+    }
+
+    public IndexingJob(
+        UUID id, String source, String objectKey, String content, String status, Stage stage, int chunks,
+        String errorMessage, String jobType, UUID workspaceId, String reviewFindings, Instant screenedAt,
+        String submittedBy, String reviewedBy, Instant reviewedAt,
+        String indexedDocumentId, Instant indexedAt, String uploadedBy, Instant uploadedAt, String traceparent,
+        int attemptCount, Instant nextAttemptAt) {
+      this(id, source, objectKey, content, status, stage, chunks, errorMessage, jobType, workspaceId,
+          reviewFindings, screenedAt, submittedBy, reviewedBy, reviewedAt,
+          indexedDocumentId, indexedAt, uploadedBy, uploadedAt, traceparent, attemptCount, nextAttemptAt, null, null);
+    }
+
+    public IndexingJob(
+        UUID id, String source, String objectKey, String content, String status, Stage stage, int chunks,
+        String errorMessage, String jobType, UUID workspaceId, String reviewFindings, Instant screenedAt,
+        String submittedBy, String reviewedBy, Instant reviewedAt,
+        String indexedDocumentId, Instant indexedAt, String uploadedBy, Instant uploadedAt) {
+      this(id, source, objectKey, content, status, stage, chunks, errorMessage, jobType, workspaceId,
+          reviewFindings, screenedAt, submittedBy, reviewedBy, reviewedAt,
+          indexedDocumentId, indexedAt, uploadedBy, uploadedAt, null, 0, null);
+    }
+
+    public IndexingJob(
+        UUID id, String source, String objectKey, String content, String status, Stage stage, int chunks,
+        String errorMessage, String jobType, UUID workspaceId, String reviewFindings, Instant screenedAt,
+        String submittedBy, String reviewedBy, Instant reviewedAt,
+        String indexedDocumentId, Instant indexedAt, String uploadedBy, Instant uploadedAt, String traceparent) {
+      this(id, source, objectKey, content, status, stage, chunks, errorMessage, jobType, workspaceId,
+          reviewFindings, screenedAt, submittedBy, reviewedBy, reviewedAt,
+          indexedDocumentId, indexedAt, uploadedBy, uploadedAt, traceparent, 0, null, null, null);
+    }
+
+    public IndexingJob(
+        UUID id, String source, String objectKey, String content, String status, Stage stage, int chunks,
+        String errorMessage, String jobType, UUID workspaceId) {
+      this(id, source, objectKey, content, status, stage, chunks, errorMessage, jobType, workspaceId,
+          "[]", null, null, null, null, null, null, null, null, null);
+    }
+  }
+
+  private record IdempotentJob(UUID id, String fingerprint) {}
+
+  public record FileIndexingStatus(String source, String status, Stage stage, String errorMessage) {}
+
+  public enum Stage {
+    QUEUED, READING, TRANSCRIBING, OCR, VISUAL_ANALYSIS, ORIGINAL_REVIEW, SCREENING, REVIEW_PENDING,
+    CHUNKING, EMBEDDING, SAVING, REINDEXING, RETRY_WAIT, COMPLETED, FAILED, DEAD_LETTER, REJECTED
+  }
+}
