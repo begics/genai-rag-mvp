@@ -2,7 +2,6 @@ package com.begics.rag.service;
 
 import com.begics.rag.contract.IndexingTarget.IndexingChunk;
 import java.util.List;
-import java.util.stream.Collectors;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.transformer.splitter.TokenTextSplitter;
 
@@ -36,15 +35,35 @@ public class TextChunker {
     if (text == null || text.isBlank()) {
       return List.of();
     }
-    String normalized = text.lines()
-        .map(String::strip)
-        .filter(line -> !line.isEmpty())
-        .collect(Collectors.joining("\n\n"));
+    String normalized = normalizePreservingMarkdown(text);
+    if (normalized.isEmpty()) {
+      return List.of();
+    }
     List<String> contents = splitter.split(Document.builder().text(normalized).build()).stream()
         .map(Document::getText)
         .toList();
     return java.util.stream.IntStream.range(0, contents.size())
         .mapToObj(index -> new IndexingChunk(index, contents.get(index)))
         .toList();
+  }
+
+  private static String normalizePreservingMarkdown(String text) {
+    StringBuilder out = new StringBuilder(text.length());
+    boolean previousWasBlank = false;
+    for (String rawLine : text.split("\\R", -1)) {
+      String line = rawLine.stripTrailing();
+      if (line.isBlank()) {
+        if (!out.isEmpty()) {
+          previousWasBlank = true;
+        }
+        continue;
+      }
+      if (!out.isEmpty()) {
+        out.append(previousWasBlank ? "\n\n" : "\n");
+      }
+      out.append(line);
+      previousWasBlank = false;
+    }
+    return out.toString().strip();
   }
 }

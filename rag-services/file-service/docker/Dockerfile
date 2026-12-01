@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 FROM eclipse-temurin:27-jdk AS build
 WORKDIR /workspace
 RUN apt-get update && apt-get install -y --no-install-recommends curl unzip \
@@ -5,17 +6,25 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl unzip \
 COPY .mvn .mvn
 COPY mvnw pom.xml ./
 COPY rag-services/shared-libs-and-api/pom.xml rag-services/shared-libs-and-api/pom.xml
+COPY rag-services/shared-spring-common/pom.xml rag-services/shared-spring-common/pom.xml
 COPY rag-services/file-service/pom.xml rag-services/file-service/pom.xml
 COPY rag-services/rag-service/pom.xml rag-services/rag-service/pom.xml
 RUN chmod +x mvnw
 COPY rag-services/shared-libs-and-api/src rag-services/shared-libs-and-api/src
+COPY rag-services/shared-spring-common/src rag-services/shared-spring-common/src
 COPY rag-services/file-service/src rag-services/file-service/src
-RUN ./mvnw -pl rag-services/file-service -am -DskipTests package
+RUN --mount=type=cache,target=/root/.m2 \
+    ./mvnw -pl rag-services/file-service -am -DskipTests package \
+    && cp rag-services/file-service/target/file-service-*-exec.jar /workspace/app.jar \
+    && java -Djarmode=tools -jar /workspace/app.jar extract --layers --destination /workspace/extracted
 
 FROM eclipse-temurin:27-jre
 RUN apt-get update && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY --from=build /workspace/rag-services/file-service/target/file-service-*-exec.jar /app/app.jar
+COPY --from=build /workspace/extracted/dependencies/ ./
+COPY --from=build /workspace/extracted/spring-boot-loader/ ./
+COPY --from=build /workspace/extracted/snapshot-dependencies/ ./
+COPY --from=build /workspace/extracted/application/ ./
 USER 10001
-ENTRYPOINT ["java", "-jar", "app.jar"]
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-jar", "app.jar"]

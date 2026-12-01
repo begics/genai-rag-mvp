@@ -1,9 +1,12 @@
 package com.begics.rag.service;
 
 import com.begics.rag.contract.FileWorkflowDocumentAccess;
+import com.begics.rag.http.InternalRestClients;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Primary;
@@ -19,14 +22,26 @@ public class HttpFileWorkflowDocumentAccess implements FileWorkflowDocumentAcces
   private final RestClient client;
   private final String serviceToken;
 
+  @Autowired
   public HttpFileWorkflowDocumentAccess(
       RestClient.Builder builder,
       @Value("${app.rag.internal-url:http://rag-service:8080}") String ragInternalUrl,
-      @Value("${app.internal-service.token:}") String serviceToken) {
+      @Value("${app.internal-service.token:}") String serviceToken,
+      @Value("${app.internal-client.connect-timeout-ms:3000}") long connectTimeoutMs,
+      @Value("${app.internal-client.fast-read-timeout-ms:30000}") long readTimeoutMs) {
+    this(InternalRestClients.cloneBuilder(
+        builder, Duration.ofMillis(connectTimeoutMs), Duration.ofMillis(readTimeoutMs)),
+        ragInternalUrl, serviceToken);
+  }
+
+  public HttpFileWorkflowDocumentAccess(
+      RestClient.Builder builder,
+      String ragInternalUrl,
+      String serviceToken) {
     if (serviceToken.isBlank()) {
       throw new IllegalStateException("RAG_INTERNAL_SERVICE_TOKEN is required for remote document access");
     }
-    this.client = builder.baseUrl(ragInternalUrl).build();
+    this.client = builder.clone().baseUrl(ragInternalUrl).build();
     this.serviceToken = serviceToken;
   }
 

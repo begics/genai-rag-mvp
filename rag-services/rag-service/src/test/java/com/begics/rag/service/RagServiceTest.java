@@ -325,6 +325,41 @@ class RagServiceTest {
   }
 
   @Test
+  void batchesUncachedMultiQueryEmbeddingsIntoASingleEmbedAllCall() {
+    when(store.search(any(UUID.class), anyString(), any(), anyString(), any(Integer.class)))
+        .thenReturn(List.of());
+    AtomicInteger embedAllCalls = new AtomicInteger();
+    List<List<String>> batchedInputs = new java.util.ArrayList<>();
+    EmbeddingModel batchingEmbeddings = new EmbeddingModel() {
+      @Override
+      public float[] embed(String text) {
+        throw new AssertionError("Expected batched embedAll for multiple uncached queries");
+      }
+
+      @Override
+      public List<float[]> embedAll(List<String> texts) {
+        embedAllCalls.incrementAndGet();
+        batchedInputs.add(List.copyOf(texts));
+        return texts.stream().map(text -> new float[] {1, 0}).toList();
+      }
+
+      @Override
+      public String modelId() {
+        return "test-model-v1";
+      }
+    };
+    RagService batchingService = new RagService(store, batchingEmbeddings,
+        (question, context) -> "answer", reranker);
+
+    batchingService.queryWithSearchQueries(
+        "How do I configure it?", List.of("q1", "q2", "q3"),
+        WorkspaceAccessService.LEGACY_WORKSPACE_ID, null, null);
+
+    assertThat(embedAllCalls).hasValue(1);
+    assertThat(batchedInputs).containsExactly(List.of("q1", "q2", "q3"));
+  }
+
+  @Test
   void forwardsSourceAndDocumentTypeFiltersToRetrieval() {
     when(store.search(any(UUID.class), anyString(), any(), anyString(), any(Integer.class),
         org.mockito.ArgumentMatchers.any(DocumentStore.DocumentFilter.class))).thenReturn(List.of());

@@ -4,8 +4,11 @@ import com.begics.rag.contract.FileWorkflowModelApi;
 import com.begics.rag.domain.InvoiceExtraction;
 import com.begics.rag.domain.SpeechTranscription;
 import com.begics.rag.domain.TranscriptionFormats;
+import com.begics.rag.http.InternalRestClients;
 import com.begics.rag.model.DocumentRiskScreening;
 import com.begics.rag.model.InvoiceExtractor;
+import java.time.Duration;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -17,14 +20,26 @@ public class RagWorkflowModelClient implements DocumentRiskScreening, SpeechTran
   private final RestClient client;
   private final String authorization;
 
+  @Autowired
   public RagWorkflowModelClient(
       RestClient.Builder builder,
       @Value("${app.rag.internal-url:http://rag-service:8080}") String ragInternalUrl,
-      @Value("${app.internal-service.token:}") String serviceToken) {
+      @Value("${app.internal-service.token:}") String serviceToken,
+      @Value("${app.internal-client.connect-timeout-ms:3000}") long connectTimeoutMs,
+      @Value("${app.internal-client.query-read-timeout-ms:600000}") long readTimeoutMs) {
+    this(InternalRestClients.cloneBuilder(
+        builder, Duration.ofMillis(connectTimeoutMs), Duration.ofMillis(readTimeoutMs)),
+        ragInternalUrl, serviceToken);
+  }
+
+  public RagWorkflowModelClient(
+      RestClient.Builder builder,
+      String ragInternalUrl,
+      String serviceToken) {
     if (serviceToken.isBlank()) {
       throw new IllegalStateException("RAG_INTERNAL_SERVICE_TOKEN is required for workflow model access");
     }
-    this.client = builder.baseUrl(ragInternalUrl).build();
+    this.client = builder.clone().baseUrl(ragInternalUrl).build();
     this.authorization = "Bearer " + serviceToken;
   }
 

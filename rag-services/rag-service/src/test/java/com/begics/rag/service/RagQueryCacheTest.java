@@ -137,6 +137,30 @@ class RagQueryCacheTest {
     assertThat(errors.count()).isEqualTo(2);
   }
 
+  @Test
+  void storesBinaryVectorsInRedisAndReadsLegacyJsonEntries() {
+    Map<String, String> sharedEntries = new ConcurrentHashMap<>();
+    StringRedisTemplate redis = sharedRedis(sharedEntries);
+    SimpleMeterRegistry meters = new SimpleMeterRegistry();
+    RagQueryCache writer =
+        new RagQueryCache(10, Duration.ofMinutes(5), meters, redis, new ObjectMapper());
+    RagQueryCache reader =
+        new RagQueryCache(10, Duration.ofMinutes(5), meters, redis, new ObjectMapper());
+
+    writer.embedding("model", "binary-test", () -> new float[] {0.25f, -1.5f, 3.75f});
+
+    assertThat(sharedEntries.values()).singleElement().asString().startsWith("b64:");
+    assertThat(reader.embedding("model", "binary-test", () -> new float[] {99f}))
+        .containsExactly(0.25f, -1.5f, 3.75f);
+
+    String redisKey = sharedEntries.keySet().iterator().next();
+    sharedEntries.put(redisKey, "[0.5, 1.5, -2.0]");
+    RagQueryCache legacyReader =
+        new RagQueryCache(10, Duration.ofMinutes(5), meters, redis, new ObjectMapper());
+    assertThat(legacyReader.embedding("model", "binary-test", () -> new float[] {99f}))
+        .containsExactly(0.5f, 1.5f, -2.0f);
+  }
+
   private static StringRedisTemplate sharedRedis(Map<String, String> entries) {
     StringRedisTemplate redis = mock(StringRedisTemplate.class);
     @SuppressWarnings("unchecked")

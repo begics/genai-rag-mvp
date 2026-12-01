@@ -48,6 +48,7 @@ let currentDocuments = [];
 let refreshTimer;
 let refreshInProgress = false;
 let refreshPending = false;
+let hasActiveJobs = false;
 let isAuthenticated = false;
 let isUploading = false;
 let csrfToken;
@@ -1006,10 +1007,33 @@ async function bulkDelete() {
 
 function stopPolling() {
   if (refreshTimer) {
-    window.clearInterval(refreshTimer);
+    window.clearTimeout(refreshTimer);
     refreshTimer = undefined;
   }
 }
+
+function schedulePolling() {
+  stopPolling();
+  if (!hasActiveJobs || !activeWorkspaceId || !isAuthenticated || document.visibilityState !== "visible") {
+    return;
+  }
+  refreshTimer = window.setTimeout(() => {
+    refreshTimer = undefined;
+    if (document.visibilityState === "visible") {
+      refreshData();
+    }
+  }, 3_000);
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") {
+    if (hasActiveJobs && activeWorkspaceId && isAuthenticated) {
+      refreshData();
+    }
+  } else {
+    stopPolling();
+  }
+});
 
 async function refreshData() {
   if (!activeWorkspaceId || !isAuthenticated) return;
@@ -1037,8 +1061,9 @@ async function refreshData() {
     lastUpdated.textContent = `Updated ${new Date().toLocaleTimeString()}`;
     actionPanel.hidden = true;
     showNotice(`${storage.files.length} file${storage.files.length === 1 ? "" : "s"} in this workspace.`);
-    if (storage.files.some(file => activeStatuses.has(statusOf(file)))) {
-      if (!refreshTimer) refreshTimer = window.setInterval(refreshData, 3_000);
+    hasActiveJobs = storage.files.some(file => activeStatuses.has(statusOf(file)));
+    if (hasActiveJobs) {
+      schedulePolling();
     } else {
       stopPolling();
     }

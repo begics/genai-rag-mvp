@@ -1,7 +1,10 @@
 package com.begics.rag.service;
 
 import com.begics.rag.contract.IndexingTarget.IndexingChunkArtifact;
+import com.begics.rag.http.InternalRestClients;
+import java.time.Duration;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
@@ -12,11 +15,23 @@ public class HttpApprovedDocumentChunkReader implements ApprovedDocumentChunkRea
   private final RestClient client;
   private final String serviceToken;
 
+  @Autowired
   public HttpApprovedDocumentChunkReader(
       RestClient.Builder builder,
       @Value("${app.file.internal-url:http://file-service:8080}") String fileInternalUrl,
-      @Value("${app.internal-service.token:}") String serviceToken) {
-    this.client = builder.baseUrl(fileInternalUrl).build();
+      @Value("${app.internal-service.token:}") String serviceToken,
+      @Value("${app.internal-client.connect-timeout-ms:3000}") long connectTimeoutMs,
+      @Value("${app.internal-client.fast-read-timeout-ms:30000}") long readTimeoutMs) {
+    this(InternalRestClients.cloneBuilder(
+        builder, Duration.ofMillis(connectTimeoutMs), Duration.ofMillis(readTimeoutMs)),
+        fileInternalUrl, serviceToken);
+  }
+
+  public HttpApprovedDocumentChunkReader(
+      RestClient.Builder builder,
+      String fileInternalUrl,
+      String serviceToken) {
+    this.client = builder.clone().baseUrl(fileInternalUrl).build();
     this.serviceToken = serviceToken;
   }
 

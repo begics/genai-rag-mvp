@@ -107,6 +107,30 @@ class RateLimitFilterTest {
     assertThat(limited.getStatus()).isEqualTo(429);
   }
 
+  @Test
+  void sharesQuotaBucketAcrossDistinctIndexingJobIds() throws Exception {
+    RateLimitFilter filter = new RateLimitFilter(
+        Clock.fixed(Instant.parse("2026-11-25T18:00:00Z"), ZoneOffset.UTC));
+    FilterChain chain = mock(FilterChain.class);
+
+    for (int i = 0; i < 120; i++) {
+      MockHttpServletRequest read = new MockHttpServletRequest(
+          "GET", "/api/indexing-jobs/job-" + i);
+      read.setRemoteAddr("192.0.2.9");
+      filter.doFilter(read, new MockHttpServletResponse(), chain);
+    }
+
+    MockHttpServletRequest overflow = new MockHttpServletRequest(
+        "GET", "/api/indexing-jobs/job-overflow");
+    overflow.setRemoteAddr("192.0.2.9");
+    MockHttpServletResponse limited = new MockHttpServletResponse();
+    filter.doFilter(overflow, limited, chain);
+
+    assertThat(limited.getStatus()).isEqualTo(429);
+    verify(chain, times(120)).doFilter(
+        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+  }
+
   private static MockHttpServletRequest request(String path, String remoteAddress) {
     MockHttpServletRequest request = new MockHttpServletRequest("POST", path);
     request.setRemoteAddr(remoteAddress);

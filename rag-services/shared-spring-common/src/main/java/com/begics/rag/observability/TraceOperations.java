@@ -13,9 +13,8 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class TraceOperations {
-  private static final String TRACEPARENT_PATTERN =
-      "^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$";
-  private static final java.util.regex.Pattern TRACEPARENT = java.util.regex.Pattern.compile(TRACEPARENT_PATTERN);
+  private static final java.util.regex.Pattern TRACEPARENT =
+      java.util.regex.Pattern.compile("^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$");
 
   private final io.opentelemetry.api.trace.Tracer tracer;
 
@@ -73,7 +72,8 @@ public class TraceOperations {
       return Context.root();
     }
     SpanContext remoteParent = SpanContext.createFromRemoteParent(
-        matcher.group(1), matcher.group(2), TraceFlags.fromByte((byte) Integer.parseInt(matcher.group(3), 16)),
+        matcher.group(1), matcher.group(2),
+        TraceFlags.fromByte((byte) Integer.parseInt(matcher.group(3), 16)),
         TraceState.getDefault());
     return Context.root().with(Span.wrap(remoteParent));
   }

@@ -2,8 +2,11 @@ package com.begics.rag.service;
 
 import com.begics.rag.contract.ApiModels;
 import com.begics.rag.contract.InternalRagApi;
+import com.begics.rag.http.InternalRestClients;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
@@ -14,14 +17,26 @@ public class RagQueryClient {
   private final RestClient client;
   private final String authorization;
 
+  @Autowired
   public RagQueryClient(
       RestClient.Builder builder,
       @Value("${app.rag.internal-url:http://rag-service:8080}") String ragInternalUrl,
-      @Value("${app.internal-service.token:}") String serviceToken) {
+      @Value("${app.internal-service.token:}") String serviceToken,
+      @Value("${app.internal-client.connect-timeout-ms:3000}") long connectTimeoutMs,
+      @Value("${app.internal-client.query-read-timeout-ms:600000}") long readTimeoutMs) {
+    this(InternalRestClients.cloneBuilder(
+        builder, Duration.ofMillis(connectTimeoutMs), Duration.ofMillis(readTimeoutMs)),
+        ragInternalUrl, serviceToken);
+  }
+
+  public RagQueryClient(
+      RestClient.Builder builder,
+      String ragInternalUrl,
+      String serviceToken) {
     if (serviceToken.isBlank()) {
       throw new IllegalStateException("RAG_INTERNAL_SERVICE_TOKEN is required for RAG queries");
     }
-    this.client = builder.baseUrl(ragInternalUrl).build();
+    this.client = builder.clone().baseUrl(ragInternalUrl).build();
     this.authorization = "Bearer " + serviceToken;
   }
 

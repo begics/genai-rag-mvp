@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.time.Clock;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.regex.Pattern;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -15,6 +16,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
   private static final long WINDOW_MILLIS = 60_000;
   private static final int MAX_TRACKED_CLIENTS = 10_000;
   private static final int GLOBAL_LIMIT = 300;
+  private static final Pattern INDEXING_JOB_ACTION =
+      Pattern.compile("^/api/indexing-jobs/[^/]+/(approve|reject)$");
+  private static final Pattern INDEXING_JOB =
+      Pattern.compile("^/api/indexing-jobs/[^/]+$");
+
   private final ConcurrentHashMap<String, Window> windows = new ConcurrentHashMap<>();
   private final AtomicLong requests = new AtomicLong();
   private final Clock clock;
@@ -38,10 +44,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
       windows.entrySet().removeIf(entry -> entry.getValue().startMillis() + WINDOW_MILLIS <= now);
     }
     String client = request.getRemoteAddr();
+    String routeTemplate = routeTemplate(request.getMethod(), request.getRequestURI());
     if (!allow(client + ":all", windowStart, GLOBAL_LIMIT)
         || (limit > 0 && !allow(
             client + ':' + request.getMethod().toUpperCase(java.util.Locale.ROOT)
-                + ':' + request.getRequestURI(),
+                + ':' + routeTemplate,
             windowStart, limit))) {
       response.setHeader("Retry-After", Long.toString(Math.max(
           1, (windowStart + WINDOW_MILLIS - now + 999) / 1000)));
@@ -67,6 +74,19 @@ public class RateLimitFilter extends OncePerRequestFilter {
     return allowed[0];
   }
 
+  private static String routeTemplate(String method, String path) {
+    if ("POST".equalsIgnoreCase(method) && INDEXING_JOB_ACTION.matcher(path).matches()) {
+      if (path.endsWith("/approve")) {
+        return "/api/indexing-jobs/{id}/approve";
+      }
+      return "/api/indexing-jobs/{id}/reject";
+    }
+    if (INDEXING_JOB.matcher(path).matches()) {
+      return "/api/indexing-jobs/{id}";
+    }
+    return path;
+  }
+
   private static int limitFor(String method, String path) {
     if (!path.startsWith("/api/")) {
       return 0;
@@ -87,13 +107,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
         || path.equals("/api/documents/s3"))) {
       return 10;
     }
-    if ("POST".equalsIgnoreCase(method)
-        && (path.matches("/api/indexing-jobs/[^/]+/approve")
-            || path.matches("/api/indexing-jobs/[^/]+/reject"))) {
+    if ("POST".equalsIgnoreCase(method) && INDEXING_JOB_ACTION.matcher(path).matches()) {
       return 10;
     }
     if ("GET".equalsIgnoreCase(method)
-        && (path.equals("/api/indexing-jobs") || path.startsWith("/api/indexing-jobs/"))) {
+        && (path.equals("/api/indexing-jobs") || INDEXING_JOB.matcher(path).matches())) {
       return 120;
     }
     if ("GET".equalsIgnoreCase(method) && "/api/csrf".equals(path)) {

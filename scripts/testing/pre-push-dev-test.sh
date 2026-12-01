@@ -24,7 +24,7 @@ printf '%s\n' "$changed_files" | grep -Eq '(^|/)src/main/|(^|/)pom\.xml$|^tests/
 # Tier 2 deep suites, triggered only by the subsystem they exercise.
 printf '%s\n' "$changed_files" | grep -Eq 'DoclingDocumentParser|S3DocumentReader|DocumentUploadService|IndexingJobWorker|model/.*Vision|model/.*Screening|ClamAv|rag-services/file-service/' \
   && deep_ingestion=true
-printf '%s\n' "$changed_files" | grep -Eq 'RagService|JdbcDocumentStore|rerank|TextChunker|db/migration|prompt|rag-services/rag-service/' \
+printf '%s\n' "$changed_files" | grep -Eq 'RagService|JdbcDocumentStore|rerank|TextChunker|db/migration|prompt|rag-services/rag-service/|rag-services/shared-spring-common/' \
   && deep_rag=true
 printf '%s\n' "$changed_files" | grep -Eq 'AgentService|AgentPlanner' \
   && deep_agent=true

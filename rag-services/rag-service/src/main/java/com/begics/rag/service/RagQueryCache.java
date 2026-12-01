@@ -1,45 +1,51 @@
 package com.begics.rag.service;
 
 import com.begics.rag.contract.ApiModels;
-import tools.jackson.core.JacksonException;
-import tools.jackson.core.type.TypeReference;
-import tools.jackson.databind.ObjectMapper;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
 import java.util.HexFormat;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.dao.DataAccessException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 @Component
 public final class RagQueryCache {
   private static final int DEFAULT_MAX_ENTRIES = 1_000;
   private static final int DEFAULT_TTL_SECONDS = 300;
   private static final String REDIS_KEY_PREFIX = "rag:query-cache:";
+  static final String BINARY_VECTOR_PREFIX = "b64:";
   private static final TypeReference<ApiModels.QueryResponse> QUERY_RESPONSE_TYPE = new TypeReference<>() {};
   private static final Logger log = LoggerFactory.getLogger(RagQueryCache.class);
-  private final BoundedCache<String, float[]> embeddings;
-  private final BoundedCache<String, ApiModels.QueryResponse> answers;
+  private final LocalCache<String, float[]> embeddings;
+  private final LocalCache<String, ApiModels.QueryResponse> answers;
   private final StringRedisTemplate redis;
   private final ObjectMapper objectMapper;
   private final Duration ttl;
@@ -66,8 +72,8 @@ public final class RagQueryCache {
         || ttl.compareTo(Duration.ofHours(1)) > 0 || meterRegistry == null || objectMapper == null) {
       throw new IllegalArgumentException("RAG cache limits must be positive and within their configured bounds");
     }
-    this.embeddings = new BoundedCache<>("embedding", maxEntries, ttl, meterRegistry);
-    this.answers = new BoundedCache<>("answer", maxEntries, ttl, meterRegistry);
+    this.embeddings = new LocalCache<>("embedding", maxEntries, ttl, meterRegistry);
+    this.answers = new LocalCache<>("answer", maxEntries, ttl, meterRegistry);
     this.redis = redis;
     this.objectMapper = objectMapper;
     this.ttl = ttl;
@@ -79,17 +85,78 @@ public final class RagQueryCache {
     if (cached.isPresent()) {
       return cached.get().clone();
     }
-    Optional<float[]> shared = sharedGet("embedding", key, float[].class);
+    Optional<float[]> shared = sharedGetEmbedding(key);
     if (shared.isPresent()) {
       embeddings.put(key, shared.get().clone());
-      count("rag.cache.hits", "embedding", "shared");
+      embeddings.recordSharedHit();
       return shared.get().clone();
     }
-    count("rag.cache.misses", "embedding", "shared");
+    embeddings.recordSharedMiss();
     float[] vector = Objects.requireNonNull(compute.get(), "Embedding model returned null");
     embeddings.put(key, vector.clone());
-    sharedPut("embedding", key, vector);
+    sharedPutEmbedding(key, vector);
     return vector.clone();
+  }
+
+  public List<float[]> embeddings(
+      String modelId, List<String> texts, Function<List<String>, List<float[]>> computeBatch) {
+    if (texts.isEmpty()) {
+      return List.of();
+    }
+    if (texts.size() == 1) {
+      String text = texts.get(0);
+      return List.of(embedding(modelId, text, () -> {
+        List<float[]> computed = computeBatch.apply(List.of(text));
+        if (computed == null || computed.size() != 1) {
+          throw new IllegalStateException("Embedding model returned an unexpected number of vectors");
+        }
+        return computed.get(0);
+      }));
+    }
+    float[][] results = new float[texts.size()][];
+    Map<String, List<Integer>> missedByKey = new LinkedHashMap<>();
+    List<String> missedTexts = new ArrayList<>();
+    List<String> missedKeys = new ArrayList<>();
+    for (int i = 0; i < texts.size(); i++) {
+      String text = texts.get(i);
+      String key = fingerprint(modelId, text);
+      Optional<float[]> cached = embeddings.get(key);
+      if (cached.isPresent()) {
+        results[i] = cached.get().clone();
+        continue;
+      }
+      Optional<float[]> shared = sharedGetEmbedding(key);
+      if (shared.isPresent()) {
+        embeddings.put(key, shared.get().clone());
+        embeddings.recordSharedHit();
+        results[i] = shared.get().clone();
+        continue;
+      }
+      embeddings.recordSharedMiss();
+      List<Integer> indices = missedByKey.computeIfAbsent(key, ignored -> {
+        missedTexts.add(text);
+        missedKeys.add(key);
+        return new ArrayList<>();
+      });
+      indices.add(i);
+    }
+    if (!missedTexts.isEmpty()) {
+      List<float[]> computed = Objects.requireNonNull(
+          computeBatch.apply(List.copyOf(missedTexts)), "Embedding model returned null");
+      if (computed.size() != missedTexts.size()) {
+        throw new IllegalStateException("Embedding model returned an unexpected number of vectors");
+      }
+      for (int i = 0; i < missedKeys.size(); i++) {
+        String key = missedKeys.get(i);
+        float[] vector = Objects.requireNonNull(computed.get(i), "Embedding model returned null");
+        embeddings.put(key, vector.clone());
+        sharedPutEmbedding(key, vector);
+        for (int targetIndex : missedByKey.get(key)) {
+          results[targetIndex] = vector.clone();
+        }
+      }
+    }
+    return Arrays.asList(results);
   }
 
   public Optional<ApiModels.QueryResponse> answer(String key) {
@@ -97,26 +164,26 @@ public final class RagQueryCache {
     if (cached.isPresent()) {
       return cached;
     }
-    Optional<ApiModels.QueryResponse> shared = sharedGet("answer", key, QUERY_RESPONSE_TYPE);
+    Optional<ApiModels.QueryResponse> shared = sharedGetAnswer(key);
     if (shared.isPresent()) {
       ApiModels.QueryResponse copy = copyResponse(shared.get());
       answers.put(key, copy);
-      count("rag.cache.hits", "answer", "shared");
+      answers.recordSharedHit();
       return Optional.of(copy);
     }
-    count("rag.cache.misses", "answer", "shared");
+    answers.recordSharedMiss();
     return Optional.empty();
   }
 
   public void cacheAnswer(String key, ApiModels.QueryResponse response) {
     ApiModels.QueryResponse copy = copyResponse(response);
     answers.put(key, copy);
-    sharedPut("answer", key, copy);
+    sharedPutAnswer(key, copy);
   }
 
   public void purgeExpired() {
-    embeddings.purgeExpiredEntries();
-    answers.purgeExpiredEntries();
+    embeddings.cleanUp();
+    answers.cleanUp();
   }
 
   public String answerKey(
@@ -141,6 +208,30 @@ public final class RagQueryCache {
     return answers.size();
   }
 
+  static String encodeVector(float[] vector) {
+    ByteBuffer buffer = ByteBuffer.allocate(vector.length * Float.BYTES).order(ByteOrder.BIG_ENDIAN);
+    for (float value : vector) {
+      buffer.putFloat(value);
+    }
+    return BINARY_VECTOR_PREFIX + Base64.getEncoder().encodeToString(buffer.array());
+  }
+
+  float[] decodeVector(String value) throws JacksonException {
+    if (value.startsWith(BINARY_VECTOR_PREFIX)) {
+      byte[] bytes = Base64.getDecoder().decode(value.substring(BINARY_VECTOR_PREFIX.length()));
+      if (bytes.length % Float.BYTES != 0) {
+        throw new IllegalArgumentException("Malformed binary vector length");
+      }
+      ByteBuffer buffer = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN);
+      float[] vector = new float[bytes.length / Float.BYTES];
+      for (int i = 0; i < vector.length; i++) {
+        vector[i] = buffer.getFloat();
+      }
+      return vector;
+    }
+    return objectMapper.readValue(value, float[].class);
+  }
+
   private static String fingerprint(String... parts) {
     try {
       MessageDigest digest = MessageDigest.getInstance("SHA-256");
@@ -155,22 +246,21 @@ public final class RagQueryCache {
     }
   }
 
-  private <T> Optional<T> sharedGet(String cacheName, String key, Class<T> valueType) {
+  private Optional<float[]> sharedGetEmbedding(String key) {
     if (redis == null) {
       return Optional.empty();
     }
-    return readShared(cacheName, key, value -> objectMapper.readValue(value, valueType));
+    return readShared(embeddings, "embedding", key, this::decodeVector);
   }
 
-  private <T> Optional<T> sharedGet(
-      String cacheName, String key, TypeReference<T> valueType) {
+  private Optional<ApiModels.QueryResponse> sharedGetAnswer(String key) {
     if (redis == null) {
       return Optional.empty();
     }
-    return readShared(cacheName, key, value -> objectMapper.readValue(value, valueType));
+    return readShared(answers, "answer", key, value -> objectMapper.readValue(value, QUERY_RESPONSE_TYPE));
   }
 
-  private <T> Optional<T> readShared(String cacheName, String key, JsonReader<T> reader) {
+  private <T> Optional<T> readShared(LocalCache<?, ?> cache, String cacheName, String key, ValueReader<T> reader) {
     try {
       String value = redis.opsForValue().get(redisKey(cacheName, key));
       if (value == null) {
@@ -178,44 +268,47 @@ public final class RagQueryCache {
       }
       try {
         return Optional.of(reader.read(value));
-      } catch (JacksonException exception) {
-        count("rag.cache.errors", cacheName, "shared");
+      } catch (JacksonException | IllegalArgumentException exception) {
+        cache.recordSharedError();
         log.warn("Ignoring malformed shared RAG cache entry for cache={}", cacheName);
         redis.delete(redisKey(cacheName, key));
         return Optional.empty();
       }
     } catch (DataAccessException exception) {
-      recordRedisFailure(cacheName, "read");
+      recordRedisFailure(cache, "read");
       return Optional.empty();
     }
   }
 
-  private void sharedPut(String cacheName, String key, Object value) {
+  private void sharedPutEmbedding(String key, float[] vector) {
+    if (redis == null) {
+      return;
+    }
+    try {
+      redis.opsForValue().set(redisKey("embedding", key), encodeVector(vector), ttl);
+    } catch (DataAccessException exception) {
+      recordRedisFailure(embeddings, "write");
+    }
+  }
+
+  private void sharedPutAnswer(String key, ApiModels.QueryResponse value) {
     if (redis == null) {
       return;
     }
     try {
       String json = objectMapper.writeValueAsString(value);
-      redis.opsForValue().set(redisKey(cacheName, key), json, ttl);
+      redis.opsForValue().set(redisKey("answer", key), json, ttl);
     } catch (JacksonException exception) {
-      count("rag.cache.errors", cacheName, "shared");
-      log.warn("Could not serialize shared RAG cache entry for cache={}", cacheName);
+      answers.recordSharedError();
+      log.warn("Could not serialize shared RAG cache entry for cache=answer");
     } catch (DataAccessException exception) {
-      recordRedisFailure(cacheName, "write");
+      recordRedisFailure(answers, "write");
     }
   }
 
-  private void recordRedisFailure(String cacheName, String operation) {
-    count("rag.cache.errors", cacheName, "shared");
+  private void recordRedisFailure(LocalCache<?, ?> cache, String operation) {
+    cache.recordSharedError();
     log.warn("Shared RAG cache unavailable during {}; continuing with the local cache", operation);
-  }
-
-  private void count(String meterName, String cacheName, String tier) {
-    Counter.builder(meterName)
-        .tag("cache", cacheName)
-        .tag("tier", tier)
-        .register(embeddings.meters)
-        .increment();
   }
 
   private static String redisKey(String cacheName, String key) {
@@ -227,78 +320,77 @@ public final class RagQueryCache {
   }
 
   @FunctionalInterface
-  private interface JsonReader<T> {
+  private interface ValueReader<T> {
     T read(String value) throws JacksonException;
   }
 
-  private static final class BoundedCache<K, V> {
-    private final String name;
-    private final int maximumEntries;
-    private final long ttlNanos;
-    private final MeterRegistry meters;
-    private final String metricName;
-    private final Map<K, Entry<V>> values = new LinkedHashMap<>(16, 0.75f, true);
+  private static final class LocalCache<K, V> {
+    private final Cache<K, V> cache;
+    private final Counter localHits;
+    private final Counter localMisses;
+    private final Counter localEvictions;
+    private final Counter sharedHits;
+    private final Counter sharedMisses;
+    private final Counter sharedErrors;
 
-    BoundedCache(String name, int maximumEntries, Duration ttl, MeterRegistry meters) {
-      this.name = name;
-      this.maximumEntries = maximumEntries;
-      this.ttlNanos = ttl.toNanos();
-      this.meters = meters;
-      this.metricName = name;
-      Gauge.builder("rag.cache.entries", this, BoundedCache::size)
+    LocalCache(String name, int maximumEntries, Duration ttl, MeterRegistry meters) {
+      this.localHits = Counter.builder("rag.cache.hits")
+          .tag("cache", name).tag("tier", "local").register(meters);
+      this.localMisses = Counter.builder("rag.cache.misses")
+          .tag("cache", name).tag("tier", "local").register(meters);
+      this.localEvictions = Counter.builder("rag.cache.evictions")
+          .tag("cache", name).tag("tier", "local").register(meters);
+      this.sharedHits = Counter.builder("rag.cache.hits")
+          .tag("cache", name).tag("tier", "shared").register(meters);
+      this.sharedMisses = Counter.builder("rag.cache.misses")
+          .tag("cache", name).tag("tier", "shared").register(meters);
+      this.sharedErrors = Counter.builder("rag.cache.errors")
+          .tag("cache", name).tag("tier", "shared").register(meters);
+      this.cache = Caffeine.newBuilder()
+          .maximumSize(maximumEntries)
+          .expireAfterWrite(ttl)
+          .executor(Runnable::run)
+          .evictionListener((key, value, cause) -> localEvictions.increment())
+          .build();
+      Gauge.builder("rag.cache.entries", this, LocalCache::size)
           .tag("cache", name)
           .register(meters);
     }
 
-    synchronized Optional<V> get(K key) {
-      purgeExpired();
-      Entry<V> entry = values.get(key);
-      if (entry == null) {
-        count("rag.cache.misses", "local");
+    Optional<V> get(K key) {
+      V value = cache.getIfPresent(key);
+      if (value == null) {
+        localMisses.increment();
         return Optional.empty();
       }
-      count("rag.cache.hits", "local");
-      return Optional.of(entry.value());
+      localHits.increment();
+      return Optional.of(value);
     }
 
-    synchronized void put(K key, V value) {
-      purgeExpired();
-      values.put(key, new Entry<>(value, System.nanoTime()));
-      if (values.size() > maximumEntries) {
-        K eldest = values.keySet().iterator().next();
-        values.remove(eldest);
-        count("rag.cache.evictions", "local");
-      }
+    void put(K key, V value) {
+      cache.put(key, value);
+      cache.cleanUp();
     }
 
-    synchronized int size() {
-      purgeExpired();
-      return values.size();
+    int size() {
+      cache.cleanUp();
+      return Math.toIntExact(cache.estimatedSize());
     }
 
-    synchronized void purgeExpiredEntries() {
-      purgeExpired();
+    void cleanUp() {
+      cache.cleanUp();
     }
 
-    private void purgeExpired() {
-      long now = System.nanoTime();
-      Iterator<Map.Entry<K, Entry<V>>> iterator = values.entrySet().iterator();
-      while (iterator.hasNext()) {
-        if (now - iterator.next().getValue().createdAtNanos() >= ttlNanos) {
-          iterator.remove();
-          count("rag.cache.evictions", "local");
-        }
-      }
+    void recordSharedHit() {
+      sharedHits.increment();
     }
 
-    private void count(String meterName, String tier) {
-      Counter.builder(meterName)
-          .tag("cache", metricName)
-          .tag("tier", tier)
-          .register(meters)
-          .increment();
+    void recordSharedMiss() {
+      sharedMisses.increment();
+    }
+
+    void recordSharedError() {
+      sharedErrors.increment();
     }
   }
-
-  private record Entry<V>(V value, long createdAtNanos) {}
 }

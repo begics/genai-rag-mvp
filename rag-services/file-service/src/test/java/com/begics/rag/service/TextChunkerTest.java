@@ -80,4 +80,33 @@ class TextChunkerTest {
     assertThat(chunker.split("first\n\n\nsecond"))
         .containsExactly(new IndexingChunk(0, "first\n\nsecond"));
   }
+
+  @Test
+  void preservesMarkdownTablesListsAndCodeFencesWithoutInjectingBlankLines() {
+    String markdown = """
+        # Pricing Table
+
+        | Plan | Price |
+        | --- | --- |
+        | Starter | 10 |
+        | Pro | 49 |
+
+        - First item
+          - Nested item
+        - Second item
+
+        ```yaml
+        timeout: 30
+        retries: 3
+        ```
+        """;
+
+    List<IndexingChunk> chunks = chunker.split(markdown);
+
+    assertThat(chunks).hasSize(1);
+    String content = chunks.get(0).content();
+    assertThat(content).contains("| Plan | Price |\n| --- | --- |\n| Starter | 10 |\n| Pro | 49 |");
+    assertThat(content).contains("- First item\n  - Nested item\n- Second item");
+    assertThat(content).contains("```yaml\ntimeout: 30\nretries: 3\n```");
+  }
 }

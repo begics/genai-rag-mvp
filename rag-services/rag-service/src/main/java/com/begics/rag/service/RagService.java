@@ -24,6 +24,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 public class RagService implements IndexingTarget {
@@ -124,7 +125,6 @@ public class RagService implements IndexingTarget {
       String question, List<String> searchQueries, UUID workspaceId,
       DocumentStore.DocumentFilter filter, String assistantMode, Span querySpan) {
     validateQuestion(question);
-    queryCache.purgeExpired();
     String assistantInstruction = assistantInstruction(assistantMode);
     String activePrompt = improvementStore.activePrompt(workspaceId);
     if (activePrompt != null && !activePrompt.isBlank()) {
@@ -134,13 +134,17 @@ public class RagService implements IndexingTarget {
     int candidateResults = retrievalConfig.candidateResults();
     int maxResults = retrievalConfig.maxResults();
     java.util.LinkedHashMap<String, RetrievedChunk> uniqueCandidates = new java.util.LinkedHashMap<>();
-    for (String searchQuery : searchQueries) {
-      float[] searchEmbedding = queryCache.embedding(
-          embeddings.modelId(), searchQuery, () -> tracing.span("rag.embedding", span -> {
-            span.setAttribute("rag.model", embeddings.modelId());
-            span.setAttribute("rag.embedding.input_count", 1);
-            return embeddings.embed(searchQuery);
-          }));
+    List<float[]> searchEmbeddings = queryCache.embeddings(
+        embeddings.modelId(), searchQueries, missing -> tracing.span("rag.embedding", span -> {
+          span.setAttribute("rag.model", embeddings.modelId());
+          span.setAttribute("rag.embedding.input_count", missing.size());
+          return missing.size() == 1
+              ? List.of(embeddings.embed(missing.get(0)))
+              : embeddings.embedAll(missing);
+        }));
+    for (int i = 0; i < searchQueries.size(); i++) {
+      String searchQuery = searchQueries.get(i);
+      float[] searchEmbedding = searchEmbeddings.get(i);
       List<RetrievedChunk> results = tracing.span("rag.retrieval", span -> {
         span.setAttribute("rag.retrieval.limit", candidateResults);
         span.setAttribute("rag.retrieval.filtered",
@@ -173,7 +177,9 @@ public class RagService implements IndexingTarget {
       querySpan.setAttribute("rag.outcome", "no_evidence");
       return new ApiModels.QueryResponse("I could not find an answer in the indexed sources.", List.of());
     }
-    String context = matches.stream().map(RetrievedChunk::content).reduce("", (a, b) -> a + b + "\n");
+    String context = matches.stream()
+        .map(RetrievedChunk::content)
+        .collect(Collectors.joining("\n", "", "\n"));
     List<ApiModels.SourceReference> sources = matches.stream()
         .map(match -> new ApiModels.SourceReference(
             match.documentId(), displayFilename(match.source()), match.chunk(), match.content()))
@@ -316,7 +322,7 @@ public class RagService implements IndexingTarget {
     }
     List<String> chunks = artifact.chunks().stream().map(IndexingChunk::content).toList();
     return tracing.span("rag.index_document", span -> {
-      List<float[]> vectors = tracing.span("rag.embedding", ignored -> embedInBatches(chunks));
+      List<float[]> vectors = embedInBatches(chunks);
       String documentId = tracing.span("rag.persist", ignored ->
           store.save(request.workspaceId(), request.source(), chunks, vectors, embeddings.modelId(),
               request.indexingJobId()));
