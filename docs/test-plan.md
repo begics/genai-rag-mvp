@@ -5,13 +5,13 @@ manually because it can incur provider charges.
 
 ## Why the current gate is slow
 
-`.githooks/pre-push` runs `scripts/testing/pre-push-dev-test.sh` for every pushed branch. Promptfoo's `package.json`, lockfile, and installed Node dependencies are under `tests/promptfoo/`; invoke npm with `--prefix tests/promptfoo`. In order, the hook does:
+`scripts/testing/pre-push-dev-test.sh` is an optional manual local gate; it is not installed as a Git hook and does not run automatically on push. Promptfoo's `package.json`, lockfile, and installed Node dependencies are under `tests/promptfoo/`; invoke npm with `--prefix tests/promptfoo`. When run, the script does:
 
-| Step | Cost driver | Needed on every push? |
+| Step | Cost driver | Needed on every gate run? |
 | --- | --- | --- |
 | `./mvnw test` | Measured: about 19 s, including the pgvector Testcontainer | Yes |
 | `./mvnw ... RagServiceLoadTest` | Second Maven JVM; stubbed providers, no network | Cheap, but can share the first run |
-| `npm --prefix tests/promptfoo ci`, Playwright install, `playwright install chromium` | Reinstalls every push (about 660 MB of `node_modules`) | No; only when the lockfile changes |
+| `npm --prefix tests/promptfoo ci`, Playwright install, `playwright install chromium` | Reinstalls on each gate run (about 660 MB of `node_modules`) | No; only when the lockfile changes |
 | `compose up --build` with the `docling` profile | About 4.4 GB Docling image; the README says the first PDF conversion can take several minutes | Only if ingestion changed |
 | `eval:rag:local` | 3 text cases on local Gemma chat, embeddings and rerank | A smoke subset is enough |
 | Stop Langfuse, then `eval:rag:hslu:local` | 6 cases; uploads a PDF and a PNG (Docling plus vision) | Only if ingestion or retrieval changed |
@@ -25,11 +25,11 @@ CI already runs the Maven suite, Compose routing checks and the image build (`ve
 
 ## Principle
 
-Run the cheapest test that can catch the kind of change that was made. Select the tier by what changed, not by "everything on every push".
+Run the cheapest test that can catch the kind of change that was made. Select the tier by what changed, not by "everything on every change".
 
 ## Tiers
 
-### Tier 0: every push, target under 2 minutes, no inference, no Docker stack
+### Tier 0: baseline local checks, target under 2 minutes, no inference, no Docker stack
 - `./mvnw -B test`. Run `RagServiceLoadTest` in the same invocation (`-Drag.load-tests=true`) instead of a second Maven run.
 - `npm --prefix tests/promptfoo run test:eval`. Run `npm --prefix tests/promptfoo ci` only if `tests/promptfoo/package-lock.json` changed, and install Playwright only if a browser tier will run.
 - `docker compose config --quiet` for the base, `dev_test` and `preprod_test` files. CI already checks the provider routing.
@@ -65,26 +65,26 @@ Goal: prove the deployed VM routes to Infomaniak and the full pipeline works, wi
    - Skip the agent planner here; it adds a chat call and is covered by Tier 4.
    - Delete the workspace and uploaded objects afterwards.
 3. Budget: about 1 screening + 1 embedding + 2 x (1 embedding + 1 rerank + 1 answer + 1 grounding) calls, so about 10 calls per run. I did not look up Infomaniak pricing, so this is a call count rather than a cost.
-4. Run it after a deploy, never on every push.
+4. Run it after a deploy, not as part of routine local push checks.
 
 Open item: `tests/promptfoo/rag-session.mjs` only accepts `localhost`, `127.0.0.1`, `app.localhost` and `auth.localhost`. A VM smoke therefore needs an SSH tunnel to the VM's loopback ports plus matching Keycloak hostnames, or a small change to that guard limited to an explicit allow-listed VM host. I have not verified which one works with the VM's Keycloak public URL, so this needs a check before implementation.
 
 ### Tier 4: paid live evaluation, release gate only
 Keep the existing opt-in `live-agent-e2e` job (browser E2E, RAG and agent evaluations with real Infomaniak models). Run it before a release or after changing the planner, never per push.
 
-## Exit codes
+## Script exit codes
 
-| Exit code | Meaning | Push result |
+| Exit code | Meaning | Script result |
 | --- | --- | --- |
-| 0 | All checks passed | Allowed |
-| 1 | Tier 0 failure (Maven, Compose config) | Blocked |
-| 2 | Tier 1+ warning (Docker stack, Eval, Browser, Deep suite) | Allowed with warning |
+| 0 | All blocking checks passed | Success |
+| 1 | Tier 0 failure (Maven, Compose config) | Failure |
+| 2 | Tier 1+ warning (Docker stack, Eval, Browser, Deep suite) | Warning; baseline checks passed |
 
-The pre-push hook (`.githooks/pre-push`) translates exit code 2 into `exit 0` with a warning message, so Tier 1+ problems never block a push locally. CI remains the authoritative gate for Tier 0.
+These exit codes describe the manual script only; they do not enforce or block a Git push. Use GitHub Actions and repository rules when remote checks must be required.
 
 ## Implemented changes
 
-1. The pre-push hook (`scripts/testing/pre-push-dev-test.sh`) now selects a tier from
+1. The manual gate script (`scripts/testing/pre-push-dev-test.sh`) selects a tier from
    `git diff --name-only <remote>..HEAD`, defaulting to Tier 0 for docs-only or
    tests-only changes. Tier 2 deep suites are triggered by path
    (`deep_ingestion`, `deep_rag`, `deep_agent`).

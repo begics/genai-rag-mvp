@@ -101,37 +101,27 @@ docker compose --env-file .env --env-file .env.dev_test \
 
 The local override forces Ollama for chat, embeddings, planner, screening, and grounding; llama.cpp for reranking; and optional host MLX Whisper for transcription. The `llama-reranker` profile must be enabled for the local reranker service. It does not select Infomaniak models, even if Infomaniak credentials exist in `.env`. Use the local browser E2E and RAGAS commands documented above. Local services, `.env`, the dev profile, and local model endpoints belong on the developer machine only.
 
-#### Mandatory local `dev_test` pre-push gate
+#### Optional local `dev_test` gate
 
-Install the repository's pre-push hook once:
-
-```sh
-git config core.hooksPath .githooks
-```
-
-Before any branch push, the hook requires a clean worktree and verifies the
-exact checked-out commit. It selects Tier 0 for docs/tests-only changes, Tier 1
-for application or prompt changes, and Tier 2 for ingestion, RAG/retrieval,
-or agent paths. It merges the opt-in load regression into the Maven run and
+The local gate is a manual check, not a Git pre-push hook. Run
+`./scripts/testing/pre-push-dev-test.sh` when you want tiered local checks
+before pushing. It selects Tier 0 for docs/tests-only changes, Tier 1 for
+application or prompt changes, and Tier 2 for ingestion, RAG/retrieval, or
+agent paths. It merges the opt-in load regression into the Maven run and
 installs Node/Playwright dependencies only when the selected tier requires them.
-Tier 2 runs the matching HSLU, RAGAS, or agent evaluation. Any failure blocks
-the push; the local stack remains running for investigation.
-No Infomaniak live evaluation is part of this gate. To run it explicitly
-without pushing, use `./scripts/testing/pre-push-dev-test.sh`.
+Tier 2 runs the matching HSLU, RAGAS, or agent evaluation. No Infomaniak live
+evaluation is part of this gate. GitHub Actions and repository rules are the
+remote checks; configure them separately if pushes or merges must be gated.
 
-The gate requires `.env`, `.env.dev_test`, Docker Desktop, Node dependencies,
+The local gate requires `.env`, `.env.dev_test`, Docker Desktop, Node dependencies,
 an empty owner workspace for browser cleanup-safe tests, and the MLX RAGAS
 setup/model cache from `./scripts/local-models/setup-mlx-ragas.sh`. It may take a long time
 on first run while Docker images and Docling model artifacts are downloaded.
 Local Promptfoo queries run one at a time to avoid overloading the CPU-based
 llama.cpp reranker. The local screening and reranking request timeouts are 10
-minutes for slower model workloads. The gate temporarily stops Langfuse during
-HSLU ingestion and RAGAS scoring to leave Docker memory for Docling, then
+minutes for slower model workloads. When needed, the gate temporarily stops
+Langfuse during HSLU ingestion and RAGAS scoring to leave Docker memory for Docling, then
 restores Langfuse even when an evaluation fails.
-Push only the checked-out HEAD; the hook refuses other branch commits because
-it cannot verify them against the local deployment. Git's `--no-verify` option
-can bypass local hooks, so branch protection and required CI checks remain
-necessary.
 
 `preprod_test` is for the designated pre-production VM, not the developer's local Docker stack or the production VM. On that VM, create `.env.preprod_test` from `.env.preprod_test.example`, configure its Infomaniak key/product/models and matching embedding dimension, ensure the common ignored `.env` contains `RAG_INTERNAL_SERVICE_TOKEN`, then validate and update both application services:
 
@@ -158,7 +148,7 @@ npm --prefix tests/promptfoo run smoke:preprod
 The smoke verifies Infomaniak chat, embedding and rerank routing, uploads and
 indexes one synthetic text file, asks one answerable and one no-evidence
 question, and deletes the temporary uploaded object/index. It leaves an empty
-temporary workspace. It is not run by the local pre-push hook and can incur
+temporary workspace. It is not part of the manual local gate and can incur
 provider charges.
 
 ### CI-gated pre-production deployment
@@ -309,7 +299,7 @@ not live model answer quality.
 
 For an end-to-end evaluation with **local models only**, start the local `dev_test` Compose stack as documented above, install the Node dependencies once with `npm --prefix tests/promptfoo ci`, then run `npm --prefix tests/promptfoo run eval:rag:local` and/or `npm --prefix tests/promptfoo run eval:agent:local`. These commands use the synthetic Promptfoo cases against the running Ollama/llama.cpp stack; the API pipeline is checked before any workspace or evaluation data is created, and the run aborts if any route is Infomaniak or offline demo mode. Infomaniak variables are removed from the Promptfoo process environment. The runner requires `KEYCLOAK_ADMIN_PASSWORD` in `.env`, cleans up its temporary workspace and uploaded comparison files, and does not require Infomaniak credentials. This local Ollama path is distinct from deterministic `RAG_PROVIDER=offline` mode, which is not a live model evaluation.
 
-The local agent evaluation checks answer/source grounding, abstention, avoiding an unnecessary comparison, and comparing two synthetic policy versions. It remains available as `npm --prefix tests/promptfoo run eval:agent:local` for an explicit local run, but is no longer part of the mandatory pre-push gate because local model inference takes several minutes. The opt-in GitHub `live-agent-e2e` job runs the same agent scenarios with real Infomaniak models after starting its isolated live-test stack; use the `run_live_agent_e2e` workflow input on `main`. Those calls may incur charges. Comparison documents are uploaded through the S3 workflow because the comparison tool reads the originals; objects and temporary workspace records are removed afterward. The existing Infomaniak-backed `npm --prefix tests/promptfoo run eval:rag:live` and `npm --prefix tests/promptfoo run eval:agent:live` commands remain available for the explicitly configured provider. To evaluate the curated multi-format HSLU course corpus using local models, start Docling and the reranker with `docker compose --profile docling --profile llama-reranker up -d`, then run `npm --prefix tests/promptfoo run eval:rag:hslu:local`. No external HSLU checkout or path is needed; the checked-in manifest uploads two Markdown files, a CSV, a PDF, and a PNG through the normal upload and indexing workflow.
+The local agent evaluation checks answer/source grounding, abstention, avoiding an unnecessary comparison, and comparing two synthetic policy versions. It remains available as `npm --prefix tests/promptfoo run eval:agent:local` for an explicit local run, but is not part of the manual local gate because local model inference takes several minutes. The opt-in GitHub `live-agent-e2e` job runs the same agent scenarios with real Infomaniak models after starting its isolated live-test stack; use the `run_live_agent_e2e` workflow input on `main`. Those calls may incur charges. Comparison documents are uploaded through the S3 workflow because the comparison tool reads the originals; objects and temporary workspace records are removed afterward. The existing Infomaniak-backed `npm --prefix tests/promptfoo run eval:rag:live` and `npm --prefix tests/promptfoo run eval:agent:live` commands remain available for the explicitly configured provider. To evaluate the curated multi-format HSLU course corpus using local models, start Docling and the reranker with `docker compose --profile docling --profile llama-reranker up -d`, then run `npm --prefix tests/promptfoo run eval:rag:hslu:local`. No external HSLU checkout or path is needed; the checked-in manifest uploads two Markdown files, a CSV, a PDF, and a PNG through the normal upload and indexing workflow.
 
 To run those five HSLU reference cases through the app and score their actual responses and retrieved passages with local RAGAS, start Docling and the reranker with `docker compose --profile docling --profile llama-reranker up -d`, then use `npm --prefix tests/promptfoo run eval:ragas:hslu:local`. It first checks local Ollama/llama.cpp routing, indexes the manifested HSLU documents, captures one answer and its retrieved excerpts per reference question, cleans up the temporary workspace and uploaded objects, then starts the loopback-only MLX Qwen3 RAGAS evaluator. Results are saved under ignored `tests/results/ragas/`; the app-side model calls and RAGAS scoring both use local models only. This command requires the local `dev_test` app stack and the MLX RAGAS model setup described above.
 
