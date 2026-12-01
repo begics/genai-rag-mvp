@@ -103,9 +103,10 @@ class InfomaniakDocumentRiskScreeningTest {
 
   @Test
   void doesNotRetryProviderRequestFailuresOrExposeTheirMessages() {
+    var providerFailure = new IllegalStateException("private provider response");
     when(chat.answerWithSchema(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
         org.mockito.ArgumentMatchers.anyString()))
-        .thenThrow(new IllegalStateException("private provider response"));
+        .thenThrow(providerFailure);
 
     assertThatThrownBy(() -> screening.evaluate("Document text"))
         .isInstanceOf(ResponseStatusException.class)
@@ -113,6 +114,7 @@ class InfomaniakDocumentRiskScreeningTest {
           var response = (ResponseStatusException) error;
           assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
           assertThat(response.getReason()).isEqualTo("The AI provider could not complete document screening");
+          assertThat(response.getCause()).isSameAs(providerFailure);
         });
     verify(chat).answerWithSchema(
         org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),

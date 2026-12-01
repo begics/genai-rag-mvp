@@ -10,12 +10,21 @@ const agentMode = process.argv.includes('--agent');
 const localMode = process.argv.includes('--local');
 const ragasMode = process.argv.includes('--ragas-dataset');
 const INDEXING_WAIT_SECONDS = 900;
+const evaluationEnvFile = process.env.RAG_EVAL_ENV_FILE;
+const evaluationEnvFileName = evaluationEnvFile?.split(/[\\/]/).at(-1);
+const composeOverlayByEnvFile = {
+  '.env.dev_test': 'compose.dev_test.yaml',
+  '.env.dev_test_2': 'compose.dev_test_2.yaml',
+};
 
 if (hsluMode && agentMode) {
   throw new Error('The HSLU and agent evaluations must be run separately.');
 }
 if (ragasMode && (!hsluMode || !localMode || agentMode)) {
   throw new Error('RAGAS dataset collection requires the local HSLU evaluation mode.');
+}
+if (evaluationEnvFile && !composeOverlayByEnvFile[evaluationEnvFileName]) {
+  throw new Error('RAG_EVAL_ENV_FILE must name .env.dev_test or .env.dev_test_2.');
 }
 
 function loadDotEnv(contents) {
@@ -29,8 +38,18 @@ function loadDotEnv(contents) {
 }
 
 function runPsql(sql) {
+  const composeArgs = ['compose'];
+  if (evaluationEnvFile) {
+    composeArgs.push(
+      '--env-file', '.env',
+      '--env-file', evaluationEnvFile,
+      '-f', 'compose.yaml',
+      '-f', composeOverlayByEnvFile[evaluationEnvFileName],
+    );
+  }
   const result = spawnSync('docker', [
-    'compose', 'exec', '-T', 'postgres', 'sh', '-c',
+    ...composeArgs,
+    'exec', '-T', 'postgres', 'sh', '-c',
     'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"',
   ], { input: sql, encoding: 'utf8' });
   if (result.error) throw result.error;
@@ -132,7 +151,27 @@ let ragasQuestions = [];
 try {
   session = new RagSession();
   await session.login();
-  if (localMode) assertLocalModelPipeline(await session.get('/api/pipeline-info'));
+  const pipeline = await session.get('/api/pipeline-info');
+  if (localMode) {
+    assertLocalModelPipeline(pipeline);
+  } else if (env.RAG_PROVIDER === 'infomaniak') {
+    const missingInfomaniakRoutes = [];
+    if (pipeline.provider !== 'Infomaniak AI') missingInfomaniakRoutes.push('provider');
+    if (pipeline.embeddingService !== 'OpenAI-compatible Embeddings API') {
+      missingInfomaniakRoutes.push('embeddings');
+    }
+    if (pipeline.rerankService !== 'Cohere-compatible Rerank API') {
+      missingInfomaniakRoutes.push('reranking');
+    }
+    if (pipeline.chatService !== 'OpenAI-compatible Chat Completions API') {
+      missingInfomaniakRoutes.push('chat');
+    }
+    if (missingInfomaniakRoutes.length) {
+      throw new Error(
+        `Infomaniak evaluation refused: pipeline-info does not report Infomaniak for ${missingInfomaniakRoutes.join(', ')}.`,
+      );
+    }
+  }
   const corpusDirectory = new URL('../evaluation-documents/hslu/', import.meta.url);
   const sources = hsluMode
     ? await loadEvaluationCorpus(corpusDirectory)

@@ -67,22 +67,24 @@ To evaluate an actual local RAG response end to end, run `RAGAS_BROWSER_EVAL=tru
 
 The project targets JDK 27, and IntelliJ's project language level and SDK reference are set to 27. If IntelliJ reports that SDK `27` is missing, add the JDK home reported by `/usr/libexec/java_home -v 27` under **Project Structure → SDKs**, then select it as the project SDK and Maven runner JRE. New zsh terminals use JDK 27 through `JAVA_HOME`; apply the shell configuration to the current terminal with `source ~/.zshrc`, or open a new terminal. Confirm with `java -version` and `./mvnw -version`.
 
-## Test environments: `dev_test` and `preprod_test`
+## Test environments: `dev_test`, `dev_test_2`, and `preprod_test`
 
 Keep local development and VM pre-production configuration separate. The
 `.env.*.example` files are templates with placeholders, not ready-to-use
 credentials. Copy `.env.example` to the ignored common `.env`, then copy the
-matching environment template to `.env.dev_test` or `.env.preprod_test`. Never
+matching environment template to `.env.dev_test`, `.env.dev_test_2`, or `.env.preprod_test`. Never
 commit populated environment files.
 
 | File | Purpose |
 |---|---|
 | `compose.yaml` | Shared infrastructure and both application services; provider defaults to offline. |
 | `compose.dev_test.yaml` | Local development overrides: Ollama and local model routing. |
+| `compose.dev_test_2.yaml` | Isolated local Docker project with Infomaniak model routing and separate data volumes. |
 | `compose.preprod_test.yaml` | Pre-production overrides: Infomaniak routing and required model settings. |
 | `compose.langfuse.yaml` | Langfuse tracing services and app exporter settings, combined with either environment. |
 | `.env.example` → `.env` | Template for common configuration and local shared secrets. |
 | `.env.dev_test.example` → `.env.dev_test` | Local-only provider/model settings. |
+| `.env.dev_test_2.example` → `.env.dev_test_2` | Local Infomaniak test credentials and model settings; this environment can incur provider charges. |
 | `.env.preprod_test.example` → `.env.preprod_test` | Pre-production VM settings; do not copy to a developer machine. |
 
 Compose combines the base with the environment overlay and Langfuse layer using
@@ -100,6 +102,40 @@ docker compose --env-file .env --env-file .env.dev_test \
 ```
 
 The local override forces Ollama for chat, embeddings, planner, screening, and grounding; llama.cpp for reranking; and optional host MLX Whisper for transcription. The `llama-reranker` profile must be enabled for the local reranker service. It does not select Infomaniak models, even if Infomaniak credentials exist in `.env`. Use the local browser E2E and RAGAS commands documented above. Local services, `.env`, the dev profile, and local model endpoints belong on the developer machine only.
+
+#### Ordered environment test runner
+
+`scripts/testing/environment-test.sh` runs the bounded RAG evaluation against
+one environment or in sequence:
+
+```sh
+sh scripts/testing/environment-test.sh dev_test
+sh scripts/testing/environment-test.sh dev_test_2
+sh scripts/testing/environment-test.sh preprod_test
+sh scripts/testing/environment-test.sh all
+```
+
+`dev_test` requires a running local Ollama service and its configured models.
+It starts the offline/local-model Compose overlay, runs the small synthetic
+Promptfoo evaluation, then stops the stack and unloads all Ollama models.
+Before `dev_test_2` starts, the runner always tears down the `dev_test` Compose
+project and verifies Ollama has no loaded models, including when `dev_test`
+was started outside the runner. `dev_test_2` uses its own Compose project and
+PostgreSQL/RustFS volumes, validates Infomaniak routes before making provider
+calls, and removes its temporary upload and workspace records on completion.
+These requests may incur provider charges. The runner stops that stack after
+the evaluation.
+
+`preprod_test` only checks and tests an already deployed VM; it never deploys
+or changes the remote stack. It requires the SSH alias and remote Compose
+directory, a running preprod Traefik service, and the designated preprod
+Keycloak test-user credentials exported as `KEYCLOAK_ADMIN_USERNAME` and
+`KEYCLOAK_ADMIN_PASSWORD` in the invoking shell. The runner opens an
+SSH-forwarded loopback HTTPS tunnel, verifies health, then runs the bounded
+synthetic provider smoke. The remote smoke removes the temporary S3 object and
+workspace records. Keep the provider and login credentials out of command
+arguments and logs. If the VM is not deployed/configured, the test fails closed
+before provider calls.
 
 #### Optional local `dev_test` gate
 
@@ -135,21 +171,20 @@ docker compose --env-file .env --env-file .env.preprod_test \
 
 This profile explicitly selects Infomaniak on `rag-service` and requires the provider and Langfuse settings from the VM-only file. Provider credentials use `PREPROD_`-prefixed names so they cannot silently fall back to similarly named values in the VM's common `.env`; Langfuse credentials are also set in `.env.preprod_test` and should be unique to this environment. It can incur provider charges and changes both application services on that VM; run it only against the designated pre-production VM after confirming the target and credentials. Do not copy `.env.preprod_test` to the local machine or commit either populated profile file. The existing VM's current provider configuration is unchanged until this profile is deliberately applied there.
 
-After a confirmed pre-production deploy, run the manual smoke with an SSH tunnel
-or another network route to the loopback-only app and Keycloak services:
+After a confirmed pre-production deploy, set the SSH alias and absolute Compose
+checkout path (the SSH alias defaults to `infomaniak`) and export the
+preprod-only Keycloak test-user credentials in the invoking shell. Then run:
 
 ```sh
-PREPROD_SMOKE_BASE_URL=https://app.localhost \
-KEYCLOAK_ADMIN_USERNAME=admin \
-KEYCLOAK_ADMIN_PASSWORD='...' \
 npm --prefix tests/promptfoo run smoke:preprod
 ```
 
-The smoke verifies Infomaniak chat, embedding and rerank routing, uploads and
-indexes one synthetic text file, asks one answerable and one no-evidence
-question, and deletes the temporary uploaded object/index. It leaves an empty
-temporary workspace. It is not part of the manual local gate and can incur
-provider charges.
+Set `RAG_PREPROD_REMOTE_DIR` to the remote Compose checkout and, if needed,
+`RAG_PREPROD_SSH_TARGET`/`RAG_PREPROD_SSH_PORT` before running. The smoke
+verifies Infomaniak chat, embedding and rerank routing, uploads and indexes one
+synthetic text file, asks one answerable and one no-evidence question, then
+deletes the temporary uploaded object and workspace records. It is not part of
+the manual local gate and can incur provider charges.
 
 ### CI-gated pre-production deployment
 

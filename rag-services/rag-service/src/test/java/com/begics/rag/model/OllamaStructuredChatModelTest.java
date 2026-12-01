@@ -8,6 +8,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
@@ -40,6 +41,33 @@ class OllamaStructuredChatModelTest {
         "Plan safely", "{\"question\":\"find policy\"}", "{\"type\":\"object\"}");
 
     assertThat(output).contains("\"searchQueries\":[\"policy\"]");
+    server.verify();
+  }
+
+  @Test
+  void fallsBackToPromptValidatedJsonWhenOllamaDoesNotSupportStructuredOutput() {
+    RestClient.Builder builder = RestClient.builder().baseUrl("http://localhost:11434");
+    MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+    server.expect(requestTo("http://localhost:11434/api/chat"))
+        .andExpect(content().string(org.hamcrest.Matchers.containsString("\"format\":{\"type\":\"object\"}")))
+        .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators
+            .withStatus(HttpStatus.NOT_IMPLEMENTED)
+            .body("{\"error\":\"structured output is unavailable\"}")
+            .contentType(MediaType.APPLICATION_JSON));
+    server.expect(requestTo("http://localhost:11434/api/chat"))
+        .andExpect(content().string(org.hamcrest.Matchers.allOf(
+            org.hamcrest.Matchers.containsString("Return JSON matching this schema exactly"),
+            org.hamcrest.Matchers.containsString("\\\"type\\\":\\\"object\\\""),
+            org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("\"format\":")))))
+        .andRespond(withSuccess("""
+            {"message":{"content":"```json\\n{\\\"findings\\\":[]}\\n```"}}
+            """, MediaType.APPLICATION_JSON));
+    var chat = new OllamaStructuredChatModel(builder.build(), "gemma4:12b-mlx", JsonMapper.builder().build());
+
+    String output = chat.answerWithSchema(
+        "Screen the text", "Synthetic document", "{\"type\":\"object\"}");
+
+    assertThat(output).isEqualTo("{\"findings\":[]}");
     server.verify();
   }
 
