@@ -5,8 +5,12 @@ import com.begics.rag.domain.InvoiceExtraction;
 import com.begics.rag.domain.SpeechTranscription;
 import com.begics.rag.model.DocumentRiskScreening;
 import com.begics.rag.model.InvoiceExtractor;
+import com.begics.rag.model.ScreeningResponseException;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -18,6 +22,8 @@ import org.springframework.web.bind.annotation.RestController;
 @ConditionalOnProperty(name = "app.internal-service.workflow-models-enabled", havingValue = "true")
 @RequestMapping("/internal/workflow-models")
 public class InternalWorkflowModelController {
+  private static final org.slf4j.Logger logger =
+      org.slf4j.LoggerFactory.getLogger(InternalWorkflowModelController.class);
   private final DocumentRiskScreening screening;
   private final SpeechTranscription transcription;
   private final InvoiceExtractor invoices;
@@ -33,6 +39,12 @@ public class InternalWorkflowModelController {
   public DocumentRiskScreening.ScreeningResult screen(
       @RequestBody FileWorkflowModelApi.TextRequest request) {
     return screening.evaluate(request.text());
+  }
+
+  @ExceptionHandler(ScreeningResponseException.class)
+  public ProblemDetail screeningResponseInvalid(ScreeningResponseException exception) {
+    logger.warn("Document screening response rejected (invalid {})", exception.field());
+    return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, exception.getMessage());
   }
 
   @GetMapping("/transcription/available")

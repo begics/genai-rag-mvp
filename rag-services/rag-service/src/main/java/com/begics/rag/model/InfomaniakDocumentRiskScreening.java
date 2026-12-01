@@ -12,7 +12,7 @@ import tools.jackson.databind.ObjectMapper;
 
 public class InfomaniakDocumentRiskScreening implements DocumentRiskScreening {
   public static final int MAX_SCREENING_CHARACTERS = 100_000;
-  private static final int MAX_SCREENING_ATTEMPTS = 2;
+  private static final int MAX_SCREENING_ATTEMPTS = 3;
   private static final int MAX_SOURCE_EVIDENCE_CHARACTERS = 600;
   private static final Set<String> CATEGORIES = Set.of(
       "IMPERSONATION", "PAYMENT_REDIRECTION", "CREDENTIAL_REQUEST",
@@ -142,6 +142,11 @@ public class InfomaniakDocumentRiskScreening implements DocumentRiskScreening {
     }
     int matchStart = normalizedSource.text().indexOf(normalizedEvidence);
     if (matchStart < 0) {
+      // Extracted Markdown may HTML-escape characters the model quotes in readable form.
+      normalizedEvidence = htmlEscape(normalizedEvidence);
+      matchStart = normalizedSource.text().indexOf(normalizedEvidence);
+    }
+    if (matchStart < 0) {
       return null;
     }
     int start = normalizedSource.starts()[matchStart];
@@ -150,6 +155,10 @@ public class InfomaniakDocumentRiskScreening implements DocumentRiskScreening {
       return null;
     }
     return new EvidenceMatch(source.substring(start, end), start);
+  }
+
+  private static String htmlEscape(String value) {
+    return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
   }
 
   private static NormalizedText normalize(String value, boolean keepOffsets) {

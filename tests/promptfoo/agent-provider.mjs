@@ -24,9 +24,7 @@ export default class AgentProvider {
 
     try {
       const session = await this.sessionPromise;
-      const csrf = await session.get('/api/csrf');
-      const result = await session.post('/api/agent/query', { question }, {
-        'X-XSRF-TOKEN': csrf.token,
+      const result = await session.postWithCsrf('/api/agent/query', { question }, {
         'X-Workspace-ID': workspaceId,
       });
       return {

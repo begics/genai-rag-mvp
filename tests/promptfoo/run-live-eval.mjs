@@ -117,6 +117,9 @@ async function uploadAndIndexFile(session, workspaceId, source, onUploaded) {
 }
 
 const env = loadDotEnv(await readFile('.env', 'utf8'));
+if (process.env.RAG_EVAL_ENV_FILE) {
+  Object.assign(env, loadDotEnv(await readFile(process.env.RAG_EVAL_ENV_FILE, 'utf8')));
+}
 configureEvaluationEnvironment(env);
 
 const workspaceName = `Promptfoo live eval ${randomUUID()}`;

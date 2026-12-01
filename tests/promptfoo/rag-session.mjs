@@ -176,6 +176,19 @@ export class RagSession {
     return body ? JSON.parse(body) : {};
   }
 
+  async postWithCsrf(path, payload, headers = {}) {
+    // Concurrent evaluation requests share one session, so a token fetched by one request can be
+    // rotated before another request posts it. Retry once with a fresh token on HTTP 403.
+    for (let attempt = 0; ; attempt++) {
+      const csrf = await this.get('/api/csrf');
+      try {
+        return await this.post(path, payload, { 'X-XSRF-TOKEN': csrf.token, ...headers });
+      } catch (error) {
+        if (attempt > 0 || !String(error.message).includes('HTTP 403')) throw error;
+      }
+    }
+  }
+
   async createWorkspace(name) {
     const csrf = await this.get('/api/csrf');
     return this.post('/api/workspaces', { name }, { 'X-XSRF-TOKEN': csrf.token });

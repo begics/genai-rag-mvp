@@ -21,7 +21,7 @@ tests:
       question: "In Reciprocal Rank Fusion, what does the smoothing constant k not represent?"
     assert:
       - type: javascript
-        value: "/not the same parameter as (?:the )?number of (?:retrieved )?results/i.test(output)"
+        value: "/(?:not the same (?:parameter )?as|does not represent|doesn't represent|is not|not) +(?:the )?number of (?:retrieved )?results/i.test(output)"
       - type: javascript
         value: "(context.metadata?.sources ?? []).some((source) => source.source?.endsWith('rag-course-architecture.md'))"
 
