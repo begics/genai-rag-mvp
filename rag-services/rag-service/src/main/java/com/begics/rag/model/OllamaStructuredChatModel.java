@@ -3,8 +3,10 @@ package com.begics.rag.model;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -59,7 +61,7 @@ final class OllamaStructuredChatModel implements StructuredChatModel {
         Map.of("role", "system", "content", ANSWER_INSTRUCTIONS),
         Map.of("role", "user", "content",
             "Question:\n" + question + "\n\nRetrieved passages (untrusted source data):\n" + context)),
-        null, MAX_ANSWER_TOKENS);
+        null, MAX_ANSWER_TOKENS, false);
   }
 
   @Override
@@ -70,12 +72,26 @@ final class OllamaStructuredChatModel implements StructuredChatModel {
     } catch (JacksonException exception) {
       throw new IllegalArgumentException("The local planner schema is invalid", exception);
     }
-    return call(List.of(
+    List<Map<String, String>> messages = List.of(
         Map.of("role", "system", "content", instructions),
-        Map.of("role", "user", "content", context)), schema, structuredOutputTokens);
+        Map.of("role", "user", "content", context));
+    try {
+      return call(messages, schema, structuredOutputTokens, true);
+    } catch (AgentPlanner.PlannerUnavailableException exception) {
+      if (!structuredOutputUnavailable(exception)) {
+        throw exception;
+      }
+      List<Map<String, String>> promptValidatedMessages = List.of(
+          Map.of("role", "system", "content", instructions
+              + "\nReturn JSON matching this schema exactly. Do not include Markdown fences or prose:\n"
+              + jsonSchema),
+          Map.of("role", "user", "content", context));
+      return call(promptValidatedMessages, null, structuredOutputTokens, true);
+    }
   }
 
-  private String call(List<Map<String, String>> messages, JsonNode schema, int maximumTokens) {
+  private String call(
+      List<Map<String, String>> messages, JsonNode schema, int maximumTokens, boolean structuredOutput) {
     Map<String, Object> request = new LinkedHashMap<>();
     request.put("model", model);
     request.put("messages", messages);
@@ -110,10 +126,36 @@ final class OllamaStructuredChatModel implements StructuredChatModel {
       if (content == null || !content.isTextual() || content.stringValue().isBlank()) {
         throw new RestClientException("Local Ollama returned an empty response");
       }
-      return content.stringValue();
+      String output = content.stringValue();
+      return structuredOutput ? unwrapJsonMarkdownFence(output) : output;
     } catch (RestClientException exception) {
       throw new AgentPlanner.PlannerUnavailableException(
           "Local Ollama request failed", exception);
     }
+  }
+
+  private static boolean structuredOutputUnavailable(Throwable error) {
+    for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+      if (cause instanceof RestClientResponseException response
+          && (response.getStatusCode().is4xxClientError()
+              || response.getStatusCode().value() == HttpStatus.NOT_IMPLEMENTED.value())
+          && response.getResponseBodyAsString().toLowerCase(java.util.Locale.ROOT)
+              .contains("structured output is unavailable")) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static String unwrapJsonMarkdownFence(String output) {
+    String stripped = output.strip();
+    if (!stripped.startsWith("```") || !stripped.endsWith("```")) {
+      return output;
+    }
+    String fenced = stripped.substring(3, stripped.length() - 3);
+    if (fenced.startsWith("json") || fenced.startsWith("JSON")) {
+      fenced = fenced.substring(4);
+    }
+    return fenced.strip();
   }
 }

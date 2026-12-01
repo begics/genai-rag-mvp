@@ -25,6 +25,10 @@ import com.begics.rag.contract.ApiModels.QueryResponse;
 import com.begics.rag.contract.IndexingTarget;
 import com.begics.rag.internal.InternalDocumentController;
 import com.begics.rag.internal.InternalIndexingController;
+import com.begics.rag.internal.InternalWorkflowModelController;
+import com.begics.rag.model.DocumentRiskScreening;
+import com.begics.rag.model.InvoiceExtractor;
+import com.begics.rag.domain.SpeechTranscription;
 import com.begics.rag.service.AgentService;
 import com.begics.rag.service.AnswerFeedbackService;
 import com.begics.rag.service.PipelineInfoService;
@@ -49,10 +53,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.web.server.ResponseStatusException;
 
 @WebMvcTest(controllers = {
         RagController.class, AgentController.class, FeedbackController.class,
@@ -64,11 +70,12 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
         "spring.security.oauth2.client.provider.keycloak.user-info-uri=http://localhost:8180/realms/rag/protocol/openid-connect/userinfo",
         "spring.security.oauth2.client.provider.keycloak.jwk-set-uri=http://localhost:8180/realms/rag/protocol/openid-connect/certs",
         "app.internal-service.token=test-internal-service-token",
-        "app.internal-service.enabled=true"
+        "app.internal-service.enabled=true",
+        "app.internal-service.workflow-models-enabled=true"
 })
 @Tag("security")
 @Import({SecurityConfiguration.class, CsrfController.class, InternalIndexingController.class,
-        InternalDocumentController.class})
+        InternalDocumentController.class, InternalWorkflowModelController.class})
 class SecurityConfigurationTest {
     private static final UUID WORKSPACE_ID = UUID.fromString("37cbf0e2-8657-40f8-8933-8161f14a46e1");
 
@@ -104,6 +111,15 @@ class SecurityConfigurationTest {
 
     @MockitoBean
     private RagDocumentAccessService ragDocumentAccessService;
+
+    @MockitoBean
+    private DocumentRiskScreening documentRiskScreening;
+
+    @MockitoBean
+    private SpeechTranscription speechTranscription;
+
+    @MockitoBean
+    private InvoiceExtractor invoiceExtractor;
 
     @Test
     void rejectsUnauthenticatedApiRequests() throws Exception {
@@ -205,6 +221,19 @@ class SecurityConfigurationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.documentId").value("indexed-document"))
                 .andExpect(jsonPath("$.chunks").value(2));
+    }
+
+    @Test
+    void preservesWorkflowModelFailureStatusWithoutRequiringBrowserAuthentication() throws Exception {
+        when(documentRiskScreening.evaluate("Synthetic text")).thenThrow(
+                new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Provider details stay private"));
+
+        mvc.perform(post("/internal/workflow-models/screen")
+                        .header("Authorization", "Bearer test-internal-service-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"text\":\"Synthetic text\"}"))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.detail").value("Internal workflow model request failed"));
     }
 
     @Test

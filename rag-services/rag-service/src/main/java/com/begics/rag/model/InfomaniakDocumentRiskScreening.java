@@ -80,7 +80,7 @@ public class InfomaniakDocumentRiskScreening implements DocumentRiskScreening {
         throw exception;
       } catch (RuntimeException exception) {
         throw new ResponseStatusException(
-            HttpStatus.BAD_GATEWAY, "The AI provider could not complete document screening");
+            HttpStatus.BAD_GATEWAY, "The AI provider could not complete document screening", exception);
       }
       try {
         JsonNode root = objectMapper.reader()

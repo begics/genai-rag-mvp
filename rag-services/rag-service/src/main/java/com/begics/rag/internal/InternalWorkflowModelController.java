@@ -17,6 +17,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.client.RestClientResponseException;
 
 @RestController
 @ConditionalOnProperty(name = "app.internal-service.workflow-models-enabled", havingValue = "true")
@@ -45,6 +47,23 @@ public class InternalWorkflowModelController {
   public ProblemDetail screeningResponseInvalid(ScreeningResponseException exception) {
     logger.warn("Document screening response rejected (invalid {})", exception.field());
     return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, exception.getMessage());
+  }
+
+  @ExceptionHandler(ResponseStatusException.class)
+  public ProblemDetail workflowModelRequestFailed(ResponseStatusException exception) {
+    logger.warn("Internal workflow model request failed (HTTP {}, cause {})",
+        exception.getStatusCode().value(), safeFailureType(exception.getCause()));
+    return ProblemDetail.forStatusAndDetail(
+        exception.getStatusCode(), "Internal workflow model request failed");
+  }
+
+  private static String safeFailureType(Throwable cause) {
+    for (Throwable current = cause; current != null; current = current.getCause()) {
+      if (current instanceof RestClientResponseException response) {
+        return current.getClass().getSimpleName() + " (HTTP " + response.getStatusCode().value() + ")";
+      }
+    }
+    return cause == null ? "none" : cause.getClass().getSimpleName();
   }
 
   @GetMapping("/transcription/available")

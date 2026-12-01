@@ -1,4 +1,4 @@
-# Test plan: dev_test and the preprod VM
+# Test plan: dev_test, dev_test_2, and preprod_test
 
 Status: Tier 0-2 selection is implemented. Tier 3 smoke tooling exists but runs
 manually because it can incur provider charges.
@@ -53,8 +53,25 @@ Run it when the change touches any of these:
 This tier also runs before a release, or on a schedule if you want nightly coverage.
 
 
-### Tier 3: preprod VM smoke after deploy, Infomaniak calls, kept minimal
+### Tier 3: dev_test_2 and preprod VM smoke, Infomaniak calls, kept minimal
 Goal: prove the deployed VM routes to Infomaniak and the full pipeline works, with the fewest billable calls.
+
+For local Infomaniak acceptance, use the separate `dev_test_2` Compose project
+and data volumes. Its bounded `eval:rag:live` uses a synthetic text corpus,
+checks `/api/pipeline-info` before creating a workspace, asks answerable and
+no-evidence questions, and removes its uploaded objects and workspace records.
+Before it starts, `scripts/testing/environment-test.sh` tears down the `dev_test`
+stack and unloads all Ollama models. This keeps local inference resources out
+of the Infomaniak run. The two environments bind overlapping loopback ports,
+so they must not run concurrently.
+
+For the VM, use `sh scripts/testing/environment-test.sh preprod_test` only
+after a designated preprod deployment exists. It never deploys or changes the
+VM. It opens an SSH tunnel to loopback HTTPS and requires the SSH alias,
+remote Compose checkout path, and explicitly exported preprod Keycloak test
+credentials. The VM's common `.env` and `.env.preprod_test` remain remote.
+The smoke is blocked before inference if the remote Compose Traefik service
+cannot be found.
 
 1. No-cost checks first, with no provider calls:
    - `/actuator/health` is `UP`.
@@ -63,11 +80,15 @@ Goal: prove the deployed VM routes to Infomaniak and the full pipeline works, wi
    - Upload one small synthetic text file (screening chat call, embedding call).
    - Ask 2 questions: one answerable with a known marker, one with no evidence. Each question costs about 1 embedding, 1 rerank, 1 answer and 1 grounding call.
    - Skip the agent planner here; it adds a chat call and is covered by Tier 4.
-   - Delete the workspace and uploaded objects afterwards.
+   - Delete the workspace and uploaded objects afterwards. Cleanup failure is
+     returned as a failing smoke rather than silently ignored.
 3. Budget: about 1 screening + 1 embedding + 2 x (1 embedding + 1 rerank + 1 answer + 1 grounding) calls, so about 10 calls per run. I did not look up Infomaniak pricing, so this is a call count rather than a cost.
 4. Run it after a deploy, not as part of routine local push checks.
 
-Open item: `tests/promptfoo/rag-session.mjs` only accepts `localhost`, `127.0.0.1`, `app.localhost` and `auth.localhost`. A VM smoke therefore needs an SSH tunnel to the VM's loopback ports plus matching Keycloak hostnames, or a small change to that guard limited to an explicit allow-listed VM host. I have not verified which one works with the VM's Keycloak public URL, so this needs a check before implementation.
+The preprod smoke uses `app.localhost` and `auth.localhost` through the
+loopback-only SSH tunnel, so the existing live-evaluation host allowlist remains
+unchanged. The VM's Keycloak issuer/redirect configuration must match those
+hostnames for sign-in to work.
 
 ### Tier 4: paid live evaluation, release gate only
 Keep the existing opt-in `live-agent-e2e` job (browser E2E, RAG and agent evaluations with real Infomaniak models). Run it before a release or after changing the planner, never per push.
@@ -93,12 +114,9 @@ These exit codes describe the manual script only; they do not enforce or block a
    the `all` profile; it is no longer a separate ad-hoc invocation.
 4. Langfuse is no longer stopped/restarted except when the Tier 2 RAGAS run
    needs the memory.
-5. `scripts/testing/preprod-smoke.sh` (and `preprod-smoke.cjs`) implement Tier 3 with a
-   hard cap on provider calls and cleanup in a trap.
+5. `scripts/testing/environment-test.sh` sequences the local offline, local
+   Infomaniak, and preprod smoke checks. The provider smoke cleans up its
+   synthetic upload and remote workspace records.
 6. Maven test profiles (`unit`, `integration`, `security`, `load`, `error`,
    `negative`, `all`) select suites by JUnit 5 `@Tag`; `scripts/testing/test.sh` is a
    friendly wrapper. CI runs the six non-`all` profiles as a parallel matrix.
-
-## Decisions needed
-
-- For Tier 3, should the guard in `tests/promptfoo/rag-session.mjs` be relaxed for one allow-listed VM host, or should the smoke run through an SSH tunnel to the VM's loopback ports? The guard currently accepts only `localhost`, `127.0.0.1`, `app.localhost` and `auth.localhost`.
