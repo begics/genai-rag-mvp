@@ -1,21 +1,28 @@
 # Architecture
 
-## Current state: two services, three Maven modules
+## Current state: two services, five Maven modules
 
-The Maven reactor contains `rag-services/shared-libs-and-api`,
-`rag-services/file-service`, and `rag-services/rag-service`. The
+The Maven reactor contains four application/shared modules and one standalone
+evaluation module: `rag-services/shared-libs-and-api`,
+`rag-services/shared-spring-common`, `rag-services/file-service`,
+`rag-services/rag-service`, and `tests/rag-evaluation`. The
 `shared-libs-and-api` module holds shared transport DTOs, pure domain types,
-and service ports. The two Spring Boot applications
-are independently packaged and deployed:
+and service ports. `shared-spring-common` contains reusable Spring HTTP,
+security, observability, and workspace components. The two Spring Boot
+applications are independently packaged and deployed; the evaluation module
+is test tooling, not a deployed service:
 
 ```text
 platform-core/: shared infrastructure configuration and assets
 rag-services/
   shared-libs-and-api: shared DTOs, domain types, and ports
+  shared-spring-common: shared Spring HTTP/security/observability/workspace components
   file-service: browser/API edge -> ingestion workflow -> private RAG clients
   rag-service:  private APIs -> retrieval / answer / agent -> chunk store + models
                            ^                         |
                            +---- file comparison ----+
+tests/
+  rag-evaluation: standalone JUnit and Playwright evaluation suites
 ```
 
 - `file-service` owns upload/document/workspace APIs, malware scanning,

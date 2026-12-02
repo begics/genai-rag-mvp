@@ -29,6 +29,7 @@ public class DoclingDocumentParser implements DocumentParser {
   static final int MAX_EXTRACTED_CHARACTERS = 5_000_000;
   private final String baseUrl;
   private final RestClient restClient;
+  private final RestClient healthClient;
   private final ObjectMapper objectMapper;
 
   @org.springframework.beans.factory.annotation.Autowired
@@ -53,23 +54,41 @@ public class DoclingDocumentParser implements DocumentParser {
       clientBuilder.baseUrl(baseUrl);
     }
     this.restClient = clientBuilder.build();
+
+    var healthRequestFactory = new JdkClientHttpRequestFactory(
+        java.net.http.HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build());
+    healthRequestFactory.setReadTimeout(Duration.ofSeconds(2));
+    RestClient.Builder healthClientBuilder = RestClient.builder().requestFactory(healthRequestFactory);
+    if (!baseUrl.isBlank()) {
+      healthClientBuilder.baseUrl(baseUrl);
+    }
+    this.healthClient = healthClientBuilder.build();
   }
 
   DoclingDocumentParser(String configuredBaseUrl, RestClient restClient, ObjectMapper objectMapper) {
     this.baseUrl = validateBaseUrl(configuredBaseUrl);
     this.restClient = restClient;
+    this.healthClient = restClient;
     this.objectMapper = objectMapper;
   }
 
   @Override
   public boolean available() {
-    return !baseUrl.isBlank();
+    if (baseUrl.isBlank()) {
+      return false;
+    }
+    try {
+      healthClient.get().uri("/health").retrieve().toBodilessEntity();
+      return true;
+    } catch (RestClientException exception) {
+      return false;
+    }
   }
 
   @Override
   public String extract(String filename, String mediaType, byte[] content) {
     if (!available()) {
-      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Docling extraction is not configured");
+      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Docling conversion service is unavailable");
     }
     if (filename == null || !filename.matches("[A-Za-z0-9._ -]{1,255}")
         || content == null || content.length == 0) {

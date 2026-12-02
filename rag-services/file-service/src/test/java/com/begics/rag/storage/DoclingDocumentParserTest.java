@@ -30,6 +30,7 @@ class DoclingDocumentParserTest {
 
   @Test
   void requestsMarkdownAndOcrForUploadedScannedPdf() {
+    expectHealthy();
     server.expect(requestTo("http://localhost:5001/v1/convert/file"))
         .andExpect(method(HttpMethod.POST))
         .andExpect(content().contentTypeCompatibleWith(MediaType.MULTIPART_FORM_DATA))
@@ -53,6 +54,7 @@ class DoclingDocumentParserTest {
 
   @Test
   void rejectsFailedAndEmptyDoclingResponses() {
+    expectHealthy();
     server.expect(requestTo("http://localhost:5001/v1/convert/file"))
         .andRespond(withSuccess("""
             {"status":"failure","document":{"md_content":""}}
@@ -67,6 +69,7 @@ class DoclingDocumentParserTest {
 
   @Test
   void reportsSanitizedDoclingRequestValidationDetails() {
+    expectHealthy();
     server.expect(requestTo("http://localhost:5001/v1/convert/file"))
         .andRespond(withStatus(HttpStatus.UNPROCESSABLE_ENTITY)
             .contentType(MediaType.APPLICATION_JSON)
@@ -90,6 +93,7 @@ class DoclingDocumentParserTest {
   void enforcesExtractedTextLimit() {
     String tooLong = "x".repeat(DoclingDocumentParser.MAX_EXTRACTED_CHARACTERS + 1);
     String response = "{\"status\":\"success\",\"document\":{\"md_content\":\"" + tooLong + "\"}}";
+    expectHealthy();
     server.expect(requestTo("http://localhost:5001/v1/convert/file"))
         .andRespond(withSuccess(response, MediaType.APPLICATION_JSON));
     DoclingDocumentParser parser =
@@ -104,6 +108,7 @@ class DoclingDocumentParserTest {
   void acceptsExtractedTextAtTheFiveMillionCharacterLimit() {
     String text = "x".repeat(DoclingDocumentParser.MAX_EXTRACTED_CHARACTERS);
     String response = "{\"status\":\"success\",\"document\":{\"md_content\":\"" + text + "\"}}";
+    expectHealthy();
     server.expect(requestTo("http://localhost:5001/v1/convert/file"))
         .andRespond(withSuccess(response, MediaType.APPLICATION_JSON));
     DoclingDocumentParser parser =
@@ -121,19 +126,40 @@ class DoclingDocumentParserTest {
     assertThat(parser.available()).isFalse();
     assertThatThrownBy(() -> parser.extract("report.pdf", "application/pdf", new byte[] {1}))
         .isInstanceOf(ResponseStatusException.class)
-        .hasMessageContaining("not configured");
+        .hasMessageContaining("unavailable");
   }
 
   @Test
   void allowsTheLongerCpuConversionTimeoutAndBoundsItsMaximum() {
-    DoclingDocumentParser parser =
-        new DoclingDocumentParser("http://localhost:5001", 600_000, JsonMapper.builder().build());
-
-    assertThat(parser.available()).isTrue();
+    new DoclingDocumentParser("http://localhost:5001", 600_000, JsonMapper.builder().build());
     assertThatThrownBy(() -> new DoclingDocumentParser(
         "http://localhost:5001", 600_001, JsonMapper.builder().build()))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("between 1000 and 600000 milliseconds");
+  }
+
+  @Test
+  void reportsAvailableOnlyWhenDoclingHealthEndpointRespondsSuccessfully() {
+    server.expect(requestTo("http://localhost:5001/health"))
+        .andExpect(method(HttpMethod.GET))
+        .andRespond(withSuccess());
+    DoclingDocumentParser parser =
+        new DoclingDocumentParser("http://localhost:5001", builder.build(), JsonMapper.builder().build());
+
+    assertThat(parser.available()).isTrue();
+    server.verify();
+  }
+
+  @Test
+  void reportsUnavailableWhenDoclingHealthEndpointFails() {
+    server.expect(requestTo("http://localhost:5001/health"))
+        .andExpect(method(HttpMethod.GET))
+        .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+    DoclingDocumentParser parser =
+        new DoclingDocumentParser("http://localhost:5001", builder.build(), JsonMapper.builder().build());
+
+    assertThat(parser.available()).isFalse();
+    server.verify();
   }
 
   @Test
@@ -142,5 +168,11 @@ class DoclingDocumentParserTest {
         "http://user:password@localhost:5001", builder.build(), JsonMapper.builder().build()))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("without credentials");
+  }
+
+  private void expectHealthy() {
+    server.expect(requestTo("http://localhost:5001/health"))
+        .andExpect(method(HttpMethod.GET))
+        .andRespond(withSuccess());
   }
 }
