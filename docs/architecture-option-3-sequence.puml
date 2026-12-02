@@ -1,0 +1,125 @@
+@startuml
+title Option 3 - upload, approval, indexing, and query
+autonumber
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+skinparam responseMessageBelowArrow true
+skinparam defaultFontName Arial
+
+actor Owner
+participant "Browser UI" as UI
+participant "API / Workspace Service" as API
+participant Keycloak
+database "API DB + outbox" as ApiDB
+participant "Outbox relays" as Relay
+queue "Private event bus" as Bus
+participant "Ingestion workers" as Ingest
+database "Ingestion DB\n(inbox / attempts)" as IngestDB
+participant ClamAV
+participant Docling
+participant "Screening provider" as Screening
+collections RustFS
+participant "RAG service" as Rag
+database "RAG DB / pgvector" as RagDB
+participant "Embedding / chat models" as Models
+
+== Authentication ==
+Owner -> UI : Open app and choose sign-in
+UI -> API : Begin OIDC login
+API --> Owner : Redirect to Keycloak
+Owner -> Keycloak : Authenticate
+Keycloak --> Owner : Authorization response
+Owner -> API : OIDC callback
+API --> UI : Authenticated session
+
+== Upload and screening ==
+Owner -> UI : Upload file to selected workspace
+UI -> API : POST upload with session
+API -> API : Authenticate; check workspace membership and quotas
+API -> RustFS : Store original under scoped source key
+
+alt RustFS write fails
+  RustFS --> API : Storage error
+  API --> UI : Reject upload
+else Original stored
+  RustFS --> API : Source reference
+  API -> ApiDB : Transaction: metadata + job + UploadAccepted outbox
+  alt API DB transaction fails
+    ApiDB --> API : Rollback
+    API -> RustFS : Compensate: delete orphan original
+    API --> UI : Reject upload
+  else Upload accepted
+    ApiDB --> API : Commit
+    API --> UI : 202 Accepted; show queued status
+    ApiDB --> Relay : Read committed outbox event
+    Relay -> Bus : Publish UploadAccepted (at least once)
+    Bus -> Ingest : Deliver UploadAccepted
+    Ingest -> IngestDB : Record event ID / deduplicate
+    Ingest -> RustFS : Read original
+    Ingest -> ClamAV : Scan original bytes
+
+    alt Infected or scanner unavailable
+      Ingest -> IngestDB : Record terminal/retryable failure
+      IngestDB --> Relay : Read committed ProcessingFailed event
+      Relay -> Bus : Publish ProcessingFailed
+      Bus -> API : Deliver failure status
+      API -> ApiDB : Persist failed/retryable job status
+      API --> UI : Show failure state
+    else Clean
+      Ingest -> Docling : Extract text / OCR
+      Docling --> Ingest : Extracted text
+      Ingest -> Screening : Screen extracted text
+      Screening --> Ingest : Findings and evidence
+      Ingest -> RustFS : Store restricted extracted-text artifact
+      Ingest -> IngestDB : Record processing result + outbox
+      IngestDB --> Relay : Read committed ScreeningReady event
+      Relay -> Bus : Publish ScreeningReady
+      Bus -> API : Deliver report and artifact reference
+      API -> ApiDB : Persist evidence and review state
+      API --> UI : Present findings for human review
+
+      == Explicit owner approval ==
+      Owner -> UI : Approve document
+      UI -> API : Approve in authorized workspace
+      API -> API : Recheck workspace ACL and job state
+      API -> ApiDB : Transaction: approval + ApprovalGranted outbox
+      ApiDB --> Relay : Read committed outbox event
+      Relay -> Bus : Publish ApprovalGranted
+      Bus -> Ingest : Deliver ApprovalGranted
+      Ingest -> IngestDB : Deduplicate approval event
+      Ingest -> RustFS : Read approved text; write chunk artifact
+      Ingest -> IngestDB : Record chunk reference + IndexRequested outbox
+      IngestDB --> Relay : Read committed IndexRequested event
+      Relay -> Bus : Publish IndexRequested
+      Bus -> Rag : Deliver IndexRequested
+      Rag -> RustFS : Read approved chunks (scoped, read-only)
+      Rag -> Models : Generate embeddings
+      Models --> Rag : Embeddings
+      Rag -> RagDB : Transaction: upsert index + IndexCompleted outbox
+      RagDB --> Relay : Read committed outbox event
+      Relay -> Bus : Publish IndexCompleted / IndexFailed
+      Bus -> API : Deliver indexing status
+      API -> ApiDB : Persist final job state
+      API --> UI : Show searchable or failed status
+    end
+  end
+end
+
+== Query ==
+Owner -> UI : Ask a question
+UI -> API : Query with selected workspace
+API -> API : Re-authorize workspace
+API -> Rag : Private query API + validated workspace ID
+Rag -> RagDB : Workspace-scoped hybrid retrieval
+Rag -> Models : Rerank and generate grounded answer
+Models --> Rag : Answer and citations
+Rag --> API : Answer and sources
+API --> UI : Return response
+
+note over Relay,Bus
+  Events are at-least-once: consumers deduplicate by event ID.
+  Retry transient faults; route exhausted work to a dead-letter queue.
+  No synchronous callback from RAG to API.
+end note
+
+@enduml

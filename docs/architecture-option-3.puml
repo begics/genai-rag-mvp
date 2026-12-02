@@ -1,0 +1,71 @@
+@startuml
+title Option 3 - API, ingestion workers, and RAG service
+left to right direction
+skinparam shadowing false
+skinparam componentStyle rectangle
+skinparam packageStyle rectangle
+skinparam defaultFontName Arial
+
+actor "Owner / Browser" as Browser
+rectangle "Traefik\nIngress only\n(loopback by default)" as Traefik
+rectangle "Static UI / Nginx\nSame-origin proxy" as UI
+rectangle "Document API + Workspace Service\n(file-service evolved)\nOIDC, workspace ACL, catalog,\napproval, client-visible job status" as API
+rectangle "Keycloak\nOIDC identity" as Keycloak
+
+database "API DB\nworkspaces, metadata, jobs,\ntransactional outbox" as ApiDB
+rectangle "API outbox relay" as ApiRelay
+queue "Private event bus\nat-least-once delivery" as Bus
+
+rectangle "Ingestion Workers (new)\nscan, extract, screen,\napproved chunking" as Ingest
+database "Ingestion DB\ninbox / dedupe / attempts" as IngestDB
+rectangle "Ingestion outbox relay" as IngestRelay
+rectangle "Processing dependencies\nClamAV | Docling\nscreening / transcription provider" as Processing
+
+cloud "RustFS\nsource / processing /\napproved-chunk artifacts" as ObjectStore
+
+rectangle "RAG Service\nindex, retrieve, answer" as Rag
+database "RAG DB\nindex metadata, chunks,\npgvector, outbox" as RagDB
+rectangle "RAG outbox relay" as RagRelay
+cloud "RAG model providers\nchat / embeddings / reranking" as Models
+
+Browser --> Traefik : app and auth hostnames
+Traefik --> UI : app route
+Traefik --> Keycloak : auth route
+UI --> API : same-origin API / OIDC
+API <--> Keycloak : OIDC metadata and tokens
+
+API --> ObjectStore : write original
+API <--> ApiDB : metadata, jobs, approvals
+ApiDB --> ApiRelay : committed outbox rows
+ApiRelay --> Bus : UploadAccepted / ApprovalGranted
+
+Bus --> Ingest : workflow events
+Ingest <--> IngestDB : deduplicate and track attempts
+Ingest --> Processing : scan / parse / screen
+Ingest --> ObjectStore : read originals;\nwrite restricted artifacts
+IngestDB --> IngestRelay : committed outbox rows
+IngestRelay --> Bus : ScreeningReady / IndexRequested
+
+Bus --> Rag : IndexRequested / DocumentDeleted
+Rag --> ObjectStore : read approved chunks only
+Rag <--> RagDB : scoped documents, chunks, vectors
+Rag --> Models : embed / rerank / answer
+RagDB --> RagRelay : committed outbox rows
+RagRelay --> Bus : IndexCompleted / IndexFailed
+Bus --> API : update workflow status
+
+API --> Rag : private synchronous query API
+
+note bottom of Bus
+  No direct RAG-to-API callback.
+  Version events and make consumers idempotent.
+  Use service-specific broker and RustFS credentials.
+end note
+
+note bottom of ObjectStore
+  Separate buckets or prefixes and credentials:
+  API owns originals; ingestion reads originals and writes artifacts;
+  RAG has read-only access to approved chunks.
+end note
+
+@enduml

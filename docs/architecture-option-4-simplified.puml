@@ -1,0 +1,36 @@
+@startuml
+title Option 4: Simplified Two-Tier Architecture with Job Queue
+left to right direction
+skinparam shadowing false
+skinparam componentStyle rectangle
+skinparam packageStyle rectangle
+skinparam defaultFontName Arial
+
+actor "Client Browser" as Browser
+
+rectangle "API Tier\n(Spring Boot Service)\nREST API, Auth, Job Dispatcher" as API
+rectangle "Authentication\n(Keycloak)" as Auth
+
+rectangle "Worker Tier\nIngestion Worker\nPolls job queue, processes documents" as Worker
+
+database "PostgreSQL Single DB\nWorkspaces, metadata, jobs,\npgvector extension" as DB
+
+cloud "RustFS / S3\nOriginals, artifacts,\napproved chunks" as Storage
+
+rectangle "Query Handler\nVector search, RAG retrieval" as Query
+
+Browser --> Auth : Login
+Browser --> API : Upload / Query
+
+API --> Auth : OIDC
+API --> DB : Dispatch job, read/write
+API --> Storage : Write originals
+
+Worker --> DB : Poll jobs, update status
+Worker --> Storage : Read originals, write artifacts
+
+Query --> DB : Vector search
+Query --> Storage : Read approved chunks
+Query --> Browser : Return results
+
+@enduml

@@ -1,0 +1,133 @@
+@startuml
+title Option 4: Simplified Upload & Query Flow (Synchronous + Job Queue)
+
+actor User
+participant Browser as "🌐 Browser"
+participant API as "🔵 Spring Boot API"
+participant DB as "📦 PostgreSQL\n(Job Queue)"
+participant Storage as "☁️ RustFS/S3"
+participant Worker as "👷 Ingestion Worker"
+participant LLM as "🧠 LLM/RAG Engine"
+
+== Phase 1: Document Upload ==
+
+User -> Browser: Opens app, authenticates
+Browser -> API: POST /upload (document.pdf)
+API -> API: Validate & authenticate user
+API -> Storage: Write original to\norignals/{workspace}/{docId}.pdf
+Storage --> API: S3 response (200 OK)
+API -> DB: INSERT INTO job_queue\n(type='ingest', docId, status='pending')
+DB --> API: Job ID created
+API --> Browser: 202 Accepted\n{jobId, status_url}
+Browser -> Browser: Poll /job/{jobId}
+
+== Phase 2: Async Ingestion (Worker Process) ==
+
+Worker -> DB: SELECT * FROM job_queue\nWHERE status='pending'\nLIMIT N FOR UPDATE
+DB --> Worker: Next batch of jobs
+Worker -> Storage: GET originals/{workspace}/{docId}.pdf
+Storage --> Worker: Document bytes
+Worker -> Worker: Screening phase\n(AI-based content check)
+
+alt Screening Passes
+  Worker -> DB: UPDATE job_queue\n(status='awaiting_approval')
+  Worker -> DB: INSERT INTO approval_queue\n(jobId, content_summary)
+else Screening Fails
+  Worker -> DB: UPDATE job_queue\n(status='rejected',\nerror='screening_failed')
+  Worker --> Worker: Job ends, error logged
+end
+
+note over Worker
+  At this point, user or admin
+  reviews approval_queue
+  and sets approval_status
+end note
+
+== Phase 3: Approval (Synchronous Call-In) ==
+
+Browser -> API: GET /job/{jobId}
+API -> DB: SELECT status FROM job_queue
+DB --> API: status='awaiting_approval'
+API --> Browser: {status, requires_approval: true}
+
+User -> Browser: Reviews summary,\napproves document
+Browser -> API: POST /approve/{jobId}
+API -> DB: UPDATE approval_queue\n(approved=true)
+API --> Browser: 200 OK
+
+== Phase 4: Indexing (Worker Continues) ==
+
+Worker -> DB: SELECT * FROM approval_queue\nWHERE approved=true\nAND indexed=false
+DB --> Worker: Approved documents
+Worker -> Storage: GET originals/{workspace}/{docId}.pdf
+Storage --> Worker: Document bytes
+Worker -> Worker: Chunk document\n(semantic chunking)
+Worker -> LLM: Embed chunks\n(batch processing)
+LLM --> Worker: Embeddings
+Worker -> DB: INSERT INTO documents, chunks\n(with pgvector embeddings)
+Worker -> Storage: Write to approved-chunks/\n(reference storage)
+Worker -> DB: UPDATE job_queue\n(status='indexed')
+
+note right of Worker
+  Worker marks job as 'indexed'
+  Document is now queryable
+end note
+
+== Phase 5: Query & RAG ==
+
+User -> Browser: What is in document?
+Browser -> API: POST /query\n{question}
+API -> DB: SELECT chunks WHERE\nvector_distance < threshold\nORDER BY similarity DESC
+DB --> API: Relevant chunks (top-k)
+API -> LLM: Generate answer\nfrom chunks + question
+LLM --> API: Generated response
+API --> Browser: {answer, citations}
+Browser -> User: Display answer
+
+note over Browser
+  Result includes references
+  to source documents and chunks
+end note
+
+== Error Handling ==
+
+note over Worker, DB
+  Worker exception during screening:
+  1. Catch error
+  2. Log to job_queue.error_message
+  3. Set status='failed'
+  4. Job stays visible to user
+  
+  User can retry or abandon job
+end note
+
+== Comparison to Option 3 ==
+
+note bottom
+  KEY SIMPLIFICATIONS vs Option 3:
+  
+  ✅ Single PostgreSQL database
+     (no outbox relays needed)
+  
+  ✅ Synchronous approval (simpler state)
+     (no event-driven approval workflow)
+  
+  ✅ Job queue as simple table
+     (no event bus infrastructure)
+  
+  ✅ Shared RustFS credentials & buckets
+     (prefix isolation only)
+  
+  ⚠️ TRADEOFFS:
+     - If Worker crashes during indexing:
+       Document state may be partially indexed
+       (mitigation: idempotent chunking)
+     
+     - No at-least-once delivery guarantee
+       (requires Worker retry logic)
+     
+     - Approval must be explicit call-in
+       (not event-driven)
+end note
+
+@enduml
