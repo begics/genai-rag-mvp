@@ -80,7 +80,7 @@ commit populated environment files.
 | `compose.yaml` | Shared infrastructure and both application services; provider defaults to offline. |
 | `compose.dev_test.yaml` | Local development overrides: Ollama and local model routing. |
 | `compose.dev_test_2.yaml` | Isolated local Docker project with Infomaniak model routing and separate data volumes. |
-| `compose.preprod_test.yaml` | Pre-production overrides: Infomaniak routing and required model settings. |
+| `compose.preprod_test.yaml` | Pre-production overrides: Infomaniak routing, required model settings, and a 2 GiB Keycloak memory limit. |
 | `compose.langfuse.yaml` | Langfuse tracing services and app exporter settings, combined with either environment. |
 | `.env.example` → `.env` | Template for common configuration and local shared secrets. |
 | `.env.dev_test.example` → `.env.dev_test` | Local-only provider/model settings. |
@@ -131,10 +131,13 @@ or changes the remote stack. It requires the SSH alias and remote Compose
 directory, a running preprod Traefik service, and the designated preprod
 Keycloak test-user credentials exported as `KEYCLOAK_ADMIN_USERNAME` and
 `KEYCLOAK_ADMIN_PASSWORD` in the invoking shell. The runner opens an
-SSH-forwarded loopback HTTPS tunnel, verifies health, then runs the bounded
-synthetic provider smoke. The remote smoke removes the temporary S3 object and
-workspace records. Keep the provider and login credentials out of command
-arguments and logs. If the VM is not deployed/configured, the test fails closed
+SSH-forwarded loopback HTTPS tunnel on `RAG_PREPROD_LOCAL_HTTPS_PORT` (default
+`8443`; configurable to another unprivileged port), verifies the app responds,
+then runs the bounded synthetic provider smoke. For the duration of the test,
+the runner allows the exact tunnel callback URI in Keycloak and restores the
+original redirect allow-list on exit. The remote smoke removes the temporary
+S3 object and workspace records. Keep the provider and login credentials out
+of command arguments and logs. If the VM is not deployed/configured, the test fails closed
 before provider calls.
 
 #### Optional local `dev_test` gate

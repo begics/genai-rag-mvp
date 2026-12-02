@@ -1,4 +1,6 @@
 services:
+  keycloak:
+    mem_limit: 2g
   file-service:
     environment:
       RAG_TEST_ENVIRONMENT: preprod_test
