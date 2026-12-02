@@ -20,10 +20,7 @@ __pycache__/
 # Maven build output
 target/
 
-# Node.js evaluation dependencies
-node_modules/
 /tests/results/
-.promptfoo/
 
 # Local IDE configuration
 .idea/

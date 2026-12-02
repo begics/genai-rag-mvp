@@ -130,8 +130,8 @@ run_dev_test() {
 
   echo "Running synthetic local-model RAG evaluation."
   RAG_EVAL_ENV_FILE=.env.dev_test \
-    RAG_APP_URL=https://app.localhost \
-    npm --prefix tests/promptfoo run eval:rag:local
+    RAG_EVAL_BASE_URL=https://app.localhost \
+    sh scripts/testing/test.sh eval rag-local
 
   echo "Stopping dev_test containers and unloading Ollama models before continuing."
   stop_dev_test
@@ -146,8 +146,8 @@ run_dev_test_2() {
   compose_dev_test_2 up -d --build --wait --wait-timeout 1200
   echo "Running the bounded synthetic Infomaniak RAG evaluation."
   RAG_EVAL_ENV_FILE=.env.dev_test_2 \
-    RAG_APP_URL=https://app.localhost \
-    npm --prefix tests/promptfoo run eval:rag:live
+    RAG_EVAL_BASE_URL=https://app.localhost \
+    sh scripts/testing/test.sh eval rag-live
   compose_dev_test_2 down
   dev_test_2_running=false
 }
@@ -165,14 +165,14 @@ preprod_keycloak_client_config() {
 
 remove_preprod_redirect_uri() {
   client_config=$(preprod_keycloak_client_config) || return 1
-  redirect_index=$(printf '%s' "$client_config" | node -e '
-    let input = "";
-    process.stdin.on("data", (chunk) => input += chunk);
-    process.stdin.on("end", () => {
-      const clients = JSON.parse(input);
-      if (clients.length !== 1) process.exit(1);
-      console.log(clients[0].redirectUris.indexOf(process.argv[1]));
-    });
+  redirect_index=$(printf '%s' "$client_config" | python3 -c '
+import json
+import sys
+clients = json.load(sys.stdin)
+if len(clients) != 1:
+    raise SystemExit(1)
+print(clients[0].get("redirectUris", []).index(sys.argv[1])
+      if sys.argv[1] in clients[0].get("redirectUris", []) else -1)
   ' "$preprod_redirect_uri") || return 1
   if [ "$redirect_index" -ge 0 ]; then
     preprod_keycloak_exec \
@@ -184,27 +184,26 @@ remove_preprod_redirect_uri() {
 
 allow_preprod_redirect_uri() {
   client_config=$(preprod_keycloak_client_config) || return 1
-  preprod_keycloak_client_id=$(printf '%s' "$client_config" | node -e '
-    let input = "";
-    process.stdin.on("data", (chunk) => input += chunk);
-    process.stdin.on("end", () => {
-      const clients = JSON.parse(input);
-      if (clients.length !== 1) process.exit(1);
-      console.log(clients[0].id);
-    });
+  preprod_keycloak_client_id=$(printf '%s' "$client_config" | python3 -c '
+import json
+import sys
+clients = json.load(sys.stdin)
+if len(clients) != 1:
+    raise SystemExit(1)
+print(clients[0]["id"])
   ') || return 1
   case "$preprod_keycloak_client_id" in
     ????????-????-????-????-????????????) ;;
     *) echo "Could not identify the preprod Keycloak client." >&2; return 1 ;;
   esac
-  redirect_index=$(printf '%s' "$client_config" | node -e '
-    let input = "";
-    process.stdin.on("data", (chunk) => input += chunk);
-    process.stdin.on("end", () => {
-      const clients = JSON.parse(input);
-      if (clients.length !== 1) process.exit(1);
-      console.log(clients[0].redirectUris.indexOf(process.argv[1]));
-    });
+  redirect_index=$(printf '%s' "$client_config" | python3 -c '
+import json
+import sys
+clients = json.load(sys.stdin)
+if len(clients) != 1:
+    raise SystemExit(1)
+print(clients[0].get("redirectUris", []).index(sys.argv[1])
+      if sys.argv[1] in clients[0].get("redirectUris", []) else -1)
   ' "$preprod_redirect_uri") || return 1
   if [ "$redirect_index" -lt 0 ]; then
     preprod_keycloak_exec \

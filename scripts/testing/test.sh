@@ -11,6 +11,7 @@ set -eu
 #   scripts/testing/test.sh error         # error-path / fail-closed tests
 #   scripts/testing/test.sh negative      # negative / rejection tests
 #   scripts/testing/test.sh all           # everything, including load
+#   scripts/testing/test.sh eval rag-local # opt-in end-to-end evaluation
 #   scripts/testing/test.sh               # default: everything except integration and load
 #
 # Any extra arguments are forwarded to Maven (e.g. `scripts/testing/test.sh unit -Dtest=FooTest`).
@@ -22,6 +23,30 @@ profile=${1:-}
 shift 2>/dev/null || true
 
 case "$profile" in
+  eval)
+    suite=${1:-}
+    if [ -z "$suite" ]; then
+      echo "Usage: $0 eval <suite>" >&2
+      exit 2
+    fi
+    shift
+    case "$suite" in
+      rag-live|agent-live|hslu-live)
+        eval_env_file=${RAG_EVAL_ENV_FILE:-.env.dev_test_2}
+        ;;
+      preprod-smoke)
+        RAG_EVAL_CLEANUP=${RAG_EVAL_CLEANUP:-ssh} \
+          ./mvnw -B -pl tests/rag-evaluation -Pevaluation \
+          -Drag.evaluation.suite="$suite" test "$@"
+        exit $?
+        ;;
+      *)
+        eval_env_file=${RAG_EVAL_ENV_FILE:-.env.dev_test}
+        ;;
+    esac
+    RAG_EVAL_ENV_FILE="$eval_env_file" ./mvnw -B -pl tests/rag-evaluation -Pevaluation \
+      -Drag.evaluation.suite="$suite" test "$@"
+    ;;
   unit|integration|security|load|error|negative|all)
     ./mvnw -B -P"$profile" test "$@"
     ;;
@@ -30,7 +55,7 @@ case "$profile" in
     ;;
   *)
     echo "Unknown test profile: $profile" >&2
-    echo "Valid profiles: unit, integration, security, load, error, negative, all" >&2
+    echo "Valid profiles: unit, integration, security, load, error, negative, all, eval" >&2
     exit 2
     ;;
 esac

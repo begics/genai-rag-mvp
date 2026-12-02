@@ -1,0 +1,411 @@
+package com.begics.ragevaluation;
+
+import static org.junit.jupiter.api.Assertions.fail;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.microsoft.playwright.Browser;
+import com.microsoft.playwright.BrowserContext;
+import com.microsoft.playwright.Page;
+import com.microsoft.playwright.Playwright;
+import com.microsoft.playwright.Route;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.Assertions;
+
+final class RagEvaluationSession implements AutoCloseable {
+  private static final ObjectMapper JSON = new ObjectMapper();
+  private static final Pattern UUID_PATTERN = Pattern.compile(
+      "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      Pattern.CASE_INSENSITIVE);
+  private static final Pattern SSH_TARGET = Pattern.compile("^[A-Za-z0-9_.@-]+$");
+  private static final Pattern SSH_PORT = Pattern.compile("^\\d{1,5}$");
+  private static final Pattern REMOTE_DIRECTORY = Pattern.compile("^/[A-Za-z0-9_./-]+$");
+  private static final String REQUEST_SCRIPT = """
+      async request => {
+        const headers = request.workspaceId ? {"X-Workspace-ID": request.workspaceId} : {};
+        if (request.method !== "GET") {
+          const csrfResponse = await fetch("/api/csrf");
+          if (!csrfResponse.ok) return JSON.stringify({status: csrfResponse.status});
+          headers["X-XSRF-TOKEN"] = (await csrfResponse.json()).token;
+        }
+        let body;
+        if (request.file) {
+          body = new FormData();
+          const bytes = Uint8Array.from(atob(request.file.base64), value => value.charCodeAt(0));
+          body.append("file", new Blob([bytes], {type: request.file.contentType}), request.file.filename);
+        } else if (request.payload !== undefined) {
+          headers["Content-Type"] = "application/json";
+          body = JSON.stringify(request.payload);
+        }
+        const response = await fetch(request.path, {method: request.method, headers, body});
+        return JSON.stringify({status: response.status, text: await response.text()});
+      }
+      """;
+
+  private final Path repositoryRoot;
+  private final Map<String, String> settings;
+  private final Playwright playwright;
+  private final Browser browser;
+  private final BrowserContext context;
+  private final Page page;
+  private final List<String> uploadedKeys = new ArrayList<>();
+  private String workspaceId;
+  private boolean closed;
+
+  static RagEvaluationSession open() {
+    return new RagEvaluationSession(findRepositoryRoot(Path.of(System.getProperty("user.dir"))));
+  }
+
+  static Path findRepositoryRoot(Path workingDirectory) {
+    Path current = workingDirectory.toAbsolutePath().normalize();
+    for (Path path = current; path != null; path = path.getParent()) {
+      if (Files.exists(path.resolve(".git")) && Files.isRegularFile(path.resolve("pom.xml"))) {
+        return path;
+      }
+    }
+    throw new IllegalStateException("Could not locate the repository root for the evaluation run.");
+  }
+
+  private RagEvaluationSession(Path repositoryRoot) {
+    this.repositoryRoot = repositoryRoot;
+    this.settings = loadSettings(repositoryRoot);
+    String baseUrl = System.getProperty("rag.evaluation.base-url");
+    if (baseUrl == null || baseUrl.isBlank()) {
+      baseUrl = setting("RAG_EVAL_BASE_URL", settings.getOrDefault("RAG_APP_URL", "https://app.localhost"));
+    }
+    assertLoopbackUrl(baseUrl);
+
+    playwright = Playwright.create();
+    browser = playwright.chromium().launch(new com.microsoft.playwright.BrowserType.LaunchOptions()
+        .setHeadless(true)
+        .setArgs(List.of("--ignore-certificate-errors")));
+    context = browser.newContext(new Browser.NewContextOptions().setIgnoreHTTPSErrors(true));
+    rewriteForwardedKeycloakPort(baseUrl);
+    page = context.newPage();
+    login(baseUrl);
+  }
+
+  private void rewriteForwardedKeycloakPort(String baseUrl) {
+    java.net.URI baseUri = java.net.URI.create(baseUrl);
+    String port = baseUri.getPort() < 0 ? "" : Integer.toString(baseUri.getPort());
+    if (port.isEmpty()) return;
+    context.route("**/oauth2/authorization/keycloak", route -> {
+      var response = route.fetch(new Route.FetchOptions().setMaxRedirects(0));
+      Map<String, String> headers = new HashMap<>(response.headers());
+      String location = headers.get("location");
+      if (location != null) {
+        java.net.URI redirect = java.net.URI.create(location);
+        if ("auth.localhost".equalsIgnoreCase(redirect.getHost())) {
+          try {
+            headers.put("location", new java.net.URI(
+                redirect.getScheme(), redirect.getUserInfo(), redirect.getHost(), Integer.parseInt(port),
+                redirect.getPath(), redirect.getQuery(), redirect.getFragment()).toString());
+          } catch (java.net.URISyntaxException exception) {
+            throw new IllegalStateException("Could not rewrite the forwarded Keycloak redirect.", exception);
+          }
+        }
+      }
+      route.fulfill(new Route.FulfillOptions().setResponse(response).setHeaders(headers));
+    });
+  }
+
+  private void login(String baseUrl) {
+    page.navigate(baseUrl + "/oauth2/authorization/keycloak");
+    page.locator("input[name='username']").waitFor(
+        new com.microsoft.playwright.Locator.WaitForOptions().setTimeout(30_000));
+    String port = Integer.toString(java.net.URI.create(baseUrl).getPort());
+    if (!port.equals("-1") && !port.isBlank()) {
+      page.locator("form").first().evaluate("""
+          (form, port) => {
+            const action = new URL(form.action);
+            if (action.hostname !== "auth.localhost") throw new Error("Unexpected Keycloak host.");
+            action.port = port;
+            form.action = action.toString();
+          }
+          """, port);
+    }
+    page.locator("input[name='username']").fill(settings.getOrDefault("KEYCLOAK_ADMIN_USERNAME", "admin"));
+    String password = settings.get("KEYCLOAK_ADMIN_PASSWORD");
+    if (password == null || password.isBlank()) {
+      fail("Set KEYCLOAK_ADMIN_PASSWORD in the ignored .env file before running live evaluations.");
+    }
+    page.locator("input[name='password']").fill(password);
+    page.locator("button[type='submit'], input[type='submit']").first().click();
+    page.waitForURL(url -> java.net.URI.create(url).getHost().equalsIgnoreCase(java.net.URI.create(baseUrl).getHost()),
+        new Page.WaitForURLOptions().setTimeout(60_000));
+    api("GET", "/api/me", null, null, null);
+  }
+
+  JsonNode api(String method, String path, String targetWorkspaceId, JsonNode payload, Upload upload) {
+    JsonNode response = apiResponse(method, path, targetWorkspaceId, payload, upload);
+    int status = response.path("status").asInt();
+    if (status < 200 || status >= 300) {
+      Assertions.fail("Authenticated request to " + path + " returned HTTP " + status + ".");
+    }
+    String text = response.path("text").asText("");
+    try {
+      return text.isBlank() ? JSON.createObjectNode() : JSON.readTree(text);
+    } catch (IOException exception) {
+      throw new IllegalStateException("Could not read the authenticated API response.", exception);
+    }
+  }
+
+  int apiStatus(String method, String path, String targetWorkspaceId, JsonNode payload) {
+    return apiResponse(method, path, targetWorkspaceId, payload, null).path("status").asInt();
+  }
+
+  private JsonNode apiResponse(String method, String path, String targetWorkspaceId, JsonNode payload, Upload upload) {
+    Map<String, Object> request = new HashMap<>();
+    request.put("method", method);
+    request.put("path", path);
+    request.put("workspaceId", targetWorkspaceId);
+    if (payload != null) request.put("payload", payload);
+    if (upload != null) {
+      request.put("file", Map.of(
+          "filename", upload.filename(),
+          "contentType", upload.contentType(),
+          "base64", Base64.getEncoder().encodeToString(upload.content())));
+    }
+    try {
+      String responseText = (String) page.evaluate(REQUEST_SCRIPT, request);
+      return JSON.readTree(responseText);
+    } catch (IOException exception) {
+      throw new IllegalStateException("Could not read the authenticated API response.", exception);
+    }
+  }
+
+  String createWorkspace(String name) {
+    JsonNode workspace = api("POST", "/api/workspaces", null, json(Map.of("name", name)), null);
+    String id = workspace.path("id").asText();
+    Assertions.assertTrue(UUID_PATTERN.matcher(id).matches(), "The API must return a valid workspace ID.");
+    workspaceId = id;
+    return id;
+  }
+
+  void trackUploadedKey(String key) {
+    Assertions.assertFalse(key.isBlank(), "Cannot track an empty upload key.");
+    uploadedKeys.add(key);
+  }
+
+  String currentWorkspaceId() {
+    Assertions.assertNotNull(workspaceId, "No evaluation workspace has been created.");
+    return workspaceId;
+  }
+
+  void indexText(String source, String text) {
+    JsonNode job = api("POST", "/api/indexing-jobs", workspaceId,
+        json(Map.of("source", source, "text", text)), null);
+    waitForIndexing(job.path("id").asText(), source, Duration.ofMinutes(15));
+  }
+
+  void indexUploadedKey(String key, String source) {
+    JsonNode job = api("POST", "/api/indexing-jobs/s3", workspaceId, json(Map.of("key", key)), null);
+    waitForIndexing(job.path("id").asText(), source, Duration.ofMinutes(15));
+  }
+
+  void uploadAndIndex(Upload upload) {
+    JsonNode response = api("POST", "/api/uploads", workspaceId, null, upload);
+    String key = response.path("key").asText();
+    Assertions.assertFalse(key.isBlank(), "Upload API returned no object key.");
+    uploadedKeys.add(key);
+    JsonNode job = api("POST", "/api/indexing-jobs/s3", workspaceId, json(Map.of("key", key)), null);
+    waitForIndexing(job.path("id").asText(), upload.filename(), Duration.ofMinutes(15));
+  }
+
+  private void waitForIndexing(String jobId, String source, Duration timeout) {
+    Instant deadline = Instant.now().plus(timeout);
+    boolean approved = false;
+    while (Instant.now().isBefore(deadline)) {
+      JsonNode status = api("GET", "/api/indexing-jobs/" + jobId, workspaceId, null, null);
+      String value = status.path("status").asText();
+      if ("AWAITING_APPROVAL".equals(value) && !approved) {
+        api("POST", "/api/indexing-jobs/" + jobId + "/approve", workspaceId, json(Map.of()), null);
+        approved = true;
+      } else if ("COMPLETED".equals(value)) {
+        return;
+      } else if (List.of("FAILED", "DEAD_LETTER", "REJECTED").contains(value)) {
+        fail("Indexing failed for " + source + " with status " + value
+            + " at stage " + status.path("stage").asText("unknown") + ".");
+      }
+      page.waitForTimeout(1_000);
+    }
+    fail("Indexing timed out for " + source + ".");
+  }
+
+  JsonNode query(String question) {
+    return query("/api/query", question);
+  }
+
+  JsonNode query(String endpoint, String question) {
+    return api("POST", endpoint, workspaceId, json(Map.of("question", question)), null);
+  }
+
+  JsonNode pipeline() {
+    return api("GET", "/api/pipeline-info", null, null, null);
+  }
+
+  Page page() {
+    return page;
+  }
+
+  String setting(String name, String fallback) {
+    return settings.getOrDefault(name, fallback);
+  }
+
+  String baseUrl() {
+    String configured = System.getProperty("rag.evaluation.base-url");
+    if (configured != null && !configured.isBlank()) return configured;
+    return setting("RAG_EVAL_BASE_URL", settings.getOrDefault("RAG_APP_URL", "https://app.localhost"));
+  }
+
+  private static JsonNode json(Object value) {
+    return JSON.valueToTree(value);
+  }
+
+  static void assertLoopbackUrl(String value) {
+    java.net.URI uri = java.net.URI.create(value);
+    String host = uri.getHost();
+    boolean local = "localhost".equalsIgnoreCase(host)
+        || "127.0.0.1".equals(host)
+        || "app.localhost".equalsIgnoreCase(host);
+    if (!local || !List.of("http", "https").contains(uri.getScheme())
+        || uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null
+        || (uri.getPath() != null && !uri.getPath().isEmpty() && !"/".equals(uri.getPath()))) {
+      throw new IllegalArgumentException("Evaluation is restricted to localhost and app.localhost URLs.");
+    }
+  }
+
+  private static Map<String, String> loadSettings(Path root) {
+    Map<String, String> result = new HashMap<>();
+    readEnvFile(root.resolve(".env"), result);
+    String selected = System.getenv("RAG_EVAL_ENV_FILE");
+    if (selected != null && !selected.isBlank()) {
+      if (!List.of(".env.dev_test", ".env.dev_test_2").contains(Path.of(selected).getFileName().toString())) {
+        throw new IllegalArgumentException("RAG_EVAL_ENV_FILE must name .env.dev_test or .env.dev_test_2.");
+      }
+      readEnvFile(root.resolve(selected), result);
+    }
+    System.getenv().forEach(result::put);
+    return result;
+  }
+
+  private static void readEnvFile(Path file, Map<String, String> destination) {
+    if (!Files.isRegularFile(file)) return;
+    try {
+      for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+        String trimmed = line.trim();
+        if (trimmed.isEmpty() || trimmed.startsWith("#")) continue;
+        int separator = trimmed.indexOf('=');
+        if (separator <= 0) continue;
+        String key = trimmed.substring(0, separator).trim();
+        String value = trimmed.substring(separator + 1).trim();
+        if (value.length() >= 2 && ((value.startsWith("\"") && value.endsWith("\""))
+            || (value.startsWith("'") && value.endsWith("'")))) {
+          value = value.substring(1, value.length() - 1);
+        }
+        destination.put(key, value);
+      }
+    } catch (IOException exception) {
+      throw new IllegalStateException("Could not read local evaluation settings.", exception);
+    }
+  }
+
+  private void cleanupWorkspace() {
+    if (workspaceId == null) return;
+    for (String key : uploadedKeys) {
+      api("DELETE", "/api/uploads?key=" + java.net.URLEncoder.encode(key, StandardCharsets.UTF_8),
+          workspaceId, null, null);
+    }
+    String sql = "BEGIN;\n"
+        + "DELETE FROM indexing_jobs WHERE workspace_id = '" + workspaceId + "'::uuid;\n"
+        + "DELETE FROM documents WHERE workspace_id = '" + workspaceId + "'::uuid;\n"
+        + "DELETE FROM workspaces WHERE id = '" + workspaceId + "'::uuid;\n"
+        + "COMMIT;\n";
+    executeCleanup(sql);
+    workspaceId = null;
+  }
+
+  private void executeCleanup(String sql) {
+    String cleanup = settings.getOrDefault("RAG_EVAL_CLEANUP", "compose");
+    List<String> command = new ArrayList<>();
+    if ("ssh".equals(cleanup)) {
+      String target = settings.get("RAG_PREPROD_SSH_TARGET");
+      String port = settings.getOrDefault("RAG_PREPROD_SSH_PORT", "22");
+      String directory = settings.get("RAG_PREPROD_REMOTE_DIR");
+      Assertions.assertTrue(target != null && SSH_TARGET.matcher(target).matches(), "Invalid preprod SSH target.");
+      Assertions.assertTrue(SSH_PORT.matcher(port).matches(), "Invalid preprod SSH port.");
+      Assertions.assertTrue(directory != null && REMOTE_DIRECTORY.matcher(directory).matches(),
+          "Invalid preprod Compose directory.");
+      String remote = "cd '" + directory + "' && docker compose --env-file .env --env-file .env.preprod_test "
+          + "-f compose.yaml -f compose.preprod_test.yaml exec -T postgres sh -c "
+          + "'psql -v ON_ERROR_STOP=1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\"'";
+      command.addAll(List.of("ssh", "-o", "BatchMode=yes", "-p", port, target, remote));
+    } else {
+      String envFile = System.getenv().getOrDefault("RAG_EVAL_ENV_FILE", "");
+      command.addAll(List.of("docker", "compose", "--env-file", ".env"));
+      if (!envFile.isBlank()) {
+        String overlay = envFile.endsWith(".env.dev_test_2") ? "compose.dev_test_2.yaml" : "compose.dev_test.yaml";
+        command.addAll(List.of("--env-file", envFile, "-f", "compose.yaml", "-f", overlay));
+      } else {
+        command.addAll(List.of("-f", "compose.yaml"));
+      }
+      command.addAll(List.of("exec", "-T", "postgres", "sh", "-c",
+          "psql -v ON_ERROR_STOP=1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""));
+    }
+    try {
+      Process process = new ProcessBuilder(command)
+          .directory(repositoryRoot.toFile())
+          .redirectErrorStream(true)
+          .start();
+      try (var output = process.getOutputStream()) {
+        output.write(sql.getBytes(StandardCharsets.UTF_8));
+      }
+      byte[] output = process.getInputStream().readAllBytes();
+      if (!process.waitFor(90, java.util.concurrent.TimeUnit.SECONDS) || process.exitValue() != 0) {
+        throw new IllegalStateException("Could not remove temporary evaluation workspace records.");
+      }
+    } catch (IOException exception) {
+      throw new IllegalStateException("Could not start evaluation cleanup.", exception);
+    } catch (InterruptedException exception) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("Evaluation cleanup was interrupted.", exception);
+    }
+  }
+
+  @Override
+  public void close() {
+    if (closed) return;
+    try {
+      cleanupWorkspace();
+    } finally {
+      context.close();
+      browser.close();
+      playwright.close();
+      closed = true;
+    }
+  }
+
+  record Upload(String filename, String contentType, byte[] content) {
+    Upload {
+      Assertions.assertFalse(filename.isBlank());
+      Assertions.assertFalse(contentType.isBlank());
+      Assertions.assertTrue(content.length > 0);
+    }
+
+    static Upload from(Path path, String contentType) throws IOException {
+      return new Upload(path.getFileName().toString(), contentType, Files.readAllBytes(path));
+    }
+  }
+}

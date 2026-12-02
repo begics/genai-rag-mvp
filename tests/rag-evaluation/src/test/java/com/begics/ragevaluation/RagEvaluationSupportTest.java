@@ -1,0 +1,379 @@
+package com.begics.ragevaluation;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+class RagEvaluationSupportTest {
+  private static final ObjectMapper JSON = new ObjectMapper();
+
+  @TempDir Path temporaryDirectory;
+
+  @Test
+  void loadsManifestedHsluCorpusAndOneQuestionPerFile() throws IOException {
+    Path corpus = RagEvaluationSession.findRepositoryRoot(Path.of(System.getProperty("user.dir")))
+        .resolve("tests/evaluation-documents/hslu");
+    var files = RagEvaluationTest.loadCorpus(corpus);
+    Set<String> names = files.stream()
+        .map(RagEvaluationSession.Upload::filename)
+        .collect(Collectors.toSet());
+    var questions = RagEvaluationTest.readQuestionFile(corpus.resolve("ragas-questions.json"), names);
+
+    assertEquals(5, files.size());
+    assertEquals(names.size(), questions.size());
+    assertEquals(names, questions.stream()
+        .map(question -> question.path("source").asText())
+        .collect(Collectors.toSet()));
+    assertTrue(files.stream().allMatch(file -> file.content().length > 0));
+  }
+
+  @Test
+  void loadsSyntheticErrorCasesSeparately() throws IOException {
+    Path corpus = RagEvaluationSession.findRepositoryRoot(Path.of(System.getProperty("user.dir")))
+        .resolve("tests/evaluation-documents/rag-error-cases");
+    var files = RagEvaluationTest.loadCorpus(corpus);
+    Set<String> names = files.stream()
+        .map(RagEvaluationSession.Upload::filename)
+        .collect(Collectors.toSet());
+    var questions = RagEvaluationTest.readQuestionFile(corpus.resolve("ragas-questions.json"), names);
+
+    assertEquals(4, files.size());
+    assertEquals(names, questions.stream()
+        .map(question -> question.path("source").asText())
+        .collect(Collectors.toSet()));
+  }
+
+  @Test
+  void rejectsTraversalAndSymlinkedCorpusFiles() throws IOException {
+    Path corpus = Files.createDirectory(temporaryDirectory.resolve("corpus"));
+    Path outside = Files.writeString(temporaryDirectory.resolve("outside.md"), "synthetic");
+    Files.createSymbolicLink(corpus.resolve("outside.md"), outside);
+    Files.writeString(corpus.resolve("manifest.json"), "{\"files\":[\"outside.md\"]}");
+
+    assertThrows(AssertionError.class, () -> RagEvaluationTest.loadCorpus(corpus));
+  }
+
+  @ParameterizedTest(name = "rejects corpus manifest case: {0}")
+  @MethodSource("invalidCorpusManifests")
+  void rejectsInvalidCorpusManifests(String description, String manifestJson) throws IOException {
+    Path corpus = Files.createDirectory(temporaryDirectory.resolve(UUID.randomUUID().toString()));
+    Files.writeString(corpus.resolve("manifest.json"), manifestJson);
+
+    assertThrows(AssertionError.class, () -> RagEvaluationTest.loadCorpus(corpus), description);
+  }
+
+  static Stream<Arguments> invalidCorpusManifests() {
+    return Stream.of(
+        Arguments.of("missing files property", "{}"),
+        Arguments.of("files is not an array", "{\"files\":\"report.md\"}"),
+        Arguments.of("empty file list", "{\"files\":[]}"),
+        Arguments.of("path traversal", "{\"files\":[\"../outside.md\"]}"),
+        Arguments.of("absolute path", "{\"files\":[\"/tmp/outside.md\"]}"),
+        Arguments.of("nested path", "{\"files\":[\"nested/report.md\"]}"),
+        Arguments.of("hidden basename", "{\"files\":[\".report.md\"]}"));
+  }
+
+  @Test
+  void rejectsDuplicateCorpusManifestEntries() throws IOException {
+    Path corpus = Files.createDirectory(temporaryDirectory.resolve("duplicate-file"));
+    Files.writeString(corpus.resolve("report.md"), "synthetic");
+    Files.writeString(corpus.resolve("manifest.json"), "{\"files\":[\"report.md\",\"report.md\"]}");
+
+    assertThrows(AssertionError.class, () -> RagEvaluationTest.loadCorpus(corpus));
+  }
+
+  @Test
+  void rejectsCorpusManifestWithTooManyFiles() throws IOException {
+    Path corpus = Files.createDirectory(temporaryDirectory.resolve("too-many-files"));
+    String files = IntStream.range(0, 13)
+        .mapToObj(index -> "\"file-" + index + ".md\"")
+        .collect(Collectors.joining(","));
+    Files.writeString(corpus.resolve("manifest.json"), "{\"files\":[" + files + "]}");
+
+    assertThrows(AssertionError.class, () -> RagEvaluationTest.loadCorpus(corpus));
+  }
+
+  @Test
+  void rejectsMissingAndEmptyCorpusFiles() throws IOException {
+    Path missingCorpus = Files.createDirectory(temporaryDirectory.resolve("missing-file"));
+    Files.writeString(missingCorpus.resolve("manifest.json"), "{\"files\":[\"missing.md\"]}");
+    assertThrows(IOException.class, () -> RagEvaluationTest.loadCorpus(missingCorpus));
+
+    Path emptyCorpus = Files.createDirectory(temporaryDirectory.resolve("empty-file"));
+    Files.writeString(emptyCorpus.resolve("empty.md"), "");
+    Files.writeString(emptyCorpus.resolve("manifest.json"), "{\"files\":[\"empty.md\"]}");
+    assertThrows(AssertionError.class, () -> RagEvaluationTest.loadCorpus(emptyCorpus));
+  }
+
+  @Test
+  void mapsEverySupportedCorpusExtensionToItsContentType() throws IOException {
+    Path corpus = Files.createDirectory(temporaryDirectory.resolve("supported-types"));
+    List<String> filenames = List.of("guide.md", "data.csv", "scan.pdf", "image.png");
+    for (String filename : filenames) {
+      Files.write(corpus.resolve(filename), new byte[] {1, 2, 3});
+    }
+    Files.writeString(corpus.resolve("manifest.json"),
+        JSON.writeValueAsString(Map.of("files", filenames)));
+
+    Map<String, String> contentTypes = RagEvaluationTest.loadCorpus(corpus).stream()
+        .collect(Collectors.toMap(RagEvaluationSession.Upload::filename,
+            RagEvaluationSession.Upload::contentType));
+    assertEquals(Map.of(
+        "guide.md", "text/markdown",
+        "data.csv", "text/csv",
+        "scan.pdf", "application/pdf",
+        "image.png", "image/png"), contentTypes);
+  }
+
+  @Test
+  void rejectsUnsupportedCorpusExtensions() throws IOException {
+    Path corpus = Files.createDirectory(temporaryDirectory.resolve("unsupported-type"));
+    Files.writeString(corpus.resolve("report.txt"), "synthetic");
+    Files.writeString(corpus.resolve("manifest.json"), "{\"files\":[\"report.txt\"]}");
+
+    assertThrows(IllegalArgumentException.class, () -> RagEvaluationTest.loadCorpus(corpus));
+  }
+
+  @Test
+  void rejectsQuestionFilesThatRepeatOrInventCorpusSources() throws IOException {
+    Path questions = temporaryDirectory.resolve("questions.json");
+    Files.writeString(questions, """
+        [
+          {"user_input":"Question one","reference":"Answer one","source":"known.md"},
+          {"user_input":"Question two","reference":"Answer two","source":"known.md"}
+        ]
+        """);
+
+    assertThrows(AssertionError.class,
+        () -> RagEvaluationTest.readQuestionFile(questions, Set.of("known.md", "other.md")));
+  }
+
+  @ParameterizedTest(name = "rejects question data case: {0}")
+  @MethodSource("invalidQuestionFiles")
+  void rejectsInvalidQuestionFileCases(String description, String questionJson) throws IOException {
+    Path questions = temporaryDirectory.resolve(UUID.randomUUID() + ".json");
+    Files.writeString(questions, questionJson);
+
+    assertThrows(AssertionError.class,
+        () -> RagEvaluationTest.readQuestionFile(questions, Set.of("known.md", "other.md")), description);
+  }
+
+  static Stream<Arguments> invalidQuestionFiles() {
+    return Stream.of(
+        Arguments.of("root must be an array", "{}"),
+        Arguments.of("exactly one question per source", "[]"),
+        Arguments.of("blank question", """
+            [
+              {"user_input":" ","reference":"Answer one","source":"known.md"},
+              {"user_input":"Question two","reference":"Answer two","source":"other.md"}
+            ]
+            """),
+        Arguments.of("non-text question", """
+            [
+              {"user_input":42,"reference":"Answer one","source":"known.md"},
+              {"user_input":"Question two","reference":"Answer two","source":"other.md"}
+            ]
+            """),
+        Arguments.of("blank reference", """
+            [
+              {"user_input":"Question one","reference":"","source":"known.md"},
+              {"user_input":"Question two","reference":"Answer two","source":"other.md"}
+            ]
+            """),
+        Arguments.of("missing reference", """
+            [
+              {"user_input":"Question one","source":"known.md"},
+              {"user_input":"Question two","reference":"Answer two","source":"other.md"}
+            ]
+            """),
+        Arguments.of("unknown source", """
+            [
+              {"user_input":"Question one","reference":"Answer one","source":"unknown.md"},
+              {"user_input":"Question two","reference":"Answer two","source":"other.md"}
+            ]
+            """),
+        Arguments.of("duplicate source", """
+            [
+              {"user_input":"Question one","reference":"Answer one","source":"known.md"},
+              {"user_input":"Question two","reference":"Answer two","source":"known.md"}
+            ]
+            """));
+  }
+
+  @Test
+  void acceptsWellFormedQuestionsForEveryManifestedSource() throws IOException {
+    Path questions = temporaryDirectory.resolve("valid-questions.json");
+    Files.writeString(questions, """
+        [
+          {"user_input":"Question one","reference":"Answer one","source":"known.md"},
+          {"user_input":"Question two","reference":"Answer two","source":"other.md"}
+        ]
+        """);
+
+    assertEquals(2, RagEvaluationTest.readQuestionFile(questions, Set.of("known.md", "other.md")).size());
+  }
+
+  @Test
+  void rejectsMalformedQuestionJson() throws IOException {
+    Path questions = temporaryDirectory.resolve("malformed-questions.json");
+    Files.writeString(questions, "[");
+
+    assertThrows(IOException.class,
+        () -> RagEvaluationTest.readQuestionFile(questions, Set.of("known.md")));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+      "https://example.com",
+      "http://127.0.0.2:8080",
+      "http://app.localhost.example.com",
+      "https://evil.localhost",
+      "ftp://app.localhost",
+      "http://app.localhost/path",
+      "http://app.localhost/?token=value",
+      "http://app.localhost/#fragment",
+      "http://user@app.localhost",
+      "http://app.localhost@evil.com",
+      "file:///etc/passwd"
+  })
+  void rejectsUrlsOutsideTheExactLoopbackAllowList(String url) {
+    assertThrows(IllegalArgumentException.class, () -> RagEvaluationSession.assertLoopbackUrl(url));
+  }
+
+  @Test
+  void evaluationUrlsAreRestrictedToLocalApplicationHosts() {
+    RagEvaluationSession.assertLoopbackUrl("https://app.localhost");
+    RagEvaluationSession.assertLoopbackUrl("https://app.localhost:8443");
+    RagEvaluationSession.assertLoopbackUrl("http://127.0.0.1:8080");
+
+    assertThrows(IllegalArgumentException.class,
+        () -> RagEvaluationSession.assertLoopbackUrl("https://example.com"));
+    assertThrows(IllegalArgumentException.class,
+        () -> RagEvaluationSession.assertLoopbackUrl("http://app.localhost/path"));
+    assertThrows(IllegalArgumentException.class,
+        () -> RagEvaluationSession.assertLoopbackUrl("https://user@app.localhost"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+      "http://localhost",
+      "http://localhost:8080",
+      "https://app.localhost",
+      "https://app.localhost:8443",
+      "http://127.0.0.1:8080"
+  })
+  void acceptsLocalEvaluationUrls(String url) {
+    RagEvaluationSession.assertLoopbackUrl(url);
+  }
+
+  @ParameterizedTest(name = "accepts supported local reranker: {0}")
+  @ValueSource(strings = {"Local llama.cpp reranking API", "Local Ollama cross-encoder reranking API"})
+  void acceptsSupportedLocalEvaluationRoutes(String reranker) {
+    JsonNode pipeline = pipeline("Local Ollama", "Ollama embeddings API", "Ollama chat API",
+        reranker, "Local Gemma 3 12B planner");
+
+    RagEvaluationTest.assertProvider("rag-local", pipeline);
+  }
+
+  @ParameterizedTest(name = "rejects unsafe local pipeline: {0}")
+  @MethodSource("unsafeLocalPipelines")
+  void rejectsRemoteOrIncompleteLocalRoutes(String description, JsonNode pipeline) {
+    assertThrows(AssertionError.class, () -> RagEvaluationTest.assertProvider("rag-local", pipeline), description);
+  }
+
+  static Stream<Arguments> unsafeLocalPipelines() {
+    return Stream.of(
+        Arguments.of("Infomaniak provider",
+            pipeline("Infomaniak AI", "Ollama embeddings API", "Ollama chat API",
+                "Local llama.cpp reranking API", "Local Gemma planner")),
+        Arguments.of("remote reranker",
+            pipeline("Local Ollama", "Ollama embeddings API", "Ollama chat API",
+                "Cohere-compatible Rerank API", "Local Gemma planner")),
+        Arguments.of("remote planner",
+            pipeline("Local Ollama", "Ollama embeddings API", "Ollama chat API",
+                "Local llama.cpp reranking API", "Infomaniak planner")),
+        Arguments.of("Infomaniak route in pipeline metadata",
+            pipeline("Local Ollama", "Ollama embeddings API", "Ollama chat API",
+                "Local llama.cpp reranking API", "Local Gemma planner", "infomaniak endpoint")));
+  }
+
+  @ParameterizedTest(name = "accepts Infomaniak suite: {0}")
+  @ValueSource(strings = {"rag-live", "agent-live", "hslu-live", "preprod-smoke"})
+  void acceptsExpectedProviderRoutesForLiveSuites(String suite) {
+    JsonNode pipeline = pipeline("Infomaniak AI", "OpenAI-compatible Embeddings API",
+        "OpenAI-compatible Chat Completions API", "Cohere-compatible Rerank API", "");
+
+    RagEvaluationTest.assertProvider(suite, pipeline);
+  }
+
+  @ParameterizedTest(name = "rejects incorrect provider for live suite: {0}")
+  @ValueSource(strings = {"rag-live", "agent-live", "hslu-live", "preprod-smoke"})
+  void rejectsIncorrectProviderRoutesForLiveSuites(String suite) {
+    JsonNode pipeline = pipeline("Local Ollama", "Ollama embeddings API",
+        "Ollama chat API", "Local llama.cpp reranking API", "Local Gemma planner");
+
+    assertThrows(AssertionError.class, () -> RagEvaluationTest.assertProvider(suite, pipeline));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+      "The source does not contain information about that city.",
+      "I could not find a matching record.",
+      "That detail is not available in the source.",
+      "The requested value was not provided.",
+      "The source says the value was not given.",
+      "There is not enough information to answer.",
+      "I don't know based on the documents.",
+      "I cannot determine that from the available sources.",
+      "I could not verify the requested detail."
+  })
+  void recognizesCommonAbstentionPhrasings(String answer) {
+    assertTrue(RagEvaluationTest.isAbstention(answer), answer);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+      "The observatory opened in 1988.",
+      "The report lists April as the project start month.",
+      "Calibration takes 17 days."
+  })
+  void doesNotClassifyDirectAnswersAsAbstentions(String answer) {
+    assertFalse(RagEvaluationTest.isAbstention(answer), answer);
+  }
+
+  private static JsonNode pipeline(
+      String provider, String embeddings, String chat, String reranker, String planner) {
+    return pipeline(provider, embeddings, chat, reranker, planner, "");
+  }
+
+  private static JsonNode pipeline(
+      String provider, String embeddings, String chat, String reranker, String planner, String metadata) {
+    return JSON.valueToTree(Map.of(
+        "provider", provider,
+        "embeddingService", embeddings,
+        "chatService", chat,
+        "rerankService", reranker,
+        "agentPlanner", planner,
+        "metadata", metadata));
+  }
+}

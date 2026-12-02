@@ -1,6 +1,6 @@
 # GenAI RAG MVP
 
-This repository builds two Spring Boot 4.2 services from a three-module Maven reactor and a separate Nginx frontend. The `file-service` owns uploads, malware scanning, extraction/transcription, screening, review, indexing-job orchestration, and chunking of approved text. The `rag-service` owns embeddings, query/retrieval/answer generation, agent planning, and document/chunk persistence; both initially share PostgreSQL/pgvector, with Flyway run only by `rag-service`. The `shared-libs-and-api` module contains shared API DTOs, service ports, and pure domain types. File-service stages approved chunks in RustFS and sends RAG a small job reference through a private token-protected API. Traefik routes browser traffic to the frontend, which serves the Assistant and Files pages and proxies same-origin API/OIDC requests to file-service; file-service remains the authentication and workspace-authorization edge. RAG has no published host port. Compose host ports remain loopback-bound.
+This repository builds two Spring Boot 4.2 services from a Maven reactor with shared libraries and a standalone JUnit evaluation module, plus a separate Nginx frontend. The `file-service` owns uploads, malware scanning, extraction/transcription, screening, review, indexing-job orchestration, and chunking of approved text. The `rag-service` owns embeddings, query/retrieval/answer generation, agent planning, and document/chunk persistence; both initially share PostgreSQL/pgvector, with Flyway run only by `rag-service`. The `shared-libs-and-api` module contains shared API DTOs, service ports, and pure domain types. File-service stages approved chunks in RustFS and sends RAG a small job reference through a private token-protected API. Traefik routes browser traffic to the frontend, which serves the Assistant and Files pages and proxies same-origin API/OIDC requests to file-service; file-service remains the authentication and workspace-authorization edge. RAG has no published host port. Compose host ports remain loopback-bound.
 
 ## Repository layout
 
@@ -21,16 +21,18 @@ scripts/
   local-models/                Local MLX Whisper and RAGAS setup/runtime
   local-development/           TLS, Langfuse, and model-inspection helpers
 tests/
-  promptfoo/                   Promptfoo code/config, npm manifests, and Node tests
+  rag-evaluation/              JUnit and Playwright evaluation suites
+  evaluation-cases/            Synthetic RAG/agent evaluation fixtures
   evaluation-documents/        RAG quality-check documents and expected answers
   load/                         k6 load-test scenarios
   upload-validation/           Intentionally invalid files for upload tests
   results/                     Ignored generated evaluation results
 ```
 
-The Promptfoo package is isolated under `tests/promptfoo/`; run its commands
-from the repository root as `npm --prefix tests/promptfoo run <command>`. The
-root `compose.yaml` defines shared services; the application defaults to offline
+Live RAG and browser evaluations use JUnit through
+`sh scripts/testing/test.sh eval <suite>`; see the test-environment section
+below for available suites. The root `compose.yaml` defines shared services;
+the application defaults to offline
 unless the environment configuration selects a provider.
 `compose.dev_test.yaml` selects local Ollama/llama.cpp/MLX settings,
 `compose.preprod_test.yaml` selects Infomaniak, and `compose.langfuse.yaml`
@@ -61,7 +63,12 @@ The separate host-side evaluator uses `mlx-community/Qwen3-8B-4bit` through MLX-
 
 To evaluate your own RAG runs, pass a local JSON file with a non-empty array of records containing `user_input`, `response`, `retrieved_contexts` (a non-empty array of passage strings), and `reference`, for example: `./scripts/local-models/run-mlx-ragas-eval.sh --dataset path/to/eval.json --output tests/results/ragas/my-run.json`. The evaluator reports faithfulness, context recall, context precision, and factual correctness. This evaluates the supplied records; it does not itself query the application or collect its retrieved passages. Use synthetic data for the initial check and keep private document contents in ignored local files. The 8B model shares the notebook's 24 GB unified memory with Ollama and Whisper, so avoid running large local model workloads concurrently.
 
-To evaluate an actual local RAG response end to end, run `RAGAS_BROWSER_EVAL=true node --env-file=.env scripts/testing/local-model-browser-e2e.cjs` first. The authenticated Playwright flow creates and indexes a fictional document, captures the answer and returned passage excerpts into the ignored `tests/results/ragas/browser-live-dataset.json`, then verifies cleanup. After the browser run finishes, pass that dataset to `./scripts/local-models/run-mlx-ragas-eval.sh --dataset tests/results/ragas/browser-live-dataset.json --output tests/results/ragas/browser-live-evaluation.json`. The browser test requires local Ollama routing and refuses Infomaniak model calls; the RAGAS evaluator runs separately on loopback.
+The authenticated JUnit/Playwright flow is run with
+`sh scripts/testing/test.sh eval local-model-browser`. The HSLU RAGAS suite
+collects real local application responses and retrieved passages into the
+ignored `tests/results/ragas/hslu-live-dataset.json`; score it with
+`sh scripts/testing/run-local-hslu-ragas.sh`. Both require the local app stack
+and local Ollama routing; the separate RAGAS evaluator runs on loopback.
 
 ## IntelliJ and local startup
 
@@ -117,7 +124,7 @@ sh scripts/testing/environment-test.sh all
 
 `dev_test` requires a running local Ollama service and its configured models.
 It starts the offline/local-model Compose overlay, runs the small synthetic
-Promptfoo evaluation, then stops the stack and unloads all Ollama models.
+JUnit evaluation, then stops the stack and unloads all Ollama models.
 Before `dev_test_2` starts, the runner always tears down the `dev_test` Compose
 project and verifies Ollama has no loaded models, including when `dev_test`
 was started outside the runner. `dev_test_2` uses its own Compose project and
@@ -146,17 +153,17 @@ The local gate is a manual check, not a Git pre-push hook. Run
 `./scripts/testing/pre-push-dev-test.sh` when you want tiered local checks
 before pushing. It selects Tier 0 for docs/tests-only changes, Tier 1 for
 application or prompt changes, and Tier 2 for ingestion, RAG/retrieval, or
-agent paths. It merges the opt-in load regression into the Maven run and
-installs Node/Playwright dependencies only when the selected tier requires them.
-Tier 2 runs the matching HSLU, RAGAS, or agent evaluation. No Infomaniak live
+agent paths. It runs the opt-in load regression and installs Playwright's
+Chromium browser only when a browser tier requires it. Tier 2 runs the matching
+HSLU, RAGAS, or agent evaluation. No Infomaniak live
 evaluation is part of this gate. GitHub Actions and repository rules are the
 remote checks; configure them separately if pushes or merges must be gated.
 
-The local gate requires `.env`, `.env.dev_test`, Docker Desktop, Node dependencies,
+The local gate requires `.env`, `.env.dev_test`, Docker Desktop,
 an empty owner workspace for browser cleanup-safe tests, and the MLX RAGAS
 setup/model cache from `./scripts/local-models/setup-mlx-ragas.sh`. It may take a long time
 on first run while Docker images and Docling model artifacts are downloaded.
-Local Promptfoo queries run one at a time to avoid overloading the CPU-based
+Local evaluation queries run one at a time to avoid overloading the CPU-based
 llama.cpp reranker. The local screening and reranking request timeouts are 10
 minutes for slower model workloads. When needed, the gate temporarily stops
 Langfuse during HSLU ingestion and RAGAS scoring to leave Docker memory for Docling, then
@@ -179,7 +186,7 @@ checkout path (the SSH alias defaults to `infomaniak`) and export the
 preprod-only Keycloak test-user credentials in the invoking shell. Then run:
 
 ```sh
-npm --prefix tests/promptfoo run smoke:preprod
+sh scripts/testing/environment-test.sh preprod_test
 ```
 
 Set `RAG_PREPROD_REMOTE_DIR` to the remote Compose checkout and, if needed,
@@ -229,9 +236,26 @@ Infomaniak provider calls have configurable bounded concurrency and timeouts: `R
 
 Compose exports OpenTelemetry traces over authenticated OTLP/HTTP to `http://langfuse-web:3000/api/public/otel/v1/traces` in both `dev_test` and `preprod_test`. Traces include HTTP requests and nested agent planning, retrieval, reranking, answer/grounding, and indexing spans. Indexing jobs persist their W3C trace context so asynchronous reading/parsing, screening, owner approval, and post-approval indexing remain in the originating trace, including after application restarts. Custom span attributes contain operation names, outcomes, and counts, not query/document text or workspace IDs; do not add sensitive content to spans. Langfuse persists data in its dedicated PostgreSQL and ClickHouse volumes and uses separate event/media buckets in RustFS. Its self-hosted services add resource overhead and may compete for memory with Ollama and MLX models in local development. Sampling defaults to 100%; adjust `RAG_TRACING_SAMPLING_PROBABILITY` between 0 and 1 for higher-volume deployments. A natively run application should enable the `langfuse` Spring profile, set `LANGFUSE_OTEL_AUTHORIZATION` to its Langfuse project authorization value, and use `RAG_OTLP_TRACING_ENDPOINT=http://localhost:3000/api/public/otel/v1/traces`.
 
+LangSmith is an optional cloud OTLP destination. To use it instead of the
+self-hosted stack, set `LANGSMITH_API_KEY` (and optionally `LANGSMITH_PROJECT`)
+in the ignored `.env` file, then start `dev_test` with the LangSmith overlay
+instead of the Langfuse overlay:
+
+```sh
+docker compose --env-file .env --env-file .env.dev_test \
+  -f compose.yaml -f compose.langsmith.yaml -f compose.dev_test.yaml \
+  up -d --build
+```
+
+The overlay routes both application services to LangSmith's OTLP endpoint and
+enables the `langsmith` Spring profile; do not combine the two tracing
+overlays. Traces include operational span metadata, not prompts, answers, or
+document excerpts. The standard Maven/CI tests and default Compose setup remain
+offline from LangSmith and do not require a key.
+
 RAG query caching uses private Redis as a shared L2 cache across application replicas, with a bounded in-process L1 cache. `RAG_CACHE_MAX_ENTRIES` (default 1,000) bounds each local cache; `RAG_CACHE_TTL_SECONDS` (default 300, maximum 3,600) sets expiry in both layers. Redis memory is capped by `RAG_CACHE_REDIS_MAX_MEMORY` (default 128 MiB) and evicts least-recently-used entries when full. Query embeddings are keyed by model ID and exact search text. Grounded answers are keyed by workspace, effective question/profile, and the exact ordered source citations; retrieval and reranking still run for every request, so changed evidence cannot reuse an old answer. Only answers that pass grounding verification are cached; empty retrieval, failed provider calls, and ungrounded answers are not. Cache contents are shared across app replicas but are not persisted across Redis restarts; entries can contain query text, source excerpts, embeddings, and answers in memory until expiration or eviction. App-to-Redis connection and command timeouts default to 500 ms (`RAG_CACHE_REDIS_CONNECT_TIMEOUT`, `RAG_CACHE_REDIS_TIMEOUT`). If Redis is unavailable, the app logs and counts the cache failure, continues with its local cache, and still performs normal retrieval/answer generation. Cache hit/miss/eviction/error counters and local entry gauges are exposed through authenticated `/actuator/metrics`. Provider-side prompt caching is not explicitly configurable through the documented Infomaniak API; any automatic model/provider caching is opportunistic and not guaranteed.
 
-The GitHub Actions `CI` workflow runs the Maven suite and image build for pull requests and pushes to `main`; it does not call external model providers, publish images, or deploy. Optional live Infomaniak evaluations are available through the local Promptfoo commands documented above and may incur provider charges.
+The GitHub Actions `CI` workflow runs the Maven suite and image build for pull requests and pushes to `main`; it does not call external model providers, publish images, or deploy. Optional live Infomaniak evaluations are available through the JUnit commands documented above and may incur provider charges.
 
 The upload API accepts batches of up to 100 files, with a maximum of 100 MiB per file and 500 MiB total per batch. PDF, Office, and image uploads require the local Docling service; upload validation returns `503` before storing them if Docling is not configured. Before extracting or transcribing an uploaded file, the indexing worker scans its original bytes with the private ClamAV service. Malware detections and scanner outages both block the job; detected files remain stored but are not sent to AI or indexed, and an administrator should restore scanning before retrying. Files that pass the scan are extracted (and supported audio/video is transcribed by the configured service), screened with the configured provider's screening model, and placed in a workspace review queue. Extracted text or transcripts may contain up to 5 million characters. Every document requires explicit approval by the workspace owner. Screening returns indicator categories, exact source quotations, extracted-text locations where available, and uncertainty or missing context. It does not classify a document as fraudulent or safe; inspect the original and verify important claims with a trusted source before approval. Antivirus reduces malware risk but does not detect every threat, and approved text may still contain false claims.
 
@@ -328,17 +352,56 @@ deterministic retrieval evaluation corpus is in
 Recall@5 ≥ 1.0 and MRR ≥ 0.75. It exercises lexical and vector retrieval only,
 not live model answer quality.
 
-For an end-to-end evaluation with **local models only**, start the local `dev_test` Compose stack as documented above, install the Node dependencies once with `npm --prefix tests/promptfoo ci`, then run `npm --prefix tests/promptfoo run eval:rag:local` and/or `npm --prefix tests/promptfoo run eval:agent:local`. These commands use the synthetic Promptfoo cases against the running Ollama/llama.cpp stack; the API pipeline is checked before any workspace or evaluation data is created, and the run aborts if any route is Infomaniak or offline demo mode. Infomaniak variables are removed from the Promptfoo process environment. The runner requires `KEYCLOAK_ADMIN_PASSWORD` in `.env`, cleans up its temporary workspace and uploaded comparison files, and does not require Infomaniak credentials. This local Ollama path is distinct from deterministic `RAG_PROVIDER=offline` mode, which is not a live model evaluation.
+For an end-to-end evaluation with **local models only**, start the local
+`dev_test` Compose stack as documented above. Install the Playwright browser
+once with `sh scripts/testing/install-playwright-browser.sh` when running
+browser suites, then invoke JUnit through the test wrapper:
 
-The local agent evaluation checks answer/source grounding, abstention, avoiding an unnecessary comparison, and comparing two synthetic policy versions. It remains available as `npm --prefix tests/promptfoo run eval:agent:local` for an explicit local run, but is not part of the manual local gate because local model inference takes several minutes. The existing Infomaniak-backed `npm --prefix tests/promptfoo run eval:rag:live` and `npm --prefix tests/promptfoo run eval:agent:live` commands remain available for the explicitly configured provider. To evaluate the curated multi-format HSLU course corpus using local models, start Docling and the reranker with `docker compose --profile docling --profile llama-reranker up -d`, then run `npm --prefix tests/promptfoo run eval:rag:hslu:local`. No external HSLU checkout or path is needed; the checked-in manifest uploads two Markdown files, a CSV, a PDF, and a PNG through the normal upload and indexing workflow.
+```sh
+sh scripts/testing/test.sh eval rag-local
+sh scripts/testing/test.sh eval agent-local
+sh scripts/testing/test.sh eval local-model-browser
+```
 
-To run those five HSLU reference cases through the app and score their actual responses and retrieved passages with local RAGAS, start Docling and the reranker with `docker compose --profile docling --profile llama-reranker up -d`, then use `npm --prefix tests/promptfoo run eval:ragas:hslu:local`. It first checks local Ollama/llama.cpp routing, indexes the manifested HSLU documents, captures one answer and its retrieved excerpts per reference question, cleans up the temporary workspace and uploaded objects, then starts the loopback-only MLX Qwen3 RAGAS evaluator. Results are saved under ignored `tests/results/ragas/`; the app-side model calls and RAGAS scoring both use local models only. This command requires the local `dev_test` app stack and the MLX RAGAS model setup described above.
+The runner checks the API pipeline before creating evaluation data and aborts
+if any route is Infomaniak or offline demo mode. It requires
+`KEYCLOAK_ADMIN_PASSWORD` in `.env`, cleans up temporary workspaces and uploads,
+and does not require Infomaniak credentials. This local Ollama path is distinct
+from deterministic `RAG_PROVIDER=offline` mode, which makes no model calls.
+
+The local agent evaluation checks answer/source grounding, abstention, avoiding
+an unnecessary comparison, and comparing two synthetic policy versions. It is
+available as `sh scripts/testing/test.sh eval agent-local` but is not part of
+the manual local gate because inference can take several minutes. Infomaniak
+backed RAG and agent evaluations are opt-in as `rag-live` and `agent-live` and
+may incur provider usage. To evaluate the curated multi-format HSLU course
+corpus using local models, start Docling and the reranker with
+`docker compose --profile docling --profile llama-reranker up -d`, then run
+`sh scripts/testing/test.sh eval hslu-local`. No external HSLU checkout or path
+is needed; the checked-in manifest uploads the corpus through the normal upload
+and indexing workflow.
+
+To run the HSLU reference cases through the app and score their actual
+responses and retrieved passages with local RAGAS, start Docling and the
+reranker with `docker compose --profile docling --profile llama-reranker up -d`,
+then use `sh scripts/testing/run-local-hslu-ragas.sh`. It checks local
+Ollama/llama.cpp routing, indexes the manifested HSLU and error-case documents,
+captures answers and retrieved excerpts, cleans up the temporary workspace and
+uploaded objects, then starts the loopback-only MLX Qwen3 RAGAS evaluator.
+Results are saved under ignored `tests/results/ragas/`; both app calls and
+scoring use local models only. This requires the local `dev_test` app stack and
+the MLX RAGAS model setup described above.
 
 The same RAGAS command also indexes four synthetic error-case documents from `tests/evaluation-documents/rag-error-cases/`: conflicting approved values, a superseded policy version, a missing response deadline, and an ambiguous OCR amount. Their reference cases expect conflict recognition, current-version selection, abstention, and explicit uncertainty respectively. Deliberately malformed PDF/PNG/JPEG files live separately under `tests/upload-validation/invalid-files/`; the upload unit test checks they are rejected before storage, since malformed binary files cannot be meaningfully evaluated by RAGAS.
 
-Six additional observatory QA cases were generated with Meta's [Synthetic Data Kit](https://github.com/meta-llama/synthetic-data-kit) from `tests/promptfoo/evaluation-scenarios/synthetic-planner-seed.txt`, manually checked against that fictional source, and included in the live evaluation. See `tests/promptfoo/evaluation-scenarios/synthetic-planner-qa.json` for the expected facts. These cases are held-out quality checks, not training data.
+Six additional observatory QA cases were generated with Meta's [Synthetic Data Kit](https://github.com/meta-llama/synthetic-data-kit) from `tests/evaluation-cases/synthetic-planner-seed.txt`, manually checked against that fictional source, and included in the JUnit agent evaluation. See `tests/evaluation-cases/synthetic-planner-qa.json` for the expected facts. These cases are held-out quality checks, not training data.
 
-The Infomaniak-backed `npm --prefix tests/promptfoo run eval:rag:hslu` uses the same checked-in evaluation documents and requires the Infomaniak configuration described above. It is an optional live evaluation and may incur provider usage. Both HSLU evaluation commands create a temporary workspace, ingest only files listed in `tests/evaluation-documents/hslu/manifest.json`, and remove uploaded objects and workspace records afterward.
+The Infomaniak-backed HSLU suite is available through
+`sh scripts/testing/test.sh eval hslu-live` and requires the Infomaniak
+configuration described above. It is optional and may incur provider usage.
+Both local and live HSLU suites create a temporary workspace, ingest only
+files listed in `tests/evaluation-documents/hslu/manifest.json`, and remove
+uploaded objects and workspace records afterward.
 
 GitHub Actions runs the Maven test suite, validates the base Compose file, and
 builds the `rag-service`, `file-service`, and `frontend` images on pull requests
@@ -365,9 +428,9 @@ concurrency regression with stubbed providers and storage, not a production
 capacity benchmark; it makes no network or paid AI calls.
 
 For a full local-only browser smoke test against the running Mac/Docker stack,
-run `node --env-file=.env scripts/testing/local-model-browser-e2e.cjs`. It requires
-Playwright, Keycloak admin credentials in the ignored `.env`, `RAG_PROVIDER=ollama`,
-and the local MLX Whisper route. The test refuses Infomaniak model routing,
+run `sh scripts/testing/test.sh eval local-model-browser`. It requires the
+Playwright Chromium browser, Keycloak admin credentials in the ignored `.env`,
+`RAG_PROVIDER=ollama`, and the local MLX Whisper route. The test refuses Infomaniak model routing,
 requires an existing empty owner workspace, uploads a unique synthetic text
 file, screens and approves only that test file, verifies a cited local RAG
 answer, and removes the test file and index after waiting for any active job.
