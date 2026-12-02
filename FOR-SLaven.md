@@ -182,3 +182,36 @@ Docker Engine was unavailable in the sandbox, so the Nginx container image and
 runtime configuration could not be built or exercised. This does not
 constitute a live browser-to-API smoke test or deployment; the UI has not been
 deployed.
+
+## Serializing Maven cache access during parallel image builds
+
+The GitHub Actions `verify` job passed Compose validation and the Maven test
+suite, then failed while building the two Spring service images. Both
+Dockerfiles run the Maven wrapper inside a build step that mounts
+`/root/.m2` as a BuildKit cache. The job log shows the file-service and
+rag-service package steps starting at nearly the same time and both reporting
+that fetching the same Maven 3.10.0 distribution failed. The log does not
+include the HTTP status or enough detail to prove whether Maven Central
+rejected a request or the shared cache writes conflicted, so the exact
+underlying transport error is uncertain.
+
+The fix gives both Dockerfiles one explicit cache ID and requests
+`sharing=locked`. BuildKit now lets only one of those Maven steps use that
+cache at a time. The first step can populate the wrapper distribution and
+repository artifacts; the second can reuse them instead of concurrently
+initializing the same cache. This keeps the existing Maven version, wrapper,
+package commands, and image contents unchanged.
+
+A tempting alternative is changing the Maven version or checksum, but the
+failure occurred while fetching the distribution and did not report a checksum
+mismatch. The versioned distribution URL responded successfully when checked
+after the failed run, so changing pinned build inputs would not address the
+evidence. Adding retries could mask temporary repository outages, but it
+would not prevent duplicate simultaneous cache initialization.
+
+Both Dockerfiles pass BuildKit's `--check` validation, and `git diff --check`
+passes. A full local image build could not finish in this environment:
+Maven's HTTPS connection from the container failed certificate-chain
+validation (`PKIX path building failed`) while downloading the Spring Boot
+parent POM. This is separate from the GitHub log's failed Maven distribution
+fetch; the images were not deployed.
