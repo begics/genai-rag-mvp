@@ -10,7 +10,11 @@ target
 .mlx-ragas-cache
 .mlx-whisper-cache
 tests
-node_modules
+!tests/
+tests/*
+!tests/rag-evaluation/
+tests/rag-evaluation/*
+!tests/rag-evaluation/pom.xml
 .local-certs
 platform-core/certs
 **/__pycache__

@@ -18,6 +18,7 @@
     <module>rag-services/shared-spring-common</module>
     <module>rag-services/file-service</module>
     <module>rag-services/rag-service</module>
+    <module>tests/rag-evaluation</module>
   </modules>
   <properties>
     <java.version>27</java.version>

@@ -148,8 +148,8 @@ redirect-URI generation. If a reverse proxy replaces the public HTTPS scheme
 with its internal HTTP scheme—or overwrites the forwarded port with the
 container's port—Spring may build an incorrect Keycloak callback URL. The
 frontend therefore preserves the upstream forwarded scheme and does not
-replace the forwarded port. Cloudflare Tunnel and Traefik both route to the
-same frontend origin, and the Keycloak hostname remains routed to Keycloak.
+replace the forwarded port. Traefik routes local traffic to the frontend;
+production ingress and any separate Keycloak hostname are deployment-specific.
 
 Large file uploads cross the frontend proxy before reaching the existing API.
 Nginx must allow more than the API's 500 MiB batch limit, and request buffering
@@ -166,12 +166,12 @@ forwards browser page routes or permits UI asset paths anonymously; its public
 `/files/sign-in` and OIDC callbacks remain available. Direct calls to the
 backend therefore cannot use its former static-page routes.
 
-Compose starts `frontend` only after File-Service is healthy, and Traefik plus
-the optional Cloudflare Tunnel target the frontend. The frontend has no
-published host port, so it remains reachable only through the internal Compose
-network and configured ingress. A minimal Nginx container is used instead of
-adding a JavaScript build toolchain because these pages are already static and
-their browser API contract is unchanged.
+Compose starts `frontend` only after File-Service is healthy, and Traefik
+routes local browser traffic to it. The frontend has no published host port,
+so it remains reachable through Traefik or the internal Compose network. A
+minimal Nginx container is used instead of adding a JavaScript build toolchain
+because these pages are already static and their browser API contract is
+unchanged.
 
 The targeted File-Service security tests passed (8 tests): page routes are
 unauthorized when anonymous and return 404 when authenticated, while Files
@@ -182,3 +182,36 @@ Docker Engine was unavailable in the sandbox, so the Nginx container image and
 runtime configuration could not be built or exercised. This does not
 constitute a live browser-to-API smoke test or deployment; the UI has not been
 deployed.
+
+## Serializing Maven cache access during parallel image builds
+
+The GitHub Actions `verify` job passed Compose validation and the Maven test
+suite, then failed while building the two Spring service images. Both
+Dockerfiles run the Maven wrapper inside a build step that mounts
+`/root/.m2` as a BuildKit cache. The job log shows the file-service and
+rag-service package steps starting at nearly the same time and both reporting
+that fetching the same Maven 3.10.0 distribution failed. The log does not
+include the HTTP status or enough detail to prove whether Maven Central
+rejected a request or the shared cache writes conflicted, so the exact
+underlying transport error is uncertain.
+
+The fix gives both Dockerfiles one explicit cache ID and requests
+`sharing=locked`. BuildKit now lets only one of those Maven steps use that
+cache at a time. The first step can populate the wrapper distribution and
+repository artifacts; the second can reuse them instead of concurrently
+initializing the same cache. This keeps the existing Maven version, wrapper,
+package commands, and image contents unchanged.
+
+A tempting alternative is changing the Maven version or checksum, but the
+failure occurred while fetching the distribution and did not report a checksum
+mismatch. The versioned distribution URL responded successfully when checked
+after the failed run, so changing pinned build inputs would not address the
+evidence. Adding retries could mask temporary repository outages, but it
+would not prevent duplicate simultaneous cache initialization.
+
+Both Dockerfiles pass BuildKit's `--check` validation, and `git diff --check`
+passes. A full local image build could not finish in this environment:
+Maven's HTTPS connection from the container failed certificate-chain
+validation (`PKIX path building failed`) while downloading the Spring Boot
+parent POM. This is separate from the GitHub log's failed Maven distribution
+fetch; the images were not deployed.

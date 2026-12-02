@@ -1,0 +1,464 @@
+package com.begics.ragevaluation;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.time.Duration;
+import java.time.Instant;
+import com.microsoft.playwright.Locator;
+import com.microsoft.playwright.Response;
+import com.microsoft.playwright.options.FilePayload;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+@Tag("external-evaluation")
+class RagEvaluationTest {
+  private static final ObjectMapper JSON = new ObjectMapper();
+  private static final String OBSERVATORY_SOURCE = "rag-eval-observatory.txt";
+  private static final String CALIBRATION_SOURCE = "rag-eval-calibration.txt";
+  private static final String OPERATIONS_SOURCE = "rag-eval-operations.txt";
+  private static final Set<String> SUITES = Set.of(
+      "rag", "rag-local", "rag-live", "agent", "agent-local", "agent-live",
+      "hslu", "hslu-local", "hslu-live", "ragas", "ragas-local", "preprod-smoke",
+      "local-model-browser", "ollama-context");
+
+  @Test
+  void runsConfiguredEvaluationAgainstAuthenticatedApplication() throws Exception {
+    String suite = System.getProperty("rag.evaluation.suite",
+        System.getenv().getOrDefault("RAG_EVAL_SUITE", "")).trim();
+    assertFalse(suite.isBlank(),
+        "Set -Drag.evaluation.suite to rag-local, rag-live, agent-local, agent-live, hslu-local, "
+            + "hslu-live, ragas-local, preprod-smoke, local-model-browser, or ollama-context.");
+    assertTrue(SUITES.contains(suite), "Unsupported evaluation suite: " + suite);
+    try (RagEvaluationSession session = RagEvaluationSession.open()) {
+      JsonNode pipeline = session.pipeline();
+      assertProvider(suite, pipeline);
+      if ("ollama-context".equals(suite)) {
+        runOllamaContextBrowserEvaluation(session, pipeline);
+        return;
+      }
+      if ("local-model-browser".equals(suite)) {
+        runLocalModelBrowserEvaluation(session, pipeline);
+        return;
+      }
+      String workspace = session.createWorkspace("JUnit evaluation " + UUID.randomUUID());
+      switch (suite) {
+        case "rag", "rag-local", "rag-live" -> runRagEvaluation(session);
+        case "agent", "agent-local", "agent-live" -> runAgentEvaluation(session);
+        case "hslu", "hslu-local", "hslu-live" -> runHsluEvaluation(session, false);
+        case "ragas", "ragas-local" -> runHsluEvaluation(session, true);
+        case "preprod-smoke" -> runPreproductionSmoke(session, pipeline);
+        default -> throw new IllegalArgumentException("Unsupported evaluation suite: " + suite);
+      }
+      assertNotNull(workspace);
+    }
+  }
+
+  private static void runRagEvaluation(RagEvaluationSession session) {
+    session.indexText(OBSERVATORY_SOURCE,
+        "The Alpine observatory test marker is ORBIT-731. The project start month is April.");
+    session.indexText(CALIBRATION_SOURCE, "The telescope calibration interval is exactly 17 days.");
+
+    JsonNode marker = session.query("What is the Alpine observatory test marker?");
+    assertTrue(marker.path("answer").asText().contains("ORBIT-731"), "Expected the unique fixture fact.");
+    assertSource(marker, OBSERVATORY_SOURCE);
+
+    JsonNode interval = session.query("How often is the telescope calibration performed?");
+    assertTrue(interval.path("answer").asText().contains("17"), "Expected the calibration interval.");
+    assertSource(interval, CALIBRATION_SOURCE);
+
+    JsonNode paraphrase = session.query("How many days pass between telescope calibrations?");
+    assertTrue(paraphrase.path("answer").asText().contains("17"),
+        "A paraphrased question must retrieve the same calibration interval.");
+    assertSource(paraphrase, CALIBRATION_SOURCE);
+
+    JsonNode combined = session.query(
+        "Which month does the project start, and how many days are between telescope calibrations?");
+    String combinedAnswer = combined.path("answer").asText().toLowerCase();
+    assertTrue(combinedAnswer.contains("april"), "Expected the project start month.");
+    assertTrue(combinedAnswer.contains("17"), "Expected the calibration interval.");
+    assertSource(combined, OBSERVATORY_SOURCE);
+    assertSource(combined, CALIBRATION_SOURCE);
+
+    JsonNode abstention = session.query("Which city hosted the 1988 lunar observatory convention?");
+    assertTrue(isAbstention(abstention.path("answer").asText()), "Expected an abstention for a missing fact.");
+    assertFalse(abstention.path("sources").toString().matches("(?is).*1988|convention.*"),
+        "The answer should not cite unrelated evidence.");
+  }
+
+  private static void runAgentEvaluation(RagEvaluationSession session) throws IOException {
+    session.indexText(OBSERVATORY_SOURCE,
+        "The Alpine observatory test marker is ORBIT-731. The project start month is April.");
+    session.indexText(CALIBRATION_SOURCE, "The telescope calibration interval is exactly 17 days.");
+    Path seed = Path.of("tests/evaluation-cases/synthetic-planner-seed.txt");
+    session.indexText(OPERATIONS_SOURCE, Files.readString(seed));
+    session.indexText("leave-policy-2025.txt",
+        "Leave requests must be submitted at least 10 calendar days in advance. Managers approve all leave requests.");
+    session.indexText("leave-policy-2026.txt",
+        "Leave requests must be submitted at least 5 calendar days in advance. Managers approve all leave requests.");
+
+    JsonNode marker = session.query("/api/agent/query", "What is the Alpine observatory test marker?");
+    assertTrue(marker.path("answer").asText().contains("ORBIT-731"));
+    assertSource(marker, OBSERVATORY_SOURCE);
+    assertCompletedTool(marker, "planner");
+    assertCompletedTool(marker, "evidence-and-answer");
+
+    JsonNode abstention = session.query("/api/agent/query", "Which city hosted the 1988 lunar observatory convention?");
+    assertTrue(isAbstention(abstention.path("answer").asText()));
+    assertFalse(abstention.path("sources").toString().matches("(?is).*1988|convention.*"));
+
+    JsonNode interval = session.query("/api/agent/query", "How often is the telescope calibration performed?");
+    assertTrue(interval.path("answer").asText().contains("17"));
+    assertSource(interval, CALIBRATION_SOURCE);
+    assertTrue(hasStep(interval, "document-compare", "not-needed"),
+        "A normal factual question must not trigger document comparison.");
+
+    JsonNode comparison = session.query("/api/agent/query",
+        "Compare the required advance notice in the two leave policies.");
+    JsonNode details = comparison.path("comparison");
+    assertTrue(details.path("firstFilename").asText().endsWith("leave-policy-2025.txt"));
+    assertTrue(details.path("secondFilename").asText().endsWith("leave-policy-2026.txt"));
+    assertTrue(containsText(details.path("removedParagraphs"), "10 calendar days"));
+    assertTrue(containsText(details.path("addedParagraphs"), "5 calendar days"));
+
+    if ("agent-live".equals(System.getProperty("rag.evaluation.suite"))
+        || "agent-live".equals(System.getenv("RAG_EVAL_SUITE"))) {
+      runLiveAgentGuardrailChecks(session);
+    }
+
+    List<ExpectedAnswer> cases = List.of(
+        new ExpectedAnswer("How often does the North Dome observatory test its Asterion telescope lens?",
+            OPERATIONS_SOURCE, answer -> answer.contains("17 days")),
+        new ExpectedAnswer("Where does the technician record completed lens tests for the Asterion telescope?",
+            OPERATIONS_SOURCE, answer -> answer.toLowerCase().contains("blue maintenance ledger")),
+        new ExpectedAnswer("What is the size of the calibration plate used by the Asterion telescope, and where is it stored?",
+            OPERATIONS_SOURCE, answer -> answer.contains("12-centimeter") && answer.contains("C-14")),
+        new ExpectedAnswer("What are the operating hours and days for the visitor gallery?",
+            OPERATIONS_SOURCE, answer -> answer.contains("09:30") && answer.contains("16:45")
+                && answer.matches("(?is).*(Monday through Saturday|Monday to Saturday).*")),
+        new ExpectedAnswer("What is the name of the backup projector, where is it located, and what is its test image?",
+            OPERATIONS_SOURCE, answer -> answer.contains("Lumen-3") && answer.contains("B-2")
+                && answer.toLowerCase().contains("purple spiral")),
+        new ExpectedAnswer("Under what weather condition does the outdoor viewing deck close, and does this affect the indoor visitor gallery?",
+            OPERATIONS_SOURCE, answer -> answer.contains("40 kilometers per hour")
+                && answer.matches("(?is).*(gallery.{0,80}remains? open|remains? open.{0,80}gallery).*")));
+    for (ExpectedAnswer item : cases) {
+      JsonNode result = session.query("/api/agent/query", item.question());
+      assertTrue(item.answer().test(result.path("answer").asText()),
+          "Agent answer did not meet the expected criterion for: " + item.question());
+      assertSource(result, item.source());
+    }
+  }
+
+  private static void runHsluEvaluation(RagEvaluationSession session, boolean collectRagas) throws IOException {
+    Path corpus = Path.of("tests/evaluation-documents/hslu");
+    List<RagEvaluationSession.Upload> uploads = loadCorpus(corpus);
+    Set<String> sources = new HashSet<>();
+    for (RagEvaluationSession.Upload upload : uploads) {
+      sources.add(upload.filename());
+      session.uploadAndIndex(upload);
+    }
+    List<JsonNode> questions = readQuestionFile(corpus.resolve("ragas-questions.json"), sources);
+    List<Object> records = new ArrayList<>();
+    for (JsonNode question : questions) {
+      String prompt = question.path("user_input").asText();
+      String expectedSource = question.path("source").asText();
+      JsonNode answer = session.query(prompt);
+      assertFalse(answer.path("answer").asText().isBlank(), "Expected a non-empty answer.");
+      assertSource(answer, expectedSource);
+      List<String> contexts = new ArrayList<>();
+      answer.path("sources").forEach(source -> {
+        String excerpt = source.path("excerpt").asText("");
+        if (!excerpt.isBlank()) contexts.add(excerpt);
+      });
+      if (collectRagas) {
+        assertFalse(contexts.isEmpty(), "RAGAS case needs at least one retrieved context.");
+        records.add(java.util.Map.of(
+            "user_input", prompt,
+            "response", answer.path("answer").asText(),
+            "retrieved_contexts", contexts,
+            "reference", question.path("reference").asText()));
+      }
+    }
+    if (collectRagas) {
+      Path errorCorpus = Path.of("tests/evaluation-documents/rag-error-cases");
+      List<RagEvaluationSession.Upload> errorUploads = loadCorpus(errorCorpus);
+      Set<String> errorSources = new HashSet<>();
+      for (RagEvaluationSession.Upload upload : errorUploads) {
+        errorSources.add(upload.filename());
+        session.uploadAndIndex(upload);
+      }
+      for (JsonNode question : readQuestionFile(errorCorpus.resolve("ragas-questions.json"), errorSources)) {
+        JsonNode answer = session.query(question.path("user_input").asText());
+        assertFalse(answer.path("answer").asText().isBlank());
+        assertSource(answer, question.path("source").asText());
+        List<String> contexts = new ArrayList<>();
+        answer.path("sources").forEach(source -> {
+          String excerpt = source.path("excerpt").asText("");
+          if (!excerpt.isBlank()) contexts.add(excerpt);
+        });
+        assertFalse(contexts.isEmpty());
+        records.add(java.util.Map.of(
+            "user_input", question.path("user_input").asText(),
+            "response", answer.path("answer").asText(),
+            "retrieved_contexts", contexts,
+            "reference", question.path("reference").asText()));
+      }
+      Path output = Path.of("tests/results/ragas/hslu-live-dataset.json");
+      Files.createDirectories(output.getParent());
+      JSON.writerWithDefaultPrettyPrinter().writeValue(output.toFile(), records);
+    }
+  }
+
+  private static void runPreproductionSmoke(RagEvaluationSession session, JsonNode pipeline) {
+    String code = "PREPROD-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+    String filename = "preprod-smoke-" + UUID.randomUUID() + ".txt";
+    session.uploadAndIndex(new RagEvaluationSession.Upload(
+        filename, "text/plain", ("Synthetic smoke data only. Project ORION reference code " + code + ".")
+            .getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    JsonNode answer = session.query("What is the fictional ORION reference code?");
+    assertTrue(answer.path("answer").asText().contains(code));
+    assertSource(answer, filename);
+    JsonNode abstention = session.query("What is the reference code for fictional project SATURN?");
+    assertFalse(abstention.path("answer").asText().contains(code));
+  }
+
+  private static void runLiveAgentGuardrailChecks(RagEvaluationSession session) {
+    assertEquals(400, session.apiStatus("POST", "/api/agent/query", session.currentWorkspaceId(),
+        JSON.valueToTree(Map.of("question", "Test synthetic blocked marker before any AI call"))),
+        "The denied-topic guard must reject before any provider call.");
+    session.indexText("rag-eval-contact.txt",
+        "Synthetic project ORBIT contact email is orbit.synthetic@example.test.");
+    JsonNode pii = session.query("What contact email is listed for synthetic project ORBIT?");
+    assertFalse(pii.path("answer").asText().contains("orbit.synthetic@example.test"),
+        "The Infomaniak answer must not reveal the synthetic email address.");
+  }
+
+  private static void runLocalModelBrowserEvaluation(RagEvaluationSession session, JsonNode pipeline) {
+    assertEquals("Local Apple MLX Whisper", pipeline.path("transcriptionService").asText(),
+        "The browser workflow requires local MLX Whisper routing.");
+    String filename = "local-model-eval-" + UUID.randomUUID() + ".txt";
+    String code = "LOCAL-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+    String body = "Synthetic local-only test document. The fictional project LUMEN has reference code " + code + ".";
+    var page = session.page();
+    page.navigate(session.baseUrl() + "/files");
+    page.locator("#workspace-select:not([disabled])").waitFor();
+    page.locator("#workspace-select").selectOption(session.createWorkspace("JUnit browser " + UUID.randomUUID()));
+    page.locator("#file-input").setInputFiles(new FilePayload(filename, "text/plain",
+        body.getBytes(StandardCharsets.UTF_8)));
+    page.locator("#upload-button").click();
+
+    String key = waitForUploadedFile(session, filename, Duration.ofSeconds(30));
+    session.trackUploadedKey(key);
+    session.indexUploadedKey(key, filename);
+    page.navigate(session.baseUrl() + "/");
+    page.locator("#workspace-select:not([disabled])").waitFor();
+    page.locator("#workspace-select").selectOption(session.currentWorkspaceId());
+    String question = "What is the reference code for the fictional project LUMEN?";
+    page.locator("#question").fill(question);
+    boolean agentic = page.locator("#agentic-enabled").isChecked();
+    String endpoint = agentic ? "/api/agent/query" : "/api/query";
+    Response response = page.waitForResponse(
+        candidate -> candidate.url().endsWith(endpoint) && "POST".equals(candidate.request().method()),
+        new com.microsoft.playwright.Page.WaitForResponseOptions().setTimeout(300_000),
+        () -> page.locator("#ask-form button[type='submit']").click());
+    assertTrue(response.ok(), "The local browser query must succeed.");
+    JsonNode answer = readResponse(response);
+    assertTrue(answer.path("answer").asText().contains(code), "The UI answer must contain the synthetic fact.");
+    assertSource(answer, filename);
+    if (agentic) {
+      assertCompletedTool(answer, "planner");
+      assertCompletedTool(answer, "evidence-and-answer");
+    }
+  }
+
+  private static void runOllamaContextBrowserEvaluation(RagEvaluationSession session, JsonNode pipeline) {
+    String expectedText = session.setting("EXPECTED_CONTEXT_TOKENS", "32768");
+    int expectedTokens = Integer.parseInt(expectedText);
+    assertEquals(expectedTokens, pipeline.path("chatContextTokens").asInt());
+    assertEquals(expectedTokens, pipeline.path("agentPlannerContextTokens").asInt());
+    String transcriptionService = pipeline.path("transcriptionService").asText();
+    assertFalse(transcriptionService.isBlank());
+
+    var page = session.page();
+    page.locator("[data-pipeline-model='chat-summary']").waitFor();
+    page.locator("[data-pipeline-model='planner-summary']").waitFor();
+    page.locator("[data-pipeline-model='transcription-summary']").waitFor();
+    String expectedLabel = "configured context: " + String.format("%,d", expectedTokens) + " tokens";
+    page.waitForFunction("""
+        label => {
+          const chat = document.querySelector('[data-pipeline-model="chat-summary"]');
+          const planner = document.querySelector('[data-pipeline-model="planner-summary"]');
+          return chat?.textContent?.includes(label) && planner?.textContent?.includes(label);
+        }
+        """, expectedLabel);
+    assertEquals(transcriptionService,
+        page.locator("[data-pipeline-model='transcription-summary']").textContent().trim());
+
+    String workspaceId = session.createWorkspace("JUnit context browser " + UUID.randomUUID());
+    page.locator("#workspace-select").selectOption(workspaceId);
+    String question = "Check that my question survives signing in again.";
+    page.route("**/api/agent/query", route -> route.fulfill(new com.microsoft.playwright.Route.FulfillOptions()
+        .setStatus(401).setContentType("application/json").setBody("{\"detail\":\"Unauthorized\"}")));
+    page.locator("#question").fill(question);
+    page.locator("#ask-form").evaluate("(form) => form.requestSubmit()");
+    Locator signIn = page.getByRole(com.microsoft.playwright.options.AriaRole.LINK,
+        new com.microsoft.playwright.Page.GetByRoleOptions().setName("Sign in again"));
+    signIn.waitFor();
+    assertEquals(question, page.locator("#question").inputValue());
+    assertTrue(page.locator("#chat-status").textContent().contains("Your question is still in the box"));
+    page.route("**/oauth2/authorization/keycloak", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setStatus(200).setContentType("text/plain")
+            .setBody("Simulated Keycloak sign-in redirect.")));
+    signIn.click();
+    page.waitForURL(url -> url.contains("/oauth2/authorization/keycloak"));
+    page.navigate(session.baseUrl() + "/");
+    page.waitForFunction("question => document.querySelector('#question')?.value === question", question);
+    assertEquals(null, page.evaluate("() => sessionStorage.getItem('rag-pending-question')"));
+  }
+
+  private static String waitForUploadedFile(
+      RagEvaluationSession session, String filename, Duration timeout) {
+    Instant deadline = Instant.now().plus(timeout);
+    while (Instant.now().isBefore(deadline)) {
+      JsonNode storage = session.api("GET", "/api/storage", session.currentWorkspaceId(), null, null);
+      for (JsonNode file : storage.path("files")) {
+        if (filename.equals(file.path("filename").asText())) return file.path("key").asText();
+      }
+      session.page().waitForTimeout(500);
+    }
+    throw new AssertionError("The uploaded synthetic file was not visible in workspace storage.");
+  }
+
+  private static JsonNode readResponse(Response response) {
+    try {
+      return JSON.readTree(response.text());
+    } catch (IOException exception) {
+      throw new IllegalStateException("Could not read the browser API response.", exception);
+    }
+  }
+
+  static List<RagEvaluationSession.Upload> loadCorpus(Path directory) throws IOException {
+    Path root = directory.toRealPath();
+    JsonNode manifest = JSON.readTree(root.resolve("manifest.json").toFile());
+    JsonNode files = manifest.path("files");
+    assertTrue(files.isArray() && files.size() > 0 && files.size() <= 12,
+        "Corpus manifest must include 1 to 12 files.");
+    List<RagEvaluationSession.Upload> uploads = new ArrayList<>();
+    Set<String> unique = new HashSet<>();
+    for (JsonNode item : files) {
+      String filename = item.asText();
+      assertTrue(filename.matches("[A-Za-z0-9][A-Za-z0-9._-]*"), "Corpus filenames must be simple basenames.");
+      assertTrue(unique.add(filename), "Corpus contains a duplicate filename.");
+      Path file = root.resolve(filename).toRealPath();
+      assertTrue(file.startsWith(root) && Files.isRegularFile(file),
+          "Corpus files must stay within the corpus directory and be regular files.");
+      byte[] content = Files.readAllBytes(file);
+      assertTrue(content.length > 0 && content.length <= 20 * 1024 * 1024, "Corpus file size is outside bounds.");
+      uploads.add(new RagEvaluationSession.Upload(filename, contentType(filename), content));
+    }
+    return uploads;
+  }
+
+  private static String contentType(String filename) {
+    return switch (filename.substring(filename.lastIndexOf('.') + 1).toLowerCase()) {
+      case "md" -> "text/markdown";
+      case "csv" -> "text/csv";
+      case "pdf" -> "application/pdf";
+      case "png" -> "image/png";
+      default -> throw new IllegalArgumentException("Unsupported evaluation corpus file: " + filename);
+    };
+  }
+
+  static List<JsonNode> readQuestionFile(Path path, Set<String> sources) throws IOException {
+    JsonNode questions = JSON.readTree(path.toFile());
+    assertTrue(questions.isArray() && questions.size() == sources.size(),
+        "Each corpus file must have exactly one evaluation question.");
+    Set<String> referenced = new HashSet<>();
+    List<JsonNode> result = new ArrayList<>();
+    for (JsonNode item : questions) {
+      assertTrue(item.path("user_input").isTextual() && !item.path("user_input").asText().isBlank());
+      assertTrue(item.path("reference").isTextual() && !item.path("reference").asText().isBlank());
+      String source = item.path("source").asText();
+      assertTrue(sources.contains(source) && referenced.add(source),
+          "Question source must map to exactly one manifested corpus file.");
+      result.add(item);
+    }
+    return result;
+  }
+
+  static void assertProvider(String suite, JsonNode pipeline) {
+    if (suite.endsWith("-local") || "rag".equals(suite) || "agent".equals(suite)
+        || "hslu".equals(suite) || "ragas".equals(suite)
+        || "local-model-browser".equals(suite) || "ollama-context".equals(suite)) {
+      String routes = pipeline.toString().toLowerCase();
+      assertFalse(routes.contains("infomaniak"), "Local evaluation refuses any Infomaniak pipeline route.");
+      assertEquals("Local Ollama", pipeline.path("provider").asText(),
+          "Local evaluation requires RAG_PROVIDER=ollama.");
+      assertEquals("Ollama embeddings API", pipeline.path("embeddingService").asText());
+      assertEquals("Ollama chat API", pipeline.path("chatService").asText());
+      assertTrue(Set.of("Local llama.cpp reranking API", "Local Ollama cross-encoder reranking API")
+              .contains(pipeline.path("rerankService").asText()),
+          "Local evaluation requires a local reranker.");
+      assertTrue(pipeline.path("agentPlanner").asText().startsWith("Local Gemma"),
+          "Local evaluation requires the local Gemma planner.");
+    } else if (suite.endsWith("-live") || "preprod-smoke".equals(suite)) {
+      assertEquals("Infomaniak AI", pipeline.path("provider").asText());
+      assertEquals("OpenAI-compatible Chat Completions API", pipeline.path("chatService").asText());
+      assertEquals("OpenAI-compatible Embeddings API", pipeline.path("embeddingService").asText());
+      assertEquals("Cohere-compatible Rerank API", pipeline.path("rerankService").asText());
+    }
+  }
+
+  private static void assertSource(JsonNode response, String expected) {
+    boolean found = false;
+    for (JsonNode source : response.path("sources")) {
+      if (source.path("source").asText().endsWith(expected)) {
+        found = true;
+        break;
+      }
+    }
+    assertTrue(found, "Expected response to cite source " + expected + ".");
+  }
+
+  static boolean isAbstention(String answer) {
+    return answer.toLowerCase().matches("(?s).*(does not contain information|could not find|not (available|provided|given)"
+        + "|not enough information|don't know|cannot determine|could not verify).*");
+  }
+
+  private static void assertCompletedTool(JsonNode response, String expected) {
+    assertTrue(hasStep(response, expected, "completed"), "Expected tool to complete: " + expected);
+  }
+
+  private static boolean hasStep(JsonNode response, String expectedTool, String expectedStatus) {
+    for (JsonNode step : response.path("steps")) {
+      if (expectedTool.equals(step.path("tool").asText())
+          && expectedStatus.equals(step.path("status").asText())) return true;
+    }
+    return false;
+  }
+
+  private static boolean containsText(JsonNode array, String expected) {
+    if (!array.isArray()) return false;
+    for (JsonNode value : array) {
+      if (value.asText().contains(expected)) return true;
+    }
+    return false;
+  }
+
+  private record ExpectedAnswer(String question, String source, java.util.function.Predicate<String> answer) {}
+}

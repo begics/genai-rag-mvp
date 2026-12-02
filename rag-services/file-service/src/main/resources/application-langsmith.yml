@@ -1,0 +1,8 @@
+management:
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          headers:
+            x-api-key: ${LANGSMITH_API_KEY}
+            Langsmith-Project: ${LANGSMITH_PROJECT:genai-rag-mvp}

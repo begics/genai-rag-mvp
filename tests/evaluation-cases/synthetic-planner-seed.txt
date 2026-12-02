@@ -1,4 +1,4 @@
-Fictional observatory operations reference for RAG evaluation
+Fictional observatory operations reference for JUnit RAG evaluation
 
 This entire document is invented test material. It describes no real facility.
 

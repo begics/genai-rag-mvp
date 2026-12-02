@@ -283,23 +283,6 @@ services:
       interval: 5s
       timeout: 5s
       retries: 3
-  cloudflared:
-    image: cloudflare/cloudflared:2026.11.2
-    profiles: ["cloudflare-tunnel"]
-    restart: unless-stopped
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    depends_on:
-      frontend:
-        condition: service_healthy
-    command: ["tunnel", "--no-autoupdate", "run"]
-    environment:
-      TUNNEL_TOKEN: ${CLOUDFLARED_TUNNEL_TOKEN:?set CLOUDFLARED_TUNNEL_TOKEN}
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    read_only: true
   portainer:
     image: portainer/portainer-ce:2.45.2
     profiles: ["ops"]

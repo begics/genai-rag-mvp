@@ -6,8 +6,11 @@
   and OCR uncertainty.
 - `upload-validation/invalid-files/` contains intentionally malformed files
   used to verify that upload validation rejects bad PDF, PNG, and JPEG inputs.
-- `promptfoo/` contains Promptfoo's evaluation code, configuration, Node
-  package, synthetic evaluation scenarios, and Node tests.
+- `rag-evaluation/` contains JUnit 5 live RAG/agent evaluations and
+  Playwright-based browser suites. The default Maven build excludes live
+  evaluations; run them with `sh scripts/testing/test.sh eval <suite>`.
+- `evaluation-cases/` contains synthetic fixtures used by the JUnit agent
+  evaluation.
 - `load/k6/` contains k6 load-test scenarios grouped by test type. The
   `dev-test.js` and `preprod-test.js` names identify their target environments;
   pass `BASE_URL` to point each scenario at the intended deployment.

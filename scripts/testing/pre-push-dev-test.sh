@@ -18,7 +18,7 @@ deep_rag=false
 deep_agent=false
 tier1_warnings=0
 
-printf '%s\n' "$changed_files" | grep -Eq '(^|/)src/main/|(^|/)pom\.xml$|^tests/promptfoo/|^scripts/.*\.mjs$|^scripts/.*\.sh$|^compose[^/]*\.yaml$|^platform-core/' \
+printf '%s\n' "$changed_files" | grep -Eq '(^|/)src/main/|(^|/)pom\.xml$|^tests/rag-evaluation/|^scripts/.*\.java$|^scripts/.*\.sh$|^compose[^/]*\.yaml$|^platform-core/' \
   && tier=1
 
 # Tier 2 deep suites, triggered only by the subsystem they exercise.
@@ -31,26 +31,20 @@ printf '%s\n' "$changed_files" | grep -Eq 'AgentService|AgentPlanner' \
 
 echo "Selected pre-push Tier $tier (ingestion=$deep_ingestion rag=$deep_rag agent=$deep_agent)."
 
-echo "Running Java tests (default suite, no Docker)."
+echo "Running Java tests (default suite, no external evaluation)."
 ./mvnw -B test
 
 echo "Running the opt-in load regression (stubbed adapters, no network)."
 ./mvnw -B -Pload test
 
-if [ -d tests/promptfoo/node_modules ] && [ -f tests/promptfoo/package-lock.json ] \
-    && ! git diff --name-only "$base_sha" HEAD | grep -q '^tests/promptfoo/package-lock\.json$'; then
-  echo "Using existing pinned Node dependencies."
-else
-  echo "Installing pinned Node dependencies."
-  npm --prefix tests/promptfoo ci --no-audit --no-fund
-fi
-npm --prefix tests/promptfoo run test:eval
-
 echo "Validating the local dev_test Compose configurations."
-CLOUDFLARED_TUNNEL_TOKEN=dummy RAG_INTERNAL_SERVICE_TOKEN=dummy docker compose --env-file .env.example --env-file .env.dev_test.example \
+RAG_INTERNAL_SERVICE_TOKEN=dummy docker compose --env-file .env.example --env-file .env.dev_test.example \
   -f compose.yaml -f compose.langfuse.yaml -f compose.dev_test.yaml config --quiet
-CLOUDFLARED_TUNNEL_TOKEN=dummy RAG_INTERNAL_SERVICE_TOKEN=dummy docker compose --env-file .env.example --env-file .env.preprod_test.example \
+RAG_INTERNAL_SERVICE_TOKEN=dummy docker compose --env-file .env.example --env-file .env.preprod_test.example \
   -f compose.yaml -f compose.langfuse.yaml -f compose.preprod_test.yaml config --quiet
+RAG_INTERNAL_SERVICE_TOKEN=dummy LANGSMITH_API_KEY=ci-placeholder \
+  docker compose --env-file .env.example --env-file .env.dev_test.example \
+  -f compose.yaml -f compose.langsmith.yaml -f compose.dev_test.yaml config --quiet
 
 if [ "$tier" = "0" ]; then
   echo "All Tier 0 checks passed; the push may proceed."
@@ -91,11 +85,10 @@ compose_dev_test() {
 echo "Building and starting the Tier 1 local dev_test stack."
 compose_dev_test up -d --build --wait --wait-timeout 1200 || warn "Failed to start Tier 1 dev_test stack"
 
-npm --prefix tests/promptfoo run eval:rag:local || warn "eval:rag:local failed"
-npm --prefix tests/promptfoo install --no-save --package-lock=false --no-audit --no-fund playwright@1.56.1 || warn "playwright install failed"
-npm --prefix tests/promptfoo exec -- playwright install chromium || warn "playwright chromium install failed"
-NODE_PATH="$root/tests/promptfoo/node_modules" EXPECTED_CONTEXT_TOKENS=32768 node --env-file=.env scripts/testing/ollama-context-browser-e2e.cjs || warn "ollama-context-browser-e2e failed"
-NODE_PATH="$root/tests/promptfoo/node_modules" node --env-file=.env scripts/testing/local-model-browser-e2e.cjs || warn "local-model-browser-e2e failed"
+sh scripts/testing/install-playwright-browser.sh || warn "Playwright Chromium install failed"
+sh scripts/testing/test.sh eval rag-local || warn "rag-local failed"
+EXPECTED_CONTEXT_TOKENS=32768 sh scripts/testing/test.sh eval ollama-context || warn "ollama-context failed"
+sh scripts/testing/test.sh eval local-model-browser || warn "local-model-browser failed"
 
 # Tier 2 deep suites, triggered only by the matching subsystem.
 if [ "$deep_ingestion" = true ]; then
@@ -104,7 +97,7 @@ if [ "$deep_ingestion" = true ]; then
     --profile docling --profile llama-reranker \
     -f compose.yaml -f compose.langfuse.yaml \
     -f compose.dev_test.yaml up -d --build --wait --wait-timeout 1200 || warn "HSLU ingestion stack failed"
-  npm --prefix tests/promptfoo run eval:rag:hslu:local || warn "eval:rag:hslu:local failed"
+  sh scripts/testing/test.sh eval hslu-local || warn "hslu-local failed"
 fi
 
 if [ "$deep_rag" = true ]; then
@@ -113,14 +106,14 @@ if [ "$deep_rag" = true ]; then
   else
     echo "Running the RAGAS evaluation (Langfuse paused to free memory)."
     sh scripts/local-development/langfuse.sh pause || warn "langfuse pause failed"
-    npm --prefix tests/promptfoo run eval:ragas:hslu:local || warn "eval:ragas:hslu:local failed"
+    sh scripts/testing/run-local-hslu-ragas.sh || warn "RAGAS evaluation failed"
     sh scripts/local-development/langfuse.sh resume || warn "langfuse resume failed"
   fi
 fi
 
 if [ "$deep_agent" = true ]; then
   echo "Running the agent evaluation."
-  npm --prefix tests/promptfoo run eval:agent:local || warn "eval:agent:local failed"
+  sh scripts/testing/test.sh eval agent-local || warn "agent-local failed"
 fi
 
 if [ "$tier1_warnings" -eq 1 ]; then

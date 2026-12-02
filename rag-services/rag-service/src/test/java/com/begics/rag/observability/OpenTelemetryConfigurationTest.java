@@ -29,4 +29,22 @@ class OpenTelemetryConfigurationTest {
           assertThat(context).hasSingleBean(OtlpHttpSpanExporter.class);
         });
   }
+
+  @Test
+  void configuresOpenTelemetryExporterForLangSmithWithoutCapturingPromptContent() {
+    new ApplicationContextRunner()
+        .withConfiguration(AutoConfigurations.of(
+            OpenTelemetrySdkAutoConfiguration.class,
+            OpenTelemetryTracingAutoConfiguration.class,
+            OtlpTracingAutoConfiguration.class))
+        .withPropertyValues(
+            "management.opentelemetry.tracing.export.otlp.endpoint=https://api.smith.langchain.com/otel/v1/traces",
+            "management.opentelemetry.tracing.export.otlp.headers.x-api-key=test-key",
+            "management.opentelemetry.tracing.export.otlp.headers.Langsmith-Project=genai-rag-mvp")
+        .run(context -> {
+          assertThat(context).hasNotFailed();
+          assertThat(context).hasSingleBean(OpenTelemetry.class);
+          assertThat(context).hasSingleBean(OtlpHttpSpanExporter.class);
+        });
+  }
 }

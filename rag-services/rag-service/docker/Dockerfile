@@ -9,11 +9,12 @@ COPY rag-services/shared-libs-and-api/pom.xml rag-services/shared-libs-and-api/p
 COPY rag-services/shared-spring-common/pom.xml rag-services/shared-spring-common/pom.xml
 COPY rag-services/file-service/pom.xml rag-services/file-service/pom.xml
 COPY rag-services/rag-service/pom.xml rag-services/rag-service/pom.xml
+COPY tests/rag-evaluation/pom.xml tests/rag-evaluation/pom.xml
 RUN chmod +x mvnw
 COPY rag-services/shared-libs-and-api/src rag-services/shared-libs-and-api/src
 COPY rag-services/shared-spring-common/src rag-services/shared-spring-common/src
 COPY rag-services/rag-service/src rag-services/rag-service/src
-RUN --mount=type=cache,target=/root/.m2 \
+RUN --mount=type=cache,id=maven,sharing=locked,target=/root/.m2 \
     ./mvnw -pl rag-services/rag-service -am -DskipTests package \
     && cp rag-services/rag-service/target/rag-service-*.jar /workspace/app.jar \
     && java -Djarmode=tools -jar /workspace/app.jar extract --layers --destination /workspace/extracted
