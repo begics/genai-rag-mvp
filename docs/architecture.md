@@ -94,10 +94,9 @@ Dockerfiles under `rag-services/`; environment-specific Compose overlays remain
 at the repository root. This avoids maintaining duplicate platform service
 definitions that can drift from the full stack.
 
-- **Local / dev**: Docker Compose, with Traefik routing public app traffic to
+- **Local / dev**: Docker Compose, with Traefik routing loopback app traffic to
   `frontend-service`; it serves the UI and proxies API/OIDC requests to
-  `file-service`. The Cloudflare Tunnel uses the same frontend origin for the
-  private app and demo, while the authentication hostname routes to Keycloak.
+  `file-service`. Public ingress is not part of the maintained Compose stack.
   No host-published RAG port is configured. PostgreSQL/pgvector, RustFS,
   ClamAV, Docling, Redis, Keycloak, and model providers remain shared
   dependencies. Published Compose ports stay bound to loopback.

@@ -92,7 +92,6 @@
           <div class="learning-copy">
             <p>An extraction model returns named, typed values that an application can use. Depending on the model, a task can extract a value stated in the input, compute a value from supplied facts, estimate an unknown outcome, or forecast a sequence over time. For example, an invoice workflow could extract a due date, calculate days overdue from a supplied current date, or estimate when payment may arrive.</p>
             <p><strong>How it differs from RAG:</strong> RAG finds relevant passages and generates an answer grounded in them; extraction targets specific fields for application logic. A typed result, constraint, confidence score, or source span helps validation and review, but none guarantees correctness. Handle missing values explicitly and require stronger checks or human review when mistakes have consequences. Capabilities and uncertainty signals vary by model.</p>
-            <p><a href="https://developers.cloudflare.com/workers-ai/concepts/extraction-models/" target="_blank" rel="noopener noreferrer">Cloudflare Workers AI extraction models</a> are one example of this pattern, not a feature currently used by this RAG app.</p>
           </div>
         </details>
         <details class="learning-topic">
@@ -128,7 +127,6 @@
             <li><a href="https://github.com/begics/hslu-cas-llm-ai/blob/main/wiki/m2-rag-study-guide.md">M2 RAG study guide</a> · retrieval, evaluation, agents, and trust</li>
             <li><a href="https://github.com/begics/hslu-cas-llm-ai/blob/main/wiki/guided-study-workbook.md">Guided study workbook</a> · exercises and self-checks</li>
             <li><a href="https://github.com/begics/hslu-cas-llm-ai/blob/main/wiki/illustrated-examples.md">Illustrated examples</a> · visual explanations and exercises</li>
-            <li><a href="https://developers.cloudflare.com/workers-ai/concepts/extraction-models/" target="_blank" rel="noopener noreferrer">Cloudflare Workers AI extraction models</a> · typed extraction, computation, estimation, and forecasting</li>
           </ul>
           <p><strong>LinkedIn reading pointers</strong> from your notes (LinkedIn may require sign-in):</p>
           <ul>
@@ -142,7 +140,7 @@
           <p class="source-caveat">These links are further reading, not verified evidence for every claim above. Course notes are learning companions, not a substitute for official materials; some course assets are adapted from third-party sources.</p>
         </div>
       </details>
-      <p class="implementation-note"><strong>What this demo implements:</strong> this public page uses fictional samples and prepared answers only. The private app has authenticated workspaces, queued indexing, hybrid search, and source excerpts. Tool execution, MCP, and Cloudflare Workers AI extraction models are concepts explained here, not features currently exposed by this app.</p>
+      <p class="implementation-note"><strong>What this demo implements:</strong> this public page uses fictional samples and prepared answers only. The private app has authenticated workspaces, queued indexing, hybrid search, and source excerpts. Tool execution, MCP, and model-based extraction are concepts explained here, not features currently exposed by this app.</p>
     </section>
 
     <section class="demo-grid" id="try-it">

@@ -34,7 +34,6 @@ jobs:
         run: |
           cp .env.example .env
           cat >> .env <<'EOF'
-          CLOUDFLARED_TUNNEL_TOKEN=ci-placeholder-token
           RAG_INTERNAL_SERVICE_TOKEN=ci-internal-service-token
           EOF
 

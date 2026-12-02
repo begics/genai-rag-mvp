@@ -148,8 +148,8 @@ redirect-URI generation. If a reverse proxy replaces the public HTTPS scheme
 with its internal HTTP scheme—or overwrites the forwarded port with the
 container's port—Spring may build an incorrect Keycloak callback URL. The
 frontend therefore preserves the upstream forwarded scheme and does not
-replace the forwarded port. Cloudflare Tunnel and Traefik both route to the
-same frontend origin, and the Keycloak hostname remains routed to Keycloak.
+replace the forwarded port. Traefik routes local traffic to the frontend;
+production ingress and any separate Keycloak hostname are deployment-specific.
 
 Large file uploads cross the frontend proxy before reaching the existing API.
 Nginx must allow more than the API's 500 MiB batch limit, and request buffering
@@ -166,12 +166,12 @@ forwards browser page routes or permits UI asset paths anonymously; its public
 `/files/sign-in` and OIDC callbacks remain available. Direct calls to the
 backend therefore cannot use its former static-page routes.
 
-Compose starts `frontend` only after File-Service is healthy, and Traefik plus
-the optional Cloudflare Tunnel target the frontend. The frontend has no
-published host port, so it remains reachable only through the internal Compose
-network and configured ingress. A minimal Nginx container is used instead of
-adding a JavaScript build toolchain because these pages are already static and
-their browser API contract is unchanged.
+Compose starts `frontend` only after File-Service is healthy, and Traefik
+routes local browser traffic to it. The frontend has no published host port,
+so it remains reachable through Traefik or the internal Compose network. A
+minimal Nginx container is used instead of adding a JavaScript build toolchain
+because these pages are already static and their browser API contract is
+unchanged.
 
 The targeted File-Service security tests passed (8 tests): page routes are
 unauthorized when anonymous and return 404 when authenticated, while Files

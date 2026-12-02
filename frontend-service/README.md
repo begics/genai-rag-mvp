@@ -8,11 +8,11 @@ model without enabling cross-origin requests.
 
 The frontend is a separate Compose service and Docker image; it does not own
 authentication, workspace authorization, or application data. Those remain in
-`file-service`. Traefik and Cloudflare Tunnel route browser traffic to this
-frontend. The Nginx proxy passes the original host and forwarded scheme to
-Spring so OIDC callbacks retain the public HTTPS origin. Large uploads are
-streamed to Spring with a 550 MiB proxy request limit, above the API's 500 MiB
-batch limit.
+`file-service`. Traefik routes local browser traffic to this frontend. Any
+public ingress is deployment-specific and is not included in the Compose
+stack. The Nginx proxy passes the original host and forwarded scheme to Spring
+so OIDC callbacks retain the HTTPS origin. Large uploads are streamed to
+Spring with a 550 MiB proxy request limit, above the API's 500 MiB batch limit.
 
 Build and run it with the root Compose stack:
 

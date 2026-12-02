@@ -47,9 +47,9 @@ fi
 npm --prefix tests/promptfoo run test:eval
 
 echo "Validating the local dev_test Compose configurations."
-CLOUDFLARED_TUNNEL_TOKEN=dummy RAG_INTERNAL_SERVICE_TOKEN=dummy docker compose --env-file .env.example --env-file .env.dev_test.example \
+RAG_INTERNAL_SERVICE_TOKEN=dummy docker compose --env-file .env.example --env-file .env.dev_test.example \
   -f compose.yaml -f compose.langfuse.yaml -f compose.dev_test.yaml config --quiet
-CLOUDFLARED_TUNNEL_TOKEN=dummy RAG_INTERNAL_SERVICE_TOKEN=dummy docker compose --env-file .env.example --env-file .env.preprod_test.example \
+RAG_INTERNAL_SERVICE_TOKEN=dummy docker compose --env-file .env.example --env-file .env.preprod_test.example \
   -f compose.yaml -f compose.langfuse.yaml -f compose.preprod_test.yaml config --quiet
 
 if [ "$tier" = "0" ]; then
