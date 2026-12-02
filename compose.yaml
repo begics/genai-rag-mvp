@@ -16,6 +16,8 @@ services:
     volumes:
       - "./platform-core/proxy/traefik/config/dynamic.yml:/etc/traefik/dynamic/dynamic.yml:ro"
       - "./platform-core/certs:/etc/traefik/certs:ro"
+    networks:
+      - rag-network
   keycloak:
     image: quay.io/keycloak/keycloak:26.4
     restart: unless-stopped
@@ -32,6 +34,8 @@ services:
     volumes:
       - "./platform-core/auth/keycloak/realm/rag-realm.json:/opt/keycloak/data/import/rag-realm.json:ro"
       - "keycloak-data:/opt/keycloak/data"
+    networks:
+      - rag-network
   keycloak-admin-init:
     image: quay.io/keycloak/keycloak:26.4
     depends_on:
@@ -46,6 +50,8 @@ services:
       KEYCLOAK_ADMIN_EMAIL: ${KEYCLOAK_ADMIN_EMAIL:-admin@localhost}
       KEYCLOAK_ADMIN_FIRST_NAME: ${KEYCLOAK_ADMIN_FIRST_NAME:-RAG}
       KEYCLOAK_ADMIN_LAST_NAME: ${KEYCLOAK_ADMIN_LAST_NAME:-Administrator}
+    networks:
+      - rag-network
   postgres:
     image: pgvector/pgvector:pg17
     restart: unless-stopped
@@ -65,6 +71,8 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    networks:
+      - rag-network
   rustfs:
     image: rustfs/rustfs:1.0.6
     restart: unless-stopped
@@ -81,6 +89,8 @@ services:
       - "127.0.0.1:9001:9001"
     volumes:
       - "rustfs-data:/data"
+    networks:
+      - rag-network
   s3-init:
     image: amazon/aws-cli:2.42.3
     depends_on:
@@ -99,6 +109,8 @@ services:
         done
         aws --endpoint-url http://rustfs:9000 s3api head-bucket --bucket "$$S3_BUCKET" >/dev/null 2>&1 ||
           aws --endpoint-url http://rustfs:9000 s3api create-bucket --bucket "$$S3_BUCKET"
+    networks:
+      - rag-network
   clamav:
     image: clamav/clamav:1.5.5-debian
     restart: unless-stopped
@@ -107,6 +119,8 @@ services:
       CLAMD_CONF_MaxFileSize: "110M"
       CLAMD_CONF_MaxScanSize: "150M"
       CLAMD_CONF_StreamMaxLength: "110M"
+    networks:
+      - rag-network
   docling:
     image: quay.io/docling-project/docling-serve-cpu:v1.40.0
     profiles: ["docling"]
@@ -130,6 +144,8 @@ services:
       timeout: 5s
       retries: 10
       start_period: 120s
+    networks:
+      - rag-network
   redis:
     image: redis:7.4.2-alpine
     restart: unless-stopped
@@ -149,6 +165,35 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    networks:
+      - rag-network
+  document-store:
+    image: ${DOCUMENT_STORE_IMAGE:-genai-document-store:local}
+    build:
+      context: .
+      dockerfile: rag-services/document-store-service/Dockerfile
+    restart: unless-stopped
+    mem_limit: 512m
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak-admin-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8081/actuator/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/rag
+      SPRING_DATASOURCE_USERNAME: ${DATABASE_USERNAME:-rag}
+      SPRING_DATASOURCE_PASSWORD: ${DATABASE_PASSWORD:?set DATABASE_PASSWORD}
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/rag/protocol/openid-connect/certs
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,metrics
+    networks:
+      - rag-network
   llama-reranker:
     image: ghcr.io/ggml-org/llama.cpp:server-b12826
     profiles: ["llama-reranker"]
@@ -177,6 +222,8 @@ services:
       timeout: 5s
       retries: 4
       start_period: 120s
+    networks:
+      - rag-network
   rag-service:
     image: ${RAG_IMAGE:-genai-rag-mvp:local}
     build:
@@ -219,6 +266,8 @@ services:
       KEYCLOAK_USER_INFO_URI: http://keycloak:8080/realms/rag/protocol/openid-connect/userinfo
       KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/rag/protocol/openid-connect/certs
       KEYCLOAK_END_SESSION_URI: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag/protocol/openid-connect/logout
+    networks:
+      - rag-network
   file-service:
     image: ${FILE_IMAGE:-genai-file-service:local}
     build:
@@ -269,6 +318,8 @@ services:
       KEYCLOAK_USER_INFO_URI: http://keycloak:8080/realms/rag/protocol/openid-connect/userinfo
       KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/rag/protocol/openid-connect/certs
       KEYCLOAK_END_SESSION_URI: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag/protocol/openid-connect/logout
+    networks:
+      - rag-network
   frontend:
     image: ${FRONTEND_IMAGE:-genai-frontend:local}
     build:
@@ -283,6 +334,8 @@ services:
       interval: 5s
       timeout: 5s
       retries: 3
+    networks:
+      - rag-network
   portainer:
     image: portainer/portainer-ce:2.45.2
     profiles: ["ops"]
@@ -292,6 +345,12 @@ services:
     volumes:
       - "/var/run/docker.sock:/var/run/docker.sock"
       - "portainer-data:/data"
+    networks:
+      - rag-network
+networks:
+  rag-network:
+    driver: bridge
+
 volumes:
   keycloak-data:
   llama-reranker-cache:

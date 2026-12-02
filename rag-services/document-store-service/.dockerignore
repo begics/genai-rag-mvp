@@ -1,0 +1,14 @@
+target/
+.git/
+.maven/
+.DS_Store
+*.class
+*.jar
+*.war
+.classpath
+.project
+.settings/
+.vscode/
+*.log
+node_modules/
+.npm/

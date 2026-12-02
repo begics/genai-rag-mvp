@@ -135,4 +135,41 @@ public final class ApiModels {
       @NotBlank @Size(max = 40) String version,
       @NotBlank @Size(max = 20_000) String instruction) {}
   public record ImprovementEventResponse(String eventType, String detail, Instant createdAt) {}
+
+  // Document-Store Service DTOs
+  public record DocumentDto(
+      String id,
+      String workspaceId,
+      @NotBlank @Size(max = 500) String title,
+      String source,
+      String status,
+      Instant createdAt,
+      Instant updatedAt,
+      String createdBy) {}
+
+  public record CreateDocumentRequest(
+      @NotBlank @Size(max = 500) String title,
+      @Size(max = 200) String source) {}
+
+  public record UpdateDocumentRequest(
+      @Size(max = 500) String title,
+      @Size(max = 20) String status) {}
+
+  public record WorkspaceDto(
+      String id,
+      @NotBlank @Size(max = 120) String name,
+      Instant createdAt) {}
+
+  public record WorkspaceMemberDto(
+      String workspaceId,
+      String subject,
+      String role,
+      Instant createdAt) {}
+
+  public record AddWorkspaceMemberRequest(
+      @NotBlank String subject,
+      @NotBlank String role) {}
+
+  public record UpdateWorkspaceMemberRequest(
+      @NotBlank String role) {}
 }

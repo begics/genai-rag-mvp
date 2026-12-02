@@ -56,6 +56,10 @@ management:
     health:
       probes:
         enabled: true
+  otlp:
+    metrics:
+      export:
+        enabled: false
 app:
   file-service:
     enabled: true
