@@ -134,6 +134,21 @@ async function main() {
   const context = await browser.newContext({
     ignoreHTTPSErrors: true,
   });
+  const tunnelPort = new URL(baseUrl).port;
+  if (tunnelPort) {
+    await context.route("**/oauth2/authorization/keycloak", async (route) => {
+      const response = await route.fetch({ maxRedirects: 0 });
+      const headers = response.headers();
+      if (headers.location) {
+        const redirect = new URL(headers.location);
+        if (redirect.hostname === "auth.localhost") {
+          redirect.port = tunnelPort;
+          headers.location = redirect.toString();
+        }
+      }
+      await route.fulfill({ response, headers });
+    });
+  }
   const page = await context.newPage();
   let workspaceId;
   let uploadKey;
@@ -142,6 +157,16 @@ async function main() {
   try {
     await page.goto(`${baseUrl}/oauth2/authorization/keycloak`, { waitUntil: "domcontentloaded" });
     await page.locator('input[name="username"]').waitFor({ state: "visible", timeout: 30_000 });
+    if (tunnelPort) {
+      await page.locator("form").first().evaluate((form, port) => {
+        const action = new URL(form.action);
+        if (action.hostname !== "auth.localhost") {
+          throw new Error("Preprod login form did not target the expected Keycloak host.");
+        }
+        action.port = port;
+        form.action = action.toString();
+      }, tunnelPort);
+    }
     await page.locator('input[name="username"]').fill(requiredEnv("KEYCLOAK_ADMIN_USERNAME"));
     await page.locator('input[name="password"]').fill(requiredEnv("KEYCLOAK_ADMIN_PASSWORD"));
     await page.locator('button[type="submit"], input[type="submit"]').first().click();

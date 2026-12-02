@@ -16,7 +16,18 @@ if ! NODE_PATH="$root/tests/promptfoo/node_modules" node -e "require.resolve('pl
   echo "Installing Playwright for the provider smoke run."
   npm --prefix tests/promptfoo install --no-save --package-lock=false --no-audit --no-fund playwright@1.56.1
 fi
-npm --prefix tests/promptfoo exec -- playwright install chromium
+browser_path=$(NODE_PATH="$root/tests/promptfoo/node_modules" node -e \
+  'process.stdout.write(require("playwright").chromium.executablePath())')
+if [ ! -x "$browser_path" ]; then
+  node_major=$(node -p 'process.versions.node.split(".")[0]')
+  if [ "$node_major" -ge 26 ]; then
+    echo "Using Node 24 to install Chromium for compatibility with the pinned Playwright version."
+    PLAYWRIGHT_CLI="$root/tests/promptfoo/node_modules/playwright/cli.js" \
+      npx --yes --package=node@24 -c 'node "$PLAYWRIGHT_CLI" install chromium'
+  else
+    npm --prefix tests/promptfoo exec -- playwright install chromium
+  fi
+fi
 
 echo "Running one bounded provider smoke pass."
 NODE_PATH="$root/tests/promptfoo/node_modules" node scripts/testing/provider-smoke.cjs

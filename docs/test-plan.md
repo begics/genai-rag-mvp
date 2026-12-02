@@ -85,10 +85,11 @@ cannot be found.
 3. Budget: about 1 screening + 1 embedding + 2 x (1 embedding + 1 rerank + 1 answer + 1 grounding) calls, so about 10 calls per run. I did not look up Infomaniak pricing, so this is a call count rather than a cost.
 4. Run it after a deploy, not as part of routine local push checks.
 
-The preprod smoke uses `app.localhost` and `auth.localhost` through the
-loopback-only SSH tunnel, so the existing live-evaluation host allowlist remains
-unchanged. The VM's Keycloak issuer/redirect configuration must match those
-hostnames for sign-in to work.
+The preprod smoke uses `app.localhost` and `auth.localhost` through a
+loopback-only SSH tunnel. The runner temporarily adds the exact tunnel callback
+URI to the preprod Keycloak client and restores the original redirect
+allow-list when it exits. The VM's Keycloak issuer/redirect configuration must
+match those hostnames for sign-in to work.
 
 ### Tier 4: paid live evaluation, release gate only
 Keep the existing opt-in `live-agent-e2e` job (browser E2E, RAG and agent evaluations with real Infomaniak models). Run it before a release or after changing the planner, never per push.
