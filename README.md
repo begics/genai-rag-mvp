@@ -189,30 +189,23 @@ synthetic text file, asks one answerable and one no-evidence question, then
 deletes the temporary uploaded object and workspace records. It is not part of
 the manual local gate and can incur provider charges.
 
-### CI-gated pre-production deployment
+### GitHub CI and deployment
 
-GitHub Actions runs CI on pushes and pull requests. A push to `main` publishes
-the tested image to GHCR but does not deploy it to a VM. To deploy to the
-designated `preprod_test` VM, manually start **Actions → CI → Run workflow** on
-`main` and select `deploy_preprod`; that run verifies the commit, builds and
-publishes both service images, then updates the VM's `rag-service` and
-`file-service` services and waits for their health checks. The repository variable `ENABLE_PREPROD_DEPLOY` must also be
-explicitly set to `true`, and the `preprod_test` environment can require
-reviewer approval. The production VM is never targeted.
+The `CI` workflow runs on pull requests and pushes to `main`. Its `verify` job
+validates Compose configuration, runs the Maven suite (including
+the integration and load test tags), and builds the `rag-service`,
+`file-service`, and `frontend` images. CI does not publish images or deploy to
+a VM. The `main` ruleset requires one approving review and the three available
+GitHub Advanced Security CodeQL checks (`Analyze (java-kotlin)`,
+`Analyze (javascript-typescript)`, and `Analyze (python)`). Once the restored
+CI workflow is merged into the default branch and its `verify` check runs on a
+pull request, add `verify` to the required checks as well.
 
-The paid `live-agent-e2e` job is separately opt-in with the
-`run_live_agent_e2e` workflow input. It starts an isolated live-test stack and
-runs the synthetic agent evaluation against real Infomaniak models; it may
-incur charges and is not a CI, publishing, or deployment prerequisite.
-Pull requests never publish or deploy.
-
-Before enabling this pipeline, configure the GitHub repository:
-
-1. Create **Settings → Environments → `preprod_test`**. Add required reviewers if deployments need manual approval. Add these environment secrets: `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_PATH` (absolute path to the existing Compose checkout), `DEPLOY_SSH_PRIVATE_KEY`, and `DEPLOY_KNOWN_HOSTS` (the pinned SSH host key entry).
-2. Ensure the VM checkout contains `compose.yaml`, `compose.langfuse.yaml`, `compose.preprod_test.yaml`, `.env`, and `.env.preprod_test`. Log the VM into GHCR with a read-only package token so Docker can pull the private image. Keep the environment files and token on the VM; do not put provider credentials in GitHub deployment logs or workflow inputs.
-3. Configure a `main` branch ruleset requiring the `verify` and `ollama-context-browser-e2e` checks and disallowing bypass where appropriate. The `live-agent-e2e` paid evaluation is separately started with its workflow input; it is not a required check or deployment prerequisite.
-
-Until these GitHub settings and VM prerequisites are configured, deployment will fail closed rather than fall back to a local build. CI workflow changes do not configure GitHub repository protection settings or deploy to a VM by themselves.
+Pre-production remains an operator-managed deployment. Do not configure a
+GitHub deployment environment or add deployment credentials until an
+automated deployment workflow is explicitly introduced and reviewed. Keep
+VM environment files and registry credentials on the VM; never place provider
+credentials in workflow inputs or logs.
 
 Each user has a 1 GB (1,000,000,000-byte) S3 object quota and a separate 1 GB indexed-data quota, aggregated across all owned workspaces. The UI shows both totals and lets users delete stored files (including their index) or submit supported files for AI screening and human approval before indexing. Indexed-data usage counts persisted chunk text, embeddings, and full-text search vectors; it does not include PostgreSQL table, WAL, or vector-index overhead.
 
@@ -238,7 +231,7 @@ Compose exports OpenTelemetry traces over authenticated OTLP/HTTP to `http://lan
 
 RAG query caching uses private Redis as a shared L2 cache across application replicas, with a bounded in-process L1 cache. `RAG_CACHE_MAX_ENTRIES` (default 1,000) bounds each local cache; `RAG_CACHE_TTL_SECONDS` (default 300, maximum 3,600) sets expiry in both layers. Redis memory is capped by `RAG_CACHE_REDIS_MAX_MEMORY` (default 128 MiB) and evicts least-recently-used entries when full. Query embeddings are keyed by model ID and exact search text. Grounded answers are keyed by workspace, effective question/profile, and the exact ordered source citations; retrieval and reranking still run for every request, so changed evidence cannot reuse an old answer. Only answers that pass grounding verification are cached; empty retrieval, failed provider calls, and ungrounded answers are not. Cache contents are shared across app replicas but are not persisted across Redis restarts; entries can contain query text, source excerpts, embeddings, and answers in memory until expiration or eviction. App-to-Redis connection and command timeouts default to 500 ms (`RAG_CACHE_REDIS_CONNECT_TIMEOUT`, `RAG_CACHE_REDIS_TIMEOUT`). If Redis is unavailable, the app logs and counts the cache failure, continues with its local cache, and still performs normal retrieval/answer generation. Cache hit/miss/eviction/error counters and local entry gauges are exposed through authenticated `/actuator/metrics`. Provider-side prompt caching is not explicitly configurable through the documented Infomaniak API; any automatic model/provider caching is opportunistic and not guaranteed.
 
-The GitHub Actions `CI` workflow runs the Maven suite and image build for every push and pull request. The live Infomaniak suite is opt-in and runs only when manually started on `main`; it is not a push/PR check or deployment prerequisite. It includes a visible-flow-equivalent browser E2E and Promptfoo RAG/agent evaluations, uses synthetic data, and makes billable Infomaniak calls. Configure the repository's live-evaluation secrets only if this optional GitHub job is needed. The workflow does not expose these credentials to pull-request code.
+The GitHub Actions `CI` workflow runs the Maven suite and image build for pull requests and pushes to `main`; it does not call external model providers, publish images, or deploy. Optional live Infomaniak evaluations are available through the local Promptfoo commands documented above and may incur provider charges.
 
 The upload API accepts batches of up to 100 files, with a maximum of 100 MiB per file and 500 MiB total per batch. PDF, Office, and image uploads require the local Docling service; upload validation returns `503` before storing them if Docling is not configured. Before extracting or transcribing an uploaded file, the indexing worker scans its original bytes with the private ClamAV service. Malware detections and scanner outages both block the job; detected files remain stored but are not sent to AI or indexed, and an administrator should restore scanning before retrying. Files that pass the scan are extracted (and supported audio/video is transcribed by the configured service), screened with the configured provider's screening model, and placed in a workspace review queue. Extracted text or transcripts may contain up to 5 million characters. Every document requires explicit approval by the workspace owner. Screening returns indicator categories, exact source quotations, extracted-text locations where available, and uncertainty or missing context. It does not classify a document as fraudulent or safe; inspect the original and verify important claims with a trusted source before approval. Antivirus reduces malware risk but does not detect every threat, and approved text may still contain false claims.
 
@@ -337,7 +330,7 @@ not live model answer quality.
 
 For an end-to-end evaluation with **local models only**, start the local `dev_test` Compose stack as documented above, install the Node dependencies once with `npm --prefix tests/promptfoo ci`, then run `npm --prefix tests/promptfoo run eval:rag:local` and/or `npm --prefix tests/promptfoo run eval:agent:local`. These commands use the synthetic Promptfoo cases against the running Ollama/llama.cpp stack; the API pipeline is checked before any workspace or evaluation data is created, and the run aborts if any route is Infomaniak or offline demo mode. Infomaniak variables are removed from the Promptfoo process environment. The runner requires `KEYCLOAK_ADMIN_PASSWORD` in `.env`, cleans up its temporary workspace and uploaded comparison files, and does not require Infomaniak credentials. This local Ollama path is distinct from deterministic `RAG_PROVIDER=offline` mode, which is not a live model evaluation.
 
-The local agent evaluation checks answer/source grounding, abstention, avoiding an unnecessary comparison, and comparing two synthetic policy versions. It remains available as `npm --prefix tests/promptfoo run eval:agent:local` for an explicit local run, but is not part of the manual local gate because local model inference takes several minutes. The opt-in GitHub `live-agent-e2e` job runs the same agent scenarios with real Infomaniak models after starting its isolated live-test stack; use the `run_live_agent_e2e` workflow input on `main`. Those calls may incur charges. Comparison documents are uploaded through the S3 workflow because the comparison tool reads the originals; objects and temporary workspace records are removed afterward. The existing Infomaniak-backed `npm --prefix tests/promptfoo run eval:rag:live` and `npm --prefix tests/promptfoo run eval:agent:live` commands remain available for the explicitly configured provider. To evaluate the curated multi-format HSLU course corpus using local models, start Docling and the reranker with `docker compose --profile docling --profile llama-reranker up -d`, then run `npm --prefix tests/promptfoo run eval:rag:hslu:local`. No external HSLU checkout or path is needed; the checked-in manifest uploads two Markdown files, a CSV, a PDF, and a PNG through the normal upload and indexing workflow.
+The local agent evaluation checks answer/source grounding, abstention, avoiding an unnecessary comparison, and comparing two synthetic policy versions. It remains available as `npm --prefix tests/promptfoo run eval:agent:local` for an explicit local run, but is not part of the manual local gate because local model inference takes several minutes. The existing Infomaniak-backed `npm --prefix tests/promptfoo run eval:rag:live` and `npm --prefix tests/promptfoo run eval:agent:live` commands remain available for the explicitly configured provider. To evaluate the curated multi-format HSLU course corpus using local models, start Docling and the reranker with `docker compose --profile docling --profile llama-reranker up -d`, then run `npm --prefix tests/promptfoo run eval:rag:hslu:local`. No external HSLU checkout or path is needed; the checked-in manifest uploads two Markdown files, a CSV, a PDF, and a PNG through the normal upload and indexing workflow.
 
 To run those five HSLU reference cases through the app and score their actual responses and retrieved passages with local RAGAS, start Docling and the reranker with `docker compose --profile docling --profile llama-reranker up -d`, then use `npm --prefix tests/promptfoo run eval:ragas:hslu:local`. It first checks local Ollama/llama.cpp routing, indexes the manifested HSLU documents, captures one answer and its retrieved excerpts per reference question, cleans up the temporary workspace and uploaded objects, then starts the loopback-only MLX Qwen3 RAGAS evaluator. Results are saved under ignored `tests/results/ragas/`; the app-side model calls and RAGAS scoring both use local models only. This command requires the local `dev_test` app stack and the MLX RAGAS model setup described above.
 
@@ -347,18 +340,17 @@ Six additional observatory QA cases were generated with Meta's [Synthetic Data K
 
 The Infomaniak-backed `npm --prefix tests/promptfoo run eval:rag:hslu` uses the same checked-in evaluation documents and requires the Infomaniak configuration described above. It is an optional live evaluation and may incur provider usage. Both HSLU evaluation commands create a temporary workspace, ingest only files listed in `tests/evaluation-documents/hslu/manifest.json`, and remove uploaded objects and workspace records afterward.
 
-GitHub Actions runs the Maven test suite, validates the base Compose file and
-the merged `dev_test`/`preprod_test` provider routing, and builds the
-application image on pushes and pull requests. The Maven suite includes a
-deterministic document-ingestion pipeline test for UTF-8 text, PDFs, Office
-files, images, and synthetic audio. It controls the Docling, scanner,
-transcription, screening, and indexing boundaries; owner approval is required
-before the synthetic document is indexed. A separate
-authenticated Playwright browser check starts an isolated Ollama-configured
-stack and verifies the configured context length in the Models in use UI; it
-makes no Ollama inference calls. CI uses disposable test credentials, not
-deployment secrets. Copilot path-specific rules are in `.github/instructions/`;
-reusable task prompts are in `.github/prompts/`.
+GitHub Actions runs the Maven test suite, validates the base Compose file, and
+builds the `rag-service`, `file-service`, and `frontend` images on pull requests
+and pushes to `main`. The Maven suite includes a deterministic
+document-ingestion pipeline test for UTF-8 text, PDFs, Office files, images,
+and synthetic audio. It controls the Docling, scanner, transcription,
+screening, and indexing boundaries; owner approval is required before the
+synthetic document is indexed. CI uses disposable template credentials, makes
+no external model-provider calls, and does not publish images or deploy.
+GitHub Advanced Security CodeQL scans are configured separately.
+Copilot path-specific rules are in `.github/instructions/`; reusable task
+prompts are in `.github/prompts/`.
 
 The automated tests also exercise fail-closed behavior at extraction, screening,
 embedding, retrieval, reranking, answer generation, grounding, and indexing
