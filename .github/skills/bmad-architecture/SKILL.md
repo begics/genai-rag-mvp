@@ -20,7 +20,9 @@ store), Retrieval, and Generation.
   `LocalDocumentIndexer`).
 - `rag-services/rag-service` — private; Retrieval (`retrieval` package:
   `HybridRetriever` = query preparation → embed → hybrid search + metadata
-  filter via `ChunkSearch` → dedup → rerank) and Generation (`RagService`), agents, the
+  filter via `ChunkSearch` → dedup → rerank) and Generation (`generation` package: `GroundedGenerator` = context → LLM →
+  grounding → answer cache → sources; `AssistantPrompt`; `RagService` only
+  orchestrates), agents, the
   embedding model provider, and the existing Flyway migrations (the only
   schema owner, including `documents`/`chunks`).
 - `rag-services/shared-libs-and-api` (DTOs, domain types, ports, no Spring) and

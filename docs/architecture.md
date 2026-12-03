@@ -35,7 +35,10 @@ tests/
 - `rag-service` owns the Retrieval stage (`retrieval` package: `Retriever` /
   `HybridRetriever` with query preparation, cached embeddings, hybrid search
   with metadata filters via the `ChunkSearch` port, dedup, and rerank) and the
-  Generation stage (`RagService`: prompt, LLM, grounding, sources), agent planning, feedback and self-improvement, the embedding
+  Generation stage (`generation` package: `Generator` / `GroundedGenerator` with
+  context augmentation, LLM call, grounding check, answer cache, and sources;
+  `AssistantPrompt` builds mode/self-improvement instructions; `RagService` is
+  only a thin Retrieval → Generation orchestrator), agent planning, feedback and self-improvement, the embedding
   model provider, and the Flyway-managed document/chunk schema.
 - `frontend-service` serves the static Assistant, Files, and public demo pages.
   It reverse-proxies same-origin API and OIDC routes to `file-service`, which

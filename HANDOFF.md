@@ -17,7 +17,13 @@ instructions.
   `retrieval` package: `Retriever`/`HybridRetriever` performs query
   preparation (`QueryPreparation`, identity by default), cached embedding,
   hybrid search with metadata filters through the narrow `ChunkSearch` port,
-  dedup, and rerank; `RagService` is now only the Generation stage. Not deployed.
+  dedup, and rerank. Not deployed.
+- **Phase 3 – Generation stage (uncommitted/next commit):** new `generation`
+  package in rag-service: `Generator`/`GroundedGenerator` (context
+  augmentation → LLM → grounding check → answer cache → sources) and
+  `AssistantPrompt` (mode + active self-improvement prompt). `RagService` is a
+  thin orchestrator (guardrails → `Retriever` → `Generator`); its old
+  convenience constructors are kept for tests. Not deployed.
 - **Service split and layout (2026-11-30):** The Maven reactor has four
   application/shared modules, `rag-services/shared-libs-and-api`,
   `rag-services/shared-spring-common`, `rag-services/file-service`, and

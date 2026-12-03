@@ -1,0 +1,51 @@
+package com.begics.rag.generation;
+
+import com.begics.rag.store.ImprovementStore;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.Locale;
+import java.util.UUID;
+
+/** Builds the instruction prefix for the Generation stage from the assistant mode and the active workspace prompt. */
+public final class AssistantPrompt {
+  private final ImprovementStore improvementStore;
+
+  public AssistantPrompt(ImprovementStore improvementStore) {
+    this.improvementStore = improvementStore;
+  }
+
+  public String instruction(String mode, UUID workspaceId) {
+    String instruction = modeInstruction(mode);
+    String activePrompt = improvementStore.activePrompt(workspaceId);
+    if (activePrompt != null && !activePrompt.isBlank()) {
+      return activePrompt + "\n" + instruction;
+    }
+    return instruction;
+  }
+
+  public static String modeLabel(String mode) {
+    if (mode == null || mode.isBlank() || mode.equalsIgnoreCase("general")) {
+      return "general";
+    }
+    return switch (mode.toLowerCase(Locale.ROOT)) {
+      case "support", "procedure", "summary" -> mode.toLowerCase(Locale.ROOT);
+      default -> "invalid";
+    };
+  }
+
+  private static String modeInstruction(String mode) {
+    if (mode == null || mode.isBlank() || mode.equalsIgnoreCase("general")) {
+      return "";
+    }
+    return switch (mode.toLowerCase(Locale.ROOT)) {
+      case "support" -> "Answer as a product support assistant. Give concise troubleshooting steps and state "
+          + "when the indexed sources do not establish a solution. Question: ";
+      case "procedure" -> "Answer as a procedure assistant. Present supported steps in order, preserve warnings, "
+          + "and do not invent missing steps. Question: ";
+      case "summary" -> "Summarize only the retrieved source passages as concise key points and mention important "
+          + "qualifications. Question: ";
+      default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported assistant mode");
+    };
+  }
+}

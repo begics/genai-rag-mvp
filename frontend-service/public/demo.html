@@ -208,7 +208,7 @@
       <ol class="rag-stages" aria-label="Three RAG stages and the services that own them">
         <li><b>1 · Data preparation</b><small>file-service</small><p>Load documents → split into chunks → create embeddings → store in pgvector.</p></li>
         <li><b>2 · Retrieval</b><small>rag-service</small><p>Prepare the query → embed it → hybrid search with metadata filters → remove duplicates → rerank and select the best context.</p></li>
-        <li><b>3 · Generation</b><small>rag-service</small><p>Send question + context to the LLM and return the answer with sources.</p></li>
+        <li><b>3 · Generation</b><small>rag-service</small><p>Add the retrieved context to the prompt, let the LLM answer, check grounding, and return the answer with sources.</p></li>
       </ol>
       <p class="pipeline-note">Stage structure inspired by <a href="https://www.linkedin.com/posts/hamzaabbasai_rag-from-scratch-is-easier-to-understand-share-7533878898665689088-Ot6W" target="_blank" rel="noopener noreferrer">Hamza Abbas’s “RAG from scratch” LinkedIn post</a>; this service mapping is original.</p>
       <figure class="rag-visual" aria-labelledby="demo-rag-visual-title">
