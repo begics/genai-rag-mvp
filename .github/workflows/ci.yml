@@ -40,5 +40,13 @@ jobs:
       - name: Run Maven test suite
         run: ./mvnw -B -Pall verify
 
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-report
+          path: rag-services/rag-service/target/site/jacoco
+          if-no-files-found: ignore
+
       - name: Build application images
         run: docker compose build rag-service frontend

@@ -11,6 +11,10 @@ and are opt-in. The manual pre-push gate is not installed as a Git hook.
 
 - Run `./mvnw -B test` and `./mvnw -B -Pload test`. The load regression uses
   stubbed adapters and makes no network or paid AI calls.
+- Run `./mvnw -B -Pall verify` (needs Docker) for the Testcontainers suites,
+  including the full-context pipeline test, and the JaCoCo coverage floors
+  (85 % lines / 65 % branches for `rag-service`; 73 % / 56 % without `-Pall`).
+  The HTML report is under `rag-services/rag-service/target/site/jacoco/`.
 - Validate the base and test-environment Compose configurations with
   `docker compose config --quiet`.
 - The isolated JUnit evaluation module also has deterministic offline tests,

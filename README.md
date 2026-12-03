@@ -332,7 +332,7 @@ selected through Maven profiles:
 | --- | --- |
 | `./mvnw test` (default) | Everything except `integration` and `load` |
 | `./scripts/testing/test.sh unit` / `./mvnw -Punit test` | Fast unit tests only |
-| `./scripts/testing/test.sh integration` / `./mvnw -Pintegration test` | Testcontainers-backed store tests (needs Docker) |
+| `./scripts/testing/test.sh integration` / `./mvnw -Pintegration test` | Testcontainers-backed store, storage-quota, and full-context pipeline tests (needs Docker) |
 | `./scripts/testing/test.sh security` / `./mvnw -Psecurity test` | OIDC/CSRF/authorization tests |
 | `./scripts/testing/test.sh error` / `./mvnw -Perror test` | Fail-closed and error-propagation tests |
 | `./scripts/testing/test.sh negative` / `./mvnw -Pnegative test` | Rejection/validation tests |
@@ -343,7 +343,18 @@ selected through Maven profiles:
 `./scripts/testing/test.sh unit -Dtest=RagServiceTest`). ArchUnit enforces package
 dependency boundaries, cycle-free slices, and the RAG stage direction
 (`preparation` → `retrieval` → `generation`, with no backward dependencies). PostgreSQL integration tests use a
-disposable Testcontainer and are skipped when Docker is unavailable. The
+disposable Testcontainer and are skipped when Docker is unavailable.
+`RagPipelineContextIntegrationTest` starts the whole application with the
+offline models, real Flyway migrations, and in-memory object storage, then
+walks one document through upload text, screening, approval, indexing,
+retrieval, and a cited answer, and checks workspace isolation.
+
+`./mvnw verify` writes a JaCoCo report to
+`rag-services/rag-service/target/site/jacoco/` and fails below the coverage
+floors set in the root `pom.xml`: 73 % lines / 56 % branches for the default
+run and 85 % / 65 % with `-Pall` (the CI run, which uploads the report as the
+`jacoco-report` artifact). The floors cover `rag-service` only; raise them when
+coverage rises. The
 File-Service integration tests exercise persisted upload/idempotency metadata,
 workspace-scoped job review/approval/completion, and retry/recovery against
 PostgreSQL. Their test schema follows the shared tables currently used by both

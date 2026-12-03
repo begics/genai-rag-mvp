@@ -398,6 +398,88 @@ class DocumentUploadServiceTest {
     }
   }
 
+  @Test
+  void rejectsEmptyFilesAndMalformedIdempotencyKeysBeforeStorage() {
+    var empty = new MockMultipartFile("file", "notes.txt", "text/plain", new byte[0]);
+    var file = new MockMultipartFile("file", "notes.txt", "text/plain", "content".getBytes(StandardCharsets.UTF_8));
+
+    assertThatThrownBy(() -> service.upload(empty))
+        .isInstanceOfSatisfying(ResponseStatusException.class,
+            error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+    assertThatThrownBy(() -> service.upload(
+        file, WorkspaceAccessService.LEGACY_WORKSPACE_ID, "owner", null, "contains a space"))
+        .isInstanceOfSatisfying(ResponseStatusException.class, error -> {
+          assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+          assertThat(error.getReason()).contains("Idempotency-Key");
+        });
+    verifyNoInteractions(objectWriter, uploadedObjects, storageQuota);
+  }
+
+  @Test
+  void returnsTheRegisteredUploadWhenAConcurrentRequestWithTheSameContentWinsTheRace() {
+    var file = new MockMultipartFile(
+        "file", "notes.txt", "text/plain", "stable content".getBytes(StandardCharsets.UTF_8));
+    var winner = new java.util.concurrent.atomic.AtomicReference<UploadedObjectStore.IdempotentUpload>();
+    org.mockito.Mockito.when(uploadedObjects.findIdempotent(
+        eq(WorkspaceAccessService.LEGACY_WORKSPACE_ID), eq("owner"), org.mockito.ArgumentMatchers.anyString()))
+        .thenAnswer(invocation -> java.util.Optional.ofNullable(winner.get()));
+    org.mockito.Mockito.when(uploadedObjects.record(
+        org.mockito.ArgumentMatchers.anyString(), eq(WorkspaceAccessService.LEGACY_WORKSPACE_ID),
+        eq("owner"), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
+        .thenAnswer(invocation -> {
+          winner.set(new UploadedObjectStore.IdempotentUpload(
+              invocation.getArgument(0), invocation.getArgument(4)));
+          return false;
+        });
+
+    var uploaded = service.upload(file, WorkspaceAccessService.LEGACY_WORKSPACE_ID, "owner", null, "retry-token");
+
+    assertThat(uploaded.key()).isEqualTo(winner.get().key());
+    verify(objectWriter, org.mockito.Mockito.never()).delete(org.mockito.ArgumentMatchers.anyString());
+  }
+
+  @Test
+  void removesItsObjectWhenAConcurrentRequestRegisteredDifferentContentUnderTheSameKey() {
+    var file = new MockMultipartFile(
+        "file", "notes.txt", "text/plain", "my content".getBytes(StandardCharsets.UTF_8));
+    org.mockito.Mockito.when(uploadedObjects.findIdempotent(
+        eq(WorkspaceAccessService.LEGACY_WORKSPACE_ID), eq("owner"), org.mockito.ArgumentMatchers.anyString()))
+        .thenReturn(java.util.Optional.empty())
+        .thenReturn(java.util.Optional.of(
+            new UploadedObjectStore.IdempotentUpload("uploads/other/notes.txt", "f".repeat(64))));
+    org.mockito.Mockito.when(uploadedObjects.record(
+        org.mockito.ArgumentMatchers.anyString(), eq(WorkspaceAccessService.LEGACY_WORKSPACE_ID),
+        eq("owner"), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
+        .thenReturn(false);
+
+    assertThatThrownBy(() -> service.upload(
+        file, WorkspaceAccessService.LEGACY_WORKSPACE_ID, "owner", null, "retry-token"))
+        .isInstanceOfSatisfying(ResponseStatusException.class,
+            error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+    var writtenKey = org.mockito.ArgumentCaptor.forClass(String.class);
+    verify(objectWriter).write(writtenKey.capture(), eq("text/plain"), eq(file));
+    verify(objectWriter, times(1)).delete(writtenKey.getValue());
+  }
+
+  @Test
+  void rejectsMalformedBatchesBeforeWritingAnyObject() {
+    var file = new MockMultipartFile("files", "a.txt", "text/plain", "a".getBytes(StandardCharsets.UTF_8));
+    var empty = new MockMultipartFile("files", "b.txt", "text/plain", new byte[0]);
+    var workspace = WorkspaceAccessService.LEGACY_WORKSPACE_ID;
+
+    for (org.assertj.core.api.ThrowableAssert.ThrowingCallable call
+        : List.<org.assertj.core.api.ThrowableAssert.ThrowingCallable>of(
+            () -> service.uploadBatch(List.of(), null, workspace, "owner", null),
+            () -> service.uploadBatch(null, null, workspace, "owner", null),
+            () -> service.uploadBatch(List.of(file), List.of("a.txt", "extra.txt"), workspace, "owner", null),
+            () -> service.uploadBatch(List.of(file), null, workspace, "owner", "bad key"),
+            () -> service.uploadBatch(List.of(file, empty), null, workspace, "owner", null))) {
+      assertThatThrownBy(call).isInstanceOfSatisfying(ResponseStatusException.class,
+          error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+    }
+    verifyNoInteractions(objectWriter, uploadedObjects, storageQuota);
+  }
+
   private static MultipartFile textFile(String filename, long size) {
     MultipartFile file = org.mockito.Mockito.mock(MultipartFile.class);
     org.mockito.Mockito.when(file.isEmpty()).thenReturn(false);
