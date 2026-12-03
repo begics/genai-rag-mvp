@@ -1,5 +1,6 @@
 package com.begics.rag.model;
 
+import com.begics.rag.generation.GroundingVerifier;
 import com.begics.rag.domain.SpeechTranscription;
 import com.begics.rag.domain.TranscriptionFormats;
 import io.micrometer.core.instrument.MeterRegistry;

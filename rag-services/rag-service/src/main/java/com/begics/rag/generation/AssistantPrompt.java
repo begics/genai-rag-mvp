@@ -2,13 +2,15 @@ package com.begics.rag.generation;
 
 import com.begics.rag.store.ImprovementStore;
 import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Locale;
 import java.util.UUID;
 
 /** Builds the instruction prefix for the Generation stage from the assistant mode and the active workspace prompt. */
-public final class AssistantPrompt {
+@Component
+public class AssistantPrompt {
   private final ImprovementStore improvementStore;
 
   public AssistantPrompt(ImprovementStore improvementStore) {
@@ -22,6 +24,11 @@ public final class AssistantPrompt {
       return activePrompt + "\n" + instruction;
     }
     return instruction;
+  }
+
+  /** Rejects unsupported modes early so invalid requests fail before retrieval runs. */
+  public static void requireSupportedMode(String mode) {
+    modeInstruction(mode);
   }
 
   public static String modeLabel(String mode) {

@@ -1,5 +1,7 @@
 package com.begics.rag.model;
 
+import com.begics.rag.generation.GroundingVerifier;
+import com.begics.rag.generation.ChatModel;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;

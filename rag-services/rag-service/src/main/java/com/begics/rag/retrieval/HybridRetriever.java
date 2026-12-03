@@ -1,5 +1,6 @@
 package com.begics.rag.retrieval;
 
+import com.begics.rag.cache.RagQueryCache;
 import com.begics.rag.domain.RetrievalConfig;
 import com.begics.rag.domain.RetrievedChunk;
 import com.begics.rag.model.EmbeddingModel;

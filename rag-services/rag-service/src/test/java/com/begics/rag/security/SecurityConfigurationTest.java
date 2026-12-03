@@ -22,8 +22,6 @@ import com.begics.rag.contract.ApiModels.AgentStepResponse;
 import com.begics.rag.contract.ApiModels.AnswerFeedbackSummaryResponse;
 import com.begics.rag.contract.ApiModels.QueryRequest;
 import com.begics.rag.contract.ApiModels.QueryResponse;
-import com.begics.rag.internal.InternalDocumentController;
-import com.begics.rag.internal.InternalWorkflowModelController;
 import com.begics.rag.model.DocumentRiskScreening;
 import com.begics.rag.model.EmbeddingModel;
 import com.begics.rag.model.InvoiceExtractor;
@@ -67,14 +65,10 @@ import org.springframework.web.server.ResponseStatusException;
         "spring.security.oauth2.client.provider.keycloak.authorization-uri=http://localhost:8180/realms/rag/protocol/openid-connect/auth",
         "spring.security.oauth2.client.provider.keycloak.token-uri=http://localhost:8180/realms/rag/protocol/openid-connect/token",
         "spring.security.oauth2.client.provider.keycloak.user-info-uri=http://localhost:8180/realms/rag/protocol/openid-connect/userinfo",
-        "spring.security.oauth2.client.provider.keycloak.jwk-set-uri=http://localhost:8180/realms/rag/protocol/openid-connect/certs",
-        "app.internal-service.token=test-internal-service-token",
-        "app.internal-service.enabled=true",
-        "app.internal-service.workflow-models-enabled=true"
+        "spring.security.oauth2.client.provider.keycloak.jwk-set-uri=http://localhost:8180/realms/rag/protocol/openid-connect/certs"
 })
 @Tag("security")
-@Import({SecurityConfiguration.class, CsrfController.class,
-        InternalDocumentController.class, InternalWorkflowModelController.class})
+@Import({SecurityConfiguration.class, CsrfController.class})
 class SecurityConfigurationTest {
     private static final UUID WORKSPACE_ID = UUID.fromString("37cbf0e2-8657-40f8-8933-8161f14a46e1");
 
@@ -201,60 +195,6 @@ class SecurityConfigurationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalResponses").value(10))
                 .andExpect(jsonPath("$.helpfulRatePercent").value(70.0));
-    }
-
-    @Test
-    void protectsInternalRagEndpointsWithTheServiceToken() throws Exception {
-        mvc.perform(get("/internal/documents/workspaces/" + WORKSPACE_ID))
-                .andExpect(status().isUnauthorized());
-        when(ragDocumentAccessService.listDocuments(WORKSPACE_ID)).thenReturn(List.of());
-        mvc.perform(get("/internal/documents/workspaces/" + WORKSPACE_ID)
-                        .header("Authorization", "Bearer test-internal-service-token"))
-                .andExpect(status().isOk())
-                .andExpect(content().json("[]"));
-
-        mvc.perform(post("/internal/workflow-models/embed")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"texts\":[\"chunk\"]}"))
-                .andExpect(status().isUnauthorized());
-        when(embeddingModel.embedAll(List.of("chunk"))).thenReturn(List.of(new float[] {1, 0}));
-        when(embeddingModel.modelId()).thenReturn("test-model-v1");
-        mvc.perform(post("/internal/workflow-models/embed")
-                        .header("Authorization", "Bearer test-internal-service-token")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"texts\":[\"chunk\"]}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.modelId").value("test-model-v1"))
-                .andExpect(jsonPath("$.vectors[0][0]").value(1.0));
-    }
-
-    @Test
-    void preservesWorkflowModelFailureStatusWithoutRequiringBrowserAuthentication() throws Exception {
-        when(documentRiskScreening.evaluate("Synthetic text")).thenThrow(
-                new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Provider details stay private"));
-
-        mvc.perform(post("/internal/workflow-models/screen")
-                        .header("Authorization", "Bearer test-internal-service-token")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"text\":\"Synthetic text\"}"))
-                .andExpect(status().isBadGateway())
-                .andExpect(jsonPath("$.detail").value("Internal workflow model request failed"));
-    }
-
-    @Test
-    void rejectsInvalidEmbeddingBatchesAndProviderMismatches() throws Exception {
-        mvc.perform(post("/internal/workflow-models/embed")
-                        .header("Authorization", "Bearer test-internal-service-token")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"texts\":[]}"))
-                .andExpect(status().isBadRequest());
-
-        when(embeddingModel.embedAll(List.of("a", "b"))).thenReturn(List.of(new float[] {1}));
-        mvc.perform(post("/internal/workflow-models/embed")
-                        .header("Authorization", "Bearer test-internal-service-token")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"texts\":[\"a\",\"b\"]}"))
-                .andExpect(status().isBadGateway());
     }
 
     @Test

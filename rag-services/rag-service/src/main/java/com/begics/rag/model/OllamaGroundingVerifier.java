@@ -1,5 +1,6 @@
 package com.begics.rag.model;
 
+import com.begics.rag.generation.GroundingVerifier;
 import java.util.Set;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.StreamReadFeature;

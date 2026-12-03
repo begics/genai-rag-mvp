@@ -47,13 +47,13 @@ tables change, keep this fixture synchronized with the corresponding
 From the repository root, Docker must be available:
 
 ```sh
-./mvnw -pl rag-services/file-service -am test -Pintegration
+./mvnw -pl rag-services/rag-service -am test -Pintegration
 ```
 
-Or run the module's existing integration helper:
+Or run the module's existing integration helper (Phase 4A merged `file-service` into `rag-service`; paths updated):
 
 ```sh
-./rag-services/file-service/scripts/test-integration.sh
+./rag-services/rag-service/scripts/test-integration.sh
 ```
 
 Without Docker, Testcontainers marks these tests disabled instead of failing

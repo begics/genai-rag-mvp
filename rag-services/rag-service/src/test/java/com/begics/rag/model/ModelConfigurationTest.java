@@ -1,5 +1,7 @@
 package com.begics.rag.model;
 
+import com.begics.rag.generation.GroundingVerifier;
+import com.begics.rag.generation.ChatModel;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 

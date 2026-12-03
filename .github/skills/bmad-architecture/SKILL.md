@@ -13,18 +13,20 @@ Current topology (verify before relying on it):
 The pipeline follows three stages: Data Preparation (load → chunk → embed →
 store), Retrieval, and Generation.
 
-- `rag-services/file-service` — public API behind the frontend and owner of
-  Data Preparation: uploads, scanning, parsing, review, chunking, embedding
-  (through rag-service's private `/internal/workflow-models/embed`), and
-  writing documents/chunks/vectors to pgvector (`IndexedChunkStore`,
-  `LocalDocumentIndexer`).
-- `rag-services/rag-service` — private; Retrieval (`retrieval` package:
-  `HybridRetriever` = query preparation → embed → hybrid search + metadata
-  filter via `ChunkSearch` → dedup → rerank) and Generation (`generation` package: `GroundedGenerator` = context → LLM →
-  grounding → answer cache → sources; `AssistantPrompt`; `RagService` only
-  orchestrates), agents, the
-  embedding model provider, and the existing Flyway migrations (the only
-  schema owner, including `documents`/`chunks`).
+- `rag-services/rag-service` — the single application (former `file-service`
+  merged in Phase 4A), private behind the frontend; OIDC and workspace
+  authorization edge. Data Preparation (`preparation` package;
+  Docling/scanners stay in `storage`): uploads, scanning, parsing, review,
+  chunking, in-process embedding, and writing documents/chunks/vectors to
+  pgvector (`IndexedChunkStore`, `LocalDocumentIndexer`). Retrieval
+  (`retrieval` package: `HybridRetriever` = query preparation → embed → hybrid
+  search + metadata filter via `ChunkSearch` → dedup → rerank) and Generation
+  (`generation` package: `GroundedGenerator` = context → LLM → grounding →
+  answer cache → sources; owns the `ChatModel`/`GroundingVerifier` ports and
+  the `AssistantPrompt` bean; `RagService` only orchestrates; shared
+  query/answer cache in `cache`), agents, model providers, and the Flyway
+  migrations (sole schema owner). ArchUnit forbids backward stage
+  dependencies; `/api/pipeline-info` exposes the `stages` grouping. No `/internal/**` routes or service token.
 - `rag-services/shared-libs-and-api` (DTOs, domain types, ports, no Spring) and
   `shared-spring-common` (shared Spring code).
 - `frontend-service`, `platform-core` (Keycloak, Traefik, ClamAV, Docling,

@@ -6,13 +6,13 @@ import com.begics.rag.generation.GenerationRequest;
 import com.begics.rag.generation.GenerationResult;
 import com.begics.rag.generation.Generator;
 import com.begics.rag.generation.GroundedGenerator;
-import com.begics.rag.model.ChatModel;
+import com.begics.rag.generation.ChatModel;
 import com.begics.rag.model.EmbeddingModel;
-import com.begics.rag.model.GroundingVerifier;
+import com.begics.rag.generation.GroundingVerifier;
 import com.begics.rag.model.Reranker;
 import com.begics.rag.observability.TraceOperations;
 import com.begics.rag.retrieval.HybridRetriever;
-import com.begics.rag.retrieval.RagQueryCache;
+import com.begics.rag.cache.RagQueryCache;
 import com.begics.rag.retrieval.RetrievalRequest;
 import com.begics.rag.retrieval.RetrievalResult;
 import com.begics.rag.retrieval.Retriever;
@@ -36,17 +36,15 @@ public class RagService {
   private final Retriever retriever;
   private final Generator generator;
   private final RequestGuardrails requestGuardrails;
-  private final AssistantPrompt assistantPrompt;
   private final TraceOperations tracing;
 
   @Autowired
   public RagService(
       Retriever retriever, Generator generator, RequestGuardrails requestGuardrails,
-      OpenTelemetry openTelemetry, ImprovementStore improvementStore) {
+      OpenTelemetry openTelemetry) {
     this.retriever = retriever;
     this.generator = generator;
     this.requestGuardrails = requestGuardrails;
-    this.assistantPrompt = new AssistantPrompt(improvementStore);
     this.tracing = new TraceOperations(openTelemetry);
   }
 
@@ -54,8 +52,10 @@ public class RagService {
       Retriever retriever, ChatModel chat,
       RequestGuardrails requestGuardrails, GroundingVerifier groundingVerifier,
       RagQueryCache queryCache, OpenTelemetry openTelemetry, ImprovementStore improvementStore) {
-    this(retriever, new GroundedGenerator(chat, groundingVerifier, queryCache, openTelemetry),
-        requestGuardrails, openTelemetry, improvementStore);
+    this(retriever,
+        new GroundedGenerator(
+            chat, groundingVerifier, queryCache, new AssistantPrompt(improvementStore), openTelemetry),
+        requestGuardrails, openTelemetry);
   }
 
   public RagService(
@@ -115,7 +115,7 @@ public class RagService {
       String question, List<String> searchQueries, UUID workspaceId,
       DocumentStore.DocumentFilter filter, String assistantMode, Span querySpan) {
     validateQuestion(question);
-    String instruction = assistantPrompt.instruction(assistantMode, workspaceId);
+    AssistantPrompt.requireSupportedMode(assistantMode);
     RetrievalResult retrieval = retriever.retrieve(
         new RetrievalRequest(question, searchQueries, workspaceId, filter));
     querySpan.setAttribute("rag.retrieval.unique_candidate_count", retrieval.uniqueCandidateCount());
@@ -124,7 +124,7 @@ public class RagService {
       return new ApiModels.QueryResponse(NO_EVIDENCE_ANSWER, List.of());
     }
     GenerationResult generation = generator.generate(
-        new GenerationRequest(question, instruction, workspaceId, retrieval.chunks()));
+        new GenerationRequest(question, assistantMode, workspaceId, retrieval.chunks()));
     querySpan.setAttribute("rag.answer.cache_hit", generation.outcome() == GenerationResult.Outcome.CACHED);
     querySpan.setAttribute("rag.outcome", generation.outcome().label());
     if (generation.outcome() == GenerationResult.Outcome.ANSWERED) {

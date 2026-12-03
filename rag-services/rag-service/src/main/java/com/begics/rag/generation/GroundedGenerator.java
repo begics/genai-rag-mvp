@@ -2,17 +2,15 @@ package com.begics.rag.generation;
 
 import com.begics.rag.contract.ApiModels;
 import com.begics.rag.domain.RetrievedChunk;
-import com.begics.rag.model.ChatModel;
-import com.begics.rag.model.GroundingVerifier;
 import com.begics.rag.observability.TraceOperations;
-import com.begics.rag.retrieval.RagQueryCache;
+import com.begics.rag.cache.RagQueryCache;
 import io.opentelemetry.api.OpenTelemetry;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
 import java.util.stream.Collectors;
 
-/** Builds the context prompt, calls the chat model, verifies grounding and caches verified answers. */
+/** Builds the mode/workspace instruction and context prompt, calls the chat model, verifies grounding and caches verified answers. */
 @Component
 public class GroundedGenerator implements Generator {
   static final String UNGROUNDED_ANSWER =
@@ -21,11 +19,14 @@ public class GroundedGenerator implements Generator {
   private final ChatModel chat;
   private final GroundingVerifier groundingVerifier;
   private final RagQueryCache queryCache;
+  private final AssistantPrompt assistantPrompt;
   private final TraceOperations tracing;
 
   public GroundedGenerator(
-      ChatModel chat, GroundingVerifier groundingVerifier, RagQueryCache queryCache, OpenTelemetry openTelemetry) {
+      ChatModel chat, GroundingVerifier groundingVerifier, RagQueryCache queryCache,
+      AssistantPrompt assistantPrompt, OpenTelemetry openTelemetry) {
     this.chat = chat;
+    this.assistantPrompt = assistantPrompt;
     this.groundingVerifier = groundingVerifier;
     this.queryCache = queryCache;
     this.tracing = new TraceOperations(openTelemetry);
@@ -41,7 +42,8 @@ public class GroundedGenerator implements Generator {
         .map(match -> new ApiModels.SourceReference(
             match.documentId(), displayFilename(match.source()), match.chunk(), match.content()))
         .toList();
-    String effectiveQuestion = request.instruction() + request.question();
+    String instruction = assistantPrompt.instruction(request.assistantMode(), request.workspaceId());
+    String effectiveQuestion = instruction + request.question();
     String answerCacheKey = queryCache.answerKey(request.workspaceId().toString(), effectiveQuestion, sources);
     var cachedAnswer = queryCache.answer(answerCacheKey);
     if (cachedAnswer.isPresent()) {

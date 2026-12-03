@@ -1,10 +1,10 @@
 package com.begics.rag.service;
 
-import com.begics.rag.retrieval.RagQueryCache;
+import com.begics.rag.cache.RagQueryCache;
 
 import com.begics.rag.contract.ApiModels;
 import com.begics.rag.domain.RetrievedChunk;
-import com.begics.rag.model.ChatModel;
+import com.begics.rag.generation.ChatModel;
 import com.begics.rag.model.EmbeddingModel;
 import com.begics.rag.model.Reranker;
 import com.begics.rag.store.DocumentStore;

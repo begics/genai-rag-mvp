@@ -1,6 +1,8 @@
 package com.begics.rag.service;
 
 import com.begics.rag.contract.ApiModels.PipelineInfoResponse;
+import com.begics.rag.contract.ApiModels.PipelineStage;
+import java.util.List;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 
@@ -16,6 +18,33 @@ public class PipelineInfoService {
   }
 
   public PipelineInfoResponse current() {
+    PipelineInfoResponse base = providerSettings();
+    return new PipelineInfoResponse(
+        base.provider(), base.embeddingService(), base.embeddingModel(),
+        base.embeddingDimensions(), base.rerankService(), base.rerankModel(),
+        base.chatService(), base.chatModel(), base.agentPlanner(), base.agentTools(),
+        base.maxAgentSearches(), base.chatContextTokens(), base.agentPlannerContextTokens(),
+        base.transcriptionService(), stages(base));
+  }
+
+  private static List<PipelineStage> stages(PipelineInfoResponse info) {
+    return List.of(
+        new PipelineStage("Data preparation", "com.begics.rag.preparation", List.of(
+            "Load: S3 object storage + Docling extraction",
+            "Split: overlapping text chunks",
+            "Embed: " + info.embeddingModel(),
+            "Store: PostgreSQL pgvector + full-text index")),
+        new PipelineStage("Retrieval", "com.begics.rag.retrieval", List.of(
+            "Query embedding: " + info.embeddingModel(),
+            "Hybrid search with workspace metadata filter",
+            "Rerank: " + info.rerankModel())),
+        new PipelineStage("Generation", "com.begics.rag.generation", List.of(
+            "Context assembly from ranked passages",
+            "LLM: " + info.chatModel(),
+            "Grounding check and source citations")));
+  }
+
+  private PipelineInfoResponse providerSettings() {
     String provider = environment.getProperty("rag.provider", "offline");
     if ("infomaniak".equalsIgnoreCase(provider)) {
       return new PipelineInfoResponse(
@@ -34,7 +63,8 @@ public class PipelineInfoService {
           3,
           null,
           null,
-          transcriptionService(provider));
+          transcriptionService(provider),
+          List.of());
     }
     if ("ollama".equalsIgnoreCase(provider)) {
       String rerankProvider = environment.getProperty("rag.ollama.rerank-provider", "infomaniak");
@@ -64,7 +94,8 @@ public class PipelineInfoService {
           3,
           contextTokens,
           contextTokens,
-          transcriptionService(provider));
+          transcriptionService(provider),
+          List.of());
     }
     boolean ollamaPlanner = "ollama".equalsIgnoreCase(
         environment.getProperty("rag.offline-agent-planner.provider", "deterministic"));
@@ -88,7 +119,8 @@ public class PipelineInfoService {
         null,
         ollamaPlanner ? environment.getProperty(
             "rag.ollama.context-tokens", Integer.class, 32_768) : null,
-        transcriptionService(provider));
+        transcriptionService(provider),
+        List.of());
   }
 
   private String transcriptionService(String provider) {

@@ -22,7 +22,7 @@ printf '%s\n' "$changed_files" | grep -Eq '(^|/)src/main/|(^|/)pom\.xml$|^tests/
   && tier=1
 
 # Tier 2 deep suites, triggered only by the subsystem they exercise.
-printf '%s\n' "$changed_files" | grep -Eq 'DoclingDocumentParser|S3DocumentReader|DocumentUploadService|IndexingJobWorker|model/.*Vision|model/.*Screening|ClamAv|rag-services/file-service/' \
+printf '%s\n' "$changed_files" | grep -Eq 'DoclingDocumentParser|S3DocumentReader|DocumentUploadService|IndexingJobWorker|model/.*Vision|model/.*Screening|ClamAv' \
   && deep_ingestion=true
 printf '%s\n' "$changed_files" | grep -Eq 'RagService|JdbcDocumentStore|rerank|TextChunker|db/migration|prompt|rag-services/rag-service/|rag-services/shared-spring-common/' \
   && deep_rag=true
@@ -38,11 +38,11 @@ echo "Running the opt-in load regression (stubbed adapters, no network)."
 ./mvnw -B -Pload test
 
 echo "Validating the local dev_test Compose configurations."
-RAG_INTERNAL_SERVICE_TOKEN=dummy docker compose --env-file .env.example --env-file .env.dev_test.example \
+docker compose --env-file .env.example --env-file .env.dev_test.example \
   -f compose.yaml -f compose.langfuse.yaml -f compose.dev_test.yaml config --quiet
-RAG_INTERNAL_SERVICE_TOKEN=dummy docker compose --env-file .env.example --env-file .env.preprod_test.example \
+docker compose --env-file .env.example --env-file .env.preprod_test.example \
   -f compose.yaml -f compose.langfuse.yaml -f compose.preprod_test.yaml config --quiet
-RAG_INTERNAL_SERVICE_TOKEN=dummy LANGSMITH_API_KEY=ci-placeholder \
+LANGSMITH_API_KEY=ci-placeholder \
   docker compose --env-file .env.example --env-file .env.dev_test.example \
   -f compose.yaml -f compose.langsmith.yaml -f compose.dev_test.yaml config --quiet
 

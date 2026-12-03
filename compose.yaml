@@ -203,7 +203,7 @@ services:
       context: .
       dockerfile: rag-services/rag-service/docker/Dockerfile
     restart: unless-stopped
-    mem_limit: 1536m
+    mem_limit: 2g
     depends_on:
       postgres:
         condition: service_healthy
@@ -211,6 +211,10 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_started
+      s3-init:
+        condition: service_completed_successfully
+      clamav:
+        condition: service_healthy
     env_file:
       - .env
     healthcheck:
@@ -220,54 +224,6 @@ services:
       retries: 3
       start_period: 90s
     environment:
-      RAG_DOCUMENT_ACCESS: ${RAG_DOCUMENT_ACCESS:-local}
-      RAG_INTERNAL_SERVICE_TOKEN: ${RAG_INTERNAL_SERVICE_TOKEN:?set RAG_INTERNAL_SERVICE_TOKEN}
-      RAG_INTERNAL_SERVICE_ENABLED: "true"
-      RAG_INTERNAL_WORKFLOW_MODELS_ENABLED: "true"
-      RAG_INTERNAL_URL: ${RAG_INTERNAL_URL:-http://rag-service:8080}
-      FILE_INTERNAL_URL: http://file-service:8080
-      DATABASE_URL: jdbc:postgresql://postgres:5432/rag
-      RAG_PROVIDER: ${RAG_PROVIDER:-offline}
-      RAG_EMBEDDING_DIMENSIONS: ${RAG_EMBEDDING_DIMENSIONS:-3584}
-      RAG_CACHE_REDIS_HOST: redis
-      MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: ${RAG_OTLP_TRACING_ENDPOINT:-http://langfuse-web:3000/api/public/otel/v1/traces}
-      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${RAG_TRACING_SAMPLING_PROBABILITY:-1.0}
-      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag
-      KEYCLOAK_AUTHORIZATION_URI: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag/protocol/openid-connect/auth
-      KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/rag/protocol/openid-connect/token
-      KEYCLOAK_USER_INFO_URI: http://keycloak:8080/realms/rag/protocol/openid-connect/userinfo
-      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/rag/protocol/openid-connect/certs
-      KEYCLOAK_END_SESSION_URI: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag/protocol/openid-connect/logout
-    networks:
-      - rag-network
-  file-service:
-    image: ${FILE_IMAGE:-genai-file-service:local}
-    build:
-      context: .
-      dockerfile: rag-services/file-service/docker/Dockerfile
-    restart: unless-stopped
-    mem_limit: 1g
-    depends_on:
-      postgres:
-        condition: service_healthy
-      rag-service:
-        condition: service_healthy
-      s3-init:
-        condition: service_completed_successfully
-      keycloak-admin-init:
-        condition: service_completed_successfully
-      clamav:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8080/actuator/health"]
-      interval: 5s
-      timeout: 5s
-      retries: 3
-      start_period: 90s
-    environment:
-      RAG_INTERNAL_SERVICE_TOKEN: ${RAG_INTERNAL_SERVICE_TOKEN:?set RAG_INTERNAL_SERVICE_TOKEN}
-      RAG_INTERNAL_SERVICE_ENABLED: "true"
-      RAG_INTERNAL_URL: http://rag-service:8080
       DATABASE_URL: jdbc:postgresql://postgres:5432/rag
       DATABASE_USERNAME: ${DATABASE_USERNAME:-rag}
       DATABASE_PASSWORD: ${DATABASE_PASSWORD:?set DATABASE_PASSWORD}
@@ -284,6 +240,9 @@ services:
       RAG_CHUNK_OVERLAP: ${RAG_CHUNK_OVERLAP:-100}
       RAG_PROVIDER: ${RAG_PROVIDER:-offline}
       RAG_EMBEDDING_DIMENSIONS: ${RAG_EMBEDDING_DIMENSIONS:-3584}
+      RAG_CACHE_REDIS_HOST: redis
+      MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: ${RAG_OTLP_TRACING_ENDPOINT:-http://langfuse-web:3000/api/public/otel/v1/traces}
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${RAG_TRACING_SAMPLING_PROBABILITY:-1.0}
       KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag
       KEYCLOAK_AUTHORIZATION_URI: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag/protocol/openid-connect/auth
       KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/rag/protocol/openid-connect/token
@@ -299,7 +258,7 @@ services:
       dockerfile: frontend-service/Dockerfile
     restart: unless-stopped
     depends_on:
-      file-service:
+      rag-service:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:8080/"]

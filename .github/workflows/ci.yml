@@ -33,9 +33,6 @@ jobs:
       - name: Create non-secret Compose environment
         run: |
           cp .env.example .env
-          cat >> .env <<'EOF'
-          RAG_INTERNAL_SERVICE_TOKEN=ci-internal-service-token
-          EOF
 
       - name: Validate Docker Compose configuration
         run: docker compose config --quiet
@@ -44,4 +41,4 @@ jobs:
         run: ./mvnw -B -Pall verify
 
       - name: Build application images
-        run: docker compose build rag-service file-service frontend
+        run: docker compose build rag-service frontend

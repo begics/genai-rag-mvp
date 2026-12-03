@@ -1,82 +1,90 @@
 # Architecture
 
-## Current state: two services, five Maven modules
+## Current state: one Spring service, four Maven modules
 
-The Maven reactor contains four application/shared modules and one standalone
+The Maven reactor contains three application/shared modules and one standalone
 evaluation module: `rag-services/shared-libs-and-api`,
-`rag-services/shared-spring-common`, `rag-services/file-service`, `rag-services/rag-service`, and
-`tests/rag-evaluation`. The
-`shared-libs-and-api` module holds shared transport DTOs, pure domain types,
-and service ports. `shared-spring-common` contains reusable Spring HTTP,
-security, observability, and workspace components. The two Spring Boot
-applications are independently packaged and deployed; the evaluation module
-is test tooling, not a deployed service:
+`rag-services/shared-spring-common`, `rag-services/rag-service`, and
+`tests/rag-evaluation`. The `shared-libs-and-api` module holds shared
+transport DTOs, pure domain types, and service ports. `shared-spring-common`
+contains reusable Spring HTTP, security, observability, and workspace
+components. `rag-service` is the only Spring Boot application; the evaluation
+module is test tooling, not a deployed service. The former `file-service` was
+merged into `rag-service` (Phase 4A), which removes the private
+service-to-service hop and its shared token:
 
 ```text
 platform-core/: shared infrastructure configuration and assets
 rag-services/
   shared-libs-and-api: shared DTOs, domain types, and ports
   shared-spring-common: shared Spring HTTP/security/observability/workspace components
-  file-service: browser/API edge -> data preparation (chunk/embed/store) -> pgvector
-  rag-service:  private APIs -> retrieval (query prep -> embed -> hybrid search
-                -> dedup -> rerank) -> generation / agent -> models
-                           ^                         |
-                           +---- file comparison ----+
+  rag-service: browser/API edge
+     -> 1 Data Preparation (load -> scan -> extract -> review -> chunk -> embed -> store)
+     -> 2 Retrieval (query prep -> embed -> hybrid search -> dedup -> rerank)
+     -> 3 Generation / agent (augment -> LLM -> grounding -> answer + sources)
 tests/
   rag-evaluation: standalone JUnit and Playwright evaluation suites
 ```
 
-- `file-service` owns upload/document/workspace APIs, malware scanning,
-  extraction/transcription, screening and review, quota checks,
-  indexing-job state and recovery, and the whole Data Preparation stage:
-  approved-text chunking, temporary chunk artifacts, embedding (via the RAG
-  embedding endpoint), re-embedding, and writing documents/chunks/vectors to
-  pgvector; plus OIDC login and workspace authorization.
-- `rag-service` owns the Retrieval stage (`retrieval` package: `Retriever` /
-  `HybridRetriever` with query preparation, cached embeddings, hybrid search
-  with metadata filters via the `ChunkSearch` port, dedup, and rerank) and the
-  Generation stage (`generation` package: `Generator` / `GroundedGenerator` with
-  context augmentation, LLM call, grounding check, answer cache, and sources;
-  `AssistantPrompt` builds mode/self-improvement instructions; `RagService` is
-  only a thin Retrieval → Generation orchestrator), agent planning, feedback and self-improvement, the embedding
-  model provider, and the Flyway-managed document/chunk schema.
+- `rag-service` owns all three stages (after Hamza Abbas, "RAG from scratch"):
+  - **Data Preparation** (`preparation` package: `DocumentUploadService`,
+    `IndexingJobService`/`IndexingJobWorker`/`IndexingJobRecovery`,
+    `TextChunker`, `StorageQuotaService`, `LocalDocumentIndexer`):
+    upload/document/workspace APIs, malware scanning,
+    extraction/transcription, screening and review, quota checks,
+    indexing-job state and recovery, approved-text chunking, temporary chunk
+    artifacts, in-process embedding, re-embedding, and writing
+    documents/chunks/vectors to pgvector. Docling parsing and malware scanners
+    stay in `storage` as infrastructure adapters.
+  - **Retrieval** (`retrieval` package: `Retriever` / `HybridRetriever` with
+    query preparation, cached embeddings, hybrid search with metadata filters
+    via the `ChunkSearch` port, dedup, and rerank).
+  - **Generation** (`generation` package: `Generator` / `GroundedGenerator`
+    with context augmentation, LLM call, grounding check, answer cache, and
+    sources; `AssistantPrompt` builds mode/self-improvement instructions; the
+    generation-owned `ChatModel` and `GroundingVerifier` ports are implemented
+    by `model` adapters). `RagService` is a thin Retrieval → Generation
+    orchestrator that rejects unsupported modes before retrieval.
+  - Plus OIDC login, workspace authorization, agent planning, feedback and
+    self-improvement, model providers, the shared two-level query/answer
+    `cache` package, and the Flyway-managed schema. `EmbeddingModel` and
+    `Reranker` stay in `model` because Data Preparation and Retrieval both use
+    embeddings.
+  - ArchUnit enforces the stage direction: `preparation` must not depend on
+    `api`, `security`, `retrieval`, or `generation`; `retrieval` must not
+    depend on `preparation` or `generation`; `generation` must not depend on
+    `preparation`. `/api/pipeline-info` returns a `stages` list that groups the
+    active components by stage and package for the UI and demo.
 - `frontend-service` serves the static Assistant, Files, and public demo pages.
-  It reverse-proxies same-origin API and OIDC routes to `file-service`, which
-  remains responsible for sessions, authentication, and workspace-scoped
+  It reverse-proxies same-origin API and OIDC routes to `rag-service`, which
+  is responsible for sessions, authentication, and workspace-scoped
   authorization. This keeps browser cookies and CSRF behavior same-origin
   without moving application security into the static server.
-- All services initially share PostgreSQL. `rag-service` is the only Flyway
-  migration owner; RustFS remains the shared original-object store.
+- PostgreSQL/pgvector is owned by `rag-service` (sole Flyway migration owner);
+  RustFS remains the original-object and staging store.
 
-## Service communication and trust boundary
+## Trust boundary and pipeline
 
-The file-service is the OIDC and workspace-authorization edge. It proxies
-query, agent, feedback, and self-improvement calls to private RAG endpoints
-after resolving the authenticated user's workspace. Service-to-service calls
-use the shared `RAG_INTERNAL_SERVICE_TOKEN`; this authenticates the calling
-service, not an end user, and does not replace workspace authorization at the
-edge. Keep RAG's `/internal/**` routes off public ingress and the host network.
-
-The pipeline follows three stages (after Hamza Abbas, "RAG from scratch"):
-Data Preparation (load → chunk → embed → store) in file-service, then
-Retrieval and Generation in rag-service.
+`rag-service` is the OIDC and workspace-authorization edge. Every query,
+agent, feedback, self-improvement, and file call resolves the authenticated
+user's workspace in-process; there is no service-to-service token and no
+`/internal/**` route. Only `frontend-service` may reach `rag-service`, and
+it publishes no host port.
 
 `IndexingJobWorker` depends on the shared `IndexingTarget` contract, which
-file-service implements locally with `LocalDocumentIndexer`. It reads, scans,
-parses, screens, and waits for review in file-service. The extracted text is
-staged in RustFS under a workspace/job key; the PostgreSQL job row keeps only
-its `content_ref`. After owner approval, file-service chunks the approved
-text, writes an ordered chunk artifact to RustFS, and stores its reference in
-`chunks_ref`. `LocalDocumentIndexer` reads that artifact, requests embeddings
-in batches of at most 100 texts from the token-protected
-`/internal/workflow-models/embed` endpoint (the model ID comes from
-`/embed/model`), and `IndexedChunkStore` replaces the document's chunks and
-vectors in one transaction under a workspace-owner advisory lock that enforces
-the storage quota. Only chunk text crosses the embed call; RAG never pulls
-chunks back from file-service. The artifact
-contains workspace/job identity and chunk sequence numbers, with optional
-page/time fields for extractors that provide structured locations. Current
-extractors return text without those structured anchors. Both temporary artifacts remain
+`LocalDocumentIndexer` implements. The worker reads, scans, parses, screens,
+and waits for review. The extracted text is staged in RustFS under a
+workspace/job key; the PostgreSQL job row keeps only its `content_ref`. After
+owner approval, the approved text is chunked, an ordered chunk artifact is
+written to RustFS, and its reference is stored in `chunks_ref`.
+`LocalDocumentIndexer` reads that artifact, embeds the chunks in-process in
+batches of at most 100 texts with the configured embedding model (the same
+model used for query embeddings), and `IndexedChunkStore` replaces the
+document's chunks and vectors in one transaction under a workspace-owner
+advisory lock that enforces the storage quota. The artifact contains
+workspace/job identity and chunk sequence numbers, with optional page/time
+fields for extractors that provide structured locations. Current extractors
+return text without those structured anchors. Both temporary artifacts remain
 available across bounded retries and are deleted after completion or terminal
 failure. This keeps document text and chunks out of the job table.
 Uploads accept up to 100 files per batch, 100 MiB per file, 500 MiB total, and
@@ -86,26 +94,18 @@ storage complete.
 
 This follows Microsoft's logical separation of a document data pipeline from
 the query-serving/orchestration flow; it does not require each pipeline stage
-to be a separate microservice. The agent plans searches and invokes retrieval
-through the RAG query path; it can issue multiple planned searches before
-forming an answer. Keep retrieval available as a bounded tool operation rather
-than giving the agent direct database access. Standard RAG remains the simpler
-path for questions resolved by one search.
+to be a separate microservice, so the stages are packages inside one
+deployable. The agent plans searches and invokes retrieval through the RAG
+query path; it can issue multiple planned searches before forming an answer.
+Keep retrieval available as a bounded tool operation rather than giving the
+agent direct database access. Standard RAG remains the simpler path for
+questions resolved by one search.
 
-File-side services depend on the `FileWorkflowDocumentAccess` contract for
-document listing, source-chunk reads, deletion, and indexed-usage accounting.
-RAG implements that contract through its document store. The agent's
-exact-paragraph comparison calls back from rag-service to file-service over
-the same token-protected private network. This preserves file-service
-ownership of original-object reads, but introduces a runtime dependency in
-both directions for that agent feature; a future contract could remove the
-cycle. This trust model does not protect against a compromised trusted service.
-
-Both services initially use the same database because file workflows still
-depend on shared workspace, job, upload-metadata, and document state. This is
-not an independent-database boundary; keep the services in one coordinated
-release until direct database coupling is removed. Remote progress reporting
-and partial-failure semantics also need a defined contract.
+File workflows depend on the `FileWorkflowDocumentAccess` contract for
+document listing, source-chunk reads, deletion, and indexed-usage accounting;
+`rag-service` implements it with its document store. The agent's
+exact-paragraph comparison reads originals in-process, so the former
+bidirectional runtime dependency is gone.
 
 ## Repository and deployment topology
 
@@ -117,11 +117,11 @@ definitions that can drift from the full stack.
 
 - **Local / dev**: Docker Compose, with Traefik routing loopback app traffic to
   `frontend-service`; it serves the UI and proxies API/OIDC requests to
-  `file-service`. Public ingress is not part of the maintained Compose stack.
+  `rag-service`. Public ingress is not part of the maintained Compose stack.
   No host-published RAG port is configured. PostgreSQL/pgvector, RustFS,
   ClamAV, Docling, Redis, Keycloak, and model providers remain shared
   dependencies. Published Compose ports stay bound to loopback.
-- **VM / pre-prod**: coordinated deployment of both images against the shared
+- **VM / pre-prod**: deployment of the `rag-service` and `frontend-service` images against the shared
   database and object store. Do not deploy or change firewall settings without
   explicit authorization.
 

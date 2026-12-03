@@ -1,0 +1,414 @@
+package com.begics.rag.preparation;
+
+import com.begics.rag.service.WorkspaceAccessService;
+
+import com.begics.rag.contract.ApiModels;
+import com.begics.rag.domain.SpeechTranscription;
+import com.begics.rag.domain.DocumentParser;
+import com.begics.rag.domain.IdempotencyConflictException;
+import com.begics.rag.domain.IdempotencyKeys;
+import com.begics.rag.storage.S3ObjectWriter;
+import com.begics.rag.store.UploadedObjectStore;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.Map;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.HexFormat;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+@Service
+public class DocumentUploadService {
+  private static final Logger logger = LoggerFactory.getLogger(DocumentUploadService.class);
+  public static final long MAX_FILE_BYTES = 100L * 1024 * 1024;
+  public static final int MAX_BATCH_FILES = 100;
+  public static final long MAX_BATCH_BYTES = 500L * 1024 * 1024;
+  private static final Map<String, FileType> ALLOWED_TYPES = Map.ofEntries(
+      Map.entry("txt", new FileType("text/plain", true)),
+      Map.entry("md", new FileType("text/markdown", true)),
+      Map.entry("csv", new FileType("text/csv", true)),
+      Map.entry("pdf", new FileType("application/pdf", true, false, true)),
+      Map.entry("png", new FileType("image/png", true, false, true)),
+      Map.entry("jpg", new FileType("image/jpeg", true, false, true)),
+      Map.entry("jpeg", new FileType("image/jpeg", true, false, true)),
+      Map.entry("docx", new FileType(
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document", true, false, true)),
+      Map.entry("pptx", new FileType(
+          "application/vnd.openxmlformats-officedocument.presentationml.presentation", true, false, true)),
+      Map.entry("xlsx", new FileType(
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", true, false, true)),
+      Map.entry("mp4", new FileType("video/mp4", false, true)),
+      Map.entry("webm", new FileType("video/webm", false, true)),
+      Map.entry("mp3", new FileType("audio/mpeg", false, true)),
+      Map.entry("opus", new FileType("audio/ogg", false, true)),
+      Map.entry("wma", new FileType("audio/x-ms-wma", false, true)),
+      Map.entry("wav", new FileType("audio/wav", false, true)),
+      Map.entry("m4a", new FileType("audio/mp4", false, true)),
+      Map.entry("aac", new FileType("audio/aac", false, true)),
+      Map.entry("ogg", new FileType("audio/ogg", false, true)),
+      Map.entry("flac", new FileType("audio/flac", false, true)));
+
+  private final S3ObjectWriter objectWriter;
+  private final UploadedObjectStore uploadedObjects;
+  private final StorageQuotaService storageQuota;
+  private final SpeechTranscription transcription;
+  private final DocumentParser documentParser;
+
+  public DocumentUploadService(
+      S3ObjectWriter objectWriter, UploadedObjectStore uploadedObjects, StorageQuotaService storageQuota,
+      SpeechTranscription transcription, DocumentParser documentParser) {
+    this.objectWriter = objectWriter;
+    this.uploadedObjects = uploadedObjects;
+    this.storageQuota = storageQuota;
+    this.transcription = transcription;
+    this.documentParser = documentParser;
+  }
+
+  @Transactional
+  public ApiModels.UploadResponse upload(MultipartFile file, UUID workspaceId, String subject) {
+    return upload(file, workspaceId, subject, null);
+  }
+
+  @Transactional
+  public ApiModels.UploadResponse upload(
+      MultipartFile file, UUID workspaceId, String subject, String relativePath) {
+    return upload(file, workspaceId, subject, relativePath, null);
+  }
+
+  @Transactional
+  public ApiModels.UploadResponse upload(
+      MultipartFile file, UUID workspaceId, String subject, String relativePath, String idempotencyKey) {
+    if (file.isEmpty()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a non-empty file to upload");
+    }
+    if (file.getSize() > MAX_FILE_BYTES) {
+      throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Files must be 100 MiB or smaller");
+    }
+
+    String requestedFilename = file.getOriginalFilename() == null
+        ? "" : file.getOriginalFilename().replace('\\', '/');
+    String filename = StringUtils.getFilename(requestedFilename);
+    filename = filename == null ? "" : filename
+        .replaceAll("[^A-Za-z0-9._ -]", "_")
+        .replaceAll("^[. ]+|[. ]+$", "");
+    String extension = extensionOf(filename);
+    FileType fileType = ALLOWED_TYPES.get(extension);
+    if (fileType == null) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+          "Supported file types are text, PDF, DOCX/XLSX/PPTX, PNG/JPEG images, video, and audio files");
+    }
+    if (fileType.requiresDocling() && !documentParser.available()) {
+      throw new ResponseStatusException(
+          HttpStatus.SERVICE_UNAVAILABLE, "PDF, image, and Office indexing requires the local Docling service");
+    }
+    validateContent(file, extension);
+    String objectPath = objectPath(relativePath, filename);
+    String keyHash;
+    try {
+      keyHash = IdempotencyKeys.hash(idempotencyKey);
+    } catch (IllegalArgumentException exception) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage(), exception);
+    }
+    String fingerprint = keyHash == null ? null : IdempotencyKeys.fingerprint(
+        subject, filename, fileType.contentType(), objectPath, Long.toString(file.getSize()), contentHash(file));
+    if (keyHash != null) {
+      var existing = uploadedObjects.findIdempotent(workspaceId, subject, keyHash);
+      if (existing.isPresent()) {
+        if (!fingerprint.equals(existing.get().fingerprint())) {
+          throw new org.springframework.web.server.ResponseStatusException(
+              HttpStatus.CONFLICT, new IdempotencyConflictException().getMessage());
+        }
+        return uploadResponse(existing.get().key(), filename, fileType, file.getSize());
+      }
+    }
+
+    storageQuota.checkS3Upload(subject, workspaceId, file.getSize());
+    String key = keyHash == null
+        ? "uploads/" + workspaceId + "/" + UUID.randomUUID() + "/" + objectPath
+        : "uploads/" + workspaceId + "/" + IdempotencyKeys.fingerprint(subject) + "/"
+            + keyHash + "/" + fingerprint + "/" + objectPath;
+    objectWriter.write(key, fileType.contentType(), file);
+    AtomicBoolean compensationStarted = new AtomicBoolean();
+    if (TransactionSynchronizationManager.isSynchronizationActive()) {
+      TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+        @Override
+        public void afterCompletion(int status) {
+          if (status != STATUS_COMMITTED) {
+            compensateOnce(key, null, compensationStarted);
+          }
+        }
+      });
+    }
+    try {
+      if (keyHash == null) {
+        uploadedObjects.record(key, workspaceId, subject);
+      } else if (!uploadedObjects.record(key, workspaceId, subject, keyHash, fingerprint)) {
+        var existing = uploadedObjects.findIdempotent(workspaceId, subject, keyHash)
+            .orElseThrow(() -> new IllegalStateException("Idempotent upload could not be loaded"));
+        if (!fingerprint.equals(existing.fingerprint())) {
+          compensateOnce(key, null, compensationStarted);
+          throw new org.springframework.web.server.ResponseStatusException(
+              HttpStatus.CONFLICT, new IdempotencyConflictException().getMessage());
+        }
+        compensationStarted.set(true);
+        return uploadResponse(existing.key(), filename, fileType, file.getSize());
+      }
+    } catch (RuntimeException exception) {
+      if (!(exception instanceof org.springframework.web.server.ResponseStatusException statusException)
+          || statusException.getStatusCode() != HttpStatus.CONFLICT) {
+        compensateOnce(key, exception, compensationStarted);
+      }
+      throw exception;
+    }
+    return uploadResponse(key, filename, fileType, file.getSize());
+  }
+
+  @Transactional
+  public List<ApiModels.UploadResponse> uploadBatch(
+      List<MultipartFile> files, List<String> relativePaths,
+      UUID workspaceId, String subject, String idempotencyKey) {
+    if (files == null || files.isEmpty()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose at least one file to upload");
+    }
+    if (files.size() > MAX_BATCH_FILES) {
+      throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "An upload batch can contain at most 100 files");
+    }
+    if (relativePaths != null && relativePaths.size() != files.size()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Each uploaded file must have one relative path");
+    }
+    try {
+      IdempotencyKeys.hash(idempotencyKey);
+    } catch (IllegalArgumentException exception) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage(), exception);
+    }
+    long totalBytes = 0;
+    for (MultipartFile file : files) {
+      if (file == null || file.isEmpty()) {
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose non-empty files to upload");
+      }
+      if (file.getSize() > MAX_FILE_BYTES) {
+        throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Files must be 100 MiB or smaller");
+      }
+      totalBytes = Math.addExact(totalBytes, file.getSize());
+      if (totalBytes > MAX_BATCH_BYTES) {
+        throw new ResponseStatusException(
+            HttpStatus.PAYLOAD_TOO_LARGE, "An upload batch cannot exceed 500 MiB in total");
+      }
+    }
+
+    List<ApiModels.UploadResponse> uploads = new ArrayList<>(files.size());
+    for (int i = 0; i < files.size(); i++) {
+      String relativePath = relativePaths == null ? null : relativePaths.get(i);
+      String fileIdempotencyKey = idempotencyKey == null
+          ? null : IdempotencyKeys.fingerprint("UPLOAD_BATCH", idempotencyKey, Integer.toString(i));
+      uploads.add(upload(files.get(i), workspaceId, subject, relativePath, fileIdempotencyKey));
+    }
+    return List.copyOf(uploads);
+  }
+
+  private ApiModels.UploadResponse uploadResponse(String key, String filename, FileType fileType, long size) {
+    return new ApiModels.UploadResponse(key, filename, fileType.contentType(), size,
+        fileType.indexable() || (fileType.transcribable() && transcription.available()));
+  }
+
+  private void compensate(String key, RuntimeException originalFailure) {
+    try {
+      objectWriter.delete(key);
+    } catch (RuntimeException cleanupFailure) {
+      logger.error("Orphan S3 upload cleanup failed ({})", cleanupFailure.getClass().getSimpleName());
+      if (originalFailure != null) {
+        originalFailure.addSuppressed(cleanupFailure);
+      }
+    }
+  }
+
+  private void compensateOnce(String key, RuntimeException originalFailure, AtomicBoolean started) {
+    if (started.compareAndSet(false, true)) {
+      compensate(key, originalFailure);
+    }
+  }
+
+  private static String contentHash(MultipartFile file) {
+    try {
+      MessageDigest digest = MessageDigest.getInstance("SHA-256");
+      try (var input = file.getInputStream()) {
+        byte[] buffer = new byte[8_192];
+        int read;
+        while ((read = input.read(buffer)) != -1) {
+          digest.update(buffer, 0, read);
+        }
+      }
+      return HexFormat.of().formatHex(digest.digest());
+    } catch (NoSuchAlgorithmException exception) {
+      throw new IllegalStateException("SHA-256 is not available", exception);
+    } catch (IOException exception) {
+      throw new IllegalStateException("Failed to fingerprint uploaded file", exception);
+    }
+  }
+
+  private static String objectPath(String relativePath, String filename) {
+    if (relativePath == null || relativePath.isBlank()) {
+      return filename;
+    }
+    String normalized = relativePath.replace('\\', '/');
+    if (normalized.startsWith("/") || normalized.length() > 2_000
+        || normalized.chars().anyMatch(Character::isISOControl)) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid directory-relative file path");
+    }
+    List<String> segments = new ArrayList<>();
+    for (String segment : normalized.split("/", -1)) {
+      if (segment.isBlank() || segment.equals(".") || segment.equals("..")) {
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid directory-relative file path");
+      }
+      String safeSegment = segment.replaceAll("[^A-Za-z0-9._ -]", "_")
+          .replaceAll("^[. ]+|[. ]+$", "");
+      if (safeSegment.isBlank()) {
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid directory-relative file path");
+      }
+      segments.add(safeSegment);
+    }
+    if (!segments.getLast().equals(filename)) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Relative path filename does not match upload");
+    }
+    return segments.size() > 1
+        ? String.join("/", segments.subList(1, segments.size()))
+        : filename;
+  }
+
+  public ApiModels.UploadResponse upload(MultipartFile file, UUID workspaceId) {
+    return upload(file, workspaceId, "legacy-test-subject");
+  }
+
+  public ApiModels.UploadResponse upload(MultipartFile file) {
+    return upload(file, WorkspaceAccessService.LEGACY_WORKSPACE_ID, "legacy-test-subject");
+  }
+
+  public void delete(String key, UUID workspaceId, String subject) {
+    storageQuota.delete(subject, workspaceId, key);
+  }
+
+  private static String extensionOf(String filename) {
+    int dot = filename.lastIndexOf('.');
+    return dot < 0 ? "" : filename.substring(dot + 1).toLowerCase(Locale.ROOT);
+  }
+
+  private static void validateContent(MultipartFile file, String extension) {
+    try (InputStream input = file.getInputStream()) {
+      if (isText(extension)) {
+        validateUtf8(input);
+      } else {
+        byte[] signature = input.readNBytes(16);
+        if (!matchesSignature(extension, signature)) {
+          throw invalidContent();
+        }
+      }
+    } catch (CharacterCodingException exception) {
+      throw invalidContent();
+    } catch (IOException exception) {
+      throw new IllegalStateException("Failed to inspect uploaded file", exception);
+    }
+  }
+
+  private static void validateUtf8(InputStream input) throws IOException {
+    try (InputStreamReader reader = new InputStreamReader(input,
+        StandardCharsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT))) {
+      char[] buffer = new char[4_096];
+      while (reader.read(buffer) != -1) {
+        // Read to EOF so malformed UTF-8 anywhere in the file is rejected.
+      }
+    }
+  }
+
+  private static boolean isText(String extension) {
+    return extension.equals("txt") || extension.equals("md") || extension.equals("csv");
+  }
+
+  private static boolean matchesSignature(String extension, byte[] bytes) {
+    return switch (extension) {
+      case "pdf" -> startsWith(bytes, "%PDF-".getBytes(StandardCharsets.US_ASCII));
+      case "docx", "pptx", "xlsx" -> isZip(bytes);
+      case "png" -> startsWith(bytes,
+          new byte[] {(byte) 0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a});
+      case "jpg", "jpeg" -> bytes.length >= 3
+          && (bytes[0] & 0xff) == 0xff && (bytes[1] & 0xff) == 0xd8 && (bytes[2] & 0xff) == 0xff;
+      case "mp4", "m4a", "m4v", "mov" -> bytes.length >= 12
+          && asciiAt(bytes, 4, "ftyp")
+          && (!extension.equals("mov") || asciiAt(bytes, 8, "qt  "));
+      case "webm" -> startsWith(bytes, new byte[] {0x1a, 0x45, (byte) 0xdf, (byte) 0xa3});
+      case "wav" -> bytes.length >= 12 && asciiAt(bytes, 0, "RIFF") && asciiAt(bytes, 8, "WAVE");
+      case "ogg", "opus" -> asciiAt(bytes, 0, "OggS");
+      case "wma" -> startsWith(bytes, new byte[] {
+          0x30, 0x26, (byte) 0xb2, 0x75, (byte) 0x8e, 0x66, (byte) 0xcf, 0x11,
+          (byte) 0xa6, (byte) 0xd9, 0x00, (byte) 0xaa, 0x00, 0x62, (byte) 0xce, 0x6c
+      });
+      case "flac" -> asciiAt(bytes, 0, "fLaC");
+      case "mp3" -> asciiAt(bytes, 0, "ID3") || hasMpegFrameSync(bytes);
+      case "aac" -> hasMpegFrameSync(bytes);
+      default -> false;
+    };
+  }
+
+  private static boolean startsWith(byte[] bytes, byte[] prefix) {
+    if (bytes.length < prefix.length) {
+      return false;
+    }
+    for (int i = 0; i < prefix.length; i++) {
+      if (bytes[i] != prefix[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static boolean asciiAt(byte[] bytes, int offset, String value) {
+    return offset + value.length() <= bytes.length
+        && new String(bytes, offset, value.length(), StandardCharsets.US_ASCII).equals(value);
+  }
+
+  private static boolean hasMpegFrameSync(byte[] bytes) {
+    return bytes.length >= 2 && (bytes[0] & 0xff) == 0xff && (bytes[1] & 0xe0) == 0xe0;
+  }
+
+  private static boolean isZip(byte[] bytes) {
+    return bytes.length >= 4
+        && bytes[0] == 'P' && bytes[1] == 'K'
+        && ((bytes[2] == 3 && bytes[3] == 4)
+            || (bytes[2] == 5 && bytes[3] == 6)
+            || (bytes[2] == 7 && bytes[3] == 8));
+  }
+
+  private static ResponseStatusException invalidContent() {
+    return new ResponseStatusException(HttpStatus.BAD_REQUEST,
+        "File content does not match its supported file type");
+  }
+
+  private record FileType(String contentType, boolean indexable, boolean transcribable, boolean requiresDocling) {
+    FileType(String contentType, boolean indexable) {
+      this(contentType, indexable, false, false);
+    }
+
+    FileType(String contentType, boolean indexable, boolean transcribable) {
+      this(contentType, indexable, transcribable, false);
+    }
+  }
+}

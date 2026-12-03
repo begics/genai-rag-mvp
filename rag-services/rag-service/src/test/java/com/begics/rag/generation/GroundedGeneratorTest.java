@@ -1,8 +1,8 @@
 package com.begics.rag.generation;
 
 import com.begics.rag.domain.RetrievedChunk;
-import com.begics.rag.model.ChatModel;
-import com.begics.rag.retrieval.RagQueryCache;
+import com.begics.rag.cache.RagQueryCache;
+import com.begics.rag.store.NoopImprovementStore;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.opentelemetry.api.OpenTelemetry;
 import org.junit.jupiter.api.Test;
@@ -27,12 +27,13 @@ class GroundedGeneratorTest {
     contexts.add(context);
     return "Reset it.";
   };
+  private final AssistantPrompt prompt = new AssistantPrompt(new NoopImprovementStore());
   private final RagQueryCache cache = new RagQueryCache(100, Duration.ofMinutes(5), new SimpleMeterRegistry());
 
   @Test
   void answersFromContextAndCachesGroundedAnswer() {
-    var generator = new GroundedGenerator(chat, (q, a, c) -> true, cache, OpenTelemetry.noop());
-    var request = new GenerationRequest("How do I reset?", "Mode: ", WORKSPACE, CHUNKS);
+    var generator = new GroundedGenerator(chat, (q, a, c) -> true, cache, prompt, OpenTelemetry.noop());
+    var request = new GenerationRequest("How do I reset?", "summary", WORKSPACE, CHUNKS);
 
     GenerationResult first = generator.generate(request);
     GenerationResult second = generator.generate(request);
@@ -41,7 +42,8 @@ class GroundedGeneratorTest {
     assertThat(first.response().answer()).isEqualTo("Reset it.");
     assertThat(first.response().sources()).extracting(source -> source.source())
         .containsExactly("pump.pdf", "faq.md");
-    assertThat(prompts).containsExactly("Mode: How do I reset?");
+    assertThat(prompts).singleElement().asString()
+        .startsWith("Summarize only the retrieved source passages").endsWith("Question: How do I reset?");
     assertThat(contexts).containsExactly("Reset the pump.\nCheck the fuse.\n");
     assertThat(second.outcome()).isEqualTo(GenerationResult.Outcome.CACHED);
     assertThat(second.response()).isEqualTo(first.response());
@@ -49,8 +51,8 @@ class GroundedGeneratorTest {
 
   @Test
   void returnsFallbackAndSkipsCacheWhenAnswerIsUngrounded() {
-    var generator = new GroundedGenerator(chat, (q, a, c) -> false, cache, OpenTelemetry.noop());
-    var request = new GenerationRequest("How do I reset?", "", WORKSPACE, CHUNKS);
+    var generator = new GroundedGenerator(chat, (q, a, c) -> false, cache, prompt, OpenTelemetry.noop());
+    var request = new GenerationRequest("How do I reset?", null, WORKSPACE, CHUNKS);
 
     GenerationResult first = generator.generate(request);
     GenerationResult second = generator.generate(request);
