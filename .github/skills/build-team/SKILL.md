@@ -5,34 +5,65 @@ description: Build an approved plan with a right-sized team of Sonnet subagents.
 
 # Build Team
 
-Turn an approved plan into working software with a team of subagents. You are the lead: you split the work, brief each agent and merge the results. You do not write feature code yourself.
+Turn an approved plan into working software with a right-sized team of
+subagents. You are the lead: split the work, brief agents, integrate their
+results, and verify the outcome.
 
 ## Before you start
 
-1. Read the approved plan, whether it is in the conversation or a file. If none is approved, stop and ask for one; do not require a file.
-2. Split the work into only as many packages and agents as are useful; do not invent work to reach a team size. Typical roles include data and storage, backend logic, UI, and tests. Give parallel agents non-overlapping file ownership; sequence dependent work.
-3. Assign shared API contracts and database migrations to one owner or sequence their changes before dependent packages. Preserve workspace-scoped authorization across services.
-4. Show the user the split (role, files, dependencies, done-when) and wait for approval before spawning agents.
+1. Read the approved plan, whether it is in the conversation or a file. If none
+   is approved, stop and ask for one; do not require a file. Identify acceptance
+   criteria, constraints, and unresolved blockers. Do not treat assumptions or
+   open blocking decisions as approved requirements.
+2. Read repository instructions, `README.md`, `HANDOFF.md`, affected source
+   and tests; inspect the worktree before assigning files. Preserve unrelated
+   user changes.
+3. Split the work into only as many packages and agents as are useful; do not
+   invent work to reach a team size. Assign non-overlapping file ownership and
+   sequence dependent work. Assign shared API contracts and database migrations
+   to one owner before dependent packages; preserve workspace authorization
+   across services.
+4. Show the user the split (role, owned files, dependencies, and done-when) and
+   wait for approval before spawning agents, unless the user has already
+   approved that specific split. Include any work retained by the lead.
 
 ## Briefing each agent
 
-Spawn each agent on Sonnet with a self-contained brief:
+Use Sonnet agents where available and permitted by the active tooling and
+model-selection instructions; do not silently substitute another model when
+Sonnet is required. If the requested team cannot be launched, report the
+blocker rather than claiming the team was used.
+
+Give each agent a self-contained brief:
 
 - Its role and the one package it owns.
-- The relevant part of the plan, pasted in, not referenced.
-- Files it may touch and files it must not touch.
-- Done-when: the concrete check that proves the package works (a test that passes, a screen that renders).
-- Report back: files changed, how it verified, anything it skipped or is unsure about.
+- The relevant acceptance criteria, decisions, dependencies, and constraints
+  from the approved plan, pasted in rather than referenced.
+- Files it may touch and shared files it must not touch; ask it to report
+  ownership conflicts instead of editing outside its scope.
+- Done-when: the concrete behavior and focused checks that prove the package works.
+- Report back: files changed, checks and results, blockers, and anything
+  skipped or uncertain.
 - Repository boundaries: preserve workspace isolation, use authorized test environments and synthetic data, and do not deploy, alter VM/firewall settings, or make paid provider calls without explicit user approval.
 
-## Merging
+## Integration and verification
 
-1. When agents report, read each diff. Reject work that left its scope or claims done without evidence, and send it back with the reason.
-2. Run the smallest relevant tests and integration checks once everything is in. Run the app or broader suites when the change requires them and the environment permits; report anything not checked. Fix integration breaks by briefing the agent who owns that package.
-3. Tell the user what was built, what was verified and how, and what was not.
+1. Review each agent's changes against its ownership, the approved plan, and
+   existing worktree changes. Return incomplete or out-of-scope work to its
+   owner with specific findings. Do not revert unrelated user changes.
+2. Coordinate cross-package integration after relevant agents finish. The lead
+   may make small integration fixes when no agent owns the affected files, or
+   after coordinating with the owner; do not edit an agent's files concurrently.
+3. Run the smallest relevant tests and integration checks on the combined
+   result. Expand verification when the change requires it and the environment
+   permits. An agent's isolated check does not replace combined verification.
+4. Report what was built, verification results, and anything blocked, skipped,
+   or not checked. Do not claim completion while acceptance criteria remain
+   unmet or relevant failures remain unresolved.
 
 ## Rules
 
 - No agent edits files another agent owns.
-- No placeholder or mock code left in.
+- Do not leave placeholder production behavior; use test doubles only where
+  appropriate to the existing test conventions.
 - Keep live stacks and shared databases coordinated; do not run concurrent tests that can interfere with each other.
