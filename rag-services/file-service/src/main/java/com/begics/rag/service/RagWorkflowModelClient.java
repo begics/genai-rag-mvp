@@ -92,6 +92,24 @@ public class RagWorkflowModelClient implements DocumentRiskScreening, SpeechTran
         .body(InvoiceExtraction.class), "invoice extraction");
   }
 
+  public FileWorkflowModelApi.EmbedResponse embed(java.util.List<String> texts) {
+    return requireBody(client.post()
+        .uri("/internal/workflow-models/embed")
+        .header(HttpHeaders.AUTHORIZATION, authorization)
+        .contentType(MediaType.APPLICATION_JSON)
+        .body(new FileWorkflowModelApi.EmbedRequest(texts))
+        .retrieve()
+        .body(FileWorkflowModelApi.EmbedResponse.class), "embedding");
+  }
+
+  public String embeddingModelId() {
+    return requireBody(client.get()
+        .uri("/internal/workflow-models/embed/model")
+        .header(HttpHeaders.AUTHORIZATION, authorization)
+        .retrieve()
+        .body(FileWorkflowModelApi.EmbeddingModelResponse.class), "embedding model").modelId();
+  }
+
   private static <T> T requireBody(T body, String operation) {
     if (body == null) {
       throw new IllegalStateException("RAG service returned an empty " + operation + " response");

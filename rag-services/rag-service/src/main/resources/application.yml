@@ -44,7 +44,6 @@ spring:
           issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/rag}
           jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8180/realms/rag/protocol/openid-connect/certs}
 app:
-  indexing-target: ${RAG_INDEXING_TARGET:local}
   document-access: ${RAG_DOCUMENT_ACCESS:local}
   internal-service:
     token: ${RAG_INTERNAL_SERVICE_TOKEN:}

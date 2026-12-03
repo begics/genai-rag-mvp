@@ -22,11 +22,10 @@ import com.begics.rag.contract.ApiModels.AgentStepResponse;
 import com.begics.rag.contract.ApiModels.AnswerFeedbackSummaryResponse;
 import com.begics.rag.contract.ApiModels.QueryRequest;
 import com.begics.rag.contract.ApiModels.QueryResponse;
-import com.begics.rag.contract.IndexingTarget;
 import com.begics.rag.internal.InternalDocumentController;
-import com.begics.rag.internal.InternalIndexingController;
 import com.begics.rag.internal.InternalWorkflowModelController;
 import com.begics.rag.model.DocumentRiskScreening;
+import com.begics.rag.model.EmbeddingModel;
 import com.begics.rag.model.InvoiceExtractor;
 import com.begics.rag.domain.SpeechTranscription;
 import com.begics.rag.service.AgentService;
@@ -74,7 +73,7 @@ import org.springframework.web.server.ResponseStatusException;
         "app.internal-service.workflow-models-enabled=true"
 })
 @Tag("security")
-@Import({SecurityConfiguration.class, CsrfController.class, InternalIndexingController.class,
+@Import({SecurityConfiguration.class, CsrfController.class,
         InternalDocumentController.class, InternalWorkflowModelController.class})
 class SecurityConfigurationTest {
     private static final UUID WORKSPACE_ID = UUID.fromString("37cbf0e2-8657-40f8-8933-8161f14a46e1");
@@ -120,6 +119,9 @@ class SecurityConfigurationTest {
 
     @MockitoBean
     private InvoiceExtractor invoiceExtractor;
+
+    @MockitoBean
+    private EmbeddingModel embeddingModel;
 
     @Test
     void rejectsUnauthenticatedApiRequests() throws Exception {
@@ -211,16 +213,19 @@ class SecurityConfigurationTest {
                 .andExpect(status().isOk())
                 .andExpect(content().json("[]"));
 
-        when(ragService.indexDocument(any())).thenReturn(new IndexingTarget.IndexingResult("indexed-document", 2));
-        mvc.perform(post("/internal/indexing/document")
+        mvc.perform(post("/internal/workflow-models/embed")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"texts\":[\"chunk\"]}"))
+                .andExpect(status().isUnauthorized());
+        when(embeddingModel.embedAll(List.of("chunk"))).thenReturn(List.of(new float[] {1, 0}));
+        when(embeddingModel.modelId()).thenReturn("test-model-v1");
+        mvc.perform(post("/internal/workflow-models/embed")
                         .header("Authorization", "Bearer test-internal-service-token")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"source":"uploads/file.txt","workspaceId":"%s","indexingJobId":"9a74f39d-c3fa-4c08-9ad5-c49fab27da45"}
-                                """.formatted(WORKSPACE_ID)))
+                        .content("{\"texts\":[\"chunk\"]}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.documentId").value("indexed-document"))
-                .andExpect(jsonPath("$.chunks").value(2));
+                .andExpect(jsonPath("$.modelId").value("test-model-v1"))
+                .andExpect(jsonPath("$.vectors[0][0]").value(1.0));
     }
 
     @Test
@@ -234,6 +239,22 @@ class SecurityConfigurationTest {
                         .content("{\"text\":\"Synthetic text\"}"))
                 .andExpect(status().isBadGateway())
                 .andExpect(jsonPath("$.detail").value("Internal workflow model request failed"));
+    }
+
+    @Test
+    void rejectsInvalidEmbeddingBatchesAndProviderMismatches() throws Exception {
+        mvc.perform(post("/internal/workflow-models/embed")
+                        .header("Authorization", "Bearer test-internal-service-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"texts\":[]}"))
+                .andExpect(status().isBadRequest());
+
+        when(embeddingModel.embedAll(List.of("a", "b"))).thenReturn(List.of(new float[] {1}));
+        mvc.perform(post("/internal/workflow-models/embed")
+                        .header("Authorization", "Bearer test-internal-service-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"texts\":[\"a\",\"b\"]}"))
+                .andExpect(status().isBadGateway());
     }
 
     @Test

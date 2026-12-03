@@ -247,7 +247,6 @@ services:
       retries: 3
       start_period: 90s
     environment:
-      RAG_INDEXING_TARGET: ${RAG_INDEXING_TARGET:-local}
       RAG_DOCUMENT_ACCESS: ${RAG_DOCUMENT_ACCESS:-local}
       RAG_INTERNAL_SERVICE_TOKEN: ${RAG_INTERNAL_SERVICE_TOKEN:?set RAG_INTERNAL_SERVICE_TOKEN}
       RAG_INTERNAL_SERVICE_ENABLED: "true"

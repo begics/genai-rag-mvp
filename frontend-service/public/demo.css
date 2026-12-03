@@ -82,6 +82,12 @@ h1 span { color: var(--blue); }
 .implementation-note { margin: 14px 0 0; padding: 11px 12px; border: 1px solid #e4eaff; border-radius: 9px; color: #64748b; background: #f7f8ff; font-size: .68rem; line-height: 1.55; }
 .implementation-note strong { color: #354359; }
 .pipeline-intro { max-width: 850px; margin: 12px 0 0; color: #68778a; font-size: .74rem; line-height: 1.65; }
+.rag-stages { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 16px 0 8px; padding: 0; list-style: none; }
+.rag-stages li { padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #f8faff; }
+.rag-stages b { display: block; font-size: .9rem; }
+.rag-stages small { display: block; margin-top: 2px; color: var(--blue); font-weight: 650; }
+.rag-stages p { margin: 6px 0 0; color: var(--muted); font-size: .82rem; line-height: 1.45; }
+@media (max-width: 720px) { .rag-stages { grid-template-columns: 1fr; } }
 .flow-lane { margin-top: 20px; }
 .flow-lane h3 { margin: 0 0 9px; color: #526174; font-size: .73rem; font-weight: 750; line-height: 1.5; letter-spacing: .045em; text-transform: uppercase; }
 .flow-lane h3 span { margin-right: 5px; color: var(--blue); }

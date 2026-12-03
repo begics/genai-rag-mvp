@@ -1,7 +1,6 @@
 package com.begics.rag.service;
 
 import com.begics.rag.contract.FileWorkflowDocumentAccess;
-import com.begics.rag.contract.IndexingTarget;
 import com.begics.rag.http.InternalRestClients;
 import java.time.Duration;
 import java.util.List;
@@ -15,7 +14,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 @Component
-public class RagServiceClient implements IndexingTarget, FileWorkflowDocumentAccess {
+public class RagServiceClient implements FileWorkflowDocumentAccess {
   private final RestClient client;
   private final String authorization;
 
@@ -40,16 +39,6 @@ public class RagServiceClient implements IndexingTarget, FileWorkflowDocumentAcc
     }
     this.client = builder.clone().baseUrl(ragInternalUrl).build();
     this.authorization = "Bearer " + serviceToken;
-  }
-
-  @Override
-  public IndexingResult indexDocument(IndexDocumentRequest request) {
-    return post("/internal/indexing/document", request, IndexingResult.class);
-  }
-
-  @Override
-  public ReindexResult reindexMissingEmbeddings(ReindexRequest request) {
-    return post("/internal/indexing/reindex", request, ReindexResult.class);
   }
 
   @Override
@@ -96,19 +85,6 @@ public class RagServiceClient implements IndexingTarget, FileWorkflowDocumentAcc
         .body(Long.class);
     if (response == null) {
       throw new IllegalStateException("RAG service returned an empty indexed usage response");
-    }
-    return response;
-  }
-
-  private <T> T post(String path, Object body, Class<T> responseType) {
-    T response = client.post()
-        .uri(path)
-        .header(HttpHeaders.AUTHORIZATION, authorization)
-        .body(body)
-        .retrieve()
-        .body(responseType);
-    if (response == null) {
-      throw new IllegalStateException("RAG service returned an empty response for " + path);
     }
     return response;
   }

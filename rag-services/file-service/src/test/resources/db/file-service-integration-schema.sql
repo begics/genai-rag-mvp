@@ -109,3 +109,26 @@ create table indexing_jobs (
 create unique index indexing_jobs_idempotency_idx
   on indexing_jobs (workspace_id, submitted_by, idempotency_key_hash)
   where idempotency_key_hash is not null;
+
+-- Knowledge-base tables owned by rag-service Flyway (V1, V2, V5, V7, V11, V13, V20).
+create extension if not exists vector;
+
+create table documents (
+  id uuid primary key,
+  source varchar(500) not null,
+  workspace_id uuid not null references workspaces(id) on delete cascade,
+  document_type varchar(20) not null,
+  created_at timestamptz not null default now()
+);
+
+create table chunks (
+  id bigserial primary key,
+  document_id uuid not null references documents(id) on delete cascade,
+  chunk_no integer not null,
+  content text not null,
+  embedding halfvec(3),
+  embedding_model varchar(200),
+  search_vector tsvector generated always as (to_tsvector('simple', content)) stored,
+  size_bytes bigint not null default 0,
+  unique(document_id, chunk_no)
+);

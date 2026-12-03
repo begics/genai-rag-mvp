@@ -19,8 +19,8 @@ rag-services/
   shared-libs-and-api: shared DTOs, domain types, and ports
   shared-spring-common: shared Spring HTTP/security/observability/workspace components
   document-store-service: JWT API -> workspace access -> document/workspace stores
-  file-service: browser/API edge -> ingestion workflow -> private RAG clients
-  rag-service:  private APIs -> retrieval / answer / agent -> chunk store + models
+  file-service: browser/API edge -> data preparation (chunk/embed/store) -> pgvector
+  rag-service:  private APIs -> retrieval / generation / agent -> models
                            ^                         |
                            +---- file comparison ----+
 tests/
@@ -29,11 +29,13 @@ tests/
 
 - `file-service` owns upload/document/workspace APIs, malware scanning,
   extraction/transcription, screening and review, quota checks,
-  indexing-job state and recovery, approved-text chunking, temporary chunk
-  artifacts, OIDC login, and workspace authorization.
-- `rag-service` owns query/retrieval/answering, agent planning, feedback and
-  self-improvement, embedding and re-embedding, and the
-  document/chunk store.
+  indexing-job state and recovery, and the whole Data Preparation stage:
+  approved-text chunking, temporary chunk artifacts, embedding (via the RAG
+  embedding endpoint), re-embedding, and writing documents/chunks/vectors to
+  pgvector; plus OIDC login and workspace authorization.
+- `rag-service` owns the Retrieval and Generation stages (query/retrieval/
+  answering), agent planning, feedback and self-improvement, the embedding
+  model provider, and the Flyway-managed document/chunk schema.
 - `document-store-service` is a stateless JWT resource server (private port
   8081, no published host port). It lists, reads, and deletes workspace
   documents and administers workspaces and members under `/api/documents` and
@@ -57,26 +59,32 @@ use the shared `RAG_INTERNAL_SERVICE_TOKEN`; this authenticates the calling
 service, not an end user, and does not replace workspace authorization at the
 edge. Keep RAG's `/internal/**` routes off public ingress and the host network.
 
-`IndexingJobWorker` depends on the shared `IndexingTarget` contract rather than
-`RagService`. It reads, scans, parses, screens, and waits for review in
-file-service. The extracted text is staged in RustFS under a workspace/job key;
-the PostgreSQL job row keeps only its `content_ref`. After owner approval,
-file-service chunks the approved text, writes an ordered chunk artifact to
-RustFS, and stores its reference in `chunks_ref`. It posts only the source,
-workspace ID, and job ID to the private indexing API. RAG retrieves the chunk
-artifact through a token-protected file-service endpoint that releases chunks
-only for an approved, active job, then embeds and persists them. The artifact
+The pipeline follows three stages (after Hamza Abbas, "RAG from scratch"):
+Data Preparation (load → chunk → embed → store) in file-service, then
+Retrieval and Generation in rag-service.
+
+`IndexingJobWorker` depends on the shared `IndexingTarget` contract, which
+file-service implements locally with `LocalDocumentIndexer`. It reads, scans,
+parses, screens, and waits for review in file-service. The extracted text is
+staged in RustFS under a workspace/job key; the PostgreSQL job row keeps only
+its `content_ref`. After owner approval, file-service chunks the approved
+text, writes an ordered chunk artifact to RustFS, and stores its reference in
+`chunks_ref`. `LocalDocumentIndexer` reads that artifact, requests embeddings
+in batches of at most 100 texts from the token-protected
+`/internal/workflow-models/embed` endpoint (the model ID comes from
+`/embed/model`), and `IndexedChunkStore` replaces the document's chunks and
+vectors in one transaction under a workspace-owner advisory lock that enforces
+the storage quota. Only chunk text crosses the embed call; RAG never pulls
+chunks back from file-service. The artifact
 contains workspace/job identity and chunk sequence numbers, with optional
 page/time fields for extractors that provide structured locations. Current
 extractors return text without those structured anchors. Both temporary artifacts remain
 available across bounded retries and are deleted after completion or terminal
-failure. This keeps document text and chunks out of the indexing request and
-job table.
+failure. This keeps document text and chunks out of the job table.
 Uploads accept up to 100 files per batch, 100 MiB per file, 500 MiB total, and
 5 million extracted characters per document. Screening uses overlapping
-100,000-character requests. The file-service always uses the private HTTP
-adapter in Compose. Remote jobs remain in the file-side `CHUNKING` stage until
-the indexing request completes because no progress-event contract exists yet.
+100,000-character requests. Jobs remain in the `CHUNKING` stage until embedding and
+storage complete.
 
 This follows Microsoft's logical separation of a document data pipeline from
 the query-serving/orchestration flow; it does not require each pipeline stage

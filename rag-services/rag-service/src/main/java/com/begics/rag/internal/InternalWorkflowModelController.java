@@ -4,6 +4,7 @@ import com.begics.rag.contract.FileWorkflowModelApi;
 import com.begics.rag.domain.InvoiceExtraction;
 import com.begics.rag.domain.SpeechTranscription;
 import com.begics.rag.model.DocumentRiskScreening;
+import com.begics.rag.model.EmbeddingModel;
 import com.begics.rag.model.InvoiceExtractor;
 import com.begics.rag.model.ScreeningResponseException;
 import org.springframework.http.HttpStatus;
@@ -29,12 +30,35 @@ public class InternalWorkflowModelController {
   private final DocumentRiskScreening screening;
   private final SpeechTranscription transcription;
   private final InvoiceExtractor invoices;
+  private final EmbeddingModel embeddings;
 
   public InternalWorkflowModelController(
-      DocumentRiskScreening screening, SpeechTranscription transcription, InvoiceExtractor invoices) {
+      DocumentRiskScreening screening, SpeechTranscription transcription, InvoiceExtractor invoices,
+      EmbeddingModel embeddings) {
     this.screening = screening;
     this.transcription = transcription;
     this.invoices = invoices;
+    this.embeddings = embeddings;
+  }
+
+  @PostMapping("/embed")
+  public FileWorkflowModelApi.EmbedResponse embed(@RequestBody FileWorkflowModelApi.EmbedRequest request) {
+    java.util.List<String> texts = request == null ? null : request.texts();
+    if (texts == null || texts.isEmpty() || texts.size() > FileWorkflowModelApi.MAX_EMBED_BATCH_SIZE
+        || texts.stream().anyMatch(java.util.Objects::isNull)) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+          "Embedding requests need 1 to " + FileWorkflowModelApi.MAX_EMBED_BATCH_SIZE + " texts");
+    }
+    java.util.List<float[]> vectors = embeddings.embedAll(texts);
+    if (vectors == null || vectors.size() != texts.size()) {
+      throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Embedding provider returned an invalid batch");
+    }
+    return new FileWorkflowModelApi.EmbedResponse(embeddings.modelId(), vectors);
+  }
+
+  @GetMapping("/embed/model")
+  public FileWorkflowModelApi.EmbeddingModelResponse embeddingModel() {
+    return new FileWorkflowModelApi.EmbeddingModelResponse(embeddings.modelId());
   }
 
   @PostMapping("/screen")

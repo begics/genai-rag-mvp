@@ -1,9 +1,6 @@
 package com.begics.rag.service;
 
 import com.begics.rag.contract.ApiModels;
-import com.begics.rag.contract.IndexingTarget;
-import com.begics.rag.contract.IndexingTarget.IndexingChunk;
-import com.begics.rag.contract.IndexingTarget.IndexingChunkArtifact;
 import com.begics.rag.domain.RetrievedChunk;
 import com.begics.rag.model.ChatModel;
 import com.begics.rag.model.EmbeddingModel;
@@ -44,146 +41,7 @@ class RagServiceTest {
   };
   private final ChatModel chat = (question, context) -> "answer";
   private final Reranker reranker = (query, candidates, limit) -> candidates.stream().limit(limit).toList();
-  private final ApprovedDocumentChunkReader approvedChunks = Mockito.mock(ApprovedDocumentChunkReader.class);
-  private final RagService service = new RagService(store, embeddings, chat, reranker, approvedChunks);
-
-  @Test
-  void embedsAndPersistsChunksForTheRequestedDocument() {
-    when(store.save(any(UUID.class), anyString(), anyList(), anyList(), anyString(), any())).thenReturn("doc-1");
-    UUID workspaceId = UUID.randomUUID();
-    UUID jobId = UUID.randomUUID();
-    when(approvedChunks.readApprovedChunks(workspaceId, jobId))
-        .thenReturn(artifact(workspaceId, jobId, "hello"));
-    IndexingTarget.IndexingResult response = service.indexDocument(new IndexingTarget.IndexDocumentRequest(
-        "uploads/source.txt", workspaceId, jobId));
-    assertThat(response).isEqualTo(new IndexingTarget.IndexingResult("doc-1", 1));
-    verify(store).save(eq(workspaceId), eq("uploads/source.txt"), eq(List.of("hello")), anyList(),
-        eq("test-model-v1"), eq(jobId));
-  }
-
-  @Test
-  void rejectsEmptyChunkArtifactsBeforeEmbeddingOrPersistence() {
-    UUID workspaceId = UUID.randomUUID();
-    UUID jobId = UUID.randomUUID();
-    when(approvedChunks.readApprovedChunks(workspaceId, jobId))
-        .thenReturn(new IndexingChunkArtifact(workspaceId, jobId, List.of()));
-    org.assertj.core.api.Assertions.assertThatThrownBy(
-        () -> service.indexDocument(new IndexingTarget.IndexDocumentRequest(
-            "uploads/empty.txt", workspaceId, jobId)))
-        .isInstanceOf(ResponseStatusException.class)
-        .extracting(error -> ((ResponseStatusException) error).getStatusCode())
-        .isEqualTo(org.springframework.http.HttpStatus.BAD_GATEWAY);
-
-    Mockito.verifyNoInteractions(store);
-  }
-
-  @Test
-  void rejectsIncompleteEmbeddingBatchesWithoutPersistingPartialVectors() {
-    EmbeddingModel incompleteEmbeddings = new EmbeddingModel() {
-      @Override
-      public float[] embed(String text) {
-        return new float[] {1, 0};
-      }
-
-      @Override
-      public List<float[]> embedAll(List<String> texts) {
-        return List.of();
-      }
-
-      @Override
-      public String modelId() {
-        return "test-model-v1";
-      }
-    };
-    RagService incompleteService =
-        new RagService(store, incompleteEmbeddings, chat, reranker, approvedChunks);
-    UUID workspaceId = UUID.randomUUID();
-    UUID jobId = UUID.randomUUID();
-    when(approvedChunks.readApprovedChunks(workspaceId, jobId))
-        .thenReturn(artifact(workspaceId, jobId, "valid source text"));
-
-    org.assertj.core.api.Assertions.assertThatThrownBy(
-        () -> incompleteService.indexDocument(new IndexingTarget.IndexDocumentRequest(
-            "uploads/source.txt", workspaceId, jobId)))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessage("Embedding provider returned a different number of vectors than inputs");
-
-    Mockito.verifyNoInteractions(store);
-  }
-
-  @Test
-  void chunksApprovedDocumentTextBeforeEmbeddingAndPersistence() {
-    UUID workspaceId = UUID.randomUUID();
-    UUID documentId = UUID.randomUUID();
-    List<String> chunks = List.of("approved passage one", "approved passage two");
-    when(approvedChunks.readApprovedChunks(workspaceId, documentId))
-        .thenReturn(artifact(workspaceId, documentId, chunks.toArray(String[]::new)));
-    when(store.save(any(UUID.class), anyString(), anyList(), anyList(), anyString(), any()))
-        .thenReturn(documentId.toString());
-
-    IndexingTarget.IndexingResult result = service.indexDocument(
-        new IndexingTarget.IndexDocumentRequest("uploads/source.txt", workspaceId, documentId));
-
-    assertThat(result).isEqualTo(new IndexingTarget.IndexingResult(documentId.toString(), chunks.size()));
-    verify(store).save(eq(workspaceId), eq("uploads/source.txt"), eq(chunks),
-        anyList(), eq("test-model-v1"), eq(documentId));
-  }
-
-  @Test
-  void batchesEmbeddingRequestsDuringIndexing() {
-    AtomicInteger batchCalls = new AtomicInteger();
-    EmbeddingModel batchModel = new EmbeddingModel() {
-      @Override
-      public float[] embed(String text) {
-        throw new AssertionError("Ingestion should use batch embedding");
-      }
-
-      @Override
-      public List<float[]> embedAll(List<String> texts) {
-        batchCalls.incrementAndGet();
-        return texts.stream().map(text -> new float[] {1, 0}).toList();
-      }
-    };
-    when(store.save(any(UUID.class), anyString(), anyList(), anyList(), anyString(), any())).thenReturn("doc-batch");
-    RagService batchService =
-        new RagService(store, batchModel, chat, reranker, approvedChunks);
-
-    UUID workspaceId = UUID.randomUUID();
-    UUID jobId = UUID.randomUUID();
-    List<String> content = java.util.stream.IntStream.range(0, 205)
-        .mapToObj(index -> "chunk " + index)
-        .toList();
-    when(approvedChunks.readApprovedChunks(workspaceId, jobId))
-        .thenReturn(artifact(workspaceId, jobId, content.toArray(String[]::new)));
-    IndexingTarget.IndexingResult response = batchService.indexDocument(
-        new IndexingTarget.IndexDocumentRequest("uploads/batch.txt", workspaceId, jobId));
-
-    assertThat(response.chunks()).isEqualTo(205);
-    assertThat(batchCalls.get()).isEqualTo((response.chunks() + 99) / 100);
-  }
-
-  @Test
-  void rejectsChunksWithInvalidSequenceBeforeEmbeddingOrPersistence() {
-    UUID workspaceId = UUID.randomUUID();
-    UUID jobId = UUID.randomUUID();
-    when(approvedChunks.readApprovedChunks(workspaceId, jobId)).thenReturn(
-        new IndexingChunkArtifact(workspaceId, jobId, List.of(new IndexingChunk(1, "chunk"))));
-
-    org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.indexDocument(
-        new IndexingTarget.IndexDocumentRequest("uploads/large.txt", workspaceId, jobId)))
-        .isInstanceOf(ResponseStatusException.class)
-        .extracting(error -> ((ResponseStatusException) error).getStatusCode())
-        .isEqualTo(org.springframework.http.HttpStatus.BAD_GATEWAY);
-
-    Mockito.verifyNoInteractions(store);
-  }
-
-  private static IndexingChunkArtifact artifact(UUID workspaceId, UUID jobId, String... contents) {
-    List<IndexingChunk> chunks = java.util.stream.IntStream.range(0, contents.length)
-        .mapToObj(index -> new IndexingChunk(index, contents[index]))
-        .toList();
-    return new IndexingChunkArtifact(workspaceId, jobId, chunks);
-  }
+  private final RagService service = new RagService(store, embeddings, chat, reranker);
 
   @Test
   void queriesRetrievedContentAndReferences() {
@@ -507,49 +365,5 @@ class RagServiceTest {
 
     assertThat(answerCalls).hasValue(2);
     assertThat(verificationCalls).hasValue(2);
-  }
-
-  @Test
-  void reembedsMissingChunksInBatchesUntilTheStoreIsUpToDate() {
-    when(store.findChunksWithStaleEmbeddings(WorkspaceAccessService.LEGACY_WORKSPACE_ID, "test-model-v1", 100))
-        .thenReturn(List.of(new DocumentStore.ChunkToEmbed(7, "first"), new DocumentStore.ChunkToEmbed(8, "second")))
-        .thenReturn(List.of());
-
-    ApiModels.ReindexResponse response = new ApiModels.ReindexResponse(service.reindexMissingEmbeddings(
-        new IndexingTarget.ReindexRequest(WorkspaceAccessService.LEGACY_WORKSPACE_ID)).chunksEmbedded());
-
-    assertThat(response.chunksEmbedded()).isEqualTo(2);
-    org.mockito.ArgumentCaptor<List<DocumentStore.EmbeddingUpdate>> updates =
-        org.mockito.ArgumentCaptor.forClass(List.class);
-    verify(store).updateEmbeddings(
-        eq(WorkspaceAccessService.LEGACY_WORKSPACE_ID), updates.capture(), eq("test-model-v1"));
-    assertThat(updates.getValue()).extracting(DocumentStore.EmbeddingUpdate::chunkId)
-        .containsExactly(7L, 8L);
-    assertThat(updates.getValue()).extracting(DocumentStore.EmbeddingUpdate::embedding)
-        .containsExactly(new float[] {1, 0}, new float[] {1, 0});
-  }
-
-  @Test
-  void reportsEmbeddingProviderFailureDuringReindex() {
-    when(store.findChunksWithStaleEmbeddings(WorkspaceAccessService.LEGACY_WORKSPACE_ID, "test-model-v1", 100))
-        .thenReturn(List.of(new DocumentStore.ChunkToEmbed(7, "first")));
-    EmbeddingModel failingEmbeddings = new EmbeddingModel() {
-      @Override
-      public float[] embed(String text) {
-        throw new IllegalStateException("embedding provider unavailable");
-      }
-
-      @Override
-      public String modelId() {
-        return "test-model-v1";
-      }
-    };
-    RagService failingService = new RagService(
-        store, failingEmbeddings, chat, reranker);
-
-    org.assertj.core.api.Assertions.assertThatThrownBy(() -> failingService.reindexMissingEmbeddings(
-        new IndexingTarget.ReindexRequest(WorkspaceAccessService.LEGACY_WORKSPACE_ID)))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessage("embedding provider unavailable");
   }
 }

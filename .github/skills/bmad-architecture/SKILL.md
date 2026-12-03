@@ -10,10 +10,17 @@ code before proposing changes. Describe the current design first.
 
 Current topology (verify before relying on it):
 
-- `rag-services/file-service` — public API behind the frontend: uploads,
-  scanning, parsing, review, chunking, and indexing-job orchestration.
-- `rag-services/rag-service` — private; retrieval, generation, agents,
-  embeddings, the chunk store, and the existing Flyway migrations.
+The pipeline follows three stages: Data Preparation (load → chunk → embed →
+store), Retrieval, and Generation.
+
+- `rag-services/file-service` — public API behind the frontend and owner of
+  Data Preparation: uploads, scanning, parsing, review, chunking, embedding
+  (through rag-service's private `/internal/workflow-models/embed`), and
+  writing documents/chunks/vectors to pgvector (`IndexedChunkStore`,
+  `LocalDocumentIndexer`).
+- `rag-services/rag-service` — private; Retrieval and Generation, agents, the
+  embedding model provider, and the existing Flyway migrations (the only
+  schema owner, including `documents`/`chunks`).
 - `rag-services/document-store-service` — private JWT resource server (port
   8081): lists/reads/deletes workspace documents and administers workspaces and
   members; reads the shared schema but never migrates it and does not create
