@@ -8,6 +8,8 @@ description: Implement a feature, story, or bug fix in this RAG repository when 
 Read repository instructions, docs, affected source, and existing tests before
 editing. Follow current naming, layering, dependency, and configuration patterns.
 Implement the complete requested behavior; update directly related docs and tests.
+If the change alters the architecture, also run the Architecture sync from
+`bmad-customize` so the BMAD skills stay current.
 
 Prefer typed, explicit validation and errors. Do not add dependencies or
 abstractions without need. Never print secrets or commit credentials. Keep

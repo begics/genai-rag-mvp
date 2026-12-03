@@ -9,3 +9,8 @@ Read the current request and, when needed, repository docs and skill description
 Recommend only the relevant next skill(s), explain why, and distinguish optional
 discovery/planning from implementation/testing. Do not claim that artifacts or
 workflow steps are complete without evidence.
+
+Typical flow: `bmad-product-brief` (idea) → `grilling` (stress-test) →
+`bmad-prd` → `bmad-architecture` / `bmad-ux` → `bmad-spec` →
+`bmad-create-epics-and-stories` → `bmad-build` or `build-team` → `bug-hunt` /
+`bmad-code-review`.

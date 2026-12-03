@@ -1,6 +1,6 @@
 ---
 name: build-team
-description: Build an approved plan with a right-sized team of Sonnet subagents. Use after a plan is approved, or when the user says "build it with agents" or "build-team".
+description: Build an approved plan with a right-sized team of subagents. Use after a plan is approved, or when the user says "build it with agents" or "build-team".
 ---
 
 # Build Team
@@ -29,9 +29,9 @@ results, and verify the outcome.
 
 ## Briefing each agent
 
-Use Sonnet agents where available and permitted by the active tooling and
-model-selection instructions; do not silently substitute another model when
-Sonnet is required. If the requested team cannot be launched, report the
+Prefer Sonnet agents when available and permitted by the active tooling and
+model-selection instructions; otherwise use the harness default model. If the
+user explicitly requires a model, do not silently substitute another. If the requested team cannot be launched, report the
 blocker rather than claiming the team was used.
 
 Give each agent a self-contained brief:

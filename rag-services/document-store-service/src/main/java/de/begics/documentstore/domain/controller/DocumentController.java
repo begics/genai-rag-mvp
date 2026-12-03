@@ -2,19 +2,26 @@ package de.begics.documentstore.domain.controller;
 
 import com.begics.rag.service.WorkspaceAccessService;
 import de.begics.documentstore.domain.model.Document;
-import de.begics.documentstore.domain.model.DocumentStatus;
 import de.begics.documentstore.domain.service.DocumentService;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
-import org.springframework.web.bind.annotation.*;
-
 import java.util.List;
 import java.util.UUID;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * Read/delete access to documents. Documents and chunks are created by the rag-service
+ * indexing pipeline, which also owns the database schema.
+ */
 @RestController
 @RequestMapping("/api/documents")
 public class DocumentController {
+    static final String WORKSPACE_HEADER = "X-Workspace-ID";
 
     private final DocumentService documentService;
     private final WorkspaceAccessService workspaceAccessService;
@@ -25,69 +32,21 @@ public class DocumentController {
     }
 
     @GetMapping
-    public ResponseEntity<List<Document>> getDocumentsInWorkspace(
-            Authentication authentication,
-            @RequestHeader(name = "X-Workspace-ID", required = false) String workspaceIdHeader) {
-        UUID workspaceId = workspaceAccessService.resolve(authentication, workspaceIdHeader);
-        List<Document> documents = documentService.getDocumentsInWorkspace(workspaceId);
-        return ResponseEntity.ok(documents);
+    public List<Document> list(Authentication authentication,
+                               @RequestHeader(name = WORKSPACE_HEADER, required = false) String workspaceHeader) {
+        return documentService.getDocumentsInWorkspace(workspaceAccessService.resolve(authentication, workspaceHeader));
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<Document> getDocument(
-            Authentication authentication,
-            @PathVariable UUID id,
-            @RequestHeader(name = "X-Workspace-ID", required = false) String workspaceIdHeader) {
-        UUID workspaceId = workspaceAccessService.resolve(authentication, workspaceIdHeader);
-        Document document = documentService.getDocumentByIdAndWorkspace(id, workspaceId);
-        return ResponseEntity.ok(document);
-    }
-
-    @PostMapping
-    public ResponseEntity<Document> createDocument(
-            Authentication authentication,
-            @RequestHeader(name = "X-Workspace-ID", required = false) String workspaceIdHeader,
-            @RequestBody CreateDocumentRequest request) {
-        UUID workspaceId = workspaceAccessService.resolve(authentication, workspaceIdHeader);
-        String createdBy = authentication.getName();
-        Document document = documentService.createDocument(workspaceId, request.title(), request.source(), createdBy);
-        return ResponseEntity.status(HttpStatus.CREATED).body(document);
-    }
-
-    @PutMapping("/{id}/status")
-    public ResponseEntity<Document> updateDocumentStatus(
-            Authentication authentication,
-            @PathVariable UUID id,
-            @RequestHeader(name = "X-Workspace-ID", required = false) String workspaceIdHeader,
-            @RequestBody UpdateDocumentStatusRequest request) {
-        UUID workspaceId = workspaceAccessService.resolve(authentication, workspaceIdHeader);
-        Document document = documentService.updateDocumentStatus(id, workspaceId, DocumentStatus.valueOf(request.status()));
-        return ResponseEntity.ok(document);
-    }
-
-    @PutMapping("/{id}/title")
-    public ResponseEntity<Document> updateDocumentTitle(
-            Authentication authentication,
-            @PathVariable UUID id,
-            @RequestHeader(name = "X-Workspace-ID", required = false) String workspaceIdHeader,
-            @RequestBody UpdateDocumentTitleRequest request) {
-        UUID workspaceId = workspaceAccessService.resolve(authentication, workspaceIdHeader);
-        Document document = documentService.updateDocumentTitle(id, workspaceId, request.title());
-        return ResponseEntity.ok(document);
+    public Document get(Authentication authentication, @PathVariable UUID id,
+                        @RequestHeader(name = WORKSPACE_HEADER, required = false) String workspaceHeader) {
+        return documentService.getDocument(id, workspaceAccessService.resolve(authentication, workspaceHeader));
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deleteDocument(
-            Authentication authentication,
-            @PathVariable UUID id,
-            @RequestHeader(name = "X-Workspace-ID", required = false) String workspaceIdHeader) {
-        UUID workspaceId = workspaceAccessService.resolve(authentication, workspaceIdHeader);
-        documentService.deleteDocument(id, workspaceId);
+    public ResponseEntity<Void> delete(Authentication authentication, @PathVariable UUID id,
+                                       @RequestHeader(name = WORKSPACE_HEADER, required = false) String workspaceHeader) {
+        documentService.deleteDocument(id, workspaceAccessService.resolve(authentication, workspaceHeader));
         return ResponseEntity.noContent().build();
     }
-
-    public record CreateDocumentRequest(String title, String source) {}
-    public record UpdateDocumentStatusRequest(String status) {}
-    public record UpdateDocumentTitleRequest(String title) {}
-
 }

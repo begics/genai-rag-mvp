@@ -17,36 +17,25 @@ Turn the user's idea into an agreed, implementable plan for a separate agent. Do
    behavior. Separate confirmed facts, inferences, proposals, and unanswered
    questions. Do not ask questions whose answer is already in the repository or
    the user's request.
-3. Establish a stopping rule at the outset: stop once no blocking unknowns
-   remain, once the user asks to stop, or once 3 to 5 rounds have been reached.
-   A conversational handoff may be completed before round 3 when the request is
-   already implementable.
 
 ## Interview
 
-1. Ask up to 5 numbered questions per round, then wait for answers. Use fewer
-   questions when fewer decisions remain. Ask at most one question for each
-   unresolved decision, avoid compound questions, and do not repeat answered
-   questions.
-2. Cover only categories that can change behavior, scope, architecture, security,
-   data, cost, or verification:
-   - problem, users, desired outcome, and measurable success;
-   - current behavior and relevant code;
-   - scope, non-goals, constraints, and edge cases;
-   - trade-offs, dependencies, migration or rollout needs, and verification.
-3. Prefer concrete options and consequences over open-ended prompts. For a
-   difficult choice, recommend one option and provide a short rationale plus
-   the default to use if the answer is deferred.
-4. Challenge contradictions and scope expansion; do not invent requirements.
-   When a question is low-impact or can be deferred, mark it non-blocking rather
-   than extending the interview.
-5. After each answer, update a concise decision ledger:
-   `confirmed`, `assumption`, `non-blocking unresolved`, and `blocking unresolved`.
-   Summarize only material decisions and explicitly label every assumption.
-   Never present an unanswered question as a decision.
-6. If 3 to 5 rounds have been reached and blocking unknowns remain, stop and ask
-   whether to continue or leave specific unknowns open. Do not invent questions
-   solely to fill a round.
+Load the `grilling` skill (vendored from `mattpocock/skills`) and follow it:
+map a design tree, ask the whole frontier per round in its `❓`/`➡️` format,
+look up facts yourself (sub-agent when useful), and leave decisions to the user.
+Project additions:
+
+1. Only branch into decisions that can change behavior, scope, architecture,
+   security, data, cost, or verification: problem and measurable success,
+   current behavior, scope and non-goals, edge cases, trade-offs, migration or
+   rollout, and verification.
+2. Challenge contradictions and scope expansion; do not invent requirements.
+   Mark low-impact decisions non-blocking instead of extending the interview.
+3. After each round, update a short decision ledger: `confirmed`, `assumption`,
+   `non-blocking unresolved`, `blocking unresolved`. Never present an
+   unanswered question as a decision.
+4. Stop when the frontier is empty, or earlier if the user asks; then confirm
+   shared understanding before writing the handoff.
 
 ## Handoff
 

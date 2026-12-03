@@ -3,23 +3,12 @@ package de.begics.documentstore.domain.model;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
+/** Read model of the {@code documents} table owned by rag-service Flyway migrations. */
 public record Document(
     UUID id,
     UUID workspaceId,
-    String title,
     String source,
-    DocumentStatus status,
-    OffsetDateTime createdAt,
-    OffsetDateTime updatedAt,
-    String createdBy
+    String documentType,
+    OffsetDateTime createdAt
 ) {
-
-    public Document withStatus(DocumentStatus newStatus) {
-        return new Document(id, workspaceId, title, source, newStatus, createdAt, OffsetDateTime.now(), createdBy);
-    }
-
-    public Document withTitle(String newTitle) {
-        return new Document(id, workspaceId, newTitle, source, status, createdAt, OffsetDateTime.now(), createdBy);
-    }
-
 }
