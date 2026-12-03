@@ -167,33 +167,6 @@ services:
       retries: 10
     networks:
       - rag-network
-  document-store:
-    image: ${DOCUMENT_STORE_IMAGE:-genai-document-store:local}
-    build:
-      context: .
-      dockerfile: rag-services/document-store-service/Dockerfile
-    restart: unless-stopped
-    mem_limit: 512m
-    depends_on:
-      postgres:
-        condition: service_healthy
-      keycloak-admin-init:
-        condition: service_completed_successfully
-    healthcheck:
-      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8081/actuator/health"]
-      interval: 5s
-      timeout: 5s
-      retries: 3
-      start_period: 90s
-    environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/rag
-      SPRING_DATASOURCE_USERNAME: ${DATABASE_USERNAME:-rag}
-      SPRING_DATASOURCE_PASSWORD: ${DATABASE_PASSWORD:?set DATABASE_PASSWORD}
-      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag
-      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/rag/protocol/openid-connect/certs
-      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,metrics
-    networks:
-      - rag-network
   llama-reranker:
     image: ghcr.io/ggml-org/llama.cpp:server-b12826
     profiles: ["llama-reranker"]

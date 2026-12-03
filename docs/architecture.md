@@ -1,15 +1,14 @@
 # Architecture
 
-## Current state: three services, six Maven modules
+## Current state: two services, five Maven modules
 
-The Maven reactor contains five application/shared modules and one standalone
+The Maven reactor contains four application/shared modules and one standalone
 evaluation module: `rag-services/shared-libs-and-api`,
-`rag-services/shared-spring-common`, `rag-services/document-store-service`,
-`rag-services/file-service`, `rag-services/rag-service`, and
+`rag-services/shared-spring-common`, `rag-services/file-service`, `rag-services/rag-service`, and
 `tests/rag-evaluation`. The
 `shared-libs-and-api` module holds shared transport DTOs, pure domain types,
 and service ports. `shared-spring-common` contains reusable Spring HTTP,
-security, observability, and workspace components. The three Spring Boot
+security, observability, and workspace components. The two Spring Boot
 applications are independently packaged and deployed; the evaluation module
 is test tooling, not a deployed service:
 
@@ -18,9 +17,9 @@ platform-core/: shared infrastructure configuration and assets
 rag-services/
   shared-libs-and-api: shared DTOs, domain types, and ports
   shared-spring-common: shared Spring HTTP/security/observability/workspace components
-  document-store-service: JWT API -> workspace access -> document/workspace stores
   file-service: browser/API edge -> data preparation (chunk/embed/store) -> pgvector
-  rag-service:  private APIs -> retrieval / generation / agent -> models
+  rag-service:  private APIs -> retrieval (query prep -> embed -> hybrid search
+                -> dedup -> rerank) -> generation / agent -> models
                            ^                         |
                            +---- file comparison ----+
 tests/
@@ -33,15 +32,11 @@ tests/
   approved-text chunking, temporary chunk artifacts, embedding (via the RAG
   embedding endpoint), re-embedding, and writing documents/chunks/vectors to
   pgvector; plus OIDC login and workspace authorization.
-- `rag-service` owns the Retrieval and Generation stages (query/retrieval/
-  answering), agent planning, feedback and self-improvement, the embedding
+- `rag-service` owns the Retrieval stage (`retrieval` package: `Retriever` /
+  `HybridRetriever` with query preparation, cached embeddings, hybrid search
+  with metadata filters via the `ChunkSearch` port, dedup, and rerank) and the
+  Generation stage (`RagService`: prompt, LLM, grounding, sources), agent planning, feedback and self-improvement, the embedding
   model provider, and the Flyway-managed document/chunk schema.
-- `document-store-service` is a stateless JWT resource server (private port
-  8081, no published host port). It lists, reads, and deletes workspace
-  documents and administers workspaces and members under `/api/documents` and
-  `/api/workspaces`, authorizing every request through the shared
-  `WorkspaceAccessService`. It does not create documents and runs no
-  migrations; it is not yet routed by the frontend or Traefik.
 - `frontend-service` serves the static Assistant, Files, and public demo pages.
   It reverse-proxies same-origin API and OIDC routes to `file-service`, which
   remains responsible for sessions, authentication, and workspace-scoped

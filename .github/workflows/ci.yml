@@ -44,4 +44,4 @@ jobs:
         run: ./mvnw -B -Pall verify
 
       - name: Build application images
-        run: docker compose build rag-service file-service document-store frontend
+        run: docker compose build rag-service file-service frontend

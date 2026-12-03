@@ -18,13 +18,11 @@ store), Retrieval, and Generation.
   (through rag-service's private `/internal/workflow-models/embed`), and
   writing documents/chunks/vectors to pgvector (`IndexedChunkStore`,
   `LocalDocumentIndexer`).
-- `rag-services/rag-service` — private; Retrieval and Generation, agents, the
+- `rag-services/rag-service` — private; Retrieval (`retrieval` package:
+  `HybridRetriever` = query preparation → embed → hybrid search + metadata
+  filter via `ChunkSearch` → dedup → rerank) and Generation (`RagService`), agents, the
   embedding model provider, and the existing Flyway migrations (the only
   schema owner, including `documents`/`chunks`).
-- `rag-services/document-store-service` — private JWT resource server (port
-  8081): lists/reads/deletes workspace documents and administers workspaces and
-  members; reads the shared schema but never migrates it and does not create
-  documents. Not yet routed by the frontend or Traefik.
 - `rag-services/shared-libs-and-api` (DTOs, domain types, ports, no Spring) and
   `shared-spring-common` (shared Spring code).
 - `frontend-service`, `platform-core` (Keycloak, Traefik, ClamAV, Docling,

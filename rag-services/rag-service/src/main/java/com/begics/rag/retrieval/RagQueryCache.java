@@ -1,4 +1,4 @@
-package com.begics.rag.service;
+package com.begics.rag.retrieval;
 
 import com.begics.rag.contract.ApiModels;
 import com.github.benmanes.caffeine.cache.Cache;
@@ -61,7 +61,7 @@ public final class RagQueryCache {
         meterRegistry.getIfAvailable(SimpleMeterRegistry::new), redis, objectMapper);
   }
 
-  RagQueryCache(int maxEntries, Duration ttl, MeterRegistry meterRegistry) {
+  public RagQueryCache(int maxEntries, Duration ttl, MeterRegistry meterRegistry) {
     this(maxEntries, ttl, meterRegistry, null, new ObjectMapper());
   }
 

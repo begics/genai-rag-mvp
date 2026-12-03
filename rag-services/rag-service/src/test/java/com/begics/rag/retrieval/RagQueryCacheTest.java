@@ -1,4 +1,4 @@
-package com.begics.rag.service;
+package com.begics.rag.retrieval;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;

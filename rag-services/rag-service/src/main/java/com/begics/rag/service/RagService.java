@@ -1,13 +1,17 @@
 package com.begics.rag.service;
 
 import com.begics.rag.contract.ApiModels;
-import com.begics.rag.domain.RetrievalConfig;
 import com.begics.rag.domain.RetrievedChunk;
 import com.begics.rag.model.ChatModel;
 import com.begics.rag.model.EmbeddingModel;
 import com.begics.rag.model.GroundingVerifier;
 import com.begics.rag.model.Reranker;
 import com.begics.rag.observability.TraceOperations;
+import com.begics.rag.retrieval.HybridRetriever;
+import com.begics.rag.retrieval.RagQueryCache;
+import com.begics.rag.retrieval.RetrievalRequest;
+import com.begics.rag.retrieval.RetrievalResult;
+import com.begics.rag.retrieval.Retriever;
 import com.begics.rag.store.DocumentStore;
 import com.begics.rag.store.ImprovementStore;
 import com.begics.rag.store.NoopImprovementStore;
@@ -26,10 +30,8 @@ import java.util.stream.Collectors;
 
 @Service
 public class RagService {
-  private final DocumentStore store;
-  private final EmbeddingModel embeddings;
+  private final Retriever retriever;
   private final ChatModel chat;
-  private final Reranker reranker;
   private final RequestGuardrails requestGuardrails;
   private final GroundingVerifier groundingVerifier;
   private final RagQueryCache queryCache;
@@ -38,17 +40,25 @@ public class RagService {
 
   @Autowired
   public RagService(
-      DocumentStore store, EmbeddingModel embeddings, ChatModel chat,
-      Reranker reranker,
+      Retriever retriever, ChatModel chat,
       RequestGuardrails requestGuardrails, GroundingVerifier groundingVerifier,
       RagQueryCache queryCache, OpenTelemetry openTelemetry, ImprovementStore improvementStore) {
-    this.store = store; this.embeddings = embeddings; this.chat = chat;
-    this.reranker = reranker;
+    this.retriever = retriever;
+    this.chat = chat;
     this.requestGuardrails = requestGuardrails;
     this.groundingVerifier = groundingVerifier;
     this.queryCache = queryCache;
     this.tracing = new TraceOperations(openTelemetry);
     this.improvementStore = improvementStore;
+  }
+
+  public RagService(
+      DocumentStore store, EmbeddingModel embeddings, ChatModel chat,
+      Reranker reranker,
+      RequestGuardrails requestGuardrails, GroundingVerifier groundingVerifier,
+      RagQueryCache queryCache, OpenTelemetry openTelemetry, ImprovementStore improvementStore) {
+    this(new HybridRetriever(store, embeddings, reranker, queryCache, improvementStore, openTelemetry),
+        chat, requestGuardrails, groundingVerifier, queryCache, openTelemetry, improvementStore);
   }
 
   public RagService(
@@ -103,49 +113,10 @@ public class RagService {
     if (activePrompt != null && !activePrompt.isBlank()) {
       assistantInstruction = activePrompt + "\n" + assistantInstruction;
     }
-    RetrievalConfig retrievalConfig = improvementStore.retrievalConfig(workspaceId);
-    int candidateResults = retrievalConfig.candidateResults();
-    int maxResults = retrievalConfig.maxResults();
-    java.util.LinkedHashMap<String, RetrievedChunk> uniqueCandidates = new java.util.LinkedHashMap<>();
-    List<float[]> searchEmbeddings = queryCache.embeddings(
-        embeddings.modelId(), searchQueries, missing -> tracing.span("rag.embedding", span -> {
-          span.setAttribute("rag.model", embeddings.modelId());
-          span.setAttribute("rag.embedding.input_count", missing.size());
-          return missing.size() == 1
-              ? List.of(embeddings.embed(missing.get(0)))
-              : embeddings.embedAll(missing);
-        }));
-    for (int i = 0; i < searchQueries.size(); i++) {
-      String searchQuery = searchQueries.get(i);
-      float[] searchEmbedding = searchEmbeddings.get(i);
-      List<RetrievedChunk> results = tracing.span("rag.retrieval", span -> {
-        span.setAttribute("rag.retrieval.limit", candidateResults);
-        span.setAttribute("rag.retrieval.filtered",
-            filter != null && ((filter.source() != null && !filter.source().isBlank())
-                || (filter.documentType() != null && !filter.documentType().isBlank())));
-        List<RetrievedChunk> retrieved = filter == null
-            || ((filter.source() == null || filter.source().isBlank())
-                && (filter.documentType() == null || filter.documentType().isBlank()))
-            ? store.search(workspaceId, searchQuery, searchEmbedding,
-                embeddings.modelId(), candidateResults)
-            : store.search(workspaceId, searchQuery, searchEmbedding,
-                embeddings.modelId(), candidateResults, filter);
-        span.setAttribute("rag.retrieval.result_count", retrieved.size());
-        return retrieved;
-      });
-      for (RetrievedChunk result : results) {
-        uniqueCandidates.putIfAbsent(result.documentId() + ":" + result.chunk(), result);
-      }
-    }
-    querySpan.setAttribute("rag.retrieval.unique_candidate_count", uniqueCandidates.size());
-    List<RetrievedChunk> matches = tracing.span("rag.rerank", span -> {
-      span.setAttribute("rag.rerank.candidate_count", uniqueCandidates.size());
-      span.setAttribute("rag.rerank.result_limit", maxResults);
-      List<RetrievedChunk> reranked =
-          reranker.rerank(question, List.copyOf(uniqueCandidates.values()), maxResults);
-      span.setAttribute("rag.rerank.result_count", reranked.size());
-      return reranked;
-    });
+    RetrievalResult retrieval = retriever.retrieve(
+        new RetrievalRequest(question, searchQueries, workspaceId, filter));
+    querySpan.setAttribute("rag.retrieval.unique_candidate_count", retrieval.uniqueCandidateCount());
+    List<RetrievedChunk> matches = retrieval.chunks();
     if (matches.isEmpty()) {
       querySpan.setAttribute("rag.outcome", "no_evidence");
       return new ApiModels.QueryResponse("I could not find an answer in the indexed sources.", List.of());
