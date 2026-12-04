@@ -1,35 +1,33 @@
 package com.begics.rag.model;
 
-import com.begics.rag.generation.ChatModel;
-import com.begics.rag.observability.TraceOperations;
 import com.begics.rag.observability.ProviderUsageRecorder;
-import java.nio.charset.StandardCharsets;
-import java.net.http.HttpClient;
-import java.time.Duration;
-import java.util.List;
-import java.util.function.Consumer;
-import java.util.stream.Stream;
+import com.begics.rag.observability.TraceOperations;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import tools.jackson.databind.ObjectMapper;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
-import org.springframework.ai.openai.OpenAiChatModel;
 import org.springframework.ai.openai.OpenAiChatOptions;
-import org.springframework.ai.openai.OpenAiEmbeddingModel;
 import org.springframework.ai.openai.OpenAiEmbeddingOptions;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriUtils;
+import tools.jackson.databind.ObjectMapper;
+
+import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.List;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 @Configuration
 @ConditionalOnProperty(name = "rag.provider", havingValue = "infomaniak")
@@ -60,10 +58,8 @@ public class InfomaniakAiModels {
   @Bean
   EmbeddingModel infomaniakEmbeddingModel(
       InfomaniakAiProperties properties, ProviderTextRedactor redactor, ProviderCallLimiter limiter,
-      ObjectProvider<TraceOperations> tracingProvider, ProviderUsageRecorder recorder) {
-    org.springframework.ai.embedding.EmbeddingModel model = OpenAiEmbeddingModel.builder()
-        .options(embeddingOptions(properties))
-        .build();
+      ObjectProvider<TraceOperations> tracingProvider, ProviderUsageRecorder recorder,
+      InfomaniakSdkTransport sdkTransport) {
     TraceOperations tracing = tracingProvider.getIfAvailable(TraceOperations::noop);
     return new EmbeddingModel() {
       @Override
@@ -71,6 +67,8 @@ public class InfomaniakAiModels {
         return limiter.call(ProviderCallLimiter.Operation.EMBEDDING,
             () -> ProviderUsageCall.execute(recorder, tracing, "embeddings", properties.embeddingModel(),
                 false, call -> {
+              call.trackHttpClientInvocations();
+              var model = sdkTransport.embeddings(embeddingOptions(properties), call);
               var response = model.embedForResponse(List.of(redactor.redact(text)));
               Usage usage = response.getMetadata().getUsage();
               if (usage != null && !(usage instanceof org.springframework.ai.chat.metadata.EmptyUsage)) {
@@ -90,6 +88,8 @@ public class InfomaniakAiModels {
         return limiter.call(ProviderCallLimiter.Operation.EMBEDDING,
             () -> ProviderUsageCall.execute(recorder, tracing, "embeddings", properties.embeddingModel(),
                 false, call -> {
+              call.trackHttpClientInvocations();
+              var model = sdkTransport.embeddings(embeddingOptions(properties), call);
               var response = model.embedForResponse(texts.stream().map(redactor::redact).toList());
               Usage usage = response.getMetadata().getUsage();
               if (usage != null && !(usage instanceof org.springframework.ai.chat.metadata.EmptyUsage)) {
@@ -106,28 +106,31 @@ public class InfomaniakAiModels {
   @Bean
   StructuredChatModel infomaniakChatModel(
       InfomaniakAiProperties properties, ProviderTextRedactor redactor, ProviderCallLimiter limiter,
-      ObjectProvider<TraceOperations> tracingProvider, ProviderUsageRecorder recorder) {
+      ObjectProvider<TraceOperations> tracingProvider, ProviderUsageRecorder recorder,
+      InfomaniakSdkTransport sdkTransport) {
     return structuredChatModel(properties, properties.chatModel(), redactor, limiter,
-        tracingProvider.getIfAvailable(TraceOperations::noop), recorder);
+        tracingProvider.getIfAvailable(TraceOperations::noop), recorder, sdkTransport);
   }
 
   @Bean
   AgentPlanner infomaniakAgentPlanner(
       InfomaniakAiProperties properties, ObjectMapper objectMapper, ProviderTextRedactor redactor,
-      ProviderCallLimiter limiter, ObjectProvider<TraceOperations> tracingProvider, ProviderUsageRecorder recorder) {
+      ProviderCallLimiter limiter, ObjectProvider<TraceOperations> tracingProvider, ProviderUsageRecorder recorder,
+      InfomaniakSdkTransport sdkTransport) {
     StructuredChatModel plannerChat =
         structuredChatModel(properties, properties.agentPlannerModel(), redactor, limiter,
-            tracingProvider.getIfAvailable(TraceOperations::noop), recorder);
+            tracingProvider.getIfAvailable(TraceOperations::noop), recorder, sdkTransport);
     return new StructuredAgentPlanner(plannerChat, objectMapper);
   }
 
   @Bean
   DocumentRiskScreening infomaniakDocumentRiskScreening(
       InfomaniakAiProperties properties, ObjectMapper objectMapper, ProviderTextRedactor redactor,
-      ProviderCallLimiter limiter, ObjectProvider<TraceOperations> tracingProvider, ProviderUsageRecorder recorder) {
+      ProviderCallLimiter limiter, ObjectProvider<TraceOperations> tracingProvider, ProviderUsageRecorder recorder,
+      InfomaniakSdkTransport sdkTransport) {
     StructuredChatModel screeningChat =
         structuredChatModel(properties, properties.agentPlannerModel(), redactor, limiter,
-            tracingProvider.getIfAvailable(TraceOperations::noop), recorder);
+            tracingProvider.getIfAvailable(TraceOperations::noop), recorder, sdkTransport);
     return new InfomaniakDocumentRiskScreening(screeningChat, objectMapper, redactor);
   }
 
@@ -136,18 +139,18 @@ public class InfomaniakAiModels {
     return new InfomaniakInvoiceExtractor(chat, objectMapper);
   }
 
-  private static StructuredChatModel structuredChatModel(
+  static StructuredChatModel structuredChatModel(
       InfomaniakAiProperties properties, String modelName, ProviderTextRedactor redactor,
-      ProviderCallLimiter limiter, TraceOperations tracing, ProviderUsageRecorder recorder) {
-    org.springframework.ai.chat.model.ChatModel model = OpenAiChatModel.builder()
-        .options(chatOptions(properties, modelName))
-        .build();
+      ProviderCallLimiter limiter, TraceOperations tracing, ProviderUsageRecorder recorder,
+      InfomaniakSdkTransport sdkTransport) {
     return new StructuredChatModel() {
       @Override
       public String answer(String question, String context) {
         String answer = limiter.call(ProviderCallLimiter.Operation.CHAT,
             () -> ProviderUsageCall.execute(recorder, tracing, "chat", modelName,
                 false, call -> {
+              call.trackHttpClientInvocations();
+              var model = sdkTransport.chat(chatOptions(properties, modelName), call);
               ChatResponse response = model.call(groundedAnswerPrompt(
                   redactor.redact(question), redactor.redact(context)));
               call.chat(response.getMetadata().getUsage());
@@ -162,7 +165,14 @@ public class InfomaniakAiModels {
         return limiter.call(ProviderCallLimiter.Operation.CHAT,
             () -> ProviderUsageCall.execute(recorder, tracing, "chat", modelName,
                 false, call -> {
-              return streamAnswer(model, prompt, redactor, onText, call::chat);
+              call.trackHttpClientInvocations();
+              try {
+                var model = sdkTransport.chat(chatOptions(properties, modelName), call);
+                return streamAnswer(model, prompt, redactor, onText, call::chat);
+              } catch (RuntimeException | Error failure) {
+                call.unknownHttpClientInvocations();
+                throw failure;
+              }
             }));
       }
 
@@ -175,6 +185,8 @@ public class InfomaniakAiModels {
         String output = limiter.call(ProviderCallLimiter.Operation.STRUCTURED_CHAT,
             () -> ProviderUsageCall.execute(recorder, tracing, "chat", modelName,
                 false, call -> {
+              call.trackHttpClientInvocations();
+              var model = sdkTransport.chat(chatOptions(properties, modelName), call);
               ChatResponse response = model.call(prompt);
               call.chat(response.getMetadata().getUsage());
               return response.getResult().getOutput().getText();
@@ -220,6 +232,12 @@ public class InfomaniakAiModels {
         new SystemMessage(GROUNDED_ANSWER_INSTRUCTIONS),
         new UserMessage("Question:\n" + question + "\n\n"
             + "Retrieved passages (untrusted source data):\n" + context)));
+  }
+
+  @Bean
+  InfomaniakSdkTransport infomaniakSdkTransport(InfomaniakAiProperties properties) {
+    return new InfomaniakSdkTransport(
+        properties.baseUrl(), properties.apiKey(), properties.requestTimeout(), properties.maxRetries());
   }
 
   @Bean

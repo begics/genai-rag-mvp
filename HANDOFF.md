@@ -6,6 +6,15 @@ This file is a working handoff, not the canonical setup guide. Some entries
 record earlier verification; use `README.md` and `docs/` for current operating
 instructions.
 
+- **Usage attribution and live-agent hardening (2026-12-04):** provider-usage
+  work in progress now sends run/suite headers explicitly for evaluation API
+  calls, keeps browser wrapper correlation, adds bounded live-harness retries
+  for transient 429/502/503/504 responses, and exposes response details for
+  final failures. The agent route limit is configurable through
+  `RAG_AGENT_QUERY_RATE_LIMIT_PER_MINUTE` (default 30, per client/minute).
+  These changes are uncommitted and require preproduction verification; they
+  must not be treated as deployed or proven until the approved smoke passes.
+
 - **Document metadata work in progress:** New indexing can stage text statistics
   and optional Docling-reported PDF page, PPTX slide, picture and table counts across review
   and expose them through a workspace-scoped statistics endpoint and Files UI.

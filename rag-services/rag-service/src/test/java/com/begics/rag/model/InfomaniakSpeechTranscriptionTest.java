@@ -4,6 +4,8 @@ import com.begics.rag.observability.ProviderUsageRecorder;
 import com.begics.rag.observability.TraceOperations;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
@@ -15,6 +17,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
@@ -46,12 +49,16 @@ class InfomaniakSpeechTranscriptionTest {
         .andExpect(method(HttpMethod.GET))
         .andRespond(withSuccess("The searchable transcript.", MediaType.TEXT_PLAIN));
 
+    ProviderUsageRecorder recorder = org.mockito.Mockito.mock(ProviderUsageRecorder.class);
+    UUID callId = UUID.randomUUID();
+    when(recorder.start("transcription", "whisper", false)).thenReturn(callId);
     var transcription = new InfomaniakSpeechTranscription(
         builder, PROPERTIES, 1, 1_000, new ProviderCallLimiter(new SimpleMeterRegistry(), 2),
-        org.mockito.Mockito.mock(ProviderUsageRecorder.class));
+        recorder);
 
     assertThat(transcription.transcribe("meeting.mp3", new byte[] {'I', 'D', '3'}))
         .isEqualTo("The searchable transcript.");
+    verify(recorder).finish(callId, true, null, null, 4L);
     server.verify();
   }
 
@@ -64,12 +71,16 @@ class InfomaniakSpeechTranscriptionTest {
     server.expect(requestTo(PROPERTIES.transcriptionResultUrl("batch-123")))
         .andRespond(withSuccess("{\"status\":\"failed\"}", MediaType.APPLICATION_JSON));
 
+    ProviderUsageRecorder recorder = org.mockito.Mockito.mock(ProviderUsageRecorder.class);
+    UUID callId = UUID.randomUUID();
+    when(recorder.start("transcription", "whisper", false)).thenReturn(callId);
     var transcription = new InfomaniakSpeechTranscription(
         builder, PROPERTIES, 1, 1_000, new ProviderCallLimiter(new SimpleMeterRegistry(), 2),
-        org.mockito.Mockito.mock(ProviderUsageRecorder.class));
+        recorder);
 
     assertThatThrownBy(() -> transcription.transcribe("meeting.mp3", new byte[] {'I', 'D', '3'}))
         .hasMessageContaining("transcription failed");
+    verify(recorder).finish(callId, false, null, null, 2L);
     server.verify();
   }
 
@@ -82,11 +93,14 @@ class InfomaniakSpeechTranscriptionTest {
     server.expect(requestTo(PROPERTIES.transcriptionResultUrl("batch-123")))
         .andRespond(withSuccess("{\"status\":\"processing\"}", MediaType.APPLICATION_JSON));
     List<Duration> requestTimeouts = new ArrayList<>();
+    ProviderUsageRecorder recorder = org.mockito.Mockito.mock(ProviderUsageRecorder.class);
+    UUID callId = UUID.randomUUID();
+    when(recorder.start("transcription", "whisper", false)).thenReturn(callId);
     var transcription = new InfomaniakSpeechTranscription(
         PROPERTIES, 500, 500, new ProviderCallLimiter(new SimpleMeterRegistry(), 2), timeout -> {
           requestTimeouts.add(timeout);
           return builder.build();
-        }, TraceOperations.noop(), org.mockito.Mockito.mock(ProviderUsageRecorder.class));
+        }, TraceOperations.noop(), recorder);
 
     assertThatThrownBy(() -> transcription.transcribe("meeting.mp3", new byte[] {'I', 'D', '3'}))
         .hasMessageContaining("Timed out waiting");
@@ -94,6 +108,40 @@ class InfomaniakSpeechTranscriptionTest {
     assertThat(requestTimeouts).hasSize(2);
     assertThat(requestTimeouts.get(0)).isLessThanOrEqualTo(Duration.ofMillis(500));
     assertThat(requestTimeouts.get(1)).isLessThan(requestTimeouts.get(0));
+    verify(recorder).finish(callId, false, null, null, 2L);
+    server.verify();
+  }
+
+  @Test
+  void recordsZeroInvocationsWhenTheRequestClientCannotBeCreated() {
+    ProviderUsageRecorder recorder = org.mockito.Mockito.mock(ProviderUsageRecorder.class);
+    UUID callId = UUID.randomUUID();
+    when(recorder.start("transcription", "whisper", false)).thenReturn(callId);
+    var transcription = new InfomaniakSpeechTranscription(
+        PROPERTIES, 1, 1_000, new ProviderCallLimiter(new SimpleMeterRegistry(), 2),
+        timeout -> { throw new IllegalStateException("client unavailable"); }, TraceOperations.noop(), recorder);
+
+    assertThatThrownBy(() -> transcription.transcribe("meeting.mp3", new byte[] {'I', 'D', '3'}))
+        .hasMessage("client unavailable");
+    verify(recorder).finish(callId, false, null, null, 0L);
+  }
+
+  @Test
+  void countsTheInvocationWhenTheHttpRequestFails() {
+    RestClient.Builder builder = RestClient.builder();
+    MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+    server.expect(requestTo(PROPERTIES.transcriptionUrl()))
+        .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators
+            .withServerError());
+    ProviderUsageRecorder recorder = org.mockito.Mockito.mock(ProviderUsageRecorder.class);
+    UUID callId = UUID.randomUUID();
+    when(recorder.start("transcription", "whisper", false)).thenReturn(callId);
+    var transcription = new InfomaniakSpeechTranscription(
+        builder, PROPERTIES, 1, 1_000, new ProviderCallLimiter(new SimpleMeterRegistry(), 2), recorder);
+
+    assertThatThrownBy(() -> transcription.transcribe("meeting.mp3", new byte[] {'I', 'D', '3'}))
+        .isInstanceOf(org.springframework.web.client.RestClientException.class);
+    verify(recorder).finish(callId, false, null, null, 1L);
     server.verify();
   }
 }

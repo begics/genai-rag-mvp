@@ -36,7 +36,7 @@ class RateLimitFilterTest {
   @Test
   void limitsMoreExpensiveAgentRunsToTenPerClientAndMinute() throws Exception {
     RateLimitFilter filter = new RateLimitFilter(
-        Clock.fixed(Instant.parse("2026-11-25T18:00:00Z"), ZoneOffset.UTC));
+        Clock.fixed(Instant.parse("2026-11-25T18:00:00Z"), ZoneOffset.UTC), 10);
     FilterChain chain = mock(FilterChain.class);
 
     for (int i = 0; i < 10; i++) {

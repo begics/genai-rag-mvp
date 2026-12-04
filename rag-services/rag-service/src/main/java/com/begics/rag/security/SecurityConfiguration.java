@@ -126,8 +126,10 @@ public class SecurityConfiguration {
   }
 
   @Bean
-  RateLimitFilter rateLimitFilter() {
-    return new RateLimitFilter();
+  RateLimitFilter rateLimitFilter(org.springframework.core.env.Environment environment) {
+    int agentQueryLimit = environment.getProperty(
+        "rag.rate-limits.agent-query-per-minute", Integer.class, 30);
+    return new RateLimitFilter(java.time.Clock.systemUTC(), agentQueryLimit);
   }
 
   @Bean

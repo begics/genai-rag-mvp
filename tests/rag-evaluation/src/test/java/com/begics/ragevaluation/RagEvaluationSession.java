@@ -37,8 +37,10 @@ final class RagEvaluationSession implements AutoCloseable {
   private static final String REQUEST_SCRIPT = """
       async request => {
         const headers = request.workspaceId ? {"X-Workspace-ID": request.workspaceId} : {};
-        if (request.method !== "GET") {
-          const csrfResponse = await fetch("/api/csrf");
+    if (request.usageRunId) headers["X-Rag-Usage-Run"] = request.usageRunId;
+    if (request.usageSuite) headers["X-Rag-Usage-Suite"] = request.usageSuite;
+    if (request.method !== "GET") {
+      const csrfResponse = await fetch("/api/csrf");
           if (!csrfResponse.ok) return JSON.stringify({status: csrfResponse.status});
           headers["X-XSRF-TOKEN"] = (await csrfResponse.json()).token;
         }
@@ -52,7 +54,11 @@ final class RagEvaluationSession implements AutoCloseable {
           body = JSON.stringify(request.payload);
         }
         const response = await fetch(request.path, {method: request.method, headers, body});
-        return JSON.stringify({status: response.status, text: await response.text()});
+        return JSON.stringify({
+          status: response.status,
+          text: await response.text(),
+          retryAfter: response.headers.get("Retry-After")
+        });
       }
       """;
 
@@ -212,7 +218,10 @@ final class RagEvaluationSession implements AutoCloseable {
     JsonNode response = apiResponse(method, path, targetWorkspaceId, payload, upload);
     int status = response.path("status").asInt();
     if (status < 200 || status >= 300) {
-      Assertions.fail("Authenticated request to " + path + " returned HTTP " + status + ".");
+      String detail = response.path("text").asText("");
+      if (detail.length() > 500) detail = detail.substring(0, 500);
+      Assertions.fail("Authenticated request to " + path + " returned HTTP " + status
+          + (detail.isBlank() ? "." : ": " + detail));
     }
     String text = response.path("text").asText("");
     try {
@@ -231,6 +240,10 @@ final class RagEvaluationSession implements AutoCloseable {
     request.put("method", method);
     request.put("path", path);
     request.put("workspaceId", targetWorkspaceId);
+    if (reportUsage) {
+      request.put("usageRunId", usageRunId);
+      request.put("usageSuite", usageSuite);
+    }
     // Playwright serializes only plain Java types, not JsonNode.
     if (payload != null) request.put("payload", JSON.convertValue(payload, Object.class));
     if (upload != null) {
@@ -240,10 +253,31 @@ final class RagEvaluationSession implements AutoCloseable {
           "base64", Base64.getEncoder().encodeToString(upload.content())));
     }
     try {
-      String responseText = (String) page.evaluate(REQUEST_SCRIPT, request);
-      return JSON.readTree(responseText);
+      for (int attempt = 1; attempt <= 3; attempt++) {
+        String responseText = (String) page.evaluate(REQUEST_SCRIPT, request);
+        JsonNode response = JSON.readTree(responseText);
+        int status = response.path("status").asInt();
+        if ((status == 429 || status == 502 || status == 503 || status == 504) && attempt < 3) {
+          int seconds = status == 429
+              ? parseRetryAfter(response.path("retryAfter").asText())
+              : 2;
+          page.waitForTimeout(seconds * 1_000L);
+          continue;
+        }
+        return response;
+      }
+      throw new IllegalStateException("Transient API retry loop ended without a response.");
     } catch (IOException exception) {
       throw new IllegalStateException("Could not read the authenticated API response.", exception);
+    }
+  }
+
+  private static int parseRetryAfter(String value) {
+    try {
+      int seconds = Integer.parseInt(value);
+      return Math.max(1, Math.min(seconds, 65));
+    } catch (RuntimeException exception) {
+      return 60;
     }
   }
 
@@ -347,7 +381,10 @@ final class RagEvaluationSession implements AutoCloseable {
     JsonNode response = apiResponse("POST", endpoint, workspaceId, json(Map.of("question", question)), null);
     int status = response.path("status").asInt();
     if (status != 200) {
-      Assertions.fail("Streamed request to " + endpoint + " returned HTTP " + status + ".");
+      String detail = response.path("text").asText("");
+      if (detail.length() > 500) detail = detail.substring(0, 500);
+      Assertions.fail("Streamed request to " + endpoint + " returned HTTP " + status
+          + (detail.isBlank() ? "." : ": " + detail));
     }
     List<StreamEvent> events = new ArrayList<>();
     for (String frame : response.path("text").asText("").replace("\r\n", "\n").split("\n\n")) {
@@ -495,10 +532,13 @@ final class RagEvaluationSession implements AutoCloseable {
   private void printUsage(String scope, JsonNode result, Path report) {
     JsonNode totals = result.path("totals");
     System.out.printf("USAGE run=%s suite=%s scope=%s calls=%d input=%s output=%s known_chf=%s "
-            + "unknown_cost=%d unknown_retries=%d in_flight=%d unfinished_jobs=%d report=%s%n",
+            + "unknown_cost=%d unknown_retries=%d http_client_invocations=%s "
+            + "unknown_http_client_invocations=%s in_flight=%d unfinished_jobs=%d report=%s%n",
         usageRunId, usageSuite, scope, totals.path("calls").asLong(), totals.path("inputTokens").asText("unknown"),
         totals.path("outputTokens").asText("unknown"), totals.path("estimatedChf").asText("unknown"),
         totals.path("unknownCost").asLong(), totals.path("unknownRetries").asLong(),
+        totals.path("httpClientInvocations").asText("unknown"),
+        totals.path("unknownHttpClientInvocations").asText("unknown"),
         totals.path("inFlight").asLong(), result.path("unfinishedJobs").asLong(), report);
   }
 

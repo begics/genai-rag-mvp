@@ -42,16 +42,16 @@ public class ProviderUsageStore implements ProviderUsageRecorder {
 
   @Override
   @Transactional(propagation = Propagation.REQUIRES_NEW)
-  public void finish(UUID id, boolean success, Long inputTokens, Long outputTokens) {
+  public void finish(UUID id, boolean success, Long inputTokens, Long outputTokens, Long httpClientInvocations) {
     int updated = jdbc.update("""
         update provider_usage_calls
-           set finished_at = now(), outcome = ?, input_tokens = ?, output_tokens = ?,
+           set finished_at = now(), outcome = ?, input_tokens = ?, output_tokens = ?, http_client_invocations = ?,
                estimated_cost = case
                  when input_per_million is not null and ?::bigint is not null and ?::bigint is not null
                  then (?::numeric * input_per_million + ?::numeric * output_per_million) / 1000000
                  else null end
          where id = ? and outcome = 'started'
-        """, success ? "success" : "failed", inputTokens, outputTokens,
+        """, success ? "success" : "failed", inputTokens, outputTokens, httpClientInvocations,
         inputTokens, outputTokens, inputTokens, outputTokens, id);
     if (updated != 1) {
       throw new IllegalStateException("Provider usage call could not be completed");
@@ -67,12 +67,15 @@ public class ProviderUsageStore implements ProviderUsageRecorder {
                count(*) filter (where estimated_cost is null) as unknown_cost,
                count(*) filter (where retry_visibility = 'unknown') as unknown_retries,
                sum(input_tokens)::bigint as input_tokens, sum(output_tokens)::bigint as output_tokens,
-               sum(estimated_cost) as estimated_chf
+               sum(estimated_cost) as estimated_chf,
+               sum(http_client_invocations)::bigint as http_client_invocations,
+               count(*) filter (where http_client_invocations is null) as unknown_http_client_invocations
           from provider_usage_calls
         """ + filter, (rs, row) -> new ProviderUsageReport.Totals(rs.getLong("calls"), rs.getLong("in_flight"),
         rs.getLong("failed"), rs.getLong("unknown_usage"), rs.getLong("unknown_cost"),
         rs.getLong("unknown_retries"), rs.getObject("input_tokens", Long.class),
-        rs.getObject("output_tokens", Long.class), rs.getBigDecimal("estimated_chf")),
+        rs.getObject("output_tokens", Long.class), rs.getBigDecimal("estimated_chf"),
+        rs.getObject("http_client_invocations", Long.class), rs.getLong("unknown_http_client_invocations")),
         runId, runId, suite, suite);
     long unfinishedJobs = jdbc.queryForObject("""
         select count(*) from indexing_jobs
@@ -83,7 +86,7 @@ public class ProviderUsageStore implements ProviderUsageRecorder {
         """, Long.class, runId, runId, suite, suite);
     List<ProviderUsageReport.Entry> calls = jdbc.query("""
         select id, run_id, suite, operation, model, started_at, finished_at, outcome,
-               input_tokens, output_tokens, price_id, currency, estimated_cost, retry_visibility
+               input_tokens, output_tokens, price_id, currency, estimated_cost, retry_visibility, http_client_invocations
           from provider_usage_calls
         """ + filter + " order by started_at, id limit ? offset ?",
         (rs, row) -> new ProviderUsageReport.Entry(rs.getObject("id", UUID.class), rs.getObject("run_id", UUID.class),
@@ -92,7 +95,8 @@ public class ProviderUsageStore implements ProviderUsageRecorder {
             rs.getTimestamp("finished_at") == null ? null : rs.getTimestamp("finished_at").toInstant(),
             rs.getString("outcome"), rs.getObject("input_tokens", Long.class),
             rs.getObject("output_tokens", Long.class), rs.getString("price_id"), rs.getString("currency"),
-            rs.getBigDecimal("estimated_cost"), rs.getString("retry_visibility")),
+            rs.getBigDecimal("estimated_cost"), rs.getString("retry_visibility"),
+            rs.getObject("http_client_invocations", Long.class)),
         runId, runId, suite, suite, limit, offset);
     return new ProviderUsageReport(runId, suite, totals, unfinishedJobs, calls, limit, offset);
   }

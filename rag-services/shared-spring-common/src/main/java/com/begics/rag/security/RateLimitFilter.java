@@ -24,13 +24,22 @@ public class RateLimitFilter extends OncePerRequestFilter {
   private final ConcurrentHashMap<String, Window> windows = new ConcurrentHashMap<>();
   private final AtomicLong requests = new AtomicLong();
   private final Clock clock;
+  private final int agentQueryLimit;
 
   public RateLimitFilter() {
-    this(Clock.systemUTC());
+    this(Clock.systemUTC(), 30);
   }
 
   RateLimitFilter(Clock clock) {
+    this(clock, 30);
+  }
+
+  public RateLimitFilter(Clock clock, int agentQueryLimit) {
+    if (agentQueryLimit < 1) {
+      throw new IllegalArgumentException("Agent query rate limit must be positive");
+    }
     this.clock = clock;
+    this.agentQueryLimit = agentQueryLimit;
   }
 
   @Override
@@ -87,7 +96,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     return path;
   }
 
-  private static int limitFor(String method, String path) {
+  private int limitFor(String method, String path) {
     if (!path.startsWith("/api/")) {
       return 0;
     }
@@ -95,7 +104,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
       return 30;
     }
     if ("POST".equalsIgnoreCase(method) && "/api/agent/query".equals(path)) {
-      return 10;
+      return agentQueryLimit;
     }
     if ("POST".equalsIgnoreCase(method) && "/api/documents/reindex-embeddings".equals(path)) {
       return 2;

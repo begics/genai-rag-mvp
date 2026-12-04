@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.StatusCode;
 import io.opentelemetry.context.propagation.ContextPropagators;
+import io.opentelemetry.context.Context;
 import io.opentelemetry.api.trace.propagation.W3CTraceContextPropagator;
 import io.opentelemetry.sdk.OpenTelemetrySdk;
 import io.opentelemetry.sdk.testing.exporter.InMemorySpanExporter;
@@ -13,6 +14,7 @@ import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import java.util.UUID;
 
 class TraceOperationsTest {
   private final InMemorySpanExporter exporter = InMemorySpanExporter.create();
@@ -28,6 +30,25 @@ class TraceOperationsTest {
   @AfterEach
   void closeTracerProvider() {
     tracerProvider.close();
+  }
+
+  @Test
+  void keepsUsageContextIndependentOfTracingScopesAndRestoresNestedScopes() {
+    var outer = new UsageContext(UUID.randomUUID(), "first");
+    var inner = new UsageContext(UUID.randomUUID(), "second");
+    try (var ignored = outer.makeCurrent()) {
+      try (var traceScope = Context.root().makeCurrent()) {
+        assertThat(UsageContext.current()).isEqualTo(outer);
+        assertThatThrownBy(() -> {
+          try (var nested = inner.makeCurrent()) {
+            assertThat(UsageContext.current()).isEqualTo(inner);
+            throw new IllegalStateException("test");
+          }
+        }).isInstanceOf(IllegalStateException.class);
+        assertThat(UsageContext.current()).isEqualTo(outer);
+      }
+    }
+    assertThat(UsageContext.current()).isNull();
   }
 
   @Test

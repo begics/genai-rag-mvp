@@ -45,36 +45,37 @@ final class InfomaniakReranker implements Reranker {
     if (candidates.isEmpty() || limit <= 0) {
       return List.of();
     }
-    RerankResponse response = limiter.call(ProviderCallLimiter.Operation.RERANK,
+    return limiter.call(ProviderCallLimiter.Operation.RERANK,
         () -> ProviderUsageCall.execute(recorder, tracing, "rerank", model, false, call -> {
+          call.trackHttpClientInvocations();
+          RerankRequest request = new RerankRequest(redactor.redact(query),
+              candidates.stream().map(candidate -> redactor.redact(candidate.content())).toList(), model, limit);
+          call.httpClientInvocation();
           RerankResponse result = restClient.post()
               .uri(rerankUrl)
               .contentType(MediaType.APPLICATION_JSON)
               .header("Authorization", "Bearer " + apiKey)
-              .body(new RerankRequest(redactor.redact(query),
-                  candidates.stream().map(candidate -> redactor.redact(candidate.content())).toList(),
-                  model, limit))
+              .body(request)
               .retrieve()
               .body(RerankResponse.class);
           if (result != null && result.usage() != null) {
             call.input(result.usage().totalTokens());
           }
-          return result;
-        }));
-    if (response == null || response.results() == null) {
-      throw new IllegalStateException("Infomaniak returned an empty reranking response");
-    }
-    return response.results().stream()
-        .limit(limit)
-        .map(result -> {
-          if (result.index() < 0 || result.index() >= candidates.size()) {
-            throw new IllegalStateException("Infomaniak returned an invalid reranking result index");
+          if (result == null || result.results() == null) {
+            throw new IllegalStateException("Infomaniak returned an empty reranking response");
           }
-          RetrievedChunk candidate = candidates.get(result.index());
-          return new RetrievedChunk(candidate.documentId(), candidate.source(),
-              candidate.chunk(), candidate.content(), result.relevanceScore(), candidate.pageNumber());
-        })
-        .toList();
+          return result.results().stream()
+              .limit(limit)
+              .map(item -> {
+                if (item.index() < 0 || item.index() >= candidates.size()) {
+                  throw new IllegalStateException("Infomaniak returned an invalid reranking result index");
+                }
+                RetrievedChunk candidate = candidates.get(item.index());
+                return new RetrievedChunk(candidate.documentId(), candidate.source(),
+                    candidate.chunk(), candidate.content(), item.relevanceScore(), candidate.pageNumber());
+              })
+              .toList();
+        }));
   }
 
   private record RerankRequest(String query, List<String> documents, String model, int top_n) {}

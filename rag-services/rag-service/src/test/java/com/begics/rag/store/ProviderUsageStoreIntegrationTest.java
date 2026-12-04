@@ -6,10 +6,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.begics.rag.MigratedDatabase;
 import com.begics.rag.observability.UsageContext;
 import java.math.BigDecimal;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -43,7 +45,7 @@ class ProviderUsageStoreIntegrationTest {
       id = store.start("chat", "google/gemma-4-31B-it", false);
     }
     jdbc.update("update provider_usage_prices set input_per_million = 1, output_per_million = 1");
-    store.finish(id, true, 1_000_000L, 500_000L);
+    store.finish(id, true, 1_000_000L, 500_000L, null);
 
     var row = jdbc.queryForMap("select * from provider_usage_calls where id = ?", id);
     assertThat(row.get("run_id")).isEqualTo(context.runId());
@@ -51,15 +53,15 @@ class ProviderUsageStoreIntegrationTest {
     assertThat(row.get("retry_visibility")).isEqualTo("unknown");
     assertThat((BigDecimal) row.get("estimated_cost")).isEqualByComparingTo("0.4");
     assertThat(row.get("currency")).isEqualTo("CHF");
-    assertThatThrownBy(() -> store.finish(id, true, 1L, 1L)).isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> store.finish(id, true, 1L, 1L, null)).isInstanceOf(IllegalStateException.class);
   }
 
   @Test
   void leavesAbsentUsageAndUnknownPricesUncosted() {
     UUID unknownModel = store.start("chat", "unknown-model", true);
-    store.finish(unknownModel, true, 10L, 20L);
+    store.finish(unknownModel, true, 10L, 20L, null);
     UUID missingUsage = store.start("rerank", "BAAI/bge-reranker-v2-m3", true);
-    store.finish(missingUsage, false, null, null);
+    store.finish(missingUsage, false, null, null, 1L);
 
     assertThat(jdbc.queryForObject("select count(*) from provider_usage_calls where estimated_cost is null",
         Integer.class)).isEqualTo(2);
@@ -94,8 +96,8 @@ class ProviderUsageStoreIntegrationTest {
       known = store.start("chat", "google/gemma-4-31B-it", false);
       unknown = store.start("transcription", "whisper", true);
     }
-    store.finish(known, true, 10L, 5L);
-    store.finish(unknown, false, null, null);
+    store.finish(known, true, 10L, 5L, null);
+    store.finish(unknown, false, null, null, 4L);
     store.start("chat", "another-model", false);
 
     var report = store.report(context.runId(), null, 1, 0);
@@ -104,8 +106,12 @@ class ProviderUsageStoreIntegrationTest {
     assertThat(report.totals().unknownUsage()).isEqualTo(1);
     assertThat(report.totals().unknownCost()).isEqualTo(1);
     assertThat(report.totals().unknownRetries()).isEqualTo(1);
+    assertThat(report.totals().httpClientInvocations()).isEqualTo(4L);
+    assertThat(report.totals().unknownHttpClientInvocations()).isEqualTo(1);
     assertThat(report.totals().failed()).isEqualTo(1);
     assertThat(report.calls()).hasSize(1);
+    assertThat(store.report(context.runId(), null, 10, 0).calls())
+        .extracting(entry -> entry.httpClientInvocations()).containsExactlyInAnyOrder(null, 4L);
     assertThat(store.report(null, null, 10, 0).totals().calls()).isEqualTo(3);
   }
 
@@ -126,6 +132,49 @@ class ProviderUsageStoreIntegrationTest {
     assertThat(UsageContext.current()).isNull();
   }
 
+  @Test
+  void preservesUnknownCountsForOlderAndInFlightCallsAndRejectsNegativeCounts() {
+    UUID older = store.start("chat", "model", false);
+    store.finish(older, true, null, null, null);
+    UUID inFlight = store.start("transcription", "whisper", false);
+    UUID rejected = store.start("rerank", "model", false);
+    assertThatThrownBy(() -> store.finish(rejected, true, null, null, -1L))
+        .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    store.finish(rejected, false, null, null, 0L);
+
+    var report = store.report(null, null, 10, 0);
+    assertThat(report.totals().httpClientInvocations()).isZero();
+    assertThat(report.totals().unknownHttpClientInvocations()).isEqualTo(2);
+    assertThat(report.calls()).filteredOn(call -> call.id().equals(inFlight))
+        .singleElement().satisfies(call -> assertThat(call.httpClientInvocations()).isNull());
+  }
+
+  @Test
+  void upgradesExistingUsageWithoutInventingInvocationCounts() {
+    var dataSource = jdbc.getDataSource();
+    jdbc.execute("drop schema public cascade");
+    jdbc.execute("create schema public");
+    var configuration = Flyway.configure().dataSource(dataSource).locations("classpath:db/migration")
+        .placeholders(Map.of("embeddingDimensions", "1536", "targetEmbeddingDimensions", "3"));
+    configuration.target("24").load().migrate();
+    UUID existing = UUID.randomUUID();
+    jdbc.update("""
+        insert into provider_usage_calls(id, operation, model, outcome, retry_visibility)
+        values (?, 'rerank', 'model', 'success', 'unknown')
+        """, existing);
+
+    Flyway.configure().dataSource(dataSource).locations("classpath:db/migration")
+        .placeholders(Map.of("embeddingDimensions", "1536", "targetEmbeddingDimensions", "3"))
+        .load().migrate();
+
+    assertThat(store.report(null, null, 10, 0).calls()).singleElement()
+        .satisfies(call -> {
+          assertThat(call.id()).isEqualTo(existing);
+          assertThat(call.httpClientInvocations()).isNull();
+        });
+    assertThat(store.report(null, null, 10, 0).totals().unknownHttpClientInvocations()).isEqualTo(1);
+  }
+
   private void recordConcurrentCall(UsageContext context, CountDownLatch ready, long tokens)
       throws InterruptedException {
     try (var ignored = context.makeCurrent()) {
@@ -134,7 +183,7 @@ class ProviderUsageStoreIntegrationTest {
         throw new IllegalStateException("Concurrent usage test did not start");
       }
       UUID id = store.start("chat", "model", false);
-      store.finish(id, true, tokens, 0L);
+      store.finish(id, true, tokens, 0L, null);
     }
   }
 }

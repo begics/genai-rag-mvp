@@ -16,11 +16,16 @@ and are opt-in. The manual pre-push gate is not installed as a Git hook.
 | Retrieval quality | `JdbcDocumentStoreIntegrationTest` with `retrieval-evaluation.json` | `-Pintegration` / `-Pall`, CI | Recall@5 and MRR floors on a five-case deterministic corpus |
 | Coverage gate | JaCoCo in `verify` | `./mvnw verify`, CI | `rag-service` line and branch coverage stays above the floors in the root `pom.xml` |
 | Frontend smoke | `FrontendSmokeTest`, tag `frontend` | `test.sh frontend`, CI | Pages render under the deployed CSP and send CSRF and workspace headers; the PWA manifest, icons, and offline shell work without caching API responses; backend is stubbed |
+| Frontend image permissions | `scripts/testing/test-frontend-image-permissions.sh` | local Docker, CI image job | An unprivileged Nginx can read its configuration and serve shell assets even when the source archive uses restrictive file modes |
 | Load regression | `RagServiceLoadTest`, tag `load` | `-Pload` / `-Pall`, CI | Concurrent queries with stubbed adapters |
 | Live evaluations | `RagEvaluationTest`, tag `external-evaluation` | `test.sh eval <suite>`, manual | Real models, browser login, RAGAS; Tier 1–3 below |
 
 Not covered automatically: the real Nginx proxy rules, live OIDC login, and
 answer quality with real models. Those remain Tier 1–3 checks.
+
+CI configures Maven Resolver to retry transient repository downloads up to
+three times, with each retry wait capped at 30 seconds. It does not rerun
+failed tests, change checksum policy, or apply to Docker image builds.
 
 ## Tiers
 
@@ -82,8 +87,10 @@ answer quality with real models. Those remain Tier 1–3 checks.
   calculating stage percentiles. Infomaniak logical-operation spans carry
   provider-reported token counts when available and mark missing usage as
   unknown. The PostgreSQL provider-usage ledger also records logical operations
-  independently of trace sampling. It does not record every physical HTTP
-  request or SDK retry, and is not a complete billing report. Because Spring AI
+  independently of trace sampling. A reranking response that fails validation
+  is recorded as a failed operation, retaining any reported token usage.
+  The ledger does not record every physical HTTP request and is not a complete
+  billing report. Because Spring AI
   synthesizes zero usage for stream chunks without usage, zero-token streaming
   results are conservatively marked unknown. Whisper billing units are unknown.
   The evaluation harness does not currently
@@ -98,10 +105,34 @@ answer quality with real models. Those remain Tier 1–3 checks.
   to the same UUID to group separate suite invocations; the live gate creates
   and shares one automatically. The reports contain logical operations, model,
   timestamps, status, provider-reported token counts, price snapshot and
-  estimated CHF, but no prompts or answers. Unfinished indexing jobs prevent
+  estimated CHF, but no prompts or answers. `httpClientInvocations` counts
+  RestClient invocations for reranking and Whisper (one per submission, poll
+  and download) and SDK transport invocations for chat and embeddings,
+  including SDK retries. These are client invocations, not physical network
+  requests, successfully transmitted requests, billable calls, or charges;
+  transport-level retries and redirects are not counted. Historical records,
+  unfinished operations and failed or cancelled chat streams remain unknown.
+  Totals sum only known invocation counts and include
+  `unknownHttpClientInvocations` so partial totals are not mistaken for complete
+  counts. Unfinished indexing jobs prevent
   workspace cleanup so that their usage is not discarded. An unavailable
   report fails the evaluation; a login failure or terminated process can prevent
   a report from being produced.
+
+  **Attribution verification:** In an earlier `dev_test_2` live retest,
+  provider calls were recorded without their run or suite even though the
+  browser sent correlation headers. A local integration regression now
+  exercises authenticated synchronous and streamed queries plus asynchronous
+  indexing against PostgreSQL, including an untagged follow-up request.
+  Evaluation API calls now send the run and suite headers explicitly in addition
+  to the browser fetch wrapper. The fix has not yet been verified against a real provider. Do not treat
+  the old run's zero per-suite totals as evidence that no calls occurred.
+
+  Live evaluation HTTP calls retry bounded transient 429, 502, 503, and 504
+  responses. 429 retries honor `Retry-After` up to 65 seconds; 502/503/504
+  retries wait two seconds. This is a test-harness safeguard, not application
+  evidence that provider failures are resolved, and final failures still fail
+  the suite.
 
   An administrator can query `/api/admin/provider-usage` with optional `runId`,
   `suite`, `limit` and `offset` parameters. Omitting `runId` includes both test

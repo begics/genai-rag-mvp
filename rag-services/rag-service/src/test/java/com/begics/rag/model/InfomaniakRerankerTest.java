@@ -1,6 +1,9 @@
 package com.begics.rag.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
@@ -12,6 +15,7 @@ import com.begics.rag.observability.ProviderUsageRecorder;
 import com.begics.rag.observability.TraceOperations;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -32,11 +36,14 @@ class InfomaniakRerankerTest {
             {"results":[
               {"index":1,"relevance_score":0.97},
               {"index":0,"relevance_score":0.42}
-            ]}
+            ],"usage":{"total_tokens":15}}
             """, MediaType.APPLICATION_JSON));
+    ProviderUsageRecorder recorder = org.mockito.Mockito.mock(ProviderUsageRecorder.class);
+    UUID callId = UUID.randomUUID();
+    when(recorder.start("rerank", "BAAI/bge-reranker-v2-m3", false)).thenReturn(callId);
     Reranker reranker = new InfomaniakReranker(
         builder, properties, new ProviderTextRedactor(), new ProviderCallLimiter(new SimpleMeterRegistry(), 2),
-        TraceOperations.noop(), org.mockito.Mockito.mock(ProviderUsageRecorder.class));
+        TraceOperations.noop(), recorder);
     List<RetrievedChunk> candidates = List.of(
         new RetrievedChunk("d1", "one.txt", 0, "first", 0.8),
         new RetrievedChunk("d2", "two.txt", 1, "second", 0.7, 3));
@@ -48,6 +55,7 @@ class InfomaniakRerankerTest {
     assertThat(ranked).extracting(RetrievedChunk::score)
         .containsExactly(0.97, 0.42);
     assertThat(ranked).extracting(RetrievedChunk::pageNumber).containsExactly(3, null);
+    verify(recorder).finish(callId, true, 15L, 0L, 1L);
     server.verify();
   }
 
@@ -72,6 +80,52 @@ class InfomaniakRerankerTest {
 
     reranker.rerank("Find orbit.synthetic@example.test", List.of(candidate), 1);
 
+    server.verify();
+  }
+
+  @Test
+  void recordsInvalidProviderResultsAsFailedWithReportedUsage() {
+    RestClient.Builder builder = RestClient.builder();
+    MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+    var properties = new InfomaniakAiModels.InfomaniakAiProperties(
+        114047, "test-secret", "chat", "planner", "embedding", "reranker", 3_584, 512);
+    server.expect(requestTo(properties.rerankUrl()))
+        .andRespond(withSuccess("""
+            {"results":[{"index":1,"relevance_score":0.9}],"usage":{"total_tokens":12}}
+            """, MediaType.APPLICATION_JSON));
+    ProviderUsageRecorder recorder = org.mockito.Mockito.mock(ProviderUsageRecorder.class);
+    UUID callId = UUID.randomUUID();
+    when(recorder.start("rerank", "reranker", false)).thenReturn(callId);
+    Reranker reranker = new InfomaniakReranker(
+        builder, properties, new ProviderTextRedactor(), new ProviderCallLimiter(new SimpleMeterRegistry(), 2),
+        TraceOperations.noop(), recorder);
+    RetrievedChunk candidate = new RetrievedChunk("d1", "one.txt", 0, "first", 0.8);
+
+    assertThatThrownBy(() -> reranker.rerank("question", List.of(candidate), 1))
+        .hasMessageContaining("invalid reranking result index");
+    verify(recorder).finish(callId, false, 12L, 0L, 1L);
+    server.verify();
+  }
+
+  @Test
+  void recordsMissingProviderResultsAsFailed() {
+    RestClient.Builder builder = RestClient.builder();
+    MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+    var properties = new InfomaniakAiModels.InfomaniakAiProperties(
+        114047, "test-secret", "chat", "planner", "embedding", "reranker", 3_584, 512);
+    server.expect(requestTo(properties.rerankUrl()))
+        .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+    ProviderUsageRecorder recorder = org.mockito.Mockito.mock(ProviderUsageRecorder.class);
+    UUID callId = UUID.randomUUID();
+    when(recorder.start("rerank", "reranker", false)).thenReturn(callId);
+    Reranker reranker = new InfomaniakReranker(
+        builder, properties, new ProviderTextRedactor(), new ProviderCallLimiter(new SimpleMeterRegistry(), 2),
+        TraceOperations.noop(), recorder);
+    RetrievedChunk candidate = new RetrievedChunk("d1", "one.txt", 0, "first", 0.8);
+
+    assertThatThrownBy(() -> reranker.rerank("question", List.of(candidate), 1))
+        .hasMessageContaining("empty reranking response");
+    verify(recorder).finish(callId, false, null, null, 1L);
     server.verify();
   }
 }

@@ -14,6 +14,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.begics.rag.model.DocumentRiskScreening;
 import com.begics.rag.domain.DocumentLayout;
 import com.begics.rag.domain.DocumentParser;
+import com.begics.rag.observability.ProviderUsageRecorder;
+import com.begics.rag.observability.TraceOperations;
+import com.begics.rag.observability.UsageContext;
+import com.begics.rag.preparation.IndexingJobService;
+import com.begics.rag.retrieval.HybridRetriever;
 import com.begics.rag.storage.FileMalwareScanner;
 import com.jayway.jsonpath.JsonPath;
 import com.zaxxer.hikari.HikariDataSource;
@@ -21,7 +26,9 @@ import java.io.ByteArrayInputStream;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,11 +38,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.testcontainers.junit.jupiter.Container;
@@ -89,6 +99,10 @@ class RagPipelineContextIntegrationTest {
   private ClientRegistrationRepository clientRegistrations;
   @Autowired
   private DataSource dataSource;
+  @Autowired
+  private ProviderUsageRecorder usageRecorder;
+  @Autowired
+  private TraceOperations traceOperations;
   @MockitoBean
   private S3Client s3;
   @MockitoBean
@@ -97,6 +111,10 @@ class RagPipelineContextIntegrationTest {
   private DocumentParser parser;
   @MockitoBean
   private FileMalwareScanner malwareScanner;
+  @MockitoSpyBean
+  private IndexingJobService indexingJobs;
+  @MockitoSpyBean
+  private HybridRetriever retriever;
 
   private final Map<String, byte[]> objects = new ConcurrentHashMap<>();
 
@@ -148,6 +166,94 @@ class RagPipelineContextIntegrationTest {
   void sizesTheConnectionPoolForParallelRetrievalAndIndexing() {
     assertThat(dataSource).isInstanceOf(HikariDataSource.class);
     assertThat(((HikariDataSource) dataSource).getMaximumPoolSize()).isEqualTo(20);
+  }
+
+  @Test
+  void preservesUsageContextInsideApplicationSpan() {
+    UsageContext usage = new UsageContext(UUID.randomUUID(), "usage-integration");
+    try (var ignored = usage.makeCurrent()) {
+      assertThat(UsageContext.current()).isEqualTo(usage);
+      traceOperations.span("usage.integration", () ->
+          assertThat(UsageContext.current()).isEqualTo(usage));
+    }
+    assertThat(UsageContext.current()).isNull();
+  }
+
+  @Test
+  void carriesAuthorizedUsageContextFromRequestIntoAsyncScreeningAndLedger() throws Exception {
+    UUID run = UUID.randomUUID();
+    String suite = "usage-integration";
+    AtomicReference<UsageContext> serviceContext = new AtomicReference<>();
+    org.mockito.Mockito.doAnswer(invocation -> {
+      serviceContext.set(UsageContext.current());
+      return invocation.callRealMethod();
+    }).when(indexingJobs).enqueueText(any(), any(), anyString(), any());
+    when(screening.evaluate(anyString())).thenAnswer(invocation -> {
+      UUID call = usageRecorder.start("chat", "synthetic-screening", false);
+      usageRecorder.finish(call, true, 10L, 2L, null);
+      return new DocumentRiskScreening.ScreeningResult(List.of());
+    });
+
+    String jobId = JsonPath.read(mvc.perform(asAdmin(post("/api/indexing-jobs")
+            .servletPath("/api/indexing-jobs"))
+            .header("X-Rag-Usage-Run", run.toString())
+            .header("X-Rag-Usage-Suite", suite)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"source\":\"usage-test.txt\",\"text\":\"Synthetic screening content.\"}"))
+        .andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString(), "$.id");
+
+    awaitJobStatus(jobId, "AWAITING_APPROVAL");
+    assertThat(serviceContext.get()).isEqualTo(new UsageContext(run, suite));
+    JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+    var job = jdbc.queryForMap("select usage_run_id, usage_suite from indexing_jobs where id = ?",
+        UUID.fromString(jobId));
+    assertThat(job.get("usage_run_id")).isEqualTo(run);
+    assertThat(job.get("usage_suite")).isEqualTo(suite);
+    assertThat(jdbc.queryForObject("""
+        select count(*) from provider_usage_calls
+         where run_id = ? and suite = ? and model = 'synthetic-screening' and outcome = 'success'
+        """, Long.class, run, suite)).isEqualTo(1L);
+  }
+
+  @Test
+  void attributesSynchronousAndStreamedQueriesWithoutLeakingToLaterRequests() throws Exception {
+    UUID run = UUID.randomUUID();
+    String suite = "usage-query-integration";
+    org.mockito.Mockito.doAnswer(invocation -> {
+      UUID call = usageRecorder.start("embeddings", "synthetic-query", false);
+      usageRecorder.finish(call, true, 1L, 0L, null);
+      return invocation.callRealMethod();
+    }).when(retriever).retrieve(any());
+
+    for (String endpoint : List.of("/api/query", "/api/query/stream")) {
+      mvc.perform(asAdmin(post(endpoint).servletPath(endpoint))
+              .header("X-Rag-Usage-Run", run.toString())
+              .header("X-Rag-Usage-Suite", suite)
+              .contentType(MediaType.APPLICATION_JSON)
+              .content("{\"question\":\"Synthetic missing fact?\"}"))
+          .andExpect(status().isOk());
+    }
+    mvc.perform(asUser(post("/api/query").servletPath("/api/query"))
+            .header("X-Rag-Usage-Run", run.toString())
+            .header("X-Rag-Usage-Suite", suite)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"question\":\"Unauthorized attribution?\"}"))
+        .andExpect(status().isForbidden());
+    mvc.perform(asAdmin(post("/api/query").servletPath("/api/query"))
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"question\":\"Uncorrelated synthetic fact?\"}"))
+        .andExpect(status().isOk());
+
+    JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+    assertThat(jdbc.queryForObject("""
+        select count(*) from provider_usage_calls
+         where run_id = ? and suite = ? and model = 'synthetic-query'
+        """, Long.class, run, suite)).isEqualTo(2L);
+    assertThat(jdbc.queryForObject("""
+        select count(*) from provider_usage_calls
+         where run_id is null and suite is null and model = 'synthetic-query'
+        """, Long.class)).isEqualTo(1L);
+    assertThat(UsageContext.current()).isNull();
   }
 
   @Test
@@ -311,6 +417,13 @@ class RagPipelineContextIntegrationTest {
 
   private MockHttpServletRequestBuilder asOtherUser(MockHttpServletRequestBuilder request) {
     return as(request, "other-user");
+  }
+
+  private MockHttpServletRequestBuilder asAdmin(MockHttpServletRequestBuilder request) {
+    return request.with(csrf()).with(oidcLogin()
+        .clientRegistration(clientRegistrations.findByRegistrationId("keycloak"))
+        .idToken(token -> token.subject("pipeline-user"))
+        .authorities(new SimpleGrantedAuthority("ROLE_ADMIN")));
   }
 
   private MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder request, String subject) {

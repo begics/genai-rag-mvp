@@ -113,6 +113,8 @@ rag:
     queue-capacity: ${RAG_INDEXING_QUEUE_CAPACITY:100}
   provider-limits:
     max-concurrent-calls: ${RAG_PROVIDER_MAX_CONCURRENT_CALLS:8}
+  rate-limits:
+    agent-query-per-minute: ${RAG_AGENT_QUERY_RATE_LIMIT_PER_MINUTE:30}
   offline-agent-planner:
     provider: ${RAG_OFFLINE_AGENT_PLANNER:deterministic}
     ollama:

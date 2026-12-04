@@ -19,6 +19,8 @@ jobs:
     name: maven
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      MAVEN_OPTS: "-Daether.transport.http.retryHandler.count=3 -Daether.transport.http.retryHandler.intervalMax=30000"
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -69,6 +71,8 @@ jobs:
     name: frontend smoke
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      MAVEN_OPTS: "-Daether.transport.http.retryHandler.count=3 -Daether.transport.http.retryHandler.intervalMax=30000"
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -118,7 +122,11 @@ jobs:
         if: steps.changes.outputs.build == 'true'
         run: docker compose --profile docling build rag-service frontend extractor-service
 
-  # Required by the main ruleset; aggregates the parallel jobs so all of them gate merges.
+      - name: Test frontend image with restrictive source permissions
+        if: steps.changes.outputs.build == 'true'
+        run: sh scripts/testing/test-frontend-image-permissions.sh
+
+  # Aggregates the parallel jobs into one status check for an optional branch rule.
   verify:
     name: verify
     if: always()

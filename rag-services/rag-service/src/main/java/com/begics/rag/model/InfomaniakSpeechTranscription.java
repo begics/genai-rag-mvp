@@ -92,10 +92,11 @@ public class InfomaniakSpeechTranscription implements SpeechTranscription {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "This audio/video format is not supported");
     }
     return ProviderUsageCall.execute(recorder, tracing, "transcription", MODEL, false, call -> {
+      call.trackHttpClientInvocations();
       long deadline = System.nanoTime() + timeout.toNanos();
-      String batchId = submit(filename, content, deadline);
-      awaitCompletion(batchId, deadline);
-      String transcript = download(batchId, deadline);
+      String batchId = submit(filename, content, deadline, call);
+      awaitCompletion(batchId, deadline, call);
+      String transcript = download(batchId, deadline, call);
       if (transcript == null || transcript.isBlank()) {
         throw new IllegalStateException("Infomaniak Whisper returned an empty transcript");
       }
@@ -103,7 +104,7 @@ public class InfomaniakSpeechTranscription implements SpeechTranscription {
     });
   }
 
-  private String submit(String filename, byte[] content, long deadline) {
+  private String submit(String filename, byte[] content, long deadline, ProviderUsageCall call) {
     ByteArrayResource file = new ByteArrayResource(content) {
       @Override
       public String getFilename() {
@@ -115,7 +116,7 @@ public class InfomaniakSpeechTranscription implements SpeechTranscription {
     form.add("model", MODEL);
     form.add("response_format", "text");
     TranscriptionSubmission response = providerCall(
-        ProviderCallLimiter.Operation.TRANSCRIPTION_SUBMIT, deadline, restClient -> restClient.post()
+        ProviderCallLimiter.Operation.TRANSCRIPTION_SUBMIT, deadline, call, restClient -> restClient.post()
             .uri(properties.transcriptionUrl())
             .header("Authorization", "Bearer " + properties.apiKey())
             .contentType(MediaType.MULTIPART_FORM_DATA)
@@ -128,10 +129,10 @@ public class InfomaniakSpeechTranscription implements SpeechTranscription {
     return response.batchId();
   }
 
-  private void awaitCompletion(String batchId, long deadline) {
+  private void awaitCompletion(String batchId, long deadline, ProviderUsageCall call) {
     while (true) {
       TranscriptionStatus status = providerCall(
-          ProviderCallLimiter.Operation.TRANSCRIPTION_POLL, deadline, restClient -> restClient.get()
+          ProviderCallLimiter.Operation.TRANSCRIPTION_POLL, deadline, call, restClient -> restClient.get()
               .uri(properties.transcriptionResultUrl(batchId))
               .header("Authorization", "Bearer " + properties.apiKey())
               .retrieve()
@@ -163,8 +164,8 @@ public class InfomaniakSpeechTranscription implements SpeechTranscription {
     }
   }
 
-  private String download(String batchId, long deadline) {
-    return providerCall(ProviderCallLimiter.Operation.TRANSCRIPTION_DOWNLOAD, deadline, restClient ->
+  private String download(String batchId, long deadline, ProviderUsageCall call) {
+    return providerCall(ProviderCallLimiter.Operation.TRANSCRIPTION_DOWNLOAD, deadline, call, restClient ->
         restClient.get()
             .uri(properties.transcriptionDownloadUrl(batchId))
             .header("Authorization", "Bearer " + properties.apiKey())
@@ -173,10 +174,12 @@ public class InfomaniakSpeechTranscription implements SpeechTranscription {
   }
 
   private <T> T providerCall(
-      ProviderCallLimiter.Operation operation, long deadline, Function<RestClient, T> action) {
+      ProviderCallLimiter.Operation operation, long deadline, ProviderUsageCall call, Function<RestClient, T> action) {
     Duration remaining = Duration.ofNanos(remainingNanos(deadline));
     return limiter.call(operation, () -> {
-      T result = action.apply(requestClientFactory.apply(remaining));
+      RestClient client = requestClientFactory.apply(remaining);
+      call.httpClientInvocation();
+      T result = action.apply(client);
       remainingNanos(deadline);
       return result;
     });

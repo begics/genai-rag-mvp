@@ -2,7 +2,7 @@ FROM nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c68
 USER root
 COPY frontend-service/public/ /build/
 # A content hash of public/ versions the service-worker cache, so every shell change reaches installed clients.
-RUN set -eu; cd /build; \
+RUN set -eu; chmod -R a+rX /build; cd /build; \
     build_id="$(find . -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-12)"; \
     grep -q "'__BUILD_ID__'" sw.js; \
     sed -i "s/__BUILD_ID__/${build_id}/" sw.js; \
@@ -12,7 +12,10 @@ RUN set -eu; cd /build; \
 
 FROM nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
 
-COPY frontend-service/nginx/default.conf /etc/nginx/conf.d/default.conf
-COPY frontend-service/nginx/security-headers.conf /etc/nginx/snippets/frontend-security-headers.conf
-COPY frontend-service/nginx/backend-proxy.conf /etc/nginx/snippets/backend-proxy.conf
+USER root
+RUN mkdir -p /etc/nginx/snippets && chmod 755 /etc/nginx/snippets
+COPY --chmod=644 frontend-service/nginx/default.conf /etc/nginx/conf.d/default.conf
+COPY --chmod=644 frontend-service/nginx/security-headers.conf /etc/nginx/snippets/frontend-security-headers.conf
+COPY --chmod=644 frontend-service/nginx/backend-proxy.conf /etc/nginx/snippets/backend-proxy.conf
 COPY --from=shell /build/ /usr/share/nginx/html/
+USER 101
