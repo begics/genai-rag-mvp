@@ -6,7 +6,9 @@ RUN set -eu; cd /build; \
     build_id="$(find . -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-12)"; \
     grep -q "'__BUILD_ID__'" sw.js; \
     sed -i "s/__BUILD_ID__/${build_id}/" sw.js; \
-    grep -q "'${build_id}'" sw.js
+    grep -q "'${build_id}'" sw.js; \
+    find . -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.svg' -o -name '*.webmanifest' \) \
+      -exec gzip -9 -k {} +
 
 FROM nginxinc/nginx-unprivileged:1.29-alpine
 

@@ -39,7 +39,8 @@ prevent it.
 The Assistant and Files pages are installable as a Progressive Web App
 (`public/manifest.webmanifest`, icons in `public/icons/`). `public/pwa.js`
 registers `public/sw.js`, which precaches only the static app shell (HTML,
-CSS, JavaScript, icons, and `offline.html`). The worker handles requests by
+CSS, JavaScript, icons, and `offline.html`), bypassing the browser HTTP cache
+so a new version never stores files from the previous build. The worker handles requests by
 allowlist: only the listed shell files are intercepted and stored. Pages and
 shell files are fetched network-first, so online users always get the current
 version; the cache is used only when the network fails, and other pages fall
@@ -55,6 +56,10 @@ so updates reach installed clients. The Docker build stamps `VERSION` in
 `sw.js` with a hash of `public/`, so every shell change triggers the update
 notice and removes old caches on activation; no manual bump is needed.
 Installation and service workers require HTTPS (or `localhost`).
+
+The image build also ships `.gz` copies of the text assets, which Nginx serves
+with `gzip_static`. In Compose the container runs with a read-only root
+filesystem, no capabilities, and a `tmpfs` at `/tmp`.
 
 Build and run it with the root Compose stack:
 

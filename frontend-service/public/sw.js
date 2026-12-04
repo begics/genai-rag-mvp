@@ -10,14 +10,17 @@ const PAGES = ['/', '/index.html', '/files', '/files.html'];
 const SHELL = [
   ...PAGES, '/offline.html',
   '/assistant.css', '/assistant.js', '/files.css', '/files.js', '/rag-flow.css', '/offline.css', '/pwa.js',
-  '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png'
+  '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png',
+  '/icons/icon-maskable-512.png', '/icons/apple-touch-icon.png'
 ];
 const NETWORK_ONLY = ['/api/', '/oauth2/', '/login/', '/logout', '/files/sign-in'];
 const SHELL_PATHS = new Set(SHELL);
 
 self.addEventListener('install', (event) => {
   // No skipWaiting here: a new version waits until the page accepts the update notice.
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)));
+  // cache: 'reload' bypasses the browser HTTP cache, so a new version never stores assets from the previous build.
+  event.waitUntil(caches.open(CACHE)
+    .then((cache) => cache.addAll(SHELL.map((path) => new Request(path, { cache: 'reload' })))));
 });
 
 self.addEventListener('activate', (event) => {

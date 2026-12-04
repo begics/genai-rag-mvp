@@ -101,6 +101,8 @@ rag:
     lease-renewal-interval: ${RAG_INDEXING_LEASE_RENEWAL_INTERVAL:30s}
     lease-recovery-interval: ${RAG_INDEXING_LEASE_RECOVERY_INTERVAL:30s}
     # Each worker holds a DB connection; raise RAG_DB_POOL_MAX_SIZE together with this.
+    # Each worker also buffers the original (up to 100 MiB) plus its Docling request and extracted text,
+    # roughly 300 MiB of heap in the worst case; raise the container memory limit together with this.
     worker-threads: ${RAG_INDEXING_WORKER_THREADS:2}
     queue-capacity: ${RAG_INDEXING_QUEUE_CAPACITY:100}
   provider-limits:

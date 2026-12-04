@@ -109,6 +109,21 @@ class S3DocumentReaderTest {
   }
 
   @Test
+  void rejectsObjectsDeclaredOversizedWithoutReadingTheBody() throws IOException {
+    java.io.InputStream body = mock(java.io.InputStream.class);
+    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(new ResponseInputStream<>(
+        GetObjectResponse.builder().contentLength(S3DocumentReader.MAX_INDEX_DOCUMENT_BYTES + 1L).build(),
+        AbortableInputStream.create(body)));
+
+    assertThatThrownBy(() -> reader.read("large.pdf"))
+        .isInstanceOf(ResponseStatusException.class)
+        .extracting(error -> ((ResponseStatusException) error).getStatusCode())
+        .isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+    verify(body, org.mockito.Mockito.never()).read(any(byte[].class), org.mockito.ArgumentMatchers.anyInt(),
+        org.mockito.ArgumentMatchers.anyInt());
+  }
+
+  @Test
   void rejectsOversizedObjects() {
     when(s3.getObject(any(GetObjectRequest.class)))
         .thenReturn(stream(new byte[S3DocumentReader.MAX_INDEX_DOCUMENT_BYTES + 1]));

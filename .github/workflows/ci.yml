@@ -94,14 +94,32 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v7
 
+      # Pull requests that only touch docs, tests or agent instructions cannot change the images.
+      - name: Decide whether the images need building
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          build=true
+          if [ "${{ github.event_name }}" = "pull_request" ] && git fetch --quiet --depth=1 origin "$BASE_SHA"; then
+            if ! git diff --name-only "$BASE_SHA" HEAD \
+                | grep -qvE '(\.md$|^tests/(evaluation-|results/|rag-evaluation/src/)|^docs/|^\.junie/|^\.github/(skills|instructions)/)'; then
+              build=false
+            fi
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
       - name: Create non-secret Compose environment
+        if: steps.changes.outputs.build == 'true'
         run: |
           cp .env.example .env
 
       - name: Set up Docker Buildx
+        if: steps.changes.outputs.build == 'true'
         uses: docker/setup-buildx-action@v4
 
       - name: Build application images
+        if: steps.changes.outputs.build == 'true'
         uses: docker/bake-action@v7
         with:
           source: .

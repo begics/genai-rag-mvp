@@ -277,6 +277,10 @@ services:
       dockerfile: rag-services/rag-service/docker/Dockerfile
     restart: unless-stopped
     mem_limit: 2g
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     depends_on:
       postgres:
         condition: service_healthy
@@ -332,6 +336,13 @@ services:
     profiles: ["docling"]
     restart: unless-stopped
     mem_limit: 768m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
     depends_on:
       s3-init:
         condition: service_completed_successfully
@@ -360,6 +371,13 @@ services:
       context: .
       dockerfile: frontend-service/Dockerfile
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
     depends_on:
       rag-service:
         condition: service_healthy

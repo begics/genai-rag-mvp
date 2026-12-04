@@ -80,6 +80,11 @@ public class S3DocumentReader {
         .bucket(bucket)
         .key(key)
         .build())) {
+      Long declaredLength = object.response().contentLength();
+      if (declaredLength != null && declaredLength > MAX_INDEX_DOCUMENT_BYTES) {
+        object.abort();
+        throw tooLargeToIndex();
+      }
       content = object.readNBytes(MAX_INDEX_DOCUMENT_BYTES + 1);
       if (content.length > MAX_INDEX_DOCUMENT_BYTES) {
         throw tooLargeToIndex();
