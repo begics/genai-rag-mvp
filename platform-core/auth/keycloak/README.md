@@ -18,6 +18,26 @@ Identity and Access Management for the GenAI RAG MVP. Provides OIDC authenticati
 | `KEYCLOAK_PUBLIC_URL` | `https://auth.localhost` | Public Keycloak URL |
 | `KEYCLOAK_TEST_USER_1_USERNAME` / `_PASSWORD` | *(unset)* | Optional first non-admin test account |
 | `KEYCLOAK_TEST_USER_2_USERNAME` / `_PASSWORD` | *(unset)* | Optional second non-admin test account |
+| `KEYCLOAK_GITHUB_CLIENT_ID` / `KEYCLOAK_GITHUB_CLIENT_SECRET` | *(unset)* | Optional GitHub OAuth app for "Sign in with GitHub" |
+
+## Sign in with GitHub
+
+1. On GitHub open Settings > Developer settings > OAuth Apps > New OAuth App. Homepage URL: the
+   app URL (for example `https://app.localhost:4443`). Authorization callback URL:
+   `<KEYCLOAK_PUBLIC_URL>/realms/rag/broker/github/endpoint` (for example
+   `https://auth.localhost:4443/realms/rag/broker/github/endpoint`).
+2. Put the client ID and a generated client secret into the ignored `.env` as
+   `KEYCLOAK_GITHUB_CLIENT_ID` and `KEYCLOAK_GITHUB_CLIENT_SECRET`, then redeploy.
+3. The Keycloak login page now shows a GitHub button. On first sign-in Keycloak creates a local
+   account for the GitHub user and may ask for a missing e-mail address or name; the app then gives
+   that account its own personal workspace, like any other user.
+
+A GitHub OAuth app has exactly one callback URL, so each environment needs its own app. Any GitHub
+account can sign in this way; GitHub users get no `ADMIN` role. `init/admin-init.sh` creates or
+updates the provider on every deploy while both values are set, and leaves an existing provider
+alone when they are not. `sh scripts/testing/test.sh eval github-login` checks that the login page
+offers GitHub and hands over to GitHub with the configured client ID and callback URL; completing
+a real GitHub sign-in is not automated.
 
 `init/admin-init.sh` runs on every deploy. For each test account whose username and password are
 both set it creates the user if missing, sets the configured password, and makes sure the account

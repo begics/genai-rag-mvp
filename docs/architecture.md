@@ -158,7 +158,7 @@ definitions that can drift from the full stack.
 - **Code quality**: an optional local SonarQube server (`compose.sonarqube.yaml`, separate Compose
   project, loopback port 19000) analyses the Java modules through Maven and the frontend through a
   scanner container. It is not part of the application stacks or CI.
-- **VM / pre-prod**: deployment of the `rag-service` and `frontend-service` images against the shared
+- **VM / pre-prod** (Keycloak runs in production mode there, with its own `keycloak-db` PostgreSQL; local stacks use Keycloak's development mode): deployment of the `rag-service` and `frontend-service` images against the shared
   database and object store. Do not deploy or change firewall settings without
   explicit authorization.
 

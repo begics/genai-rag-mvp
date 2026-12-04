@@ -82,3 +82,22 @@ ensure_test_user() {
 
 ensure_test_user 1 "${KEYCLOAK_TEST_USER_1_USERNAME:-}" "${KEYCLOAK_TEST_USER_1_PASSWORD:-}"
 ensure_test_user 2 "${KEYCLOAK_TEST_USER_2_USERNAME:-}" "${KEYCLOAK_TEST_USER_2_PASSWORD:-}"
+
+# Optional "Sign in with GitHub". Configured when both values of a GitHub OAuth app are set; the
+# app's callback URL must be <KEYCLOAK_PUBLIC_URL>/realms/rag/broker/github/endpoint. When neither
+# is set, an existing GitHub provider is left as it is.
+github_client_id=${KEYCLOAK_GITHUB_CLIENT_ID:-}
+github_client_secret=${KEYCLOAK_GITHUB_CLIENT_SECRET:-}
+if [ -n "$github_client_id" ] && [ -n "$github_client_secret" ]; then
+  if /opt/keycloak/bin/kcadm.sh get identity-provider/instances/github -r rag >/dev/null 2>&1; then
+    /opt/keycloak/bin/kcadm.sh update identity-provider/instances/github -r rag \
+      -s enabled=true -s "config.clientId=$github_client_id" -s "config.clientSecret=$github_client_secret"
+  else
+    /opt/keycloak/bin/kcadm.sh create identity-provider/instances -r rag \
+      -s alias=github -s providerId=github -s displayName=GitHub -s enabled=true \
+      -s "config.clientId=$github_client_id" -s "config.clientSecret=$github_client_secret"
+  fi
+elif [ -n "$github_client_id" ] || [ -n "$github_client_secret" ]; then
+  echo "Set both KEYCLOAK_GITHUB_CLIENT_ID and KEYCLOAK_GITHUB_CLIENT_SECRET, or neither." >&2
+  exit 1
+fi

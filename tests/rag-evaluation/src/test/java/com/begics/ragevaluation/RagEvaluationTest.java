@@ -35,7 +35,7 @@ class RagEvaluationTest {
       "rag", "rag-local", "rag-live", "agent", "agent-local", "agent-live",
       "hslu", "hslu-local", "hslu-live", "ragas", "ragas-local", "preprod-smoke",
       "local-model-browser", "ollama-context", "extraction-local", "extraction-live", "browser-live",
-      "test-users");
+      "test-users", "github-login");
 
   @Test
   void runsConfiguredEvaluationAgainstAuthenticatedApplication() throws Exception {
@@ -44,7 +44,7 @@ class RagEvaluationTest {
     assertFalse(suite.isBlank(),
         "Set -Drag.evaluation.suite to rag-local, rag-live, agent-local, agent-live, hslu-local, "
             + "hslu-live, ragas-local, preprod-smoke, local-model-browser, ollama-context, "
-            + "extraction-local, extraction-live, browser-live, or test-users.");
+            + "extraction-local, extraction-live, browser-live, test-users, or github-login.");
     assertTrue(SUITES.contains(suite), "Unsupported evaluation suite: " + suite);
     try (RagEvaluationSession session = RagEvaluationSession.open()) {
       JsonNode pipeline = session.pipeline();
@@ -65,6 +65,10 @@ class RagEvaluationTest {
       }
       if ("test-users".equals(suite)) {
         runTestUsersEvaluation(session);
+        return;
+      }
+      if ("github-login".equals(suite)) {
+        runGithubLoginEvaluation(session);
         return;
       }
       String workspace = session.createWorkspace("JUnit evaluation " + UUID.randomUUID());
@@ -164,6 +168,46 @@ class RagEvaluationTest {
               "The first test user's workspace must not be listed for the second.");
         }
       }
+    }
+  }
+
+  /**
+   * Checks that an anonymous visitor is offered GitHub on the Keycloak login page and that choosing
+   * it hands over to GitHub with the configured OAuth app and callback URL. It stops before GitHub's
+   * own sign-in, so no GitHub account is needed.
+   */
+  private static void runGithubLoginEvaluation(RagEvaluationSession session) {
+    String clientId = session.setting("KEYCLOAK_GITHUB_CLIENT_ID", "");
+    assertFalse(clientId.isBlank(),
+        "Set KEYCLOAK_GITHUB_CLIENT_ID and KEYCLOAK_GITHUB_CLIENT_SECRET in the ignored .env file and redeploy.");
+    String keycloakUrl = session.setting("KEYCLOAK_PUBLIC_URL", "https://auth.localhost");
+    try (var anonymous = session.page().context().browser().newContext(
+        new com.microsoft.playwright.Browser.NewContextOptions().setIgnoreHTTPSErrors(true))) {
+      var page = anonymous.newPage();
+      page.navigate(session.baseUrl() + "/oauth2/authorization/keycloak");
+      Locator github = page.locator("#social-github");
+      github.waitFor(new Locator.WaitForOptions().setTimeout(30_000));
+      String brokerLink = github.getAttribute("href");
+      assertNotNull(brokerLink, "The GitHub button must link to the Keycloak broker.");
+      var handover = anonymous.request().get(
+          java.net.URI.create(page.url()).resolve(brokerLink).toString(),
+          com.microsoft.playwright.options.RequestOptions.create().setMaxRedirects(0));
+      assertTrue(handover.status() >= 300 && handover.status() < 400,
+          "Choosing GitHub must redirect, but returned HTTP " + handover.status() + ".");
+      String target = handover.headers().get("location");
+      assertNotNull(target, "The GitHub handover must name a redirect target.");
+      assertTrue(target.startsWith("https://github.com/login/oauth/authorize?"),
+          "The handover must go to GitHub's authorization page.");
+      Map<String, String> query = new java.util.HashMap<>();
+      for (String pair : java.net.URI.create(target).getRawQuery().split("&")) {
+        int separator = pair.indexOf('=');
+        query.put(pair.substring(0, separator),
+            java.net.URLDecoder.decode(pair.substring(separator + 1), StandardCharsets.UTF_8));
+      }
+      assertEquals(clientId, query.get("client_id"), "GitHub must receive the configured OAuth app.");
+      assertEquals(keycloakUrl + "/realms/rag/broker/github/endpoint", query.get("redirect_uri"),
+          "The callback must be the URL registered in the GitHub OAuth app.");
+      assertFalse(query.getOrDefault("state", "").isBlank(), "The handover must carry a state value.");
     }
   }
 

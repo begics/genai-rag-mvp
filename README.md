@@ -89,7 +89,7 @@ commit populated environment files.
 | `compose.yaml` | Shared infrastructure and both application services; provider defaults to offline. |
 | `compose.dev_test.yaml` | Local development overrides: Ollama and local model routing. |
 | `compose.dev_test_2.yaml` | Isolated local Docker project with Infomaniak model routing and separate data volumes. |
-| `compose.preprod_test.yaml` | Pre-production overrides: Infomaniak routing, required model settings, and a 2 GiB Keycloak memory limit. |
+| `compose.preprod_test.yaml` | Pre-production overrides: Infomaniak routing, required model settings, and Keycloak in production mode (`start`, 2 GiB limit) with its own PostgreSQL database (`keycloak-db`, `KEYCLOAK_DB_PASSWORD`). |
 | `compose.langfuse.yaml` | Langfuse tracing services and app exporter settings, combined with either environment. |
 | `.env.example` → `.env` | Template for common configuration and local shared secrets. |
 | `.env.dev_test.example` → `.env.dev_test` | Local-only provider/model settings. |
@@ -218,6 +218,10 @@ the manual local gate and can incur provider charges.
 ### Keycloak test accounts
 
 Besides the administrator, Compose can create up to two non-admin accounts for testing. Set `KEYCLOAK_TEST_USER_1_USERNAME`/`KEYCLOAK_TEST_USER_1_PASSWORD` (and optionally the `_2_` pair) in the ignored `.env`; `keycloak-admin-init` creates them on the next deploy, sets the configured password and makes sure they do not hold the `ADMIN` role. Setting only one value of a pair fails the deploy. `sh scripts/testing/test.sh eval test-users` signs in as the administrator and each test account and checks roles, the personal workspace and that one account cannot reach another's workspace; it makes no model calls and is part of `live-gate.sh`.
+
+### Sign in with GitHub
+
+Keycloak can offer GitHub on its login page. Create a GitHub OAuth app whose callback URL is `<KEYCLOAK_PUBLIC_URL>/realms/rag/broker/github/endpoint`, set `KEYCLOAK_GITHUB_CLIENT_ID` and `KEYCLOAK_GITHUB_CLIENT_SECRET` in the ignored `.env`, and redeploy; details are in `platform-core/auth/keycloak/README.md`. Each environment needs its own OAuth app. Any GitHub account can then sign in and gets a personal workspace without admin rights. `sh scripts/testing/test.sh eval github-login` checks the handover to GitHub.
 
 ### Code quality with SonarQube
 

@@ -32,7 +32,7 @@ case "$profile" in
     fi
     shift
     case "$suite" in
-      rag-live|agent-live|hslu-live|extraction-live|browser-live|test-users)
+      rag-live|agent-live|hslu-live|extraction-live|browser-live|test-users|github-login)
         eval_env_file=${RAG_EVAL_ENV_FILE:-.env.dev_test_2}
         ;;
       preprod-smoke)

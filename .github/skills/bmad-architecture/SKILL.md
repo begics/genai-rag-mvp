@@ -43,6 +43,8 @@ store), Retrieval, and Generation.
   `store:false` and the scanned ETag instead of calling Docling itself.
 - `frontend-service`, `platform-core` (Keycloak, Traefik, ClamAV, Docling,
   reranker, storage), PostgreSQL/pgvector, RustFS, and Redis via Compose.
+  On `preprod_test` Keycloak runs in production mode with its own PostgreSQL
+  (`keycloak-db`); local stacks use Keycloak's development mode.
   The working local environment is `dev_test_2` (Infomaniak only, deployed with
   `scripts/local-development/deploy-dev-test-2.sh`). `dev_test` is deactivated;
   its local models run as containers: `ollama`/`ollama-init`/`whisper` (profile
