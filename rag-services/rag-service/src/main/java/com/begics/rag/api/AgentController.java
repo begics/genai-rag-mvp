@@ -3,23 +3,28 @@ package com.begics.rag.api;
 import com.begics.rag.contract.ApiModels;
 import com.begics.rag.service.AgentService;
 import com.begics.rag.service.WorkspaceAccessService;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import java.util.UUID;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.ObjectMapper;
 
 @RestController
 @RequestMapping("/api/agent")
 public class AgentController {
   private final AgentService agent;
   private final WorkspaceAccessService workspaces;
+  private final ObjectMapper objectMapper;
 
-  public AgentController(AgentService agent, WorkspaceAccessService workspaces) {
+  public AgentController(AgentService agent, WorkspaceAccessService workspaces, ObjectMapper objectMapper) {
     this.agent = agent;
     this.workspaces = workspaces;
+    this.objectMapper = objectMapper;
   }
 
   @PostMapping("/query")
@@ -27,5 +32,15 @@ public class AgentController {
       @RequestHeader(name = "X-Workspace-ID", required = false) String workspace,
       @Valid @RequestBody ApiModels.AgentQueryRequest request) {
     return agent.query(request, workspaces.resolve(authentication, workspace));
+  }
+
+  /** Same query as server-sent events: completed steps, draft text, then the verified result. */
+  @PostMapping("/query/stream")
+  public void queryStream(Authentication authentication,
+      @RequestHeader(name = "X-Workspace-ID", required = false) String workspace,
+      @Valid @RequestBody ApiModels.AgentQueryRequest request, HttpServletResponse response) {
+    UUID workspaceId = workspaces.resolve(authentication, workspace);
+    AnswerEventStream events = new AnswerEventStream(response, objectMapper);
+    events.run(() -> agent.query(request, workspaceId, events));
   }
 }

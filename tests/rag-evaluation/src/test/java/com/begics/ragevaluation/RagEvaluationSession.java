@@ -65,7 +65,13 @@ final class RagEvaluationSession implements AutoCloseable {
   private boolean closed;
 
   static RagEvaluationSession open() {
-    return new RagEvaluationSession(findRepositoryRoot(Path.of(System.getProperty("user.dir"))));
+    return openAs("KEYCLOAK_ADMIN_USERNAME", "KEYCLOAK_ADMIN_PASSWORD");
+  }
+
+  /** Signs in with the account whose username and password are stored under the given setting names. */
+  static RagEvaluationSession openAs(String usernameSetting, String passwordSetting) {
+    return new RagEvaluationSession(
+        findRepositoryRoot(Path.of(System.getProperty("user.dir"))), usernameSetting, passwordSetting);
   }
 
   static Path findRepositoryRoot(Path workingDirectory) {
@@ -78,7 +84,7 @@ final class RagEvaluationSession implements AutoCloseable {
     throw new IllegalStateException("Could not locate the repository root for the evaluation run.");
   }
 
-  private RagEvaluationSession(Path repositoryRoot) {
+  private RagEvaluationSession(Path repositoryRoot, String usernameSetting, String passwordSetting) {
     this.repositoryRoot = repositoryRoot;
     this.settings = loadSettings(repositoryRoot);
     String baseUrl = System.getProperty("rag.evaluation.base-url");
@@ -92,16 +98,16 @@ final class RagEvaluationSession implements AutoCloseable {
         .setHeadless(true)
         .setArgs(List.of("--ignore-certificate-errors")));
     context = browser.newContext(new Browser.NewContextOptions().setIgnoreHTTPSErrors(true));
-    rewriteForwardedKeycloakPort(baseUrl);
+    rewriteForwardedKeycloakPort(context, baseUrl);
     page = context.newPage();
-    login(baseUrl);
+    login(baseUrl, usernameSetting, passwordSetting);
   }
 
-  private void rewriteForwardedKeycloakPort(String baseUrl) {
+  private static void rewriteForwardedKeycloakPort(BrowserContext target, String baseUrl) {
     java.net.URI baseUri = java.net.URI.create(baseUrl);
     String port = baseUri.getPort() < 0 ? "" : Integer.toString(baseUri.getPort());
     if (port.isEmpty()) return;
-    context.route("**/oauth2/authorization/keycloak", route -> {
+    target.route("**/oauth2/authorization/keycloak", route -> {
       var response = route.fetch(new Route.FetchOptions().setMaxRedirects(0));
       Map<String, String> headers = new HashMap<>(response.headers());
       String location = headers.get("location");
@@ -121,7 +127,7 @@ final class RagEvaluationSession implements AutoCloseable {
     });
   }
 
-  private void login(String baseUrl) {
+  private void login(String baseUrl, String usernameSetting, String passwordSetting) {
     page.navigate(baseUrl + "/oauth2/authorization/keycloak");
     page.locator("input[name='username']").waitFor(
         new com.microsoft.playwright.Locator.WaitForOptions().setTimeout(30_000));
@@ -136,11 +142,14 @@ final class RagEvaluationSession implements AutoCloseable {
           }
           """, port);
     }
-    page.locator("input[name='username']").fill(settings.getOrDefault("KEYCLOAK_ADMIN_USERNAME", "admin"));
-    String password = settings.get("KEYCLOAK_ADMIN_PASSWORD");
-    if (password == null || password.isBlank()) {
-      fail("Set KEYCLOAK_ADMIN_PASSWORD in the ignored .env file before running live evaluations.");
+    String username = settings.getOrDefault(
+        usernameSetting, "KEYCLOAK_ADMIN_USERNAME".equals(usernameSetting) ? "admin" : "");
+    String password = settings.get(passwordSetting);
+    if (username.isBlank() || password == null || password.isBlank()) {
+      fail("Set " + usernameSetting + " and " + passwordSetting
+          + " in the ignored .env file before running live evaluations.");
     }
+    page.locator("input[name='username']").fill(username);
     page.locator("input[name='password']").fill(password);
     page.locator("button[type='submit'], input[type='submit']").first().click();
     page.waitForURL(url -> java.net.URI.create(url).getHost().equalsIgnoreCase(java.net.URI.create(baseUrl).getHost()),
@@ -171,7 +180,8 @@ final class RagEvaluationSession implements AutoCloseable {
     request.put("method", method);
     request.put("path", path);
     request.put("workspaceId", targetWorkspaceId);
-    if (payload != null) request.put("payload", payload);
+    // Playwright serializes only plain Java types, not JsonNode.
+    if (payload != null) request.put("payload", JSON.convertValue(payload, Object.class));
     if (upload != null) {
       request.put("file", Map.of(
           "filename", upload.filename(),
@@ -197,6 +207,35 @@ final class RagEvaluationSession implements AutoCloseable {
   void trackUploadedKey(String key) {
     Assertions.assertFalse(key.isBlank(), "Cannot track an empty upload key.");
     uploadedKeys.add(key);
+  }
+
+  /** A signed-out browser context that reaches Keycloak the same way this session does. */
+  BrowserContext newAnonymousContext() {
+    BrowserContext anonymous = browser.newContext(new Browser.NewContextOptions().setIgnoreHTTPSErrors(true));
+    rewriteForwardedKeycloakPort(anonymous, baseUrl());
+    return anonymous;
+  }
+
+  /**
+   * Keycloak links name its public address. When the application is reached on another port (an SSH
+   * tunnel), the same port leads to Keycloak; this returns the link with that port.
+   */
+  String throughApplicationPort(String keycloakLink) {
+    java.net.URI link = java.net.URI.create(keycloakLink);
+    int port = java.net.URI.create(baseUrl()).getPort();
+    if (port < 0 || !"auth.localhost".equalsIgnoreCase(link.getHost())) return keycloakLink;
+    try {
+      return new java.net.URI(link.getScheme(), link.getUserInfo(), link.getHost(), port,
+          link.getPath(), link.getQuery(), link.getFragment()).toString();
+    } catch (java.net.URISyntaxException exception) {
+      throw new IllegalStateException("Could not address Keycloak through the application port.", exception);
+    }
+  }
+
+  /** Whether both the username and the password of an optional account are configured. */
+  boolean hasAccount(String usernameSetting, String passwordSetting) {
+    return !settings.getOrDefault(usernameSetting, "").isBlank()
+        && !settings.getOrDefault(passwordSetting, "").isBlank();
   }
 
   String currentWorkspaceId() {
@@ -251,6 +290,33 @@ final class RagEvaluationSession implements AutoCloseable {
   JsonNode query(String endpoint, String question) {
     return api("POST", endpoint, workspaceId, json(Map.of("question", question)), null);
   }
+
+  /** Runs a streamed query and returns its server-sent events in order. */
+  List<StreamEvent> queryStream(String endpoint, String question) {
+    JsonNode response = apiResponse("POST", endpoint, workspaceId, json(Map.of("question", question)), null);
+    int status = response.path("status").asInt();
+    if (status != 200) {
+      Assertions.fail("Streamed request to " + endpoint + " returned HTTP " + status + ".");
+    }
+    List<StreamEvent> events = new ArrayList<>();
+    for (String frame : response.path("text").asText("").replace("\r\n", "\n").split("\n\n")) {
+      String event = null;
+      String data = null;
+      for (String line : frame.split("\n")) {
+        if (line.startsWith("event:")) event = line.substring(6).strip();
+        if (line.startsWith("data:")) data = line.substring(5).strip();
+      }
+      if (event == null || data == null) continue;
+      try {
+        events.add(new StreamEvent(event, JSON.readTree(data)));
+      } catch (IOException exception) {
+        throw new IllegalStateException("Could not read a streamed event.", exception);
+      }
+    }
+    return events;
+  }
+
+  record StreamEvent(String name, JsonNode data) {}
 
   JsonNode pipeline() {
     return api("GET", "/api/pipeline-info", null, null, null);

@@ -1,5 +1,7 @@
 package com.begics.rag.model;
 
+import com.begics.rag.generation.GroundingVerifier;
+import com.begics.rag.generation.ChatModel;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
@@ -80,6 +82,18 @@ class ModelConfigurationTest {
           assertThat(context.getBean(EmbeddingModel.class).modelId())
               .isEqualTo("ollama:embeddinggemma-2:test:768");
         });
+  }
+
+  @Test
+  void plansWithTheChatModelUnlessALargerPlannerModelIsConfigured() {
+    var environment = new org.springframework.mock.env.MockEnvironment()
+        .withProperty("rag.ollama.chat-model", "gemma4:small");
+
+    assertThat(OllamaAiModels.plannerModel(environment)).isEqualTo("gemma4:small");
+    environment.setProperty("rag.ollama.planner-model", " ");
+    assertThat(OllamaAiModels.plannerModel(environment)).isEqualTo("gemma4:small");
+    environment.setProperty("rag.ollama.planner-model", "gemma4:large");
+    assertThat(OllamaAiModels.plannerModel(environment)).isEqualTo("gemma4:large");
   }
 
   @Test
@@ -166,7 +180,7 @@ class ModelConfigurationTest {
           assertThat(context).hasSingleBean(ChatModel.class);
           assertThat(context).hasSingleBean(Reranker.class);
           assertThat(context.getBean(Reranker.class)).isInstanceOf(InfomaniakReranker.class);
-          assertThat(context.getBean(EmbeddingModel.class).modelId()).contains("embeddinggemma-2");
+          assertThat(context.getBean(EmbeddingModel.class).modelId()).contains("embeddinggemma:300m");
         });
   }
 

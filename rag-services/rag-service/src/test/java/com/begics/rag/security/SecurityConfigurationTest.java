@@ -22,20 +22,17 @@ import com.begics.rag.contract.ApiModels.AgentStepResponse;
 import com.begics.rag.contract.ApiModels.AnswerFeedbackSummaryResponse;
 import com.begics.rag.contract.ApiModels.QueryRequest;
 import com.begics.rag.contract.ApiModels.QueryResponse;
-import com.begics.rag.contract.IndexingTarget;
-import com.begics.rag.internal.InternalDocumentController;
-import com.begics.rag.internal.InternalIndexingController;
-import com.begics.rag.internal.InternalWorkflowModelController;
 import com.begics.rag.model.DocumentRiskScreening;
+import com.begics.rag.model.EmbeddingModel;
 import com.begics.rag.model.InvoiceExtractor;
 import com.begics.rag.domain.SpeechTranscription;
 import com.begics.rag.service.AgentService;
-import com.begics.rag.service.AnswerFeedbackService;
+import com.begics.rag.improvement.AnswerFeedbackService;
 import com.begics.rag.service.PipelineInfoService;
-import com.begics.rag.service.PromptVersionService;
-import com.begics.rag.service.RagDocumentAccessService;
+import com.begics.rag.improvement.PromptVersionService;
+import com.begics.rag.document.RagDocumentAccessService;
 import com.begics.rag.service.RagService;
-import com.begics.rag.service.SelfImprovementService;
+import com.begics.rag.improvement.SelfImprovementService;
 import com.begics.rag.service.WorkspaceAccessService;
 
 import java.time.Instant;
@@ -68,14 +65,10 @@ import org.springframework.web.server.ResponseStatusException;
         "spring.security.oauth2.client.provider.keycloak.authorization-uri=http://localhost:8180/realms/rag/protocol/openid-connect/auth",
         "spring.security.oauth2.client.provider.keycloak.token-uri=http://localhost:8180/realms/rag/protocol/openid-connect/token",
         "spring.security.oauth2.client.provider.keycloak.user-info-uri=http://localhost:8180/realms/rag/protocol/openid-connect/userinfo",
-        "spring.security.oauth2.client.provider.keycloak.jwk-set-uri=http://localhost:8180/realms/rag/protocol/openid-connect/certs",
-        "app.internal-service.token=test-internal-service-token",
-        "app.internal-service.enabled=true",
-        "app.internal-service.workflow-models-enabled=true"
+        "spring.security.oauth2.client.provider.keycloak.jwk-set-uri=http://localhost:8180/realms/rag/protocol/openid-connect/certs"
 })
 @Tag("security")
-@Import({SecurityConfiguration.class, CsrfController.class, InternalIndexingController.class,
-        InternalDocumentController.class, InternalWorkflowModelController.class})
+@Import({SecurityConfiguration.class, CsrfController.class})
 class SecurityConfigurationTest {
     private static final UUID WORKSPACE_ID = UUID.fromString("37cbf0e2-8657-40f8-8933-8161f14a46e1");
 
@@ -120,6 +113,9 @@ class SecurityConfigurationTest {
 
     @MockitoBean
     private InvoiceExtractor invoiceExtractor;
+
+    @MockitoBean
+    private EmbeddingModel embeddingModel;
 
     @Test
     void rejectsUnauthenticatedApiRequests() throws Exception {
@@ -199,41 +195,6 @@ class SecurityConfigurationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalResponses").value(10))
                 .andExpect(jsonPath("$.helpfulRatePercent").value(70.0));
-    }
-
-    @Test
-    void protectsInternalRagEndpointsWithTheServiceToken() throws Exception {
-        mvc.perform(get("/internal/documents/workspaces/" + WORKSPACE_ID))
-                .andExpect(status().isUnauthorized());
-        when(ragDocumentAccessService.listDocuments(WORKSPACE_ID)).thenReturn(List.of());
-        mvc.perform(get("/internal/documents/workspaces/" + WORKSPACE_ID)
-                        .header("Authorization", "Bearer test-internal-service-token"))
-                .andExpect(status().isOk())
-                .andExpect(content().json("[]"));
-
-        when(ragService.indexDocument(any())).thenReturn(new IndexingTarget.IndexingResult("indexed-document", 2));
-        mvc.perform(post("/internal/indexing/document")
-                        .header("Authorization", "Bearer test-internal-service-token")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"source":"uploads/file.txt","workspaceId":"%s","indexingJobId":"9a74f39d-c3fa-4c08-9ad5-c49fab27da45"}
-                                """.formatted(WORKSPACE_ID)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.documentId").value("indexed-document"))
-                .andExpect(jsonPath("$.chunks").value(2));
-    }
-
-    @Test
-    void preservesWorkflowModelFailureStatusWithoutRequiringBrowserAuthentication() throws Exception {
-        when(documentRiskScreening.evaluate("Synthetic text")).thenThrow(
-                new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Provider details stay private"));
-
-        mvc.perform(post("/internal/workflow-models/screen")
-                        .header("Authorization", "Bearer test-internal-service-token")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"text\":\"Synthetic text\"}"))
-                .andExpect(status().isBadGateway())
-                .andExpect(jsonPath("$.detail").value("Internal workflow model request failed"));
     }
 
     @Test

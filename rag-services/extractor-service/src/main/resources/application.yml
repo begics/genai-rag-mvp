@@ -1,0 +1,25 @@
+spring:
+  application.name: extractor-service
+  # Request threads block on model, Docling, and S3 calls; virtual threads keep that cheap.
+  threads.virtual.enabled: true
+  config.import: optional:file:.env[.properties]
+app:
+  s3:
+    endpoint: ${S3_ENDPOINT:http://localhost:9000}
+    region: ${S3_REGION:us-east-1}
+    access-key: ${S3_ACCESS_KEY}
+    secret-key: ${S3_SECRET_KEY}
+    bucket: ${S3_BUCKET:rag-documents}
+    connect-timeout: ${S3_CONNECT_TIMEOUT:5s}
+    socket-timeout: ${S3_SOCKET_TIMEOUT:60s}
+    api-call-timeout: ${S3_API_CALL_TIMEOUT:5m}
+  docling:
+    base-url: ${DOCLING_BASE_URL:http://localhost:5001}
+    timeout-ms: ${DOCLING_TIMEOUT_MS:310000}
+  extractor:
+    api-token: ${EXTRACTOR_API_TOKEN:}
+    max-concurrent: ${EXTRACTOR_MAX_CONCURRENT:2}
+    output-prefix: ${EXTRACTOR_OUTPUT_PREFIX:extracted/}
+management:
+  endpoints.web.exposure.include: health
+  endpoint.health.probes.enabled: true

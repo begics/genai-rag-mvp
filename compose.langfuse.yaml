@@ -7,18 +7,10 @@ services:
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://langfuse-web:3000/api/public/otel/v1/traces
       SPRING_PROFILES_INCLUDE: langfuse
       LANGFUSE_OTEL_AUTHORIZATION: ${LANGFUSE_OTEL_AUTHORIZATION:?set LANGFUSE_OTEL_AUTHORIZATION}
-  file-service:
-    depends_on:
-      langfuse-web:
-        condition: service_started
-    environment:
-      MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://langfuse-web:3000/api/public/otel/v1/traces
-      MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED: "false"
-      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${RAG_TRACING_SAMPLING_PROBABILITY:-1.0}
-      SPRING_PROFILES_INCLUDE: langfuse
-      LANGFUSE_OTEL_AUTHORIZATION: ${LANGFUSE_OTEL_AUTHORIZATION:?set LANGFUSE_OTEL_AUTHORIZATION}
   langfuse-postgres:
-    image: postgres:17-alpine
+    networks:
+      - rag-network
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
     restart: unless-stopped
     mem_limit: 512m
     environment:
@@ -33,7 +25,9 @@ services:
       timeout: 3s
       retries: 10
   langfuse-clickhouse:
-    image: docker.io/clickhouse/clickhouse-server:26.3.62.3
+    networks:
+      - rag-network
+    image: docker.io/clickhouse/clickhouse-server:26.3.62.3@sha256:de3e47c64078aa196dae2349e048fc98ba81947f651f5c20e06e46baea8ae40a
     restart: unless-stopped
     mem_limit: 1536m
     user: "101:101"
@@ -52,7 +46,9 @@ services:
       timeout: 3s
       retries: 20
   langfuse-redis:
-    image: redis:7.4.2-alpine
+    networks:
+      - rag-network
+    image: redis:7.4.2-alpine@sha256:02419de7eddf55aa5bcf49efb74e88fa8d931b4d77c07eff8a6b2144472b6952
     restart: unless-stopped
     mem_limit: 256m
     command:
@@ -69,7 +65,9 @@ services:
       timeout: 3s
       retries: 10
   langfuse-storage-init:
-    image: amazon/aws-cli:2.42.3
+    networks:
+      - rag-network
+    image: amazon/aws-cli:2.42.3@sha256:271de464e935f765aa2afb6ec69881e9f4a9afd3e978214a2b5f5ddcbbc161b5
     restart: "no"
     depends_on:
       rustfs:
@@ -96,7 +94,9 @@ services:
       AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY}
       AWS_DEFAULT_REGION: us-east-1
   langfuse-web:
-    image: docker.langfuse.com/langfuse/langfuse:4.88.0
+    networks:
+      - rag-network
+    image: docker.langfuse.com/langfuse/langfuse:4.88.0@sha256:272161cfd9e46934c693fbcd9ef160b1b7499a38bc4f836fac78cfa77eb46ccc
     restart: unless-stopped
     mem_limit: 1g
     depends_on:
@@ -148,7 +148,9 @@ services:
     ports:
       - "127.0.0.1:3000:3000"
   langfuse-worker:
-    image: docker.langfuse.com/langfuse/langfuse-worker:4.88.0
+    networks:
+      - rag-network
+    image: docker.langfuse.com/langfuse/langfuse-worker:4.88.0@sha256:952869378c3fbb322be31d3aeec85034125ff02e3ab26fbb30b3c38d4b25a944
     restart: unless-stopped
     mem_limit: 1g
     depends_on:

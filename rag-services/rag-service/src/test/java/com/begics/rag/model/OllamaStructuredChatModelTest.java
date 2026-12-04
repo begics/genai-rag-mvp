@@ -176,4 +176,61 @@ class OllamaStructuredChatModelTest {
         .isEqualTo("The source says to check the policy.");
     server.verify();
   }
+
+  @Test
+  void streamsTheAnswerAndReportsEachPieceAsItArrives() {
+    RestClient.Builder builder = RestClient.builder().baseUrl("http://localhost:11434");
+    MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+    server.expect(requestTo("http://localhost:11434/api/chat"))
+        .andExpect(content().string(org.hamcrest.Matchers.allOf(
+            org.hamcrest.Matchers.containsString("\"stream\":true"),
+            org.hamcrest.Matchers.containsString("\"num_predict\":1024"))))
+        .andRespond(withSuccess("""
+            {"message":{"content":"Reset "},"done":false}
+            {"message":{"content":"the pump."},"done":false}
+            {"message":{"content":""},"done":true,"done_reason":"stop"}
+            """, MediaType.parseMediaType("application/x-ndjson")));
+    var chat = new OllamaStructuredChatModel(builder.build(), "gemma4:31b", JsonMapper.builder().build());
+    java.util.List<String> pieces = new java.util.ArrayList<>();
+
+    assertThat(chat.answer("How?", "Reset the pump.", pieces::add)).isEqualTo("Reset the pump.");
+    assertThat(pieces).containsExactly("Reset ", "the pump.");
+    server.verify();
+  }
+
+  @Test
+  void failsWhenTheStreamEndsEarlyOrHitsTheTokenLimit() {
+    for (String body : java.util.List.of(
+        "{\"message\":{\"content\":\"Reset\"},\"done\":false}\n",
+        "{\"message\":{\"content\":\"Reset\"},\"done\":true,\"done_reason\":\"length\"}\n",
+        "{\"error\":\"model crashed\"}\n")) {
+      RestClient.Builder builder = RestClient.builder().baseUrl("http://localhost:11434");
+      MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+      server.expect(requestTo("http://localhost:11434/api/chat"))
+          .andRespond(withSuccess(body, MediaType.parseMediaType("application/x-ndjson")));
+      var chat = new OllamaStructuredChatModel(builder.build(), "gemma4:31b", JsonMapper.builder().build());
+
+      assertThatThrownBy(() -> chat.answer("How?", "Reset the pump.", piece -> {}))
+          .isInstanceOf(AgentPlanner.PlannerUnavailableException.class);
+    }
+  }
+
+  @Test
+  void stopsReadingWhenTheListenerFails() {
+    RestClient.Builder builder = RestClient.builder().baseUrl("http://localhost:11434");
+    MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+    server.expect(requestTo("http://localhost:11434/api/chat"))
+        .andRespond(withSuccess("""
+            {"message":{"content":"Reset "},"done":false}
+            {"message":{"content":"the pump."},"done":true}
+            """, MediaType.parseMediaType("application/x-ndjson")));
+    var chat = new OllamaStructuredChatModel(builder.build(), "gemma4:31b", JsonMapper.builder().build());
+    java.util.List<String> pieces = new java.util.ArrayList<>();
+
+    assertThatThrownBy(() -> chat.answer("How?", "Reset the pump.", piece -> {
+      pieces.add(piece);
+      throw new java.util.ConcurrentModificationException("reader left");
+    })).isInstanceOf(java.util.ConcurrentModificationException.class);
+    assertThat(pieces).containsExactly("Reset ");
+  }
 }

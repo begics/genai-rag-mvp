@@ -49,11 +49,16 @@ public class AgentService {
   }
 
   public ApiModels.AgentQueryResponse query(ApiModels.AgentQueryRequest request, UUID workspaceId) {
-    return tracing.span("agent.query", span -> executeQuery(request, workspaceId, span));
+    return query(request, workspaceId, AnswerProgress.NONE);
+  }
+
+  public ApiModels.AgentQueryResponse query(
+      ApiModels.AgentQueryRequest request, UUID workspaceId, AnswerProgress progress) {
+    return tracing.span("agent.query", span -> executeQuery(request, workspaceId, span, progress));
   }
 
   private ApiModels.AgentQueryResponse executeQuery(
-      ApiModels.AgentQueryRequest request, UUID workspaceId, Span agentSpan) {
+      ApiModels.AgentQueryRequest request, UUID workspaceId, Span agentSpan, AnswerProgress progress) {
     rag.validateQuestion(request.question());
     long planningStarted = System.nanoTime();
     List<DocumentStore.IndexedDocument> indexedDocuments = tracing.span(
@@ -80,7 +85,13 @@ public class AgentService {
           "Agent planner returned invalid structured output", exception);
     }
     List<String> queries = validatePlan(plan, indexedDocuments, plannerDocuments);
-    List<ApiModels.AgentStepResponse> steps = new ArrayList<>();
+    List<ApiModels.AgentStepResponse> steps = new ArrayList<>() {
+      @Override
+      public boolean add(ApiModels.AgentStepResponse step) {
+        progress.step(step);
+        return super.add(step);
+      }
+    };
     steps.add(step("planner", "completed", "Plan the task",
         "Selected " + queries.size() + (queries.size() == 1 ? " workspace search query" : " workspace search queries")
             + " and checked whether a document comparison is needed.",
@@ -89,27 +100,30 @@ public class AgentService {
     ApiModels.DocumentCompareResponse compareResult =
         executeComparison(plan, indexedDocuments, workspaceId, steps);
     long searchStarted = System.nanoTime();
-    ApiModels.QueryResponse answer = tracing.span("agent.evidence_and_answer", span -> {
+    QueryExecutionResult result = tracing.span("agent.evidence_and_answer", span -> {
       span.setAttribute("agent.search_query_count", queries.size());
       return rag.queryWithSearchQueries(
           request.question(), queries, workspaceId,
           new DocumentStore.DocumentFilter(request.source(), request.documentType()),
-          request.assistantMode());
+          request.assistantMode(), progress);
     });
     for (String query : queries) {
       steps.add(new ApiModels.AgentStepResponse(
           "workspace-search", "completed", "Search workspace knowledge",
           "Planned query: " + query + ". Executed in the bounded combined search run.", 0));
     }
-    steps.add(step("evidence-and-answer", "completed", "Retrieve, rank evidence, and answer",
-        answer.sources().isEmpty()
-            ? "Executed all planned searches; no supporting passages were found, so the assistant abstained."
-            : answer.answer().startsWith("I could not verify")
-                ? "Executed all planned searches and reranked passages; grounding verification did not confirm support, so the assistant abstained."
-                : "Executed all planned searches, merged and reranked passages, then generated an answer with source references.",
-        searchStarted));
-    agentSpan.setAttribute("agent.outcome", answer.sources().isEmpty() ? "no_evidence"
-        : answer.answer().startsWith("I could not verify") ? "ungrounded" : "answered");
+    String detail = switch (result.outcome()) {
+      case NO_EVIDENCE ->
+          "Executed all planned searches; no supporting passages were found, so the assistant abstained.";
+      case UNGROUNDED ->
+          "Executed all planned searches and reranked passages; grounding verification did not confirm support, so the assistant abstained.";
+      case ANSWERED, CACHED ->
+          "Executed all planned searches, merged and reranked passages, then generated an answer with source references.";
+    };
+    steps.add(step("evidence-and-answer", "completed", "Retrieve, rank evidence, and answer", detail, searchStarted));
+    agentSpan.setAttribute("agent.outcome", result.outcome() == QueryExecutionResult.Outcome.CACHED
+        ? QueryExecutionResult.Outcome.ANSWERED.label() : result.outcome().label());
+    ApiModels.QueryResponse answer = result.response();
     agentSpan.setAttribute("agent.source_count", answer.sources().size());
     return new ApiModels.AgentQueryResponse(answer.answer(), answer.sources(), List.copyOf(steps),
         compareResult, MAX_PLAN_STEPS);
@@ -136,11 +150,22 @@ public class AgentService {
           started));
       return null;
     }
-    ApiModels.DocumentCompareResponse result = tracing.span("agent.document_compare", span -> {
-      span.setAttribute("agent.compare.document_count", 2);
-      return comparison.compare(
-          new ApiModels.DocumentCompareRequest(first.source(), second.source()), workspaceId);
-    });
+    ApiModels.DocumentCompareResponse result;
+    try {
+      result = tracing.span("agent.document_compare", span -> {
+        span.setAttribute("agent.compare.document_count", 2);
+        return comparison.compare(
+            new ApiModels.DocumentCompareRequest(first.source(), second.source()), workspaceId);
+      });
+    } catch (ResponseStatusException exception) {
+      if (exception.getStatusCode().value() != HttpStatus.NOT_FOUND.value()) {
+        throw exception;
+      }
+      // Documents indexed from text have no stored original to compare; the answer still uses search.
+      steps.add(step("document-compare", "skipped", "Compare documents",
+          "Skipped because the original file of a selected document is not stored.", started));
+      return null;
+    }
     String rationale = plan.comparisonRationale() == null ? "" : plan.comparisonRationale().strip();
     if (rationale.length() > 240) rationale = rationale.substring(0, 240);
     steps.add(step("document-compare", "completed", "Compare documents",

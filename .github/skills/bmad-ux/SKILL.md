@@ -1,13 +1,13 @@
 ---
 name: bmad-ux
-description: Define the interaction and visual design for a user-facing feature in this RAG application. Use when asked to plan a chatbot, document-management, or other UI experience.
+description: Define the interaction and visual design for a user-facing feature in this RAG application. Use when asked to plan or evaluate a chatbot, document-management, or other UI flow, interaction states, accessibility, or usability.
 ---
 
 # User experience
 
 Understand the intended users, task, and constraints before prescribing UI.
-For a chatbot, account for conversation flow, loading and error states, empty
-results, source references, keyboard/mobile use, and accessible labels.
+Map the user's task and key screens/states. For a chatbot, account for
+conversation flow, loading, error, and authentication states, empty results, source references, keyboard/mobile use, and accessible labels.
 
 Ground the design in the current API and authentication behavior. The current
 `POST /api/query` returns an answer and source references; it is not an

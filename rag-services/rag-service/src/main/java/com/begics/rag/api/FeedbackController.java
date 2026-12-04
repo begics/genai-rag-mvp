@@ -1,7 +1,7 @@
 package com.begics.rag.api;
 
 import com.begics.rag.contract.ApiModels;
-import com.begics.rag.service.AnswerFeedbackService;
+import com.begics.rag.improvement.AnswerFeedbackService;
 import com.begics.rag.service.WorkspaceAccessService;
 import jakarta.validation.Valid;
 import java.util.UUID;

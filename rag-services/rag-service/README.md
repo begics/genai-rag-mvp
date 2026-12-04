@@ -1,8 +1,10 @@
 # RAG Service
 
-Owns retrieval, answer generation, agent planning, embeddings, self-improvement,
-and the document/chunk store. The service is private behind file-service; it
-shares PostgreSQL/pgvector with file-service, and owns Flyway migrations.
+The single backend application. It owns data preparation (uploads, screening,
+review, chunking, embedding, indexing), retrieval, answer generation, agent
+planning, self-improvement, OIDC login, workspace authorization, and the
+document/chunk store. It is private behind the Nginx frontend and owns the
+PostgreSQL/pgvector schema through Flyway migrations.
 
 ## Layout
 

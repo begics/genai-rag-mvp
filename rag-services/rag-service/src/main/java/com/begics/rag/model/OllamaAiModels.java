@@ -1,5 +1,6 @@
 package com.begics.rag.model;
 
+import com.begics.rag.generation.GroundingVerifier;
 import com.begics.rag.domain.SpeechTranscription;
 import com.begics.rag.domain.TranscriptionFormats;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -47,24 +48,27 @@ class OllamaAiModels {
   @Bean
   EmbeddingModel ollamaEmbeddingModel(
       RestClient ollamaRestClient, Environment environment, ObjectMapper objectMapper) {
-    String model = environment.getProperty("rag.ollama.embedding-model", "embeddinggemma-2");
-    int dimensions = environment.getProperty("rag.ollama.embedding-dimensions", Integer.class, 768);
+    String model = environment.getProperty("rag.ollama.embedding-model", "embeddinggemma:300m");
     if (model.isBlank()) {
       throw new IllegalStateException("RAG_OLLAMA_EMBEDDING_MODEL must not be blank");
     }
-    if (dimensions < 1 || dimensions > 4000) {
-      throw new IllegalStateException("RAG_EMBEDDING_DIMENSIONS must be between 1 and 4000");
-    }
+    int dimensions = EmbeddingDimensions.ollama(environment);
     return new OllamaEmbeddingModel(ollamaRestClient, model, dimensions, objectMapper);
   }
 
   @Bean
   AgentPlanner ollamaAgentPlanner(
       RestClient ollamaRestClient, Environment environment, ObjectMapper objectMapper) {
-    String model = environment.getProperty("rag.ollama.chat-model", "gemma4:12b-mlx");
+    String model = plannerModel(environment);
     int contextTokens = contextTokens(environment);
     return new StructuredAgentPlanner(
         new OllamaStructuredChatModel(ollamaRestClient, model, objectMapper, 512, contextTokens), objectMapper);
+  }
+
+  /** The planner may use a larger model than chat; a blank setting falls back to the chat model. */
+  static String plannerModel(Environment environment) {
+    String planner = environment.getProperty("rag.ollama.planner-model", "");
+    return planner.isBlank() ? environment.getProperty("rag.ollama.chat-model", "gemma4:12b-mlx") : planner.strip();
   }
 
   private static int contextTokens(Environment environment) {

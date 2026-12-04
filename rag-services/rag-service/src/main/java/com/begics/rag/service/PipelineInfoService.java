@@ -1,6 +1,8 @@
 package com.begics.rag.service;
 
 import com.begics.rag.contract.ApiModels.PipelineInfoResponse;
+import com.begics.rag.contract.ApiModels.PipelineStage;
+import java.util.List;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 
@@ -16,6 +18,33 @@ public class PipelineInfoService {
   }
 
   public PipelineInfoResponse current() {
+    PipelineInfoResponse base = providerSettings();
+    return new PipelineInfoResponse(
+        base.provider(), base.embeddingService(), base.embeddingModel(),
+        base.embeddingDimensions(), base.rerankService(), base.rerankModel(),
+        base.chatService(), base.chatModel(), base.agentPlanner(), base.agentTools(),
+        base.maxAgentSearches(), base.chatContextTokens(), base.agentPlannerContextTokens(),
+        base.transcriptionService(), stages(base));
+  }
+
+  private static List<PipelineStage> stages(PipelineInfoResponse info) {
+    return List.of(
+        new PipelineStage("Data preparation", "com.begics.rag.preparation", List.of(
+            "Load: S3 object storage + Docling extraction",
+            "Split: overlapping text chunks",
+            "Embed: " + info.embeddingModel(),
+            "Store: PostgreSQL pgvector + full-text index")),
+        new PipelineStage("Retrieval", "com.begics.rag.retrieval", List.of(
+            "Query embedding: " + info.embeddingModel(),
+            "Hybrid search with workspace metadata filter",
+            "Rerank: " + info.rerankModel())),
+        new PipelineStage("Generation", "com.begics.rag.generation", List.of(
+            "Context assembly from ranked passages",
+            "LLM: " + info.chatModel(),
+            "Grounding check and source citations")));
+  }
+
+  private PipelineInfoResponse providerSettings() {
     String provider = environment.getProperty("rag.provider", "offline");
     if ("infomaniak".equalsIgnoreCase(provider)) {
       return new PipelineInfoResponse(
@@ -34,7 +63,8 @@ public class PipelineInfoService {
           3,
           null,
           null,
-          transcriptionService(provider));
+          transcriptionService(provider),
+          List.of());
     }
     if ("ollama".equalsIgnoreCase(provider)) {
       String rerankProvider = environment.getProperty("rag.ollama.rerank-provider", "infomaniak");
@@ -45,7 +75,7 @@ public class PipelineInfoService {
       return new PipelineInfoResponse(
           "Local Ollama",
           "Ollama embeddings API",
-          environment.getProperty("rag.ollama.embedding-model", "embeddinggemma-2"),
+          environment.getProperty("rag.ollama.embedding-model", "embeddinggemma:300m"),
           environment.getProperty("rag.ollama.embedding-dimensions", Integer.class, 768),
           infomaniakReranker ? "Infomaniak Cohere-compatible Rerank API"
               : llamaCppReranker ? "Local llama.cpp reranking API"
@@ -58,13 +88,13 @@ public class PipelineInfoService {
                       : "AuditAid/Qwen3_Reranker:0.6B_Q8"),
           "Ollama chat API",
           environment.getProperty("rag.ollama.chat-model", "gemma4:12b-mlx"),
-          "Local Gemma structured-output planner · "
-              + environment.getProperty("rag.ollama.chat-model", "gemma4:12b-mlx"),
+          "Local Gemma structured-output planner · " + ollamaPlannerModel(),
           "Workspace hybrid search; indexed text/Markdown/CSV/PDF paragraph comparison",
           3,
           contextTokens,
           contextTokens,
-          transcriptionService(provider));
+          transcriptionService(provider),
+          List.of());
     }
     boolean ollamaPlanner = "ollama".equalsIgnoreCase(
         environment.getProperty("rag.offline-agent-planner.provider", "deterministic"));
@@ -88,7 +118,8 @@ public class PipelineInfoService {
         null,
         ollamaPlanner ? environment.getProperty(
             "rag.ollama.context-tokens", Integer.class, 32_768) : null,
-        transcriptionService(provider));
+        transcriptionService(provider),
+        List.of());
   }
 
   private String transcriptionService(String provider) {
@@ -102,6 +133,12 @@ public class PipelineInfoService {
               : "Unavailable: local transcription is not configured";
     }
     return "Unavailable in offline mode";
+  }
+
+  private String ollamaPlannerModel() {
+    String configured = environment.getProperty("rag.ollama.planner-model", "");
+    return configured.isBlank()
+        ? environment.getProperty("rag.ollama.chat-model", "gemma4:12b-mlx") : configured.strip();
   }
 
   private String agentPlannerModel() {

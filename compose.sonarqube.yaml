@@ -1,0 +1,81 @@
+# Local SonarQube Community for code-quality analysis. A separate Compose project: it shares nothing
+# with the application stacks and can run next to them. Start it with scripts/quality/sonarqube-up.sh.
+name: genai-rag-sonarqube
+services:
+  sonarqube-db:
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      POSTGRES_USER: sonarqube
+      POSTGRES_PASSWORD: ${SONARQUBE_DB_PASSWORD:?set SONARQUBE_DB_PASSWORD in .env.sonarqube}
+      POSTGRES_DB: sonarqube
+    volumes:
+      - "sonarqube-db-data:/var/lib/postgresql/data"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sonarqube -d sonarqube"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - sonarqube-network
+  sonarqube:
+    image: sonarqube:26.12.0.136340-community@sha256:94ee8e7807f7eabc591eb00000a71d6d4e13327e631a3af0cd9b8abe2d3d6be6
+    restart: unless-stopped
+    mem_limit: 3g
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      sonarqube-db:
+        condition: service_healthy
+    environment:
+      SONAR_JDBC_URL: jdbc:postgresql://sonarqube-db:5432/sonarqube
+      SONAR_JDBC_USERNAME: sonarqube
+      SONAR_JDBC_PASSWORD: ${SONARQUBE_DB_PASSWORD:?set SONARQUBE_DB_PASSWORD in .env.sonarqube}
+      # Docker Desktop does not allow raising vm.max_map_count; this is a single local node.
+      SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"
+      SONAR_TELEMETRY_ENABLE: "false"
+    ports:
+      - "127.0.0.1:${SONARQUBE_PORT:-19000}:9000"
+    volumes:
+      - "sonarqube-data:/opt/sonarqube/data"
+      - "sonarqube-extensions:/opt/sonarqube/extensions"
+      - "sonarqube-logs:/opt/sonarqube/logs"
+    healthcheck:
+      # The image has neither curl nor wget; read the status endpoint over bash /dev/tcp.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /api/system/status HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '\"status\":\"UP\"' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 180s
+    networks:
+      - sonarqube-network
+  # One-shot analysis of the static frontend (JavaScript, CSS, HTML); the Java modules are analysed by Maven.
+  frontend-scan:
+    image: sonarsource/sonar-scanner-cli:12.5.0.4351_8.5.0@sha256:8bb84373f00346f9a579adb7ccb2999f8cd050ab7167fa9ae08a16069de03c84
+    profiles: ["scan"]
+    restart: "no"
+    depends_on:
+      sonarqube:
+        condition: service_healthy
+    environment:
+      SONAR_HOST_URL: http://sonarqube:9000
+      # Created by scripts/quality/sonarqube-up.sh; empty until then, because the server starts first.
+      SONAR_TOKEN: ${SONARQUBE_TOKEN:-}
+    command:
+      - -Dsonar.projectKey=genai-rag-mvp-frontend
+      - -Dsonar.projectName=GenAI RAG MVP frontend
+      - -Dsonar.sources=public
+      - -Dsonar.working.directory=/tmp/scannerwork
+    working_dir: /usr/src
+    volumes:
+      - "./frontend-service:/usr/src:ro"
+    networks:
+      - sonarqube-network
+networks:
+  sonarqube-network:
+volumes:
+  sonarqube-db-data:
+  sonarqube-data:
+  sonarqube-extensions:
+  sonarqube-logs:

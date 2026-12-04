@@ -1,15 +1,35 @@
 services:
+  # Keycloak runs in production mode here: `start` instead of `start-dev`, with its own PostgreSQL
+  # database instead of the development file store. TLS still ends at Traefik (KC_HTTP_ENABLED and
+  # KC_PROXY_HEADERS in compose.yaml), and KC_HOSTNAME fixes the public URL.
+  keycloak-db:
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?set KEYCLOAK_DB_PASSWORD in .env.preprod_test}
+      POSTGRES_DB: keycloak
+    volumes:
+      - "keycloak-db-data:/var/lib/postgresql/data"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - rag-network
   keycloak:
     mem_limit: 2g
-  file-service:
+    command: ["start", "--import-realm"]
+    depends_on:
+      keycloak-db:
+        condition: service_healthy
     environment:
-      RAG_TEST_ENVIRONMENT: preprod_test
-      RAG_PROVIDER: infomaniak
-      INFOMANIAK_AI_CHAT_MODEL: ${PREPROD_INFOMANIAK_AI_CHAT_MODEL:?set PREPROD_INFOMANIAK_AI_CHAT_MODEL in .env.preprod_test}
-      INFOMANIAK_AI_AGENT_PLANNER_MODEL: ${PREPROD_INFOMANIAK_AI_AGENT_PLANNER_MODEL:-google/gemma-4-31B-it}
-      INFOMANIAK_AI_EMBEDDING_MODEL: ${PREPROD_INFOMANIAK_AI_EMBEDDING_MODEL:?set PREPROD_INFOMANIAK_AI_EMBEDDING_MODEL in .env.preprod_test}
-      INFOMANIAK_AI_RERANK_MODEL: ${PREPROD_INFOMANIAK_AI_RERANK_MODEL:?set PREPROD_INFOMANIAK_AI_RERANK_MODEL in .env.preprod_test}
-      RAG_EMBEDDING_DIMENSIONS: ${PREPROD_RAG_EMBEDDING_DIMENSIONS:?set PREPROD_RAG_EMBEDDING_DIMENSIONS in .env.preprod_test}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?set KEYCLOAK_DB_PASSWORD in .env.preprod_test}
   rag-service:
     environment:
       RAG_TEST_ENVIRONMENT: preprod_test
@@ -21,3 +41,6 @@ services:
       INFOMANIAK_AI_EMBEDDING_MODEL: ${PREPROD_INFOMANIAK_AI_EMBEDDING_MODEL:?set PREPROD_INFOMANIAK_AI_EMBEDDING_MODEL in .env.preprod_test}
       INFOMANIAK_AI_RERANK_MODEL: ${PREPROD_INFOMANIAK_AI_RERANK_MODEL:?set PREPROD_INFOMANIAK_AI_RERANK_MODEL in .env.preprod_test}
       RAG_EMBEDDING_DIMENSIONS: ${PREPROD_RAG_EMBEDDING_DIMENSIONS:?set PREPROD_RAG_EMBEDDING_DIMENSIONS in .env.preprod_test}
+
+volumes:
+  keycloak-db-data:

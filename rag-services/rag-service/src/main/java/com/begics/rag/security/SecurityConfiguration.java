@@ -5,7 +5,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
-import org.springframework.core.annotation.Order;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
@@ -15,7 +14,6 @@ import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
@@ -42,27 +40,14 @@ import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWrite
 @Configuration
 @EnableWebSecurity
 public class SecurityConfiguration {
-  // CSP hashes authorize only the inline UI blocks; refresh them when those blocks change.
+  // The UI ships no inline scripts or styles, so same-origin assets are the only allowed sources.
   private static final String CONTENT_SECURITY_POLICY =
       "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
-          + "form-action 'self'; script-src 'self'; style-src 'self'; "
+          + "form-action 'self'; script-src 'self'; "
+          + "style-src 'self'; "
           + "img-src 'self' data:; connect-src 'self'";
 
   @Bean
-  @Order(1)
-  SecurityFilterChain internalServiceSecurityFilterChain(
-      HttpSecurity http, InternalServiceAuthFilter internalServiceAuthFilter) throws Exception {
-    return http
-        .securityMatcher("/internal/**")
-        .csrf(csrf -> csrf.disable())
-        .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-        .authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll())
-        .addFilterBefore(internalServiceAuthFilter, AuthorizationFilter.class)
-        .build();
-  }
-
-  @Bean
-  @Order(2)
   SecurityFilterChain securityFilterChain(
       HttpSecurity http, RateLimitFilter rateLimitFilter, ClientRegistrationRepository registrations,
       JwtDecoder jwtDecoder)
@@ -81,9 +66,8 @@ public class SecurityConfiguration {
             .ignoringRequestMatchers(SecurityConfiguration::isBearerRequest))
         .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
         .authorizeHttpRequests(authorize -> authorize
-            .requestMatchers("/", "/index.html", "/files", "/files/sign-in", "/files.html", "/files.css", "/files.js",
-                "/demo.html", "/demo.css", "/demo.js", "/rag-flow.css", "/favicon.ico",
-                "/actuator/health", "/actuator/health/**", "/oauth2/**", "/login/**").permitAll()
+            .requestMatchers("/files/sign-in", "/actuator/health", "/actuator/health/**", "/oauth2/**", "/login/**")
+            .permitAll()
             .anyRequest().authenticated())
         .exceptionHandling(exceptions -> exceptions.defaultAuthenticationEntryPointFor(
             new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),
@@ -141,20 +125,6 @@ public class SecurityConfiguration {
   @Bean
   RateLimitFilter rateLimitFilter() {
     return new RateLimitFilter();
-  }
-
-  @Bean
-  InternalServiceAuthFilter internalServiceAuthFilter(
-      @Value("${app.internal-service.token:}") String serviceToken) {
-    return new InternalServiceAuthFilter(serviceToken);
-  }
-
-  @Bean
-  FilterRegistrationBean<Filter> internalServiceAuthFilterRegistration(
-      InternalServiceAuthFilter internalServiceAuthFilter) {
-    FilterRegistrationBean<Filter> registration = new FilterRegistrationBean<>(internalServiceAuthFilter);
-    registration.setEnabled(false);
-    return registration;
   }
 
   @Bean

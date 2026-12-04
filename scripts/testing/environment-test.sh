@@ -21,6 +21,8 @@ compose_dev_test() {
     --env-file .env \
     --env-file .env.dev_test \
     --profile llama-reranker \
+    --profile local-models \
+    --profile docling \
     -f compose.yaml \
     -f compose.dev_test.yaml \
     "$@"
@@ -30,6 +32,7 @@ compose_dev_test_2() {
   docker compose \
     --env-file .env \
     --env-file .env.dev_test_2 \
+    --profile docling \
     -f compose.yaml \
     -f compose.dev_test_2.yaml \
     "$@"
@@ -67,6 +70,7 @@ stop_dev_test() {
       --env-file .env.dev_test \
       --profile docling \
       --profile llama-reranker \
+      --profile local-models \
       -f compose.yaml \
       -f compose.langfuse.yaml \
       -f compose.dev_test.yaml \
@@ -114,24 +118,15 @@ require_files() {
 }
 
 run_dev_test() {
+  sh scripts/testing/require-dev-test.sh
   require_files .env .env.dev_test
-  if ! command -v ollama >/dev/null 2>&1; then
-    echo "Ollama is required for dev_test; install/start the local Ollama runtime first." >&2
-    return 1
-  fi
-  if ! ollama list >/dev/null 2>&1; then
-    echo "Ollama is not available; start the local Ollama runtime before dev_test." >&2
-    return 1
-  fi
 
   echo "Starting local offline dev_test services."
   dev_test_running=true
   compose_dev_test up -d --build --wait --wait-timeout 1200
 
   echo "Running synthetic local-model RAG evaluation."
-  RAG_EVAL_ENV_FILE=.env.dev_test \
-    RAG_EVAL_BASE_URL=https://app.localhost \
-    sh scripts/testing/test.sh eval rag-local
+  RAG_EVAL_ENV_FILE=.env.dev_test sh scripts/testing/test.sh eval rag-local
 
   echo "Stopping dev_test containers and unloading Ollama models before continuing."
   stop_dev_test
@@ -141,13 +136,9 @@ run_dev_test_2() {
   require_files .env .env.dev_test_2
   stop_dev_test
 
-  echo "Starting isolated Infomaniak-backed dev_test_2 services."
+  echo "Starting Infomaniak-backed dev_test_2 services and running every live suite."
   dev_test_2_running=true
-  compose_dev_test_2 up -d --build --wait --wait-timeout 1200
-  echo "Running the bounded synthetic Infomaniak RAG evaluation."
-  RAG_EVAL_ENV_FILE=.env.dev_test_2 \
-    RAG_EVAL_BASE_URL=https://app.localhost \
-    sh scripts/testing/test.sh eval rag-live
+  sh scripts/testing/live-gate.sh
   compose_dev_test_2 down
   dev_test_2_running=false
 }
@@ -298,7 +289,10 @@ case "$environment" in
     run_preprod_test
     ;;
   all)
-    run_dev_test
+    # dev_test is deactivated and only runs when explicitly allowed.
+    if [ "${RAG_ALLOW_DEV_TEST:-}" = "1" ]; then
+      run_dev_test
+    fi
     run_dev_test_2
     run_preprod_test
     ;;

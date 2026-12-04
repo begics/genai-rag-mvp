@@ -1,0 +1,255 @@
+package com.begics.rag.api;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.begics.rag.contract.ApiModels.AgentQueryRequest;
+import com.begics.rag.contract.ApiModels.AgentQueryResponse;
+import com.begics.rag.contract.ApiModels.AnswerFeedbackRequest;
+import com.begics.rag.contract.ApiModels.AnswerFeedbackSummaryResponse;
+import com.begics.rag.contract.ApiModels.DocumentCompareRequest;
+import com.begics.rag.contract.ApiModels.DocumentCompareResponse;
+import com.begics.rag.contract.ApiModels.DocumentContentResponse;
+import com.begics.rag.contract.ApiModels.ImprovementEventResponse;
+import com.begics.rag.contract.ApiModels.IndexedDocumentResponse;
+import com.begics.rag.contract.ApiModels.KnowledgeGapResponse;
+import com.begics.rag.contract.ApiModels.PromptVersionResponse;
+import com.begics.rag.contract.ApiModels.RetrievalConfigRequest;
+import com.begics.rag.contract.ApiModels.RetrievalConfigResponse;
+import com.begics.rag.contract.ApiModels.SelfImprovementCycleResponse;
+import com.begics.rag.contract.ApiModels.StorageUsageResponse;
+import com.begics.rag.preparation.StorageQuotaService;
+import com.begics.rag.service.AgentService;
+import com.begics.rag.improvement.AnswerFeedbackService;
+import com.begics.rag.document.DocumentCompareService;
+import com.begics.rag.document.DocumentContentService;
+import com.begics.rag.document.IndexedDocumentService;
+import com.begics.rag.improvement.PromptVersionService;
+import com.begics.rag.improvement.SelfImprovementService;
+import com.begics.rag.service.WorkspaceAccessService;
+import com.begics.rag.service.WorkspaceAccessService.Workspace;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+import org.springframework.security.authentication.TestingAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+class WorkspaceScopedControllersTest {
+  private static final UUID WORKSPACE_ID = UUID.randomUUID();
+  private static final String WORKSPACE_HEADER = WORKSPACE_ID.toString();
+  private static final Authentication USER =
+      new TestingAuthenticationToken("user-1", "n/a", "ROLE_USER", "ROLE_ADMIN");
+
+  private final WorkspaceAccessService workspaces = mock(WorkspaceAccessService.class);
+  private final DocumentContentService content = mock(DocumentContentService.class);
+  private final DocumentCompareService comparison = mock(DocumentCompareService.class);
+  private final IndexedDocumentService documents = mock(IndexedDocumentService.class);
+  private final StorageQuotaService storage = mock(StorageQuotaService.class);
+  private final AnswerFeedbackService feedback = mock(AnswerFeedbackService.class);
+  private final SelfImprovementService selfImprovement = mock(SelfImprovementService.class);
+  private final PromptVersionService promptVersions = mock(PromptVersionService.class);
+  private final AgentService agent = mock(AgentService.class);
+  private final MockMvc mvc = MockMvcBuilders.standaloneSetup(
+      new DocumentController(content, comparison, workspaces),
+      new WorkspaceController(workspaces, documents, storage),
+      new FeedbackController(feedback, workspaces),
+      new SelfImprovementController(selfImprovement, promptVersions, workspaces),
+      new AgentController(agent, workspaces, tools.jackson.databind.json.JsonMapper.builder().build()),
+      new HomeController()).build();
+
+  @BeforeEach
+  void resolveTheRequestedWorkspace() {
+    when(workspaces.resolve(USER, WORKSPACE_HEADER)).thenReturn(WORKSPACE_ID);
+  }
+
+  @Test
+  void readsDocumentContentFromTheResolvedWorkspace() throws Exception {
+    UUID documentId = UUID.randomUUID();
+    when(content.read(WORKSPACE_ID, documentId, 2, "needle"))
+        .thenReturn(new DocumentContentResponse(documentId.toString(), "a.txt", "hay needle", 4));
+
+    mvc.perform(asUser(get("/api/documents/" + documentId + "/content"))
+            .param("chunk", "2").param("excerpt", "needle"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.filename").value("a.txt"))
+        .andExpect(jsonPath("$.matchOffset").value(4));
+  }
+
+  @Test
+  void rejectsMalformedDocumentContentRequests() throws Exception {
+    mvc.perform(asUser(get("/api/documents/not-a-uuid/content")).param("chunk", "1"))
+        .andExpect(status().isBadRequest());
+    mvc.perform(asUser(get("/api/documents/" + UUID.randomUUID() + "/content")))
+        .andExpect(status().isBadRequest());
+    verifyNoInteractions(content);
+  }
+
+  @Test
+  void comparesDocumentsAndRejectsBlankKeys() throws Exception {
+    when(comparison.compare(new DocumentCompareRequest("uploads/a.txt", "uploads/b.txt"), WORKSPACE_ID))
+        .thenReturn(new DocumentCompareResponse("a.txt", "b.txt", List.of("old"), List.of("new")));
+
+    mvc.perform(json(post("/api/documents/compare"),
+            "{\"firstKey\":\"uploads/a.txt\",\"secondKey\":\"uploads/b.txt\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.removedParagraphs[0]").value("old"))
+        .andExpect(jsonPath("$.addedParagraphs[0]").value("new"));
+    mvc.perform(json(post("/api/documents/compare"), "{\"firstKey\":\"uploads/a.txt\",\"secondKey\":\" \"}"))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void describesTheCurrentUserWithSortedAuthorities() throws Exception {
+    mvc.perform(asUser(get("/api/me")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.subject").value("user-1"))
+        .andExpect(jsonPath("$.authorities[0]").value("ROLE_ADMIN"))
+        .andExpect(jsonPath("$.authorities[1]").value("ROLE_USER"));
+  }
+
+  @Test
+  void listsAndCreatesWorkspacesForTheCurrentUser() throws Exception {
+    when(workspaces.list(USER)).thenReturn(List.of(new Workspace(WORKSPACE_ID, "Personal workspace", "OWNER")));
+    when(workspaces.create(USER, "Team")).thenReturn(new Workspace(WORKSPACE_ID, "Team", "OWNER"));
+
+    mvc.perform(asUser(get("/api/workspaces")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].name").value("Personal workspace"));
+    mvc.perform(json(post("/api/workspaces"), "{\"name\":\"Team\"}"))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.role").value("OWNER"));
+    mvc.perform(json(post("/api/workspaces"), "{\"name\":\"" + "x".repeat(121) + "\"}"))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void listsDocumentsAndStorageUsageOfTheResolvedWorkspace() throws Exception {
+    when(documents.list(WORKSPACE_ID)).thenReturn(List.of(new IndexedDocumentResponse("doc-1", "a.txt", 3)));
+    when(storage.usage("user-1", WORKSPACE_ID)).thenReturn(new StorageUsageResponse(10, 100, 5, 100, List.of()));
+
+    mvc.perform(asUser(get("/api/documents")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].chunks").value(3));
+    mvc.perform(asUser(get("/api/storage")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.s3UsedBytes").value(10))
+        .andExpect(jsonPath("$.indexUsedBytes").value(5));
+  }
+
+  @Test
+  void storesFeedbackForTheSubmittingUserAndSummarizesIt() throws Exception {
+    when(feedback.summary(WORKSPACE_ID)).thenReturn(new AnswerFeedbackSummaryResponse(4, 3, 1, 75.0));
+
+    mvc.perform(json(post("/api/feedback"), "{\"question\":\"q\",\"answer\":\"a\",\"helpful\":true}"))
+        .andExpect(status().isNoContent());
+    verify(feedback).save(new AnswerFeedbackRequest("q", "a", true, null, null), WORKSPACE_ID, "user-1");
+    mvc.perform(asUser(get("/api/feedback/summary")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.helpfulRatePercent").value(75.0));
+    mvc.perform(json(post("/api/feedback"), "{\"question\":\" \",\"answer\":\"a\",\"helpful\":true}"))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void runsSelfImprovementAndReadsItsStateWithDefaultLimits() throws Exception {
+    when(selfImprovement.runCycle(WORKSPACE_ID))
+        .thenReturn(new SelfImprovementCycleResponse(2, Map.of("RETRIEVAL_MISS", 2), 1, true));
+    when(selfImprovement.knowledgeGaps(WORKSPACE_ID, 20))
+        .thenReturn(List.of(new KnowledgeGapResponse("billing", "How do refunds work?", 3)));
+    when(selfImprovement.events(WORKSPACE_ID, 5))
+        .thenReturn(List.of(new ImprovementEventResponse("RETRIEVAL_TUNED", "raised", Instant.EPOCH)));
+    when(selfImprovement.retrievalConfig(WORKSPACE_ID)).thenReturn(new RetrievalConfigResponse(5, 20));
+
+    mvc.perform(json(post("/api/self-improvement/cycle"), "{}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.failureModes.RETRIEVAL_MISS").value(2));
+    mvc.perform(asUser(get("/api/self-improvement/knowledge-gaps")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].topic").value("billing"));
+    mvc.perform(asUser(get("/api/self-improvement/events")).param("limit", "5"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].eventType").value("RETRIEVAL_TUNED"));
+    mvc.perform(asUser(get("/api/self-improvement/retrieval-config")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.candidateResults").value(20));
+  }
+
+  @Test
+  void updatesRetrievalConfigOnlyWithinItsBounds() throws Exception {
+    when(selfImprovement.updateRetrievalConfig(WORKSPACE_ID, new RetrievalConfigRequest(8, 40)))
+        .thenReturn(new RetrievalConfigResponse(8, 40));
+
+    mvc.perform(json(post("/api/self-improvement/retrieval-config"), "{\"maxResults\":8,\"candidateResults\":40}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.maxResults").value(8));
+    mvc.perform(json(post("/api/self-improvement/retrieval-config"), "{\"maxResults\":21,\"candidateResults\":40}"))
+        .andExpect(status().isBadRequest());
+    mvc.perform(json(post("/api/self-improvement/retrieval-config"), "{\"maxResults\":8,\"candidateResults\":4}"))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void managesPromptVersionsOfTheResolvedWorkspace() throws Exception {
+    when(promptVersions.list(WORKSPACE_ID))
+        .thenReturn(List.of(new PromptVersionResponse("v2", "Be concise.", "CHALLENGER")));
+
+    mvc.perform(asUser(get("/api/self-improvement/prompts")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].status").value("CHALLENGER"));
+    mvc.perform(json(post("/api/self-improvement/prompts"), "{\"version\":\"v2\",\"instruction\":\"Be concise.\"}"))
+        .andExpect(status().isNoContent());
+    verify(promptVersions).addChallenger(WORKSPACE_ID, "v2", "Be concise.");
+    mvc.perform(asUser(post("/api/self-improvement/prompts/promote")).param("version", "v2"))
+        .andExpect(status().isNoContent());
+    verify(promptVersions).promote(WORKSPACE_ID, "v2");
+    mvc.perform(json(post("/api/self-improvement/prompts"), "{\"version\":\"v3\",\"instruction\":\" \"}"))
+        .andExpect(status().isBadRequest());
+    mvc.perform(asUser(post("/api/self-improvement/prompts/promote")))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void answersAgentQueriesAndRejectsBlankQuestions() throws Exception {
+    when(agent.query(any(AgentQueryRequest.class), org.mockito.ArgumentMatchers.eq(WORKSPACE_ID)))
+        .thenReturn(new AgentQueryResponse("agent answer", List.of(), List.of(), null, 4));
+
+    mvc.perform(json(post("/api/agent/query"), "{\"question\":\"Compare the contracts\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.answer").value("agent answer"))
+        .andExpect(jsonPath("$.maxSteps").value(4));
+    mvc.perform(json(post("/api/agent/query"), "{\"question\":\"\"}"))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void remembersTheFilesReturnTargetBeforeRedirectingToSignIn() throws Exception {
+    mvc.perform(get("/files/sign-in"))
+        .andExpect(status().is3xxRedirection())
+        .andExpect(redirectedUrl("/oauth2/authorization/keycloak"))
+        .andExpect(request().sessionAttribute("workspaceFilesLoginReturn", Boolean.TRUE));
+  }
+
+  private static MockHttpServletRequestBuilder asUser(MockHttpServletRequestBuilder request) {
+    return request.principal(USER).header("X-Workspace-ID", WORKSPACE_HEADER);
+  }
+
+  private static MockHttpServletRequestBuilder json(MockHttpServletRequestBuilder request, String body) {
+    return asUser(request).contentType(MediaType.APPLICATION_JSON).content(body);
+  }
+}

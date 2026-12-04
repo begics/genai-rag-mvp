@@ -1,6 +1,18 @@
-FROM nginxinc/nginx-unprivileged:1.29-alpine
+FROM nginxinc/nginx-unprivileged:1.29-alpine@sha256:0c79d56aee561a1d81c63f00eee5fb5fe29279560cdc55e91425133104c7fbe6 AS shell
+USER root
+COPY frontend-service/public/ /build/
+# A content hash of public/ versions the service-worker cache, so every shell change reaches installed clients.
+RUN set -eu; cd /build; \
+    build_id="$(find . -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-12)"; \
+    grep -q "'__BUILD_ID__'" sw.js; \
+    sed -i "s/__BUILD_ID__/${build_id}/" sw.js; \
+    grep -q "'${build_id}'" sw.js; \
+    find . -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.svg' -o -name '*.webmanifest' \) \
+      -exec gzip -9 -k {} +
+
+FROM nginxinc/nginx-unprivileged:1.29-alpine@sha256:0c79d56aee561a1d81c63f00eee5fb5fe29279560cdc55e91425133104c7fbe6
 
 COPY frontend-service/nginx/default.conf /etc/nginx/conf.d/default.conf
 COPY frontend-service/nginx/security-headers.conf /etc/nginx/snippets/frontend-security-headers.conf
-COPY frontend-service/nginx/file-service-proxy.conf /etc/nginx/snippets/file-service-proxy.conf
-COPY frontend-service/public/ /usr/share/nginx/html/
+COPY frontend-service/nginx/backend-proxy.conf /etc/nginx/snippets/backend-proxy.conf
+COPY --from=shell /build/ /usr/share/nginx/html/

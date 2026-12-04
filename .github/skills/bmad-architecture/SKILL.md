@@ -1,16 +1,63 @@
 ---
 name: bmad-architecture
-description: Assess or document technical architecture decisions for this Spring Boot RAG project. Use when asked for architecture, solution design, or a significant cross-cutting technical decision.
+description: Assess or document technical architecture decisions for this Spring Boot RAG project. Use when asked for architecture, solution design, component boundaries, data flow, deployment, technical tradeoffs, or a significant cross-cutting decision.
 ---
 
 # Architecture decisions
 
-Read the relevant code and project docs first. Describe the current design before
-proposing changes. Cover component ownership and boundaries, request/data flow,
-API and persistence changes, configuration and secrets, deployment, failure
-modes, and test strategy where relevant.
+Read the affected module READMEs, `README.md`, `HANDOFF.md`, `compose.yaml`, and
+code before proposing changes. Describe the current design first.
 
-Prefer the smallest change that fits the existing Spring Boot service, PostgreSQL
-/ pgvector, S3-compatible storage, and Docker Compose setup. Compare meaningful
-alternatives and state tradeoffs. Do not assume a public endpoint, Infomaniak
+Current topology (verify before relying on it):
+
+The pipeline follows three stages: Data Preparation (load → chunk → embed →
+store), Retrieval, and Generation.
+
+- `rag-services/rag-service` — the single application (former `file-service`
+  merged in Phase 4A), private behind the frontend; OIDC and workspace
+  authorization edge. Data Preparation (`preparation` package;
+  Docling/scanners stay in `storage`): uploads, scanning, parsing, review,
+  lease-fenced indexing jobs (V21 `lease_expires_at`, `IndexingLeaseKeeper`), chunking, in-process embedding, and writing documents/chunks/vectors to
+  pgvector (`IndexedChunkStore`, `LocalDocumentIndexer`). Retrieval
+  (`retrieval` package: `HybridRetriever` = query preparation → embed → hybrid
+  search + metadata filter via `ChunkSearch`, concurrent per planned query →
+  dedup → rerank) and Generation
+  (`generation` package: `GroundedGenerator` = context → LLM → grounding →
+  answer cache → sources; owns the `ChatModel`/`GroundingVerifier` ports and
+  the `AssistantPrompt` bean; `RagService` orchestrates and reports typed
+  query outcomes internally for agent steps and traces, not in the API; shared
+  query/answer cache in `cache`), agents, model providers, and the Flyway
+  migrations (sole schema owner). Non-stage application code is grouped by
+  feature: `service` (query and agent orchestration), `improvement` (feedback
+  and self-improvement loop), `document` (content, comparison, invoice
+  extraction). ArchUnit forbids backward stage dependencies and stage
+  dependencies on `improvement` or `document`; `/api/pipeline-info` exposes the `stages` grouping. No `/internal/**` routes or service token.
+- `rag-services/shared-libs-and-api` (DTOs, domain types, ports, no Spring) and
+  `shared-spring-common` (shared Spring code); `shared-docling-client`
+  (auto-configured `DoclingDocumentParser`, used by both services).
+- `rag-services/extractor-service` — small private Spring Boot service
+  (profile `docling`): `POST /api/extractions` reads a RustFS object, converts
+  it with Docling, optionally writes `extracted/<key>.md`; bearer token
+  `EXTRACTOR_API_TOKEN`; no ClamAV scan. When `EXTRACTOR_BASE_URL` is set
+  (the `dev_test_2` deploy script and `dev_test` set it), `rag-service` scans the object, then calls it with
+  `store:false` and the scanned ETag instead of calling Docling itself.
+- `frontend-service`, `platform-core` (Keycloak, Traefik, ClamAV, Docling,
+  reranker, storage), PostgreSQL/pgvector, RustFS, and Redis via Compose.
+  On `preprod_test` Keycloak runs in production mode with its own PostgreSQL
+  (`keycloak-db`); local stacks use Keycloak's development mode.
+  The working local environment is `dev_test_2` (Infomaniak only, deployed with
+  `scripts/local-development/deploy-dev-test-2.sh`). `dev_test` is deactivated;
+  its local models run as containers: `ollama`/`ollama-init`/`whisper` (profile
+  `local-models`) and llama.cpp (profile `llama-reranker`).
+
+Cover service ownership and contracts, synchronous or job-based calls between
+services, schema and Flyway ownership in the shared `rag` database, shared
+module placement, configuration and secrets, deployment, failure modes, and
+test strategy where relevant. Identify failure modes and alternatives.
+Prefer the smallest change that fits these
+boundaries. Do not add a service, database, or broker without a stated reason.
+Compare meaningful alternatives. Do not assume a public endpoint, Infomaniak
 credentials, or production readiness. Record an ADR only when requested.
+
+When an architecture change is implemented, update this topology and the other
+BMAD skills in the same change using the Architecture sync in `bmad-customize`.

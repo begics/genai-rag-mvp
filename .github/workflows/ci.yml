@@ -15,8 +15,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify:
-    name: verify
+  maven:
+    name: maven
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -33,15 +33,116 @@ jobs:
       - name: Create non-secret Compose environment
         run: |
           cp .env.example .env
-          cat >> .env <<'EOF'
-          RAG_INTERNAL_SERVICE_TOKEN=ci-internal-service-token
-          EOF
 
       - name: Validate Docker Compose configuration
-        run: docker compose config --quiet
+        run: |
+          docker compose config --quiet
+          profiles="--profile docling --profile llama-reranker --profile local-models"
+          cp .env.dev_test.example .env.dev_test
+          docker compose $profiles -f compose.yaml config --quiet
+          docker compose $profiles -f compose.yaml -f compose.langfuse.yaml config --quiet
+          LANGSMITH_API_KEY=ci-placeholder docker compose $profiles -f compose.yaml -f compose.langsmith.yaml config --quiet
+          SONARQUBE_DB_PASSWORD=ci-placeholder docker compose -f compose.sonarqube.yaml --profile scan config --quiet
+          docker compose --env-file .env --env-file .env.dev_test.example $profiles \
+            -f compose.yaml -f compose.langfuse.yaml -f compose.dev_test.yaml config --quiet
+          docker compose --env-file .env --env-file .env.preprod_test.example $profiles \
+            -f compose.yaml -f compose.preprod_test.yaml config --quiet
 
       - name: Run Maven test suite
         run: ./mvnw -B -Pall verify
 
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-report
+          path: rag-services/rag-service/target/site/jacoco
+          if-no-files-found: ignore
+
+  frontend:
+    name: frontend smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up Java 27
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "27"
+          cache: maven
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('tests/rag-evaluation/pom.xml') }}
+
+      # Still runs on a cache hit to install the browser's system libraries; the download is skipped.
+      - name: Install Playwright Chromium
+        run: sh scripts/testing/install-playwright-browser.sh --with-deps
+
+      - name: Run frontend smoke test
+        run: sh scripts/testing/test.sh frontend
+
+  images:
+    name: build images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      # Pull requests that only touch docs, tests or agent instructions cannot change the images.
+      - name: Decide whether the images need building
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          build=true
+          if [ "${{ github.event_name }}" = "pull_request" ] && git fetch --quiet --depth=1 origin "$BASE_SHA"; then
+            if ! git diff --name-only "$BASE_SHA" HEAD \
+                | grep -qvE '(\.md$|^tests/(evaluation-|results/|rag-evaluation/src/)|^docs/|^\.junie/|^\.github/(skills|instructions)/)'; then
+              build=false
+            fi
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
+      - name: Create non-secret Compose environment
+        if: steps.changes.outputs.build == 'true'
+        run: |
+          cp .env.example .env
+
+      - name: Set up Docker Buildx
+        if: steps.changes.outputs.build == 'true'
+        uses: docker/setup-buildx-action@v4
+
       - name: Build application images
-        run: docker compose build rag-service file-service frontend
+        if: steps.changes.outputs.build == 'true'
+        uses: docker/bake-action@v7
+        with:
+          source: .
+          files: compose.yaml
+          targets: rag-service,frontend,extractor-service
+          set: |
+            *.cache-from=type=gha
+            *.cache-to=type=gha,mode=max
+
+  # Required by the main ruleset; aggregates the parallel jobs so all of them gate merges.
+  verify:
+    name: verify
+    if: always()
+    needs: [maven, frontend, images]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require all CI jobs to succeed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = "success" ] || exit 1
+          done

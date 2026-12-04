@@ -11,7 +11,8 @@ set -eu
 #   scripts/testing/test.sh error         # error-path / fail-closed tests
 #   scripts/testing/test.sh negative      # negative / rejection tests
 #   scripts/testing/test.sh all           # everything, including load
-#   scripts/testing/test.sh eval rag-local # opt-in end-to-end evaluation
+#   scripts/testing/test.sh eval rag-live # opt-in end-to-end evaluation against dev_test_2 (paid Infomaniak calls)
+#   scripts/testing/test.sh frontend      # browser smoke test of the static frontend (stubbed backend)
 #   scripts/testing/test.sh               # default: everything except integration and load
 #
 # Any extra arguments are forwarded to Maven (e.g. `scripts/testing/test.sh unit -Dtest=FooTest`).
@@ -31,7 +32,7 @@ case "$profile" in
     fi
     shift
     case "$suite" in
-      rag-live|agent-live|hslu-live)
+      rag-live|agent-live|hslu-live|extraction-live|browser-live|test-users|github-login)
         eval_env_file=${RAG_EVAL_ENV_FILE:-.env.dev_test_2}
         ;;
       preprod-smoke)
@@ -41,11 +42,17 @@ case "$profile" in
         exit $?
         ;;
       *)
+        # Every other suite needs the local-model dev_test stack.
+        sh scripts/testing/require-dev-test.sh
         eval_env_file=${RAG_EVAL_ENV_FILE:-.env.dev_test}
         ;;
     esac
     RAG_EVAL_ENV_FILE="$eval_env_file" ./mvnw -B -pl tests/rag-evaluation -Pevaluation \
       -Drag.evaluation.suite="$suite" test "$@"
+    ;;
+  frontend)
+    # Needs a Playwright Chromium: sh scripts/testing/install-playwright-browser.sh
+    ./mvnw -B -pl tests/rag-evaluation -Pfrontend test "$@"
     ;;
   unit|integration|security|load|error|negative|all)
     ./mvnw -B -P"$profile" test "$@"
@@ -55,7 +62,7 @@ case "$profile" in
     ;;
   *)
     echo "Unknown test profile: $profile" >&2
-    echo "Valid profiles: unit, integration, security, load, error, negative, all, eval" >&2
+    echo "Valid profiles: unit, integration, security, load, error, negative, all, frontend, eval" >&2
     exit 2
     ;;
 esac

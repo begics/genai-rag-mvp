@@ -38,6 +38,17 @@ class MlxWhisperSpeechTranscriptionTest {
   }
 
   @Test
+  void acceptsTheComposeWhisperHostAndRejectsExternalHosts() {
+    assertThat(new MlxWhisperSpeechTranscription(
+            RestClient.builder(), "http://whisper:18766", "local-test-token", 1000).available())
+        .isTrue();
+    assertThatThrownBy(() -> new MlxWhisperSpeechTranscription(
+            RestClient.builder(), "http://example.com:18766", "local-test-token", 1000))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("RAG_MLX_WHISPER_BASE_URL");
+  }
+
+  @Test
   void rejectsUnsupportedFormatsAndEmptyFilesBeforeCallingTheService() {
     var transcription = new MlxWhisperSpeechTranscription(RestClient.builder().build(), "local-test-token");
 

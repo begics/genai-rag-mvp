@@ -1,23 +1,28 @@
 services:
   traefik:
-    image: traefik:v3.3.6
+    image: traefik:v3.3.6@sha256:83f3c843133530e4aa45e6ddc415488583a8a01c88adc5022d415c6e97ceeaae
     restart: unless-stopped
     command:
       - --providers.file.directory=/etc/traefik/dynamic
       - --providers.file.watch=true
       - --entrypoints.web.address=:80
-      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      # The redirect target is the published HTTPS port, which differs from 443 on the local stacks.
+      - --entrypoints.web.http.redirections.entrypoint.to=:${RAG_HTTPS_PORT:-443}
       - --entrypoints.web.http.redirections.entrypoint.scheme=https
       - --entrypoints.websecure.address=:443
       - --api.dashboard=false
     ports:
-      - "127.0.0.1:80:80"
-      - "127.0.0.1:443:443"
+      # preprod_test keeps 80/443; dev_test and dev_test_2 publish other ports (see their env files),
+      # so a tunnel to preprod can use 443 on the same machine.
+      - "127.0.0.1:${RAG_HTTP_PORT:-80}:80"
+      - "127.0.0.1:${RAG_HTTPS_PORT:-443}:443"
     volumes:
       - "./platform-core/proxy/traefik/config/dynamic.yml:/etc/traefik/dynamic/dynamic.yml:ro"
       - "./platform-core/certs:/etc/traefik/certs:ro"
+    networks:
+      - rag-network
   keycloak:
-    image: quay.io/keycloak/keycloak:26.4
+    image: quay.io/keycloak/keycloak:26.4@sha256:9409c59bdfb65dbffa20b11e6f18b8abb9281d480c7ca402f51ed3d5977e6007
     restart: unless-stopped
     mem_limit: 1g
     command: ["start-dev", "--import-realm"]
@@ -32,11 +37,20 @@ services:
     volumes:
       - "./platform-core/auth/keycloak/realm/rag-realm.json:/opt/keycloak/data/import/rag-realm.json:ro"
       - "keycloak-data:/opt/keycloak/data"
+    healthcheck:
+      # The image has no curl; probe the management port's readiness endpoint over bash /dev/tcp.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"status\": *\"UP\"' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    networks:
+      - rag-network
   keycloak-admin-init:
-    image: quay.io/keycloak/keycloak:26.4
+    image: quay.io/keycloak/keycloak:26.4@sha256:9409c59bdfb65dbffa20b11e6f18b8abb9281d480c7ca402f51ed3d5977e6007
     depends_on:
       keycloak:
-        condition: service_started
+        condition: service_healthy
     volumes:
       - "./platform-core/auth/keycloak/init/admin-init.sh:/opt/admin-init.sh:ro"
     entrypoint: ["/bin/sh", "/opt/admin-init.sh"]
@@ -46,14 +60,24 @@ services:
       KEYCLOAK_ADMIN_EMAIL: ${KEYCLOAK_ADMIN_EMAIL:-admin@localhost}
       KEYCLOAK_ADMIN_FIRST_NAME: ${KEYCLOAK_ADMIN_FIRST_NAME:-RAG}
       KEYCLOAK_ADMIN_LAST_NAME: ${KEYCLOAK_ADMIN_LAST_NAME:-Administrator}
+      # Optional non-admin test accounts; each is created only when its username and password are set.
+      KEYCLOAK_TEST_USER_1_USERNAME: ${KEYCLOAK_TEST_USER_1_USERNAME:-}
+      KEYCLOAK_TEST_USER_1_PASSWORD: ${KEYCLOAK_TEST_USER_1_PASSWORD:-}
+      KEYCLOAK_TEST_USER_2_USERNAME: ${KEYCLOAK_TEST_USER_2_USERNAME:-}
+      KEYCLOAK_TEST_USER_2_PASSWORD: ${KEYCLOAK_TEST_USER_2_PASSWORD:-}
+      # Optional GitHub sign-in; both values come from a GitHub OAuth app.
+      KEYCLOAK_GITHUB_CLIENT_ID: ${KEYCLOAK_GITHUB_CLIENT_ID:-}
+      KEYCLOAK_GITHUB_CLIENT_SECRET: ${KEYCLOAK_GITHUB_CLIENT_SECRET:-}
+    networks:
+      - rag-network
   postgres:
-    image: pgvector/pgvector:pg17
+    image: pgvector/pgvector:pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
     restart: unless-stopped
     mem_limit: 1g
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-rag}
       POSTGRES_USER: ${DATABASE_USERNAME:-rag}
-      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-rag}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?set DATABASE_PASSWORD}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
@@ -65,8 +89,10 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    networks:
+      - rag-network
   rustfs:
-    image: rustfs/rustfs:1.0.6
+    image: rustfs/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
     restart: unless-stopped
     mem_limit: 512m
     command: ["/data"]
@@ -81,11 +107,19 @@ services:
       - "127.0.0.1:9001:9001"
     volumes:
       - "rustfs-data:/data"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:9000/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    networks:
+      - rag-network
   s3-init:
-    image: amazon/aws-cli:2.42.3
+    image: amazon/aws-cli:2.42.3@sha256:271de464e935f765aa2afb6ec69881e9f4a9afd3e978214a2b5f5ddcbbc161b5
     depends_on:
       rustfs:
-        condition: service_started
+        condition: service_healthy
     environment:
       AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY}
       AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY}
@@ -99,16 +133,20 @@ services:
         done
         aws --endpoint-url http://rustfs:9000 s3api head-bucket --bucket "$$S3_BUCKET" >/dev/null 2>&1 ||
           aws --endpoint-url http://rustfs:9000 s3api create-bucket --bucket "$$S3_BUCKET"
+    networks:
+      - rag-network
   clamav:
-    image: clamav/clamav:1.5.5-debian
+    image: clamav/clamav:1.5.5-debian@sha256:5d5e5c417136d53eb326985c8cb7b39427e8cd70f1d8d1ab039622d80322e7cf
     restart: unless-stopped
     mem_limit: 2g
     environment:
       CLAMD_CONF_MaxFileSize: "110M"
       CLAMD_CONF_MaxScanSize: "150M"
       CLAMD_CONF_StreamMaxLength: "110M"
+    networks:
+      - rag-network
   docling:
-    image: quay.io/docling-project/docling-serve-cpu:v1.40.0
+    image: quay.io/docling-project/docling-serve-cpu:v1.40.0@sha256:b41479e52136ae0d0d9aeb1fa68fcb49f022393b3b6472a080c3d7359c7052b6
     profiles: ["docling"]
     restart: unless-stopped
     mem_limit: 6g
@@ -130,8 +168,10 @@ services:
       timeout: 5s
       retries: 10
       start_period: 120s
+    networks:
+      - rag-network
   redis:
-    image: redis:7.4.2-alpine
+    image: redis:7.4.2-alpine@sha256:02419de7eddf55aa5bcf49efb74e88fa8d931b4d77c07eff8a6b2144472b6952
     restart: unless-stopped
     mem_limit: 256m
     command:
@@ -149,8 +189,10 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    networks:
+      - rag-network
   llama-reranker:
-    image: ghcr.io/ggml-org/llama.cpp:server-b12826
+    image: ghcr.io/ggml-org/llama.cpp:server-b12826@sha256:472fde764c6c0d48d76f6563aeef68fedb7bb3514b2e2b5b71997cae26412ccb
     profiles: ["llama-reranker"]
     restart: unless-stopped
     command:
@@ -170,20 +212,86 @@ services:
       - --parallel
       - "2"
     volumes:
-      - "llama-reranker-cache:/root/.cache/llama.cpp"
+      # This llama.cpp server image caches --hf-repo downloads in the Hugging Face hub layout.
+      - "llama-reranker-cache:/root/.cache/huggingface"
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "http://localhost:8081/health"]
       interval: 15s
       timeout: 5s
       retries: 4
-      start_period: 120s
+      start_period: 600s
+    networks:
+      - rag-network
+  ollama:
+    image: ollama/ollama:0.40.21@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
+    profiles: ["local-models"]
+    restart: unless-stopped
+    mem_limit: ${OLLAMA_MEM_LIMIT:-8g}
+    environment:
+      OLLAMA_HOST: 0.0.0.0:11434
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-30m}
+      OLLAMA_MAX_LOADED_MODELS: ${OLLAMA_MAX_LOADED_MODELS:-2}
+      OLLAMA_NUM_PARALLEL: ${OLLAMA_NUM_PARALLEL:-1}
+      OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH:-8192}
+    volumes:
+      - "ollama-models:/root/.ollama"
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    networks:
+      - rag-network
+  ollama-init:
+    image: ollama/ollama:0.40.21@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
+    profiles: ["local-models"]
+    restart: "no"
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: ollama:11434
+      OLLAMA_PULL_MODELS: ${OLLAMA_PULL_MODELS:-gemma4:e2b-it-qat embeddinggemma:300m}
+    entrypoint: ["/bin/sh", "-ec", "for model in $$OLLAMA_PULL_MODELS; do ollama pull \"$$model\"; done"]
+    volumes:
+      - "ollama-models:/root/.ollama"
+    networks:
+      - rag-network
+  whisper:
+    image: ${WHISPER_IMAGE:-genai-whisper:local}
+    build:
+      context: scripts/local-models/whisper
+    profiles: ["local-models"]
+    restart: unless-stopped
+    mem_limit: ${WHISPER_MEM_LIMIT:-2g}
+    environment:
+      RAG_MLX_WHISPER_API_TOKEN: ${RAG_MLX_WHISPER_API_TOKEN:-}
+      RAG_MLX_WHISPER_LANGUAGE: ${RAG_MLX_WHISPER_LANGUAGE:-}
+      WHISPER_MODEL: ${WHISPER_MODEL:-small}
+      WHISPER_COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE:-int8}
+      WHISPER_CPU_THREADS: ${WHISPER_CPU_THREADS:-4}
+    volumes:
+      - "whisper-models:/models"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:18766/healthz', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 20s
+    networks:
+      - rag-network
   rag-service:
     image: ${RAG_IMAGE:-genai-rag-mvp:local}
     build:
       context: .
       dockerfile: rag-services/rag-service/docker/Dockerfile
     restart: unless-stopped
-    mem_limit: 1536m
+    mem_limit: 2g
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     depends_on:
       postgres:
         condition: service_healthy
@@ -191,6 +299,13 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_started
+      s3-init:
+        condition: service_completed_successfully
+      clamav:
+        condition: service_healthy
+      extractor-service:
+        condition: service_healthy
+        required: false
     env_file:
       - .env
     healthcheck:
@@ -200,53 +315,6 @@ services:
       retries: 3
       start_period: 90s
     environment:
-      RAG_INDEXING_TARGET: ${RAG_INDEXING_TARGET:-local}
-      RAG_DOCUMENT_ACCESS: ${RAG_DOCUMENT_ACCESS:-local}
-      RAG_INTERNAL_SERVICE_TOKEN: ${RAG_INTERNAL_SERVICE_TOKEN:?set RAG_INTERNAL_SERVICE_TOKEN}
-      RAG_INTERNAL_SERVICE_ENABLED: "true"
-      RAG_INTERNAL_WORKFLOW_MODELS_ENABLED: "true"
-      RAG_INTERNAL_URL: ${RAG_INTERNAL_URL:-http://rag-service:8080}
-      FILE_INTERNAL_URL: http://file-service:8080
-      DATABASE_URL: jdbc:postgresql://postgres:5432/rag
-      RAG_PROVIDER: ${RAG_PROVIDER:-offline}
-      RAG_EMBEDDING_DIMENSIONS: ${RAG_EMBEDDING_DIMENSIONS:-3584}
-      RAG_CACHE_REDIS_HOST: redis
-      MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: ${RAG_OTLP_TRACING_ENDPOINT:-http://langfuse-web:3000/api/public/otel/v1/traces}
-      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${RAG_TRACING_SAMPLING_PROBABILITY:-1.0}
-      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag
-      KEYCLOAK_AUTHORIZATION_URI: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag/protocol/openid-connect/auth
-      KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/rag/protocol/openid-connect/token
-      KEYCLOAK_USER_INFO_URI: http://keycloak:8080/realms/rag/protocol/openid-connect/userinfo
-      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/rag/protocol/openid-connect/certs
-      KEYCLOAK_END_SESSION_URI: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag/protocol/openid-connect/logout
-  file-service:
-    image: ${FILE_IMAGE:-genai-file-service:local}
-    build:
-      context: .
-      dockerfile: rag-services/file-service/docker/Dockerfile
-    restart: unless-stopped
-    mem_limit: 1g
-    depends_on:
-      postgres:
-        condition: service_healthy
-      rag-service:
-        condition: service_healthy
-      s3-init:
-        condition: service_completed_successfully
-      keycloak-admin-init:
-        condition: service_completed_successfully
-      clamav:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8080/actuator/health"]
-      interval: 5s
-      timeout: 5s
-      retries: 3
-      start_period: 90s
-    environment:
-      RAG_INTERNAL_SERVICE_TOKEN: ${RAG_INTERNAL_SERVICE_TOKEN:?set RAG_INTERNAL_SERVICE_TOKEN}
-      RAG_INTERNAL_SERVICE_ENABLED: "true"
-      RAG_INTERNAL_URL: http://rag-service:8080
       DATABASE_URL: jdbc:postgresql://postgres:5432/rag
       DATABASE_USERNAME: ${DATABASE_USERNAME:-rag}
       DATABASE_PASSWORD: ${DATABASE_PASSWORD:?set DATABASE_PASSWORD}
@@ -259,32 +327,86 @@ services:
       CLAMAV_TIMEOUT_MS: "30000"
       DOCLING_BASE_URL: http://docling:5001
       DOCLING_TIMEOUT_MS: "310000"
+      EXTRACTOR_BASE_URL: ${EXTRACTOR_BASE_URL:-}
+      EXTRACTOR_API_TOKEN: ${EXTRACTOR_API_TOKEN:-}
       RAG_CHUNK_SIZE: ${RAG_CHUNK_SIZE:-800}
       RAG_CHUNK_OVERLAP: ${RAG_CHUNK_OVERLAP:-100}
       RAG_PROVIDER: ${RAG_PROVIDER:-offline}
+      RAG_GUARDRAILS_DENIED_TOPICS: ${RAG_GUARDRAILS_DENIED_TOPICS:-}
       RAG_EMBEDDING_DIMENSIONS: ${RAG_EMBEDDING_DIMENSIONS:-3584}
+      RAG_CACHE_REDIS_HOST: redis
+      MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: ${RAG_OTLP_TRACING_ENDPOINT:-http://langfuse-web:3000/api/public/otel/v1/traces}
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${RAG_TRACING_SAMPLING_PROBABILITY:-1.0}
       KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag
       KEYCLOAK_AUTHORIZATION_URI: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag/protocol/openid-connect/auth
       KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/rag/protocol/openid-connect/token
       KEYCLOAK_USER_INFO_URI: http://keycloak:8080/realms/rag/protocol/openid-connect/userinfo
       KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/rag/protocol/openid-connect/certs
       KEYCLOAK_END_SESSION_URI: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag/protocol/openid-connect/logout
+    networks:
+      - rag-network
+  extractor-service:
+    image: ${EXTRACTOR_IMAGE:-genai-extractor:local}
+    build:
+      context: .
+      dockerfile: rag-services/extractor-service/docker/Dockerfile
+    profiles: ["docling"]
+    restart: unless-stopped
+    mem_limit: 768m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    depends_on:
+      s3-init:
+        condition: service_completed_successfully
+      docling:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8080/actuator/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    environment:
+      S3_ENDPOINT: http://rustfs:9000
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY}
+      S3_BUCKET: ${S3_BUCKET:-rag-documents}
+      DOCLING_BASE_URL: http://docling:5001
+      DOCLING_TIMEOUT_MS: "310000"
+      EXTRACTOR_API_TOKEN: ${EXTRACTOR_API_TOKEN:?set EXTRACTOR_API_TOKEN}
+      EXTRACTOR_MAX_CONCURRENT: ${EXTRACTOR_MAX_CONCURRENT:-2}
+    networks:
+      - rag-network
   frontend:
     image: ${FRONTEND_IMAGE:-genai-frontend:local}
     build:
       context: .
       dockerfile: frontend-service/Dockerfile
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
     depends_on:
-      file-service:
+      rag-service:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:8080/"]
       interval: 5s
       timeout: 5s
       retries: 3
+    networks:
+      - rag-network
   portainer:
-    image: portainer/portainer-ce:2.45.2
+    image: portainer/portainer-ce:2.45.2@sha256:03f94a406496dc84d37b552795fc424ccad8d0d7200353b6a82915f6e8f73ab0
     profiles: ["ops"]
     restart: unless-stopped
     ports:
@@ -292,9 +414,17 @@ services:
     volumes:
       - "/var/run/docker.sock:/var/run/docker.sock"
       - "portainer-data:/data"
+    networks:
+      - rag-network
+networks:
+  rag-network:
+    driver: bridge
+
 volumes:
   keycloak-data:
   llama-reranker-cache:
+  ollama-models:
+  whisper-models:
   rag-data:
   rustfs-data:
   portainer-data:

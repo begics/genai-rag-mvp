@@ -42,18 +42,24 @@ indexes, and state constraints required by the two stores. If those shared
 tables change, keep this fixture synchronized with the corresponding
 `rag-service` migrations.
 
+Update after the Phase 4A merge: File-Service now lives inside `rag-service`,
+so the dependency-cycle reason no longer applies. The hand-written fixture was
+removed and these tests run the real Flyway migrations through the
+`MigratedDatabase` test helper, so the test schema cannot drift from
+production.
+
 ## How to run
 
 From the repository root, Docker must be available:
 
 ```sh
-./mvnw -pl rag-services/file-service -am test -Pintegration
+./mvnw -pl rag-services/rag-service -am test -Pintegration
 ```
 
-Or run the module's existing integration helper:
+Or run the module's existing integration helper (Phase 4A merged `file-service` into `rag-service`; paths updated):
 
 ```sh
-./rag-services/file-service/scripts/test-integration.sh
+./rag-services/rag-service/scripts/test-integration.sh
 ```
 
 Without Docker, Testcontainers marks these tests disabled instead of failing
@@ -215,3 +221,124 @@ Maven's HTTPS connection from the container failed certificate-chain
 validation (`PKIX path building failed`) while downloading the Spring Boot
 parent POM. This is separate from the GitHub log's failed Maven distribution
 fetch; the images were not deployed.
+
+## Adding a manually invoked `grill-me` skill
+
+This change adds a repository-specific agent skill at
+`.github/skills/grill-me/SKILL.md`. Skills are small instruction packages:
+their folder identifies the skill, and the required `SKILL.md` file contains
+YAML metadata followed by the instructions the agent should follow. The skill
+name in the front matter matches the folder name, which makes the name
+predictable when someone asks for it.
+
+The new skill guides a structured interview about a feature, bug, or design.
+It limits each round to at most five focused questions, asks the agent to use
+repository evidence rather than asking questions code can answer, and keeps
+assumptions separate from decisions. At the end, it requires a handoff that is
+useful to a separate implementer: the desired outcome, confirmed acceptance
+criteria, verified code locations, decisions, ordered steps, risks, and test
+approach. It also says not to implement the feature or save the handoff file
+unless the user requests that. This keeps discovery separate from coding and
+avoids presenting unresolved choices as agreed requirements.
+
+The `disable-model-invocation: true` front-matter setting requests manual-only
+invocation. The VS Code Agent Skills reference documents that behavior in
+VS Code, while GitHub's Copilot CLI skill guide confirms that repository
+skills live under `.github/skills/` and that a named skill can be invoked with
+a slash, such as `/grill-me`. The CLI guide does not establish whether CLI
+enforces this optional field; behavior should be checked in the actual runtime:
+[Copilot CLI skills](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills)
+and [Agent Skills front matter](https://code.visualstudio.com/docs/agents/reference/agent-skills-reference#_skillmd-file-format).
+
+The repository already had `FOR-SLaven.md`, so this explanation was appended
+instead of replacing its earlier learning notes. That preserves prior
+documentation while recording the purpose of the new skill, why its boundaries
+matter, where it lives, and the distinction between documented invocation and
+runtime behavior.
+
+The transferable lesson is to treat agent skills as user-facing workflows, not
+just prompt text: keep the interface name stable, state exactly when the skill
+applies, give it bounded steps, and define the expected output. When a
+front-matter feature is documented by one Copilot surface but not another,
+separate the confirmed syntax from the runtime-specific behavior instead of
+assuming every product surface interprets it identically.
+
+## Adding a `build-team` skill
+
+This adds a second repository skill at `.github/skills/build-team/SKILL.md`.
+It describes a lead agent that takes an already-approved plan, divides it
+among Sonnet subagents with distinct file ownership, reviews their changes,
+and then runs integration checks. The skill deliberately tells the lead not
+to write feature code itself. Before spawning agents, it requires the lead to
+show the user the proposed roles, files, and completion checks and wait for
+approval. Each agent brief must include the relevant plan text, its allowed
+and forbidden files, a concrete definition of done, and a report-back format.
+
+This skill was saved, not invoked: the task was to put the instructions in the
+repository, not to start implementation or delegate feature work. The supplied
+text visibly ended mid-word in the last rule ("If an agent gets stuck twice
+on the same thi"). That incomplete rule was omitted rather than completed by
+guessing. All complete instructions before it were retained.
+
+The workflow connects planning to implementation: a plan gives the team shared
+intent, role boundaries reduce overlapping edits, and evidence-based review
+helps the lead integrate parallel work without assuming that an agent's
+"done" message is proof. The user approval gate is important because splitting
+work across several agents can change scope, create parallel work, and incur
+cost. Explicit file ownership and done-when checks make each package easier to
+review and reduce integration ambiguity.
+
+A possible alternative would have been to make this a generic multi-agent
+skill that works from any loosely stated request. The supplied workflow
+instead requires an approved plan and a user-approved split; preserving those
+gates prevents the team from starting implementation on an unreviewed
+interpretation. The practical lesson is to preserve complete source
+instructions, but never infer the missing end of visibly truncated text.
+
+## Adding a `bug-hunt` skill
+
+This adds `.github/skills/bug-hunt/SKILL.md`, a workflow for testing a freshly
+built app against the acceptance criteria in its approved plan. The skill
+walks through user-visible behavior and high-risk code paths and, when useful,
+asks parallel reviewers for findings with locations and reproduction steps.
+The lead distinguishes reproduced bugs from unverified risks, prioritizes data
+loss and broken workflows, and, when fixes are authorized, addresses root
+causes and adds regression tests. It reports what was checked and what was not.
+
+The skill was saved, not invoked; this task did not ask for an application
+review or code fixes. Its destructive edge cases are explicitly limited to
+disposable local or test data in an app the user owns or has authorized. This
+keeps useful QA checks such as dependent-record deletion focused on a
+controlled environment rather than an unrelated third-party system.
+
+The main trade-off is between broad exploratory testing and repeatable,
+bounded verification. Walking through the plan criteria gives breadth, while
+reproduction and regression tests provide evidence for confirmed fixes without
+silently discarding credible unverified risks. A second lesson is to mark destructive test data as disposable
+before exercising delete or dependency behavior; a successful bug hunt should
+not create real data loss while trying to detect it.
+
+## Making the skills work together safely
+
+The three skills now share a consistent handoff: `grill-me` can deliver an
+approved plan in the conversation without creating a file, and `build-team`
+can use that approved conversation directly. The build lead still shows its
+proposed division of work and waits for approval, but it no longer creates
+extra packages or agents just to meet a fixed count. It assigns shared API
+contracts and database migrations to one owner or sequences them before
+dependent work so the two services do not build against incompatible changes.
+
+`bug-hunt` now distinguishes review from implementation: a request to review
+or find bugs does not by itself authorize edits. It labels an issue confirmed
+only when reproduced and retains credible, unverified risks with an explanation
+instead of silently discarding them. Tests and app runs are selected according
+to the change and available environment, with skipped checks reported rather
+than claiming a full verification that was not performed.
+
+All three workflows account for this repository's workspace isolation and
+cross-service boundaries where relevant. They avoid accidental deployment,
+VM/firewall changes, paid provider calls, shared-stack interference, and
+destructive testing against real data. The general lesson is that team size,
+test breadth, and safety gates should follow the actual work rather than a
+fixed template; explicit approvals and accurate reports are more useful than
+unnecessary parallelism or claims of certainty.

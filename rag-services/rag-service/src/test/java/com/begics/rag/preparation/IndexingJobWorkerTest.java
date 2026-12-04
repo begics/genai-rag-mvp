@@ -1,0 +1,455 @@
+package com.begics.rag.preparation;
+
+import com.begics.rag.service.WorkspaceAccessService;
+
+import com.begics.rag.contract.IndexingTarget;
+import com.begics.rag.contract.IndexingTarget.IndexingChunk;
+import com.begics.rag.contract.IndexingTarget.IndexingChunkArtifact;
+import com.begics.rag.model.DocumentRiskScreening;
+import com.begics.rag.model.ScreeningResponseException;
+import com.begics.rag.storage.S3DocumentReader;
+import com.begics.rag.storage.S3ObjectWriter;
+import com.begics.rag.store.IndexingJobStore;
+import com.begics.rag.store.IndexingJobStore.IndexingJob;
+import com.begics.rag.store.IndexingJobStore.Stage;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+import tools.jackson.databind.ObjectMapper;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@Tag("error")
+class IndexingJobWorkerTest {
+  private final IndexingJobStore jobs = Mockito.mock(IndexingJobStore.class);
+  private final IndexingTarget indexingTarget = Mockito.mock(IndexingTarget.class);
+  private final S3DocumentReader documents = Mockito.mock(S3DocumentReader.class);
+  private final IndexingJobWorker worker = new IndexingJobWorker(jobs, indexingTarget, documents);
+
+  {
+    when(jobs.handleFailure(any(), any(), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(true);
+  }
+
+  @Test
+  void runsReembeddingJobsAndPersistsTheEmbeddedChunkCount() {
+    UUID id = UUID.randomUUID();
+    when(jobs.claim(id)).thenReturn(Optional.of(claim(id)));
+    when(jobs.get(id)).thenReturn(Optional.of(
+        new IndexingJob(id, "embedding-reindex", null, null, "PROCESSING", Stage.READING, 0, null, "REEMBED",
+            WorkspaceAccessService.LEGACY_WORKSPACE_ID)));
+    when(indexingTarget.reindexMissingEmbeddings(
+        org.mockito.ArgumentMatchers.eq(
+            new IndexingTarget.ReindexRequest(WorkspaceAccessService.LEGACY_WORKSPACE_ID))))
+        .thenReturn(new IndexingTarget.ReindexResult(39));
+
+    worker.process(id);
+
+    verify(jobs).updateStage(claim(id), Stage.REINDEXING);
+    verify(indexingTarget).reindexMissingEmbeddings(
+        new IndexingTarget.ReindexRequest(WorkspaceAccessService.LEGACY_WORKSPACE_ID));
+    verify(jobs).complete(claim(id), 39);
+  }
+
+  @Test
+  void screensDocumentTextAndWaitsForApprovalWithoutIndexing() {
+    UUID id = UUID.randomUUID();
+    String key = "uploads/" + WorkspaceAccessService.LEGACY_WORKSPACE_ID + "/file/notes.txt";
+    DocumentRiskScreening screening = Mockito.mock(DocumentRiskScreening.class);
+    IndexingJobWorker screeningWorker =
+        new IndexingJobWorker(jobs, indexingTarget, documents, screening, new ObjectMapper());
+    when(jobs.claim(id)).thenReturn(Optional.of(claim(id)));
+    when(jobs.get(id)).thenReturn(Optional.of(new IndexingJob(
+        id, key, key, null, "PROCESSING", Stage.READING, 0, null, "INDEX",
+        WorkspaceAccessService.LEGACY_WORKSPACE_ID)));
+    when(documents.read(eq(key), any())).thenReturn("Source text with a payment request.");
+    when(screening.evaluate("Source text with a payment request.")).thenReturn(
+        new DocumentRiskScreening.ScreeningResult(java.util.List.of(new DocumentRiskScreening.Finding(
+            "PAYMENT_REDIRECTION", "payment request", "Not available in extracted text",
+            "The recipient and reason for the requested payment are not established."))));
+
+    screeningWorker.process(id);
+
+    verify(jobs).saveScreeningText(claim(id), "Source text with a payment request.");
+    verify(jobs).updateStage(claim(id), Stage.SCREENING);
+    verify(jobs).awaitApproval(claim(id), "Source text with a payment request.",
+        "[{\"category\":\"PAYMENT_REDIRECTION\",\"evidence\":\"payment request\","
+            + "\"location\":\"Not available in extracted text\","
+            + "\"uncertainty\":\"The recipient and reason for the requested payment are not established.\"}]");
+    verify(documents).read(eq(key), any());
+    Mockito.verifyNoMoreInteractions(indexingTarget);
+  }
+
+  @Test
+  void screensLongDocumentsInOverlappingRequestsWithinTheModelLimit() {
+    UUID id = UUID.randomUUID();
+    String key = "uploads/" + WorkspaceAccessService.LEGACY_WORKSPACE_ID + "/file/long.txt";
+    String text = "x".repeat(200_001);
+    DocumentRiskScreening screening = Mockito.mock(DocumentRiskScreening.class);
+    IndexingJobWorker screeningWorker =
+        new IndexingJobWorker(jobs, indexingTarget, documents, screening, new ObjectMapper());
+    when(jobs.claim(id)).thenReturn(Optional.of(claim(id)));
+    when(jobs.get(id)).thenReturn(Optional.of(new IndexingJob(
+        id, key, key, null, "PROCESSING", Stage.READING, 0, null, "INDEX",
+        WorkspaceAccessService.LEGACY_WORKSPACE_ID)));
+    when(documents.read(eq(key), any())).thenReturn(text);
+    when(screening.evaluate(any())).thenReturn(new DocumentRiskScreening.ScreeningResult(List.of()));
+
+    screeningWorker.process(id);
+
+    org.mockito.ArgumentCaptor<String> windows = org.mockito.ArgumentCaptor.forClass(String.class);
+    verify(screening, Mockito.times(3)).evaluate(windows.capture());
+    assertThat(windows.getAllValues()).allSatisfy(window -> assertThat(window.length()).isLessThanOrEqualTo(100_000));
+    verify(jobs).awaitApproval(claim(id), text, "[]");
+  }
+
+  @Test
+  void indexesOnlyAPreviouslyScreenedAndApprovedJob() {
+    UUID id = UUID.randomUUID();
+    UUID workspaceId = UUID.randomUUID();
+    DocumentRiskScreening screening = Mockito.mock(DocumentRiskScreening.class);
+    IndexingJobWorker screeningWorker =
+        new IndexingJobWorker(jobs, indexingTarget, documents, screening, new ObjectMapper());
+    when(jobs.claim(id)).thenReturn(Optional.of(claim(id)));
+    when(jobs.get(id)).thenReturn(Optional.of(new IndexingJob(
+        id, "reviewed.txt", null, "approved source text", "PROCESSING", Stage.READING, 0, null, "INDEX",
+        workspaceId, "[]", java.time.Instant.now(),
+        "uploader", "owner", java.time.Instant.now(), null, null, null, null)));
+    when(indexingTarget.indexDocument(org.mockito.ArgumentMatchers.eq(
+        new IndexingTarget.IndexDocumentRequest(
+            "reviewed.txt", workspaceId, id))))
+        .thenReturn(new IndexingTarget.IndexingResult("document-id", 2));
+
+    screeningWorker.process(id);
+
+    verify(indexingTarget).indexDocument(new IndexingTarget.IndexDocumentRequest(
+        "reviewed.txt", workspaceId, id));
+    verify(jobs).complete(claim(id), "document-id", 2);
+    Mockito.verifyNoInteractions(screening);
+  }
+
+  @Test
+  void sendsOnlyAnApprovedDocumentReferenceToTheRagIndexingTarget() {
+    UUID id = UUID.randomUUID();
+    UUID workspaceId = UUID.randomUUID();
+    String text = "word ".repeat(1_501);
+    IndexingJob approved = new IndexingJob(
+        id, "reviewed.txt", null, text, "PROCESSING", Stage.READING, 0, null, "INDEX", workspaceId,
+        "[]", Instant.now(), "uploader", "owner", Instant.now(), null, null, null, null);
+    when(jobs.claim(id)).thenReturn(Optional.of(claim(id)));
+    when(jobs.get(id)).thenReturn(Optional.of(approved));
+    when(indexingTarget.indexDocument(any())).thenReturn(new IndexingTarget.IndexingResult("document-id", 3));
+
+    worker.process(id);
+
+    verify(indexingTarget).indexDocument(new IndexingTarget.IndexDocumentRequest(
+        "reviewed.txt", workspaceId, id));
+  }
+
+  @Test
+  void chunksApprovedTextAndStagesTheChunkArtifactBeforeCallingRag() {
+    UUID id = UUID.randomUUID();
+    UUID workspaceId = UUID.randomUUID();
+    String contentRef = "approved-text/" + workspaceId + "/" + id + ".txt";
+    String chunksRef = "approved-chunks/" + workspaceId + "/" + id + ".json";
+    String text = "Approved content ready for indexing.";
+    S3ObjectWriter objects = Mockito.mock(S3ObjectWriter.class);
+    IndexingJob approved = new IndexingJob(
+        id, "reviewed.txt", null, null, "PROCESSING", Stage.CHUNKING, 0, null, "INDEX", workspaceId,
+        "[]", Instant.now(), "uploader", "owner", Instant.now(), null, null, null, null,
+        null, 1, null, contentRef);
+    IndexingJobWorker stagedWorker = new IndexingJobWorker(
+        jobs, indexingTarget, documents, objects, textValue -> {
+          throw new AssertionError("Approved text must not be screened again");
+        }, new ObjectMapper(), new com.begics.rag.preparation.IndexingJobDispatchTracker());
+    when(jobs.claim(id)).thenReturn(Optional.of(claim(id)));
+    when(jobs.get(id)).thenReturn(Optional.of(approved));
+    when(objects.readApprovedText(contentRef)).thenReturn(text);
+    when(objects.writeApprovedChunks(any(IndexingChunkArtifact.class))).thenReturn(chunksRef);
+    when(indexingTarget.indexDocument(any())).thenReturn(new IndexingTarget.IndexingResult("doc-id", 1));
+
+    stagedWorker.process(id);
+
+    var artifactCaptor = org.mockito.ArgumentCaptor.forClass(IndexingChunkArtifact.class);
+    verify(objects).writeApprovedChunks(artifactCaptor.capture());
+    assertThat(artifactCaptor.getValue().workspaceId()).isEqualTo(workspaceId);
+    assertThat(artifactCaptor.getValue().indexingJobId()).isEqualTo(id);
+    assertThat(artifactCaptor.getValue().chunks()).containsExactly(
+        new IndexingChunk(0, text));
+    verify(jobs).saveChunksReference(claim(id), chunksRef);
+    verify(indexingTarget).indexDocument(new IndexingTarget.IndexDocumentRequest("reviewed.txt", workspaceId, id));
+    verify(jobs).complete(claim(id), "doc-id", 1);
+    verify(objects).delete(contentRef);
+    verify(objects).delete(chunksRef);
+  }
+
+  @Test
+  void advancesAnUploadedDocumentThroughReviewAndEveryIndexingPhase() {
+    UUID id = UUID.randomUUID();
+    UUID workspaceId = UUID.randomUUID();
+    String key = "uploads/" + workspaceId + "/file/notes.pdf";
+    String text = "Approved synthetic source text.";
+    DocumentRiskScreening screening = Mockito.mock(DocumentRiskScreening.class);
+    IndexingJobWorker screeningWorker =
+        new IndexingJobWorker(jobs, indexingTarget, documents, screening, new ObjectMapper());
+    IndexingJob queued = new IndexingJob(
+        id, key, key, null, "PROCESSING", Stage.READING, 0, null, "INDEX", workspaceId);
+    IndexingJob approved = new IndexingJob(
+        id, key, null, text, "PROCESSING", Stage.READING, 0, null, "INDEX", workspaceId,
+        "[]", Instant.now(), "uploader", "owner", Instant.now(), null, null, null, null);
+    List<Stage> stages = new ArrayList<>();
+    when(jobs.claim(id)).thenReturn(Optional.of(claim(id)));
+    when(jobs.get(id)).thenReturn(Optional.of(queued), Optional.of(approved));
+    when(documents.read(eq(key), any())).thenAnswer(invocation -> {
+      java.util.function.Consumer<com.begics.rag.storage.S3DocumentReader.ReadStage> updateStage =
+          invocation.getArgument(1);
+      updateStage.accept(com.begics.rag.storage.S3DocumentReader.ReadStage.DOCLING);
+      return text;
+    });
+    when(screening.evaluate(text))
+        .thenReturn(new DocumentRiskScreening.ScreeningResult(List.of()));
+    when(indexingTarget.indexDocument(eq(new IndexingTarget.IndexDocumentRequest(
+        key, workspaceId, id))))
+        .thenReturn(new IndexingTarget.IndexingResult("document-id", 3));
+    Mockito.doAnswer(invocation -> {
+      stages.add(invocation.getArgument(1));
+      return null;
+    }).when(jobs).updateStage(eq(claim(id)), any(Stage.class));
+
+    screeningWorker.process(id);
+    screeningWorker.process(id);
+
+    assertThat(stages).containsExactly(
+        Stage.READING, Stage.READING, Stage.SCREENING, Stage.CHUNKING);
+    verify(jobs).saveScreeningText(claim(id), text);
+    verify(screening).evaluate(text);
+    verify(jobs).awaitApproval(claim(id), text, "[]");
+    verify(indexingTarget).indexDocument(
+        new IndexingTarget.IndexDocumentRequest(key, workspaceId, id));
+    verify(jobs).complete(claim(id), "document-id", 3);
+  }
+
+  @Test
+  void failsTheJobWhenReadingFailsBeforeScreening() {
+    UUID id = UUID.randomUUID();
+    String key = "uploads/" + WorkspaceAccessService.LEGACY_WORKSPACE_ID + "/file/notes.txt";
+    DocumentRiskScreening screening = Mockito.mock(DocumentRiskScreening.class);
+    IndexingJobWorker screeningWorker =
+        new IndexingJobWorker(jobs, indexingTarget, documents, screening, new ObjectMapper());
+    when(jobs.claim(id)).thenReturn(Optional.of(claim(id)));
+    when(jobs.get(id)).thenReturn(Optional.of(new IndexingJob(
+        id, key, key, null, "PROCESSING", Stage.READING, 0, null, "INDEX",
+        WorkspaceAccessService.LEGACY_WORKSPACE_ID)));
+    when(documents.read(eq(key), any())).thenThrow(new IllegalStateException("malware scan failed"));
+
+    screeningWorker.process(id);
+
+    verify(jobs).handleFailure(claim(id), "malware scan failed", false);
+    Mockito.verifyNoInteractions(screening);
+    Mockito.verify(documents).read(eq(key), any());
+    Mockito.verify(indexingTarget, Mockito.never()).indexDocument(any());
+  }
+
+  @Test
+  void rejectsExtractedContentThatIsBlankBeforeScreening() {
+    UUID id = UUID.randomUUID();
+    String key = "uploads/" + WorkspaceAccessService.LEGACY_WORKSPACE_ID + "/file/empty.txt";
+    DocumentRiskScreening screening = Mockito.mock(DocumentRiskScreening.class);
+    IndexingJobWorker screeningWorker =
+        new IndexingJobWorker(jobs, indexingTarget, documents, screening, new ObjectMapper());
+    when(jobs.claim(id)).thenReturn(Optional.of(claim(id)));
+    when(jobs.get(id)).thenReturn(Optional.of(new IndexingJob(
+        id, key, key, null, "PROCESSING", Stage.READING, 0, null, "INDEX",
+        WorkspaceAccessService.LEGACY_WORKSPACE_ID)));
+    when(documents.read(eq(key), any())).thenReturn(" \n ");
+
+    screeningWorker.process(id);
+
+    verify(jobs).handleFailure(
+        org.mockito.ArgumentMatchers.eq(claim(id)), org.mockito.ArgumentMatchers.contains("no extractable text"), eq(false));
+    Mockito.verifyNoInteractions(screening);
+    Mockito.verifyNoInteractions(indexingTarget);
+  }
+
+  @Test
+  void failsTheJobWhenScreeningFailsWithoutAllowingApprovalOrIndexing() {
+    UUID id = UUID.randomUUID();
+    String key = "uploads/" + WorkspaceAccessService.LEGACY_WORKSPACE_ID + "/file/notes.txt";
+    String text = "Unreviewed source text.";
+    DocumentRiskScreening screening = Mockito.mock(DocumentRiskScreening.class);
+    IndexingJobWorker screeningWorker =
+        new IndexingJobWorker(jobs, indexingTarget, documents, screening, new ObjectMapper());
+    when(jobs.claim(id)).thenReturn(Optional.of(claim(id)));
+    when(jobs.get(id)).thenReturn(Optional.of(new IndexingJob(
+        id, key, key, null, "PROCESSING", Stage.READING, 0, null, "INDEX",
+        WorkspaceAccessService.LEGACY_WORKSPACE_ID)));
+    when(documents.read(eq(key), any())).thenReturn(text);
+    when(screening.evaluate(text)).thenThrow(
+        new IllegalStateException("invalid screening output", new java.io.IOException("malformed JSON")));
+
+    screeningWorker.process(id);
+
+    verify(jobs).handleFailure(claim(id), "invalid screening output", false);
+    verify(jobs).saveScreeningText(claim(id), text);
+    Mockito.verify(jobs, Mockito.never()).awaitApproval(any(), any(), any());
+    Mockito.verify(indexingTarget, Mockito.never()).indexDocument(any());
+  }
+
+  @Test
+  void marksTranscribableUploadsAsTranscribingBeforeScreening() {
+    UUID id = UUID.randomUUID();
+    String key = "uploads/" + WorkspaceAccessService.LEGACY_WORKSPACE_ID + "/file/interview.mp3";
+    DocumentRiskScreening screening = Mockito.mock(DocumentRiskScreening.class);
+    IndexingJobWorker screeningWorker =
+        new IndexingJobWorker(jobs, indexingTarget, documents, screening, new ObjectMapper());
+    when(jobs.claim(id)).thenReturn(Optional.of(claim(id)));
+    when(jobs.get(id)).thenReturn(Optional.of(new IndexingJob(
+        id, key, key, null, "PROCESSING", Stage.READING, 0, null, "INDEX",
+        WorkspaceAccessService.LEGACY_WORKSPACE_ID)));
+    when(documents.read(eq(key), any())).thenReturn("Synthetic transcript.");
+    when(screening.evaluate("Synthetic transcript."))
+        .thenReturn(new DocumentRiskScreening.ScreeningResult(List.of()));
+
+    screeningWorker.process(id);
+
+    Mockito.inOrder(jobs).verify(jobs).updateStage(claim(id), Stage.TRANSCRIBING);
+    verify(jobs).updateStage(claim(id), Stage.SCREENING);
+    verify(jobs).awaitApproval(claim(id), "Synthetic transcript.", "[]");
+  }
+
+  @Test
+  void schedulesRetryForTransientProviderFailures() {
+    UUID id = UUID.randomUUID();
+    String key = "uploads/" + WorkspaceAccessService.LEGACY_WORKSPACE_ID + "/file/notes.txt";
+    DocumentRiskScreening screening = Mockito.mock(DocumentRiskScreening.class);
+    IndexingJobWorker screeningWorker =
+        new IndexingJobWorker(jobs, indexingTarget, documents, screening, new ObjectMapper());
+    when(jobs.claim(id)).thenReturn(Optional.of(claim(id)));
+    when(jobs.get(id)).thenReturn(Optional.of(new IndexingJob(
+        id, key, key, null, "PROCESSING", Stage.READING, 0, null, "INDEX",
+        WorkspaceAccessService.LEGACY_WORKSPACE_ID)));
+    when(documents.read(eq(key), any())).thenReturn("Source text.");
+    when(screening.evaluate("Source text.")).thenThrow(
+        new org.springframework.web.client.HttpServerErrorException(
+            org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE));
+
+    screeningWorker.process(id);
+
+    verify(jobs).handleFailure(eq(claim(id)), org.mockito.ArgumentMatchers.anyString(), eq(true));
+  }
+
+  @Test
+  void failsTheJobWithoutRetryWhenScreeningResponseFailsValidation() {
+    UUID id = UUID.randomUUID();
+    String key = "uploads/" + WorkspaceAccessService.LEGACY_WORKSPACE_ID + "/file/notes.txt";
+    DocumentRiskScreening screening = Mockito.mock(DocumentRiskScreening.class);
+    IndexingJobWorker screeningWorker =
+        new IndexingJobWorker(jobs, indexingTarget, documents, screening, new ObjectMapper());
+    when(jobs.claim(id)).thenReturn(Optional.of(claim(id)));
+    when(jobs.get(id)).thenReturn(Optional.of(new IndexingJob(
+        id, key, key, null, "PROCESSING", Stage.READING, 0, null, "INDEX",
+        WorkspaceAccessService.LEGACY_WORKSPACE_ID)));
+    when(documents.read(eq(key), any())).thenReturn("Source text.");
+    when(screening.evaluate("Source text.")).thenThrow(new ScreeningResponseException("evidence"));
+
+    screeningWorker.process(id);
+
+    verify(jobs).handleFailure(eq(claim(id)), org.mockito.ArgumentMatchers.anyString(), eq(false));
+    Mockito.verify(jobs, Mockito.never()).awaitApproval(any(), any(), any());
+  }
+
+  @Test
+  void reportsIndexingProviderFailureAndDoesNotCompleteTheJob() {
+    UUID id = UUID.randomUUID();
+    UUID workspaceId = UUID.randomUUID();
+    String key = "uploads/" + workspaceId + "/file/notes.txt";
+    DocumentRiskScreening screening = Mockito.mock(DocumentRiskScreening.class);
+    IndexingJobWorker screeningWorker =
+        new IndexingJobWorker(jobs, indexingTarget, documents, screening, new ObjectMapper());
+    IndexingJob approved = new IndexingJob(
+        id, key, null, "approved source text", "PROCESSING", Stage.READING, 0, null, "INDEX", workspaceId,
+        "[]", Instant.now(), "uploader", "owner", Instant.now(), null, null, null, null);
+    when(jobs.claim(id)).thenReturn(Optional.of(claim(id)));
+    when(jobs.get(id)).thenReturn(Optional.of(approved));
+    when(indexingTarget.indexDocument(eq(new IndexingTarget.IndexDocumentRequest(
+        key, workspaceId, id))))
+        .thenThrow(new org.springframework.web.client.HttpServerErrorException(
+            org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, "embedding service unavailable"));
+
+    screeningWorker.process(id);
+
+    verify(jobs).handleFailure(
+        claim(id), "503 embedding service unavailable", true);
+    Mockito.verify(jobs, Mockito.never()).complete(
+        org.mockito.ArgumentMatchers.eq(claim(id)), org.mockito.ArgumentMatchers.anyString(),
+        org.mockito.ArgumentMatchers.anyInt());
+    Mockito.verifyNoInteractions(screening);
+  }
+
+  @Test
+  void stopsWithoutFailingTheJobOrDeletingArtifactsWhenTheLeaseIsLost() {
+    UUID id = UUID.randomUUID();
+    UUID workspaceId = UUID.randomUUID();
+    String contentRef = "approved-text/" + workspaceId + "/" + id + ".txt";
+    S3ObjectWriter objects = Mockito.mock(S3ObjectWriter.class);
+    IndexingJob approved = new IndexingJob(
+        id, "reviewed.txt", null, null, "PROCESSING", Stage.CHUNKING, 0, null, "INDEX", workspaceId,
+        "[]", Instant.now(), "uploader", "owner", Instant.now(), null, null, null, null,
+        null, 1, null, contentRef);
+    IndexingJobWorker stagedWorker = new IndexingJobWorker(
+        jobs, indexingTarget, documents, objects, textValue -> {
+          throw new AssertionError("Approved text must not be screened again");
+        }, new ObjectMapper(), new com.begics.rag.preparation.IndexingJobDispatchTracker());
+    when(jobs.claim(id)).thenReturn(Optional.of(claim(id)));
+    when(jobs.get(id)).thenReturn(Optional.of(approved));
+    when(objects.readApprovedText(contentRef)).thenReturn("Approved content.");
+    Mockito.doThrow(new IndexingJobStore.LeaseLostException(claim(id)))
+        .when(jobs).updateStage(claim(id), Stage.CHUNKING);
+
+    stagedWorker.process(id);
+
+    Mockito.verify(jobs, Mockito.never()).handleFailure(any(), any(), org.mockito.ArgumentMatchers.anyBoolean());
+    Mockito.verify(objects, Mockito.never()).delete(any());
+    Mockito.verifyNoInteractions(indexingTarget);
+  }
+
+  @Test
+  void keepsArtifactsWhenAFailureIsReportedAfterTheLeaseWasLost() {
+    UUID id = UUID.randomUUID();
+    UUID workspaceId = UUID.randomUUID();
+    String contentRef = "approved-text/" + workspaceId + "/" + id + ".txt";
+    S3ObjectWriter objects = Mockito.mock(S3ObjectWriter.class);
+    IndexingJob approved = new IndexingJob(
+        id, "reviewed.txt", null, null, "PROCESSING", Stage.CHUNKING, 0, null, "INDEX", workspaceId,
+        "[]", Instant.now(), "uploader", "owner", Instant.now(), null, null, null, null,
+        null, 1, null, contentRef);
+    IndexingJobWorker stagedWorker = new IndexingJobWorker(
+        jobs, indexingTarget, documents, objects, textValue -> {
+          throw new AssertionError("Approved text must not be screened again");
+        }, new ObjectMapper(), new com.begics.rag.preparation.IndexingJobDispatchTracker());
+    when(jobs.claim(id)).thenReturn(Optional.of(claim(id)));
+    when(jobs.get(id)).thenReturn(Optional.of(approved));
+    when(objects.readApprovedText(contentRef)).thenReturn("Approved content.");
+    when(objects.writeApprovedChunks(any(IndexingChunkArtifact.class))).thenReturn("chunks-ref");
+    when(indexingTarget.indexDocument(any())).thenThrow(new IllegalStateException("index rejected"));
+    when(jobs.handleFailure(claim(id), "index rejected", false)).thenReturn(false);
+
+    stagedWorker.process(id);
+
+    verify(jobs).handleFailure(claim(id), "index rejected", false);
+    Mockito.verify(objects, Mockito.never()).delete(any());
+  }
+
+  private static IndexingJobStore.Claim claim(UUID id) {
+    return new IndexingJobStore.Claim(id, 1);
+  }
+}

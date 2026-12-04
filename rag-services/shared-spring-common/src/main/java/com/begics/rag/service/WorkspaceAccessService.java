@@ -44,7 +44,6 @@ public class WorkspaceAccessService {
   public List<Workspace> list(Authentication authentication) {
     String subject = requireSubject(authentication);
     ensurePersonalWorkspace(subject);
-    resolve(authentication, null);
     return jdbc.query("""
         select w.id, w.name, m.role from workspaces w
           join workspace_members m on m.workspace_id = w.id

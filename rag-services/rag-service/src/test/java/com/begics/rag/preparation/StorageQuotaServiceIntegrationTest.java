@@ -1,0 +1,152 @@
+package com.begics.rag.preparation;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.begics.rag.contract.ApiModels.StorageFileResponse;
+import com.begics.rag.contract.FileWorkflowDocumentAccess;
+import com.begics.rag.domain.SpeechTranscription;
+import com.begics.rag.domain.StorageLimits;
+import com.begics.rag.storage.S3ObjectWriter;
+import com.begics.rag.storage.S3ObjectWriter.StoredObject;
+import com.begics.rag.store.IndexingJobStore;
+import com.begics.rag.MigratedDatabase;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.server.ResponseStatusException;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+@Tag("integration")
+@Testcontainers(disabledWithoutDocker = true)
+class StorageQuotaServiceIntegrationTest {
+  @Container
+  static final PostgreSQLContainer POSTGRES =
+      new PostgreSQLContainer("pgvector/pgvector:pg17")
+          .withDatabaseName("rag")
+          .withUsername("rag")
+          .withPassword("rag");
+
+  private final S3ObjectWriter objects = mock(S3ObjectWriter.class);
+  private final FileWorkflowDocumentAccess documents = mock(FileWorkflowDocumentAccess.class);
+  private final IndexingJobStore jobs = mock(IndexingJobStore.class);
+  private final SpeechTranscription transcription = mock(SpeechTranscription.class);
+  private JdbcTemplate jdbc;
+  private StorageQuotaService quota;
+  private UUID workspaceId;
+
+  @BeforeEach
+  void createDatabaseSchema() {
+    jdbc = new JdbcTemplate(MigratedDatabase.reset(POSTGRES, 3));
+    quota = new StorageQuotaService(jdbc, objects, documents, jobs, transcription);
+    workspaceId = createWorkspace("owner");
+  }
+
+  @Test
+  void allowsUploadsThatFitAndRejectsUploadsBeyondTheUserLimit() {
+    UUID second = createWorkspace("owner");
+    when(objects.list(prefix(workspaceId))).thenReturn(List.of(new StoredObject(key("a.txt"), 400_000_000L)));
+    when(objects.list(prefix(second))).thenReturn(
+        List.of(new StoredObject("uploads/" + second + "/b.txt", 500_000_000L)));
+
+    quota.checkS3Upload("owner", workspaceId, 100_000_000L);
+
+    assertThatThrownBy(() -> quota.checkS3Upload("owner", workspaceId, 100_000_001L))
+        .isInstanceOfSatisfying(ResponseStatusException.class, exception -> {
+          assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+          assertThat(exception.getReason()).contains("Delete old files");
+        });
+  }
+
+  @Test
+  void deniesQuotaChecksUsageAndDeletesForWorkspacesTheUserDoesNotOwn() {
+    assertThatThrownBy(() -> quota.checkS3Upload("intruder", workspaceId, 1))
+        .isInstanceOfSatisfying(ResponseStatusException.class,
+            exception -> assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+    assertThatThrownBy(() -> quota.usage("intruder", workspaceId))
+        .isInstanceOfSatisfying(ResponseStatusException.class,
+            exception -> assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+    assertThatThrownBy(() -> quota.delete("intruder", workspaceId, key("a.txt")))
+        .isInstanceOfSatisfying(ResponseStatusException.class,
+            exception -> assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+    verify(objects, never()).delete(key("a.txt"));
+  }
+
+  @Test
+  void reportsUsageWithIndexingStateForEachStoredFile() {
+    when(objects.list(prefix(workspaceId))).thenReturn(List.of(
+        new StoredObject(key("zeta.pdf"), 30),
+        new StoredObject(key("Alpha.txt"), 10),
+        new StoredObject(key("clip.mp3"), 5),
+        new StoredObject(key("archive.zip"), 7),
+        new StoredObject(key("broken.md"), 3)));
+    when(documents.listDocuments(workspaceId)).thenReturn(List.of(
+        new FileWorkflowDocumentAccess.IndexedDocument("doc-1", key("Alpha.txt"), 4, 2_000)));
+    when(documents.indexedUsage("owner")).thenReturn(2_000L);
+    when(jobs.latestFileStatuses(workspaceId)).thenReturn(List.of(new IndexingJobStore.FileIndexingStatus(
+        key("broken.md"), "FAILED", IndexingJobStore.Stage.SCREENING, "screening failed")));
+    when(transcription.available()).thenReturn(true);
+    when(transcription.supports("clip.mp3")).thenReturn(true);
+
+    var usage = quota.usage("owner", workspaceId);
+
+    assertThat(usage.s3UsedBytes()).isEqualTo(55);
+    assertThat(usage.s3LimitBytes()).isEqualTo(StorageLimits.USER_LIMIT_BYTES);
+    assertThat(usage.indexUsedBytes()).isEqualTo(2_000);
+    assertThat(usage.files()).extracting(StorageFileResponse::filename)
+        .containsExactly("Alpha.txt", "archive.zip", "broken.md", "clip.mp3", "zeta.pdf");
+    assertThat(usage.files().get(0)).isEqualTo(new StorageFileResponse(
+        key("Alpha.txt"), "Alpha.txt", 10, true, true, 4, 2_000, "COMPLETED", "COMPLETED", null));
+    assertThat(usage.files().get(1)).isEqualTo(new StorageFileResponse(
+        key("archive.zip"), "archive.zip", 7, false, false, 0, 0, "UPLOADED", null, null));
+    assertThat(usage.files().get(2)).isEqualTo(new StorageFileResponse(
+        key("broken.md"), "broken.md", 3, false, true, 0, 0, "FAILED", "SCREENING", "screening failed"));
+    assertThat(usage.files().get(3).indexable()).isTrue();
+  }
+
+  @Test
+  void deletesTheIndexedDocumentAndTheStoredObject() {
+    quota.delete("owner", workspaceId, key("a.txt"));
+
+    verify(documents).deleteBySource(workspaceId, key("a.txt"));
+    verify(objects).delete(key("a.txt"));
+  }
+
+  @Test
+  void refusesToDeleteFilesThatAreBeingIndexedOrBelongToAnotherWorkspace() {
+    when(jobs.hasActiveObjectKey(workspaceId, key("a.txt"))).thenReturn(true);
+
+    assertThatThrownBy(() -> quota.delete("owner", workspaceId, key("a.txt")))
+        .isInstanceOfSatisfying(ResponseStatusException.class,
+            exception -> assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+    assertThatThrownBy(() -> quota.delete("owner", workspaceId, "uploads/" + UUID.randomUUID() + "/a.txt"))
+        .isInstanceOfSatisfying(ResponseStatusException.class,
+            exception -> assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+    verify(objects, never()).delete(key("a.txt"));
+  }
+
+  private UUID createWorkspace(String owner) {
+    UUID id = UUID.randomUUID();
+    jdbc.update("insert into workspaces(id, name) values (?, 'Workspace')", id);
+    jdbc.update("insert into workspace_members(workspace_id, subject, role) values (?, ?, 'OWNER')", id, owner);
+    return id;
+  }
+
+  private String key(String filename) {
+    return "uploads/" + workspaceId + "/" + filename;
+  }
+
+  private static String prefix(UUID workspace) {
+    return "uploads/" + workspace + "/";
+  }
+}

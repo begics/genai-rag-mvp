@@ -1,0 +1,35 @@
+# syntax=docker/dockerfile:1
+FROM eclipse-temurin:27-jdk@sha256:efb718e704212897cae823d91ac5cc9ce4597419c39449299faee2eadbc8294a AS build
+# The Maven wrapper checks the checksum of the .zip distribution; without unzip it downloads the
+# .tar.gz instead and the check fails on a build with an empty cache.
+RUN apt-get update && apt-get install -y --no-install-recommends unzip \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /workspace
+COPY .mvn .mvn
+COPY mvnw pom.xml ./
+COPY rag-services/shared-libs-and-api/pom.xml rag-services/shared-libs-and-api/pom.xml
+COPY rag-services/shared-spring-common/pom.xml rag-services/shared-spring-common/pom.xml
+COPY rag-services/shared-docling-client/pom.xml rag-services/shared-docling-client/pom.xml
+COPY rag-services/rag-service/pom.xml rag-services/rag-service/pom.xml
+COPY rag-services/extractor-service/pom.xml rag-services/extractor-service/pom.xml
+COPY tests/rag-evaluation/pom.xml tests/rag-evaluation/pom.xml
+RUN chmod +x mvnw
+COPY rag-services/shared-libs-and-api/src rag-services/shared-libs-and-api/src
+COPY rag-services/shared-docling-client/src rag-services/shared-docling-client/src
+COPY rag-services/extractor-service/src rag-services/extractor-service/src
+RUN --mount=type=cache,id=maven,sharing=locked,target=/root/.m2 \
+    ./mvnw -pl rag-services/extractor-service -am -DskipTests package \
+    && cp rag-services/extractor-service/target/extractor-service-*.jar /workspace/app.jar \
+    && java -Djarmode=tools -jar /workspace/app.jar extract --layers --destination /workspace/extracted
+
+FROM eclipse-temurin:27-jre@sha256:3c6bf5a5c6d9365435904811c1909a6e34a6a10e9244a77443eebc9291d4f0c7
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY --from=build /workspace/extracted/dependencies/ ./
+COPY --from=build /workspace/extracted/spring-boot-loader/ ./
+COPY --from=build /workspace/extracted/snapshot-dependencies/ ./
+COPY --from=build /workspace/extracted/application/ ./
+USER 10001
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-jar", "app.jar"]
