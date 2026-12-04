@@ -128,11 +128,17 @@ failed tests, change checksum policy, or apply to Docker image builds.
   to the browser fetch wrapper. The fix has not yet been verified against a real provider. Do not treat
   the old run's zero per-suite totals as evidence that no calls occurred.
 
-  Live evaluation HTTP calls retry bounded transient 429, 502, 503, and 504
-  responses. 429 retries honor `Retry-After` up to 65 seconds; 502/503/504
-  retries wait two seconds. This is a test-harness safeguard, not application
-  evidence that provider failures are resolved, and final failures still fail
-  the suite.
+  Live evaluation HTTP calls retry only requests that cannot have taken effect:
+  a 429 for any method (honoring `Retry-After` up to 65 seconds) and a
+  502/503/504 for `GET` (two-second wait), three attempts at most. Uploads,
+  indexing and queries are not repeated after a gateway error. Failure messages
+  name the path and status only, not the response body. This is a test-harness
+  safeguard, not application evidence that provider failures are resolved, and
+  final failures still fail the suite.
+
+  The harness sends run and suite headers only after sign-in, and only when
+  `/api/me` reports `ROLE_ADMIN`. A run with a non-administrator account passes
+  or fails on its own checks but produces no usage report, and says so.
 
   An administrator can query `/api/admin/provider-usage` with optional `runId`,
   `suite`, `limit` and `offset` parameters. Omitting `runId` includes both test

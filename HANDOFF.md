@@ -6,14 +6,20 @@ This file is a working handoff, not the canonical setup guide. Some entries
 record earlier verification; use `README.md` and `docs/` for current operating
 instructions.
 
-- **Usage attribution and live-agent hardening (2026-12-04):** provider-usage
-  work in progress now sends run/suite headers explicitly for evaluation API
-  calls, keeps browser wrapper correlation, adds bounded live-harness retries
-  for transient 429/502/503/504 responses, and exposes response details for
-  final failures. The agent route limit is configurable through
+- **Usage attribution and live-agent hardening (2026-12-04):** committed as
+  `7229b4f` and deployed to preprod (Flyway V25, services healthy). The first
+  preprod smoke failed: the harness sent usage headers on `/api/me` during
+  sign-in, and `UsageContextFilter` answers 403 to non-administrators. The
+  harness now sends them only after sign-in for an account with `ROLE_ADMIN`,
+  repeats a request only after a 429 or, for `GET`, a 502/503/504, and no
+  longer prints response bodies. The agent route limit is configurable through
   `RAG_AGENT_QUERY_RATE_LIMIT_PER_MINUTE` (default 30, per client/minute).
-  These changes are uncommitted and require preproduction verification; they
-  must not be treated as deployed or proven until the approved smoke passes.
+  Preprod state checked 2026-12-04: `rag.dump` and `keycloak.dump` under
+  `/home/ubuntu/backups/7229b4f-20261204T210248Z/` both list with
+  `pg_restore -l` (a restore was not rehearsed); the stack runs without the
+  Langfuse overlay; the release directory was filled by `rsync` from a working
+  tree, so it also holds local-only files (`.idea`, `.venv-mlx-whisper`,
+  `.mlx-whisper-cache`, `.sonar`, `target`) and is not a Git checkout.
 
 - **Document metadata work in progress:** New indexing can stage text statistics
   and optional Docling-reported PDF page, PPTX slide, picture and table counts across review

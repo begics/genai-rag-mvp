@@ -70,7 +70,8 @@ final class RagEvaluationSession implements AutoCloseable {
   private final Page page;
   private final String usageRunId;
   private final String usageSuite;
-  private final boolean reportUsage;
+  // Stays false until login confirms the admin role; the server rejects usage headers from anyone else.
+  private boolean reportUsage;
   private final List<String> uploadedKeys = new ArrayList<>();
   private String workspaceId;
   private boolean closed;
@@ -105,8 +106,8 @@ final class RagEvaluationSession implements AutoCloseable {
     assertLoopbackUrl(baseUrl);
     usageRunId = RUN_ID;
     usageSuite = System.getProperty("rag.evaluation.suite", System.getenv("RAG_EVAL_SUITE"));
-    reportUsage = "KEYCLOAK_ADMIN_USERNAME".equals(usernameSetting);
-    if (reportUsage && (!UUID_PATTERN.matcher(usageRunId).matches() || usageSuite == null
+    boolean usageRequested = "KEYCLOAK_ADMIN_USERNAME".equals(usernameSetting);
+    if (usageRequested && (!UUID_PATTERN.matcher(usageRunId).matches() || usageSuite == null
         || !usageSuite.matches("[a-z0-9][a-z0-9-]{0,63}"))) {
       throw new IllegalArgumentException("Invalid evaluation usage run or suite.");
     }
@@ -118,10 +119,25 @@ final class RagEvaluationSession implements AutoCloseable {
     context = browser.newContext(new Browser.NewContextOptions().setIgnoreHTTPSErrors(true));
     rewriteForwardedKeycloakPort(context, baseUrl);
     page = context.newPage();
-    login(baseUrl, usernameSetting, passwordSetting);
+    JsonNode account = login(baseUrl, usernameSetting, passwordSetting);
+    reportUsage = usageRequested && holdsAdminRole(account);
     if (reportUsage) {
       installUsageHeaders(baseUrl);
+    } else if (usageRequested) {
+      System.err.println("Usage attribution is off for this run: the signed-in account is not an administrator.");
     }
+  }
+
+  static boolean holdsAdminRole(JsonNode account) {
+    for (JsonNode authority : account.path("authorities")) {
+      if ("ROLE_ADMIN".equals(authority.asText())) return true;
+    }
+    return false;
+  }
+
+  /** A 429 is refused before any work starts; gateway errors are only safe to repeat for reads. */
+  static boolean retryable(String method, int status) {
+    return status == 429 || ("GET".equals(method) && (status == 502 || status == 503 || status == 504));
   }
 
   private void installUsageHeaders(String baseUrl) {
@@ -184,7 +200,7 @@ final class RagEvaluationSession implements AutoCloseable {
     });
   }
 
-  private void login(String baseUrl, String usernameSetting, String passwordSetting) {
+  private JsonNode login(String baseUrl, String usernameSetting, String passwordSetting) {
     page.navigate(baseUrl + "/oauth2/authorization/keycloak");
     page.locator("input[name='username']").waitFor(
         new com.microsoft.playwright.Locator.WaitForOptions().setTimeout(30_000));
@@ -211,17 +227,14 @@ final class RagEvaluationSession implements AutoCloseable {
     page.locator("button[type='submit'], input[type='submit']").first().click();
     page.waitForURL(url -> java.net.URI.create(url).getHost().equalsIgnoreCase(java.net.URI.create(baseUrl).getHost()),
         new Page.WaitForURLOptions().setTimeout(60_000));
-    api("GET", "/api/me", null, null, null);
+    return api("GET", "/api/me", null, null, null);
   }
 
   JsonNode api(String method, String path, String targetWorkspaceId, JsonNode payload, Upload upload) {
     JsonNode response = apiResponse(method, path, targetWorkspaceId, payload, upload);
     int status = response.path("status").asInt();
     if (status < 200 || status >= 300) {
-      String detail = response.path("text").asText("");
-      if (detail.length() > 500) detail = detail.substring(0, 500);
-      Assertions.fail("Authenticated request to " + path + " returned HTTP " + status
-          + (detail.isBlank() ? "." : ": " + detail));
+      Assertions.fail("Authenticated request to " + path + " returned HTTP " + status + ".");
     }
     String text = response.path("text").asText("");
     try {
@@ -257,7 +270,7 @@ final class RagEvaluationSession implements AutoCloseable {
         String responseText = (String) page.evaluate(REQUEST_SCRIPT, request);
         JsonNode response = JSON.readTree(responseText);
         int status = response.path("status").asInt();
-        if ((status == 429 || status == 502 || status == 503 || status == 504) && attempt < 3) {
+        if (retryable(method, status) && attempt < 3) {
           int seconds = status == 429
               ? parseRetryAfter(response.path("retryAfter").asText())
               : 2;
@@ -381,10 +394,7 @@ final class RagEvaluationSession implements AutoCloseable {
     JsonNode response = apiResponse("POST", endpoint, workspaceId, json(Map.of("question", question)), null);
     int status = response.path("status").asInt();
     if (status != 200) {
-      String detail = response.path("text").asText("");
-      if (detail.length() > 500) detail = detail.substring(0, 500);
-      Assertions.fail("Streamed request to " + endpoint + " returned HTTP " + status
-          + (detail.isBlank() ? "." : ": " + detail));
+      Assertions.fail("Streamed request to " + endpoint + " returned HTTP " + status + ".");
     }
     List<StreamEvent> events = new ArrayList<>();
     for (String frame : response.path("text").asText("").replace("\r\n", "\n").split("\n\n")) {

@@ -48,6 +48,25 @@ class RagEvaluationSupportTest {
   }
 
   @Test
+  void reportsUsageOnlyForAdministrators() throws IOException {
+    assertTrue(RagEvaluationSession.holdsAdminRole(
+        JSON.readTree("{\"authorities\":[\"ROLE_USER\",\"ROLE_ADMIN\"]}")));
+    assertFalse(RagEvaluationSession.holdsAdminRole(JSON.readTree("{\"authorities\":[\"ROLE_USER\"]}")));
+    assertFalse(RagEvaluationSession.holdsAdminRole(JSON.readTree("{}")));
+  }
+
+  @Test
+  void repeatsOnlyRequestsThatCannotHaveTakenEffect() {
+    assertTrue(RagEvaluationSession.retryable("POST", 429));
+    assertTrue(RagEvaluationSession.retryable("GET", 503));
+    for (int status : List.of(502, 503, 504)) {
+      assertFalse(RagEvaluationSession.retryable("POST", status));
+      assertFalse(RagEvaluationSession.retryable("DELETE", status));
+    }
+    assertFalse(RagEvaluationSession.retryable("GET", 500));
+  }
+
+  @Test
   void cleansOnlyConfirmedTerminalWorkspacesEvenWhenUsageReportingFails() {
     var cleaned = new java.util.concurrent.atomic.AtomicBoolean();
     var failure = new IllegalStateException("report failed");
