@@ -150,6 +150,48 @@ class AgentServiceTest {
   }
 
   @Test
+  void answersFromSearchWhenAComparedDocumentHasNoStoredOriginal() {
+    String firstSource = "leave-policy-2025.txt";
+    String secondSource = "leave-policy-2026.txt";
+    when(documents.listIndexedDocumentsForPlanning(WORKSPACE_ID, 100)).thenReturn(List.of(
+        new DocumentStore.IndexedDocument("first", firstSource, 1, 50),
+        new DocumentStore.IndexedDocument("second", secondSource, 1, 50)));
+    when(planner.plan(eq("Compare the policies"), any())).thenReturn(
+        new AgentPlanner.AgentPlan(List.of("policy changes"), "first", "second", "Compare versions"));
+    when(rag.queryWithSearchQueries(any(), any(), eq(WORKSPACE_ID), any(), any(), any()))
+        .thenReturn(new QueryExecutionResult(new ApiModels.QueryResponse("Summary", List.of()),
+            QueryExecutionResult.Outcome.ANSWERED));
+    when(comparison.compare(any(), eq(WORKSPACE_ID)))
+        .thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "S3 object not found"));
+
+    var result = service.query(new ApiModels.AgentQueryRequest("Compare the policies", null, null, null),
+        WORKSPACE_ID);
+
+    assertThat(result.answer()).isEqualTo("Summary");
+    assertThat(result.comparison()).isNull();
+    assertThat(result.steps()).anySatisfy(step -> {
+      assertThat(step.tool()).isEqualTo("document-compare");
+      assertThat(step.status()).isEqualTo("skipped");
+    });
+  }
+
+  @Test
+  void stillFailsWhenTheComparisonFailsForAnotherReason() {
+    when(documents.listIndexedDocumentsForPlanning(WORKSPACE_ID, 100)).thenReturn(List.of(
+        new DocumentStore.IndexedDocument("first", "a.txt", 1, 50),
+        new DocumentStore.IndexedDocument("second", "b.txt", 1, 50)));
+    when(planner.plan(any(), any())).thenReturn(
+        new AgentPlanner.AgentPlan(List.of("policy changes"), "first", "second", null));
+    when(comparison.compare(any(), eq(WORKSPACE_ID)))
+        .thenThrow(new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "too large"));
+
+    assertThatThrownBy(() -> service.query(
+        new ApiModels.AgentQueryRequest("Compare the policies", null, null, null), WORKSPACE_ID))
+        .isInstanceOfSatisfying(ResponseStatusException.class,
+            error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE));
+  }
+
+  @Test
   void executesComparisonOnlyForTwoListedWorkspaceTextDocuments() {
     String firstSource = "uploads/" + WORKSPACE_ID + "/policy-v1.txt";
     String secondSource = "uploads/" + WORKSPACE_ID + "/policy-v2.pdf";

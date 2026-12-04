@@ -150,11 +150,22 @@ public class AgentService {
           started));
       return null;
     }
-    ApiModels.DocumentCompareResponse result = tracing.span("agent.document_compare", span -> {
-      span.setAttribute("agent.compare.document_count", 2);
-      return comparison.compare(
-          new ApiModels.DocumentCompareRequest(first.source(), second.source()), workspaceId);
-    });
+    ApiModels.DocumentCompareResponse result;
+    try {
+      result = tracing.span("agent.document_compare", span -> {
+        span.setAttribute("agent.compare.document_count", 2);
+        return comparison.compare(
+            new ApiModels.DocumentCompareRequest(first.source(), second.source()), workspaceId);
+      });
+    } catch (ResponseStatusException exception) {
+      if (exception.getStatusCode().value() != HttpStatus.NOT_FOUND.value()) {
+        throw exception;
+      }
+      // Documents indexed from text have no stored original to compare; the answer still uses search.
+      steps.add(step("document-compare", "skipped", "Compare documents",
+          "Skipped because the original file of a selected document is not stored.", started));
+      return null;
+    }
     String rationale = plan.comparisonRationale() == null ? "" : plan.comparisonRationale().strip();
     if (rationale.length() > 240) rationale = rationale.substring(0, 240);
     steps.add(step("document-compare", "completed", "Compare documents",

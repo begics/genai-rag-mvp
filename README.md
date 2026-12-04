@@ -413,7 +413,7 @@ sh scripts/testing/test.sh eval local-model-browser
 sh scripts/testing/test.sh eval extraction-local
 ```
 
-`extraction-local` (and `extraction-live` on `dev_test_2`) indexes a generated one-page PDF, which goes through extractor-service when `EXTRACTOR_BASE_URL` is set. Add `-Drag.evaluation.agentic=false` to `local-model-browser` to ask without the agent planner. The `agent-live` guardrail check needs rag-service started with `RAG_GUARDRAILS_DENIED_TOPICS="synthetic blocked marker"` in the shell environment.
+`extraction-local` (and `extraction-live` on `dev_test_2`) indexes a generated one-page PDF, which goes through extractor-service when `EXTRACTOR_BASE_URL` is set. `browser-live` runs the same browser workflow as `local-model-browser` against `dev_test_2`. Add `-Drag.evaluation.agentic=false` to `local-model-browser` to ask without the agent planner. The `agent-live` guardrail check needs rag-service started with `RAG_GUARDRAILS_DENIED_TOPICS="synthetic blocked marker"` in the shell environment.
 
 The runner checks the API pipeline before creating evaluation data and aborts
 if any route is Infomaniak or offline demo mode. It requires

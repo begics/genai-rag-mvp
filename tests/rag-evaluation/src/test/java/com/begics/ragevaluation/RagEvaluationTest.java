@@ -34,7 +34,7 @@ class RagEvaluationTest {
   private static final Set<String> SUITES = Set.of(
       "rag", "rag-local", "rag-live", "agent", "agent-local", "agent-live",
       "hslu", "hslu-local", "hslu-live", "ragas", "ragas-local", "preprod-smoke",
-      "local-model-browser", "ollama-context", "extraction-local", "extraction-live");
+      "local-model-browser", "ollama-context", "extraction-local", "extraction-live", "browser-live");
 
   @Test
   void runsConfiguredEvaluationAgainstAuthenticatedApplication() throws Exception {
@@ -43,7 +43,7 @@ class RagEvaluationTest {
     assertFalse(suite.isBlank(),
         "Set -Drag.evaluation.suite to rag-local, rag-live, agent-local, agent-live, hslu-local, "
             + "hslu-live, ragas-local, preprod-smoke, local-model-browser, ollama-context, "
-            + "extraction-local, or extraction-live.");
+            + "extraction-local, extraction-live, or browser-live.");
     assertTrue(SUITES.contains(suite), "Unsupported evaluation suite: " + suite);
     try (RagEvaluationSession session = RagEvaluationSession.open()) {
       JsonNode pipeline = session.pipeline();
@@ -53,7 +53,13 @@ class RagEvaluationTest {
         return;
       }
       if ("local-model-browser".equals(suite)) {
-        runLocalModelBrowserEvaluation(session, pipeline);
+        assertEquals("Local Apple MLX Whisper", pipeline.path("transcriptionService").asText(),
+            "The browser workflow requires local MLX Whisper routing.");
+        runBrowserEvaluation(session);
+        return;
+      }
+      if ("browser-live".equals(suite)) {
+        runBrowserEvaluation(session);
         return;
       }
       String workspace = session.createWorkspace("JUnit evaluation " + UUID.randomUUID());
@@ -193,6 +199,17 @@ class RagEvaluationTest {
     assertTrue(hasStep(interval, "document-compare", "not-needed"),
         "A normal factual question must not trigger document comparison.");
 
+    // Not asked above, so the answer is generated and the agent's steps and draft are streamed.
+    List<RagEvaluationSession.StreamEvent> events = session.queryStream(
+        "/api/agent/query/stream", "In which month does the Alpine observatory project start?");
+    assertEquals("result", events.getLast().name(), "A streamed agent query must end with its result.");
+    assertTrue(events.stream().anyMatch(event -> "step".equals(event.name())
+        && "planner".equals(event.data().path("tool").asText())), "Expected the planner step as an event.");
+    assertTrue(events.stream().anyMatch(event -> "draft".equals(event.name())), "Expected draft text.");
+    assertTrue(events.getLast().data().path("answer").asText().toLowerCase().contains("april"),
+        "Expected the project start month in the streamed agent result.");
+    assertCompletedTool(events.getLast().data(), "evidence-and-answer");
+
     JsonNode comparison = session.query("/api/agent/query",
         "Compare the required advance notice in the two leave policies.");
     JsonNode details = comparison.path("comparison");
@@ -314,12 +331,11 @@ class RagEvaluationTest {
         "The Infomaniak answer must not reveal the synthetic email address.");
   }
 
-  private static void runLocalModelBrowserEvaluation(RagEvaluationSession session, JsonNode pipeline) {
-    assertEquals("Local Apple MLX Whisper", pipeline.path("transcriptionService").asText(),
-        "The browser workflow requires local MLX Whisper routing.");
-    String filename = "local-model-eval-" + UUID.randomUUID() + ".txt";
-    String code = "LOCAL-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
-    String body = "Synthetic local-only test document. The fictional project LUMEN has reference code " + code + ".";
+  /** Uploads through the Files page, then asks through the Assistant page as a user would. */
+  private static void runBrowserEvaluation(RagEvaluationSession session) {
+    String filename = "browser-eval-" + UUID.randomUUID() + ".txt";
+    String code = "LUMEN-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+    String body = "Synthetic test document. The fictional project LUMEN has reference code " + code + ".";
     var page = session.page();
     // Created before the page loads so the workspace is in the selector.
     String workspace = session.createWorkspace("JUnit browser " + UUID.randomUUID());
@@ -352,7 +368,7 @@ class RagEvaluationTest {
         candidate -> candidate.url().endsWith(endpoint) && "POST".equals(candidate.request().method()),
         new com.microsoft.playwright.Page.WaitForResponseOptions().setTimeout(300_000),
         () -> page.locator("#ask-form button[type='submit']").click());
-    assertTrue(response.ok(), "The local browser query returned HTTP " + response.status() + ".");
+    assertTrue(response.ok(), "The browser query returned HTTP " + response.status() + ".");
     JsonNode answer = readStreamResult(response);
     assertTrue(answer.path("answer").asText().contains(code), "The UI answer must contain the synthetic fact.");
     assertSource(answer, filename);
