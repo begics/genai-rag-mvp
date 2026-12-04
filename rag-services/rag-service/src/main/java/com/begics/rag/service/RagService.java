@@ -160,8 +160,4 @@ public class RagService {
   public void validateQuestion(String question) {
     requestGuardrails.validateQuestion(question);
   }
-
-  public ApiModels.QueryResponse query(ApiModels.QueryRequest request) {
-    return query(request, WorkspaceAccessService.LEGACY_WORKSPACE_ID);
-  }
 }

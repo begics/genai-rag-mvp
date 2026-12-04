@@ -75,7 +75,7 @@ public class PipelineInfoService {
       return new PipelineInfoResponse(
           "Local Ollama",
           "Ollama embeddings API",
-          environment.getProperty("rag.ollama.embedding-model", "embeddinggemma-2"),
+          environment.getProperty("rag.ollama.embedding-model", "embeddinggemma:300m"),
           environment.getProperty("rag.ollama.embedding-dimensions", Integer.class, 768),
           infomaniakReranker ? "Infomaniak Cohere-compatible Rerank API"
               : llamaCppReranker ? "Local llama.cpp reranking API"

@@ -35,7 +35,16 @@ jobs:
           cp .env.example .env
 
       - name: Validate Docker Compose configuration
-        run: docker compose config --quiet
+        run: |
+          docker compose config --quiet
+          profiles="--profile docling --profile llama-reranker --profile local-models"
+          cp .env.dev_test.example .env.dev_test
+          docker compose $profiles -f compose.yaml config --quiet
+          docker compose $profiles -f compose.yaml -f compose.langfuse.yaml config --quiet
+          docker compose --env-file .env --env-file .env.dev_test.example $profiles \
+            -f compose.yaml -f compose.langfuse.yaml -f compose.dev_test.yaml config --quiet
+          docker compose --env-file .env --env-file .env.preprod_test.example $profiles \
+            -f compose.yaml -f compose.preprod_test.yaml config --quiet
 
       - name: Run Maven test suite
         run: ./mvnw -B -Pall verify
@@ -96,7 +105,7 @@ jobs:
         with:
           source: .
           files: compose.yaml
-          targets: rag-service,frontend
+          targets: rag-service,frontend,extractor-service
           set: |
             *.cache-from=type=gha
             *.cache-to=type=gha,mode=max

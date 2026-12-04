@@ -1,4 +1,4 @@
-package com.begics.rag.storage;
+package com.begics.docling;
 
 import com.begics.rag.domain.DocumentParser;
 import tools.jackson.databind.JsonNode;
@@ -16,14 +16,12 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
-import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
 
-@Component
 public class DoclingDocumentParser implements DocumentParser {
   static final int MAX_RESPONSE_BYTES = 40 * 1024 * 1024;
   static final int MAX_EXTRACTED_CHARACTERS = 5_000_000;
@@ -207,7 +205,7 @@ public class DoclingDocumentParser implements DocumentParser {
     return normalized;
   }
 
-  static String mediaTypeFor(String filename, boolean pdfSignature) {
+  public static String mediaTypeFor(String filename, boolean pdfSignature) {
     String lower = filename.toLowerCase(Locale.ROOT);
     if (lower.endsWith(".pdf") || pdfSignature) {
       return "application/pdf";

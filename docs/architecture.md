@@ -1,14 +1,20 @@
 # Architecture
 
-## Current state: one Spring service, four Maven modules
+## Current state: two Spring services, six Maven modules
 
-The Maven reactor contains three application/shared modules and one standalone
+The Maven reactor contains five application/shared modules and one standalone
 evaluation module: `rag-services/shared-libs-and-api`,
-`rag-services/shared-spring-common`, `rag-services/rag-service`, and
-`tests/rag-evaluation`. The `shared-libs-and-api` module holds shared
+`rag-services/shared-spring-common`, `rag-services/shared-docling-client`, `rag-services/rag-service`,
+`rag-services/extractor-service`, and `tests/rag-evaluation`. The `shared-libs-and-api` module holds shared
 transport DTOs, pure domain types, and service ports. `shared-spring-common`
 contains reusable Spring HTTP, security, observability, and workspace
-components. `rag-service` is the only Spring Boot application; the evaluation
+components. `shared-docling-client` holds the single Docling HTTP client
+(`DoclingDocumentParser`), registered by Spring Boot auto-configuration and
+used by both services. `rag-service` is the main Spring Boot application. `extractor-service` is a
+small, private, standalone Spring Boot service that reads an object from RustFS,
+converts it with Docling, and writes `extracted/<key>.md` back to RustFS
+(bearer-token protected, no published port, not yet called by `rag-service`,
+no ClamAV scan). The evaluation
 module is test tooling, not a deployed service. The former `file-service` was
 merged into `rag-service` (Phase 4A), which removes the private
 service-to-service hop and its shared token:
@@ -18,10 +24,12 @@ platform-core/: shared infrastructure configuration and assets
 rag-services/
   shared-libs-and-api: shared DTOs, domain types, and ports
   shared-spring-common: shared Spring HTTP/security/observability/workspace components
+  shared-docling-client: shared Docling HTTP client (auto-configured)
   rag-service: browser/API edge
      -> 1 Data Preparation (load -> scan -> extract -> review -> chunk -> embed -> store)
      -> 2 Retrieval (query prep -> embed -> hybrid search -> dedup -> rerank)
      -> 3 Generation / agent (augment -> LLM -> grounding -> answer + sources)
+  extractor-service: private RustFS object -> Docling -> extracted/<key>.md
 tests/
   rag-evaluation: standalone JUnit and Playwright evaluation suites
 ```
@@ -140,7 +148,9 @@ definitions that can drift from the full stack.
   `rag-service`. Public ingress is not part of the maintained Compose stack.
   No host-published RAG port is configured. PostgreSQL/pgvector, RustFS,
   ClamAV, Docling, Redis, Keycloak, and model providers remain shared
-  dependencies. Published Compose ports stay bound to loopback.
+  dependencies. In `dev_test`, the local models run as containers (profile
+  `local-models`: `ollama`, `ollama-init`, `whisper`; profile
+  `llama-reranker`: llama.cpp), not on the host OS. Published Compose ports stay bound to loopback.
 - **VM / pre-prod**: deployment of the `rag-service` and `frontend-service` images against the shared
   database and object store. Do not deploy or change firewall settings without
   explicit authorization.

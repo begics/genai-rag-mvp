@@ -32,14 +32,14 @@ class IndexingControllerTest {
 
   @Test
   void rejectsBlankIngestRequests() throws Exception {
-    mvc.perform(post("/api/documents").contentType(MediaType.APPLICATION_JSON)
+    mvc.perform(post("/api/indexing-jobs").contentType(MediaType.APPLICATION_JSON)
         .content("{\"source\":\"x\",\"text\":\" \"}")).andExpect(status().isBadRequest());
   }
 
   @Test
   void rejectsOversizedIngestRequests() throws Exception {
     String oversizedText = "x".repeat(5_000_001);
-    mvc.perform(post("/api/documents").contentType(MediaType.APPLICATION_JSON)
+    mvc.perform(post("/api/indexing-jobs").contentType(MediaType.APPLICATION_JSON)
         .content("{\"source\":\"x\",\"text\":\"" + oversizedText + "\"}"))
         .andExpect(status().isBadRequest());
   }

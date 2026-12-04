@@ -1,6 +1,5 @@
 package com.begics.rag.preparation;
 
-import com.begics.rag.service.WorkspaceAccessService;
 
 import com.begics.rag.contract.ApiModels;
 import com.begics.rag.domain.SpeechTranscription;
@@ -291,14 +290,6 @@ public class DocumentUploadService {
     return segments.size() > 1
         ? String.join("/", segments.subList(1, segments.size()))
         : filename;
-  }
-
-  public ApiModels.UploadResponse upload(MultipartFile file, UUID workspaceId) {
-    return upload(file, workspaceId, "legacy-test-subject");
-  }
-
-  public ApiModels.UploadResponse upload(MultipartFile file) {
-    return upload(file, WorkspaceAccessService.LEGACY_WORKSPACE_ID, "legacy-test-subject");
   }
 
   public void delete(String key, UUID workspaceId, String subject) {

@@ -7,7 +7,7 @@ description: Turn an idea or product brief into a concise, implementable feature
 
 Inspect the existing API, data model, configuration, tests, Compose stack, and
 documentation relevant to the request. Name the owning service for each change:
-`rag-service`, a shared module,
+`rag-service`, `extractor-service`, a shared module,
 `frontend-service`, or `platform-core`; inside `rag-service`, also name the stage
 package (`preparation`, `retrieval`, `generation`). Specify user-visible behavior, API and
 inter-service contract changes, schema changes with their Flyway owner,

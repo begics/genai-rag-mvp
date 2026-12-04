@@ -1,6 +1,5 @@
 package com.begics.rag.preparation;
 
-import com.begics.rag.service.WorkspaceAccessService;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -30,6 +29,8 @@ import java.util.List;
 
 @Tag("negative")
 class DocumentUploadServiceTest {
+  private static final java.util.UUID WORKSPACE = java.util.UUID.fromString("9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d");
+  private static final String SUBJECT = "uploader";
   private final S3ObjectWriter objectWriter = org.mockito.Mockito.mock(S3ObjectWriter.class);
   private final UploadedObjectStore uploadedObjects = org.mockito.Mockito.mock(UploadedObjectStore.class);
   private final StorageQuotaService storageQuota = org.mockito.Mockito.mock(StorageQuotaService.class);
@@ -49,17 +50,17 @@ class DocumentUploadServiceTest {
       MockMultipartFile file = new MockMultipartFile("file", filename, "application/octet-stream",
           (filename.endsWith(".PDF") ? "%PDF-1.7 content" : "content").getBytes(StandardCharsets.UTF_8));
 
-      var uploaded = service.upload(file);
+      var uploaded = service.upload(file, WORKSPACE, SUBJECT);
 
       assertThat(uploaded.filename()).isEqualTo(filename);
       assertThat(uploaded.indexable()).isTrue();
       assertThat(uploaded.key()).startsWith("uploads/");
       verify(objectWriter).write(uploaded.key(), uploaded.contentType(), file);
       verify(uploadedObjects).record(
-          uploaded.key(), WorkspaceAccessService.LEGACY_WORKSPACE_ID, "legacy-test-subject");
+          uploaded.key(), WORKSPACE, SUBJECT);
     }
-    verify(storageQuota, times(3)).checkS3Upload(eq("legacy-test-subject"),
-        eq(WorkspaceAccessService.LEGACY_WORKSPACE_ID), anyLong());
+    verify(storageQuota, times(3)).checkS3Upload(eq(SUBJECT),
+        eq(WORKSPACE), anyLong());
   }
 
   @Test
@@ -69,8 +70,8 @@ class DocumentUploadServiceTest {
     var jpeg = new MockMultipartFile("file", "photo.jpeg", "application/octet-stream",
         new byte[] {(byte) 0xff, (byte) 0xd8, (byte) 0xff});
 
-    var uploadedPng = service.upload(png);
-    var uploadedJpeg = service.upload(jpeg);
+    var uploadedPng = service.upload(png, WORKSPACE, SUBJECT);
+    var uploadedJpeg = service.upload(jpeg, WORKSPACE, SUBJECT);
 
     assertThat(uploadedPng.contentType()).isEqualTo("image/png");
     assertThat(uploadedPng.indexable()).isTrue();
@@ -87,7 +88,7 @@ class DocumentUploadServiceTest {
       MockMultipartFile file = new MockMultipartFile(
           "file", filename, "application/octet-stream", new byte[] {'P', 'K', 3, 4, 0});
 
-      var uploaded = service.upload(file);
+      var uploaded = service.upload(file, WORKSPACE, SUBJECT);
 
       assertThat(uploaded.indexable()).isTrue();
       assertThat(uploaded.contentType()).startsWith("application/vnd.openxmlformats-officedocument.");
@@ -101,7 +102,7 @@ class DocumentUploadServiceTest {
     MockMultipartFile file = new MockMultipartFile(
         "file", "brief.docx", "application/octet-stream", new byte[] {'P', 'K', 3, 4, 0});
 
-    assertThatThrownBy(() -> service.upload(file))
+    assertThatThrownBy(() -> service.upload(file, WORKSPACE, SUBJECT))
         .isInstanceOf(ResponseStatusException.class)
         .hasMessageContaining("requires the local Docling service")
         .extracting(error -> ((ResponseStatusException) error).getStatusCode())
@@ -113,7 +114,7 @@ class DocumentUploadServiceTest {
   void acceptsFilesAtTheHundredMebibyteUploadLimit() throws IOException {
     MultipartFile file = textFile("large.txt", 100L * 1024 * 1024);
 
-    var uploaded = service.upload(file);
+    var uploaded = service.upload(file, WORKSPACE, SUBJECT);
 
     assertThat(uploaded.sizeBytes()).isEqualTo(100L * 1024 * 1024);
     verify(objectWriter).write(uploaded.key(), uploaded.contentType(), file);
@@ -125,7 +126,7 @@ class DocumentUploadServiceTest {
     MultipartFile audioFile = textFile("large.mp3", 100L * 1024 * 1024 + 1);
 
     for (MultipartFile file : new MultipartFile[] {textFile, audioFile}) {
-      assertThatThrownBy(() -> service.upload(file))
+      assertThatThrownBy(() -> service.upload(file, WORKSPACE, SUBJECT))
           .isInstanceOf(ResponseStatusException.class)
           .hasMessageContaining("Files must be 100 MiB or smaller")
           .extracting(error -> ((ResponseStatusException) error).getStatusCode())
@@ -139,7 +140,7 @@ class DocumentUploadServiceTest {
     var file = new MockMultipartFile("files", "one.txt", "text/plain", "x".getBytes(StandardCharsets.UTF_8));
     assertThatThrownBy(() -> service.uploadBatch(
         java.util.Collections.nCopies(101, file), null,
-        WorkspaceAccessService.LEGACY_WORKSPACE_ID, "subject", null))
+        WORKSPACE, "subject", null))
         .isInstanceOf(ResponseStatusException.class)
         .hasMessageContaining("at most 100 files");
 
@@ -147,7 +148,7 @@ class DocumentUploadServiceTest {
         .mapToObj(index -> textFile("large-" + index + ".txt", 100L * 1024 * 1024))
         .toList();
     assertThatThrownBy(() -> service.uploadBatch(
-        overLimit, null, WorkspaceAccessService.LEGACY_WORKSPACE_ID, "subject", null))
+        overLimit, null, WORKSPACE, "subject", null))
         .isInstanceOf(ResponseStatusException.class)
         .hasMessageContaining("cannot exceed 500 MiB");
     verifyNoInteractions(objectWriter);
@@ -160,7 +161,7 @@ class DocumentUploadServiceTest {
         .toList();
 
     var uploaded = service.uploadBatch(
-        files, null, WorkspaceAccessService.LEGACY_WORKSPACE_ID, "subject", null);
+        files, null, WORKSPACE, "subject", null);
 
     assertThat(uploaded).hasSize(5);
     assertThat(uploaded.stream().map(item -> item.sizeBytes()).toList())
@@ -172,13 +173,13 @@ class DocumentUploadServiceTest {
     var first = new MockMultipartFile("files", "one.txt", "text/plain", "one".getBytes(StandardCharsets.UTF_8));
     var second = new MockMultipartFile("files", "two.txt", "text/plain", "two".getBytes(StandardCharsets.UTF_8));
     org.mockito.Mockito.when(uploadedObjects.record(
-        org.mockito.ArgumentMatchers.anyString(), eq(WorkspaceAccessService.LEGACY_WORKSPACE_ID),
+        org.mockito.ArgumentMatchers.anyString(), eq(WORKSPACE),
         eq("subject"), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
         .thenReturn(true);
 
     var uploaded = service.uploadBatch(
         List.of(first, second), List.of("", "root/folder/two.txt"),
-        WorkspaceAccessService.LEGACY_WORKSPACE_ID, "subject", "batch-token");
+        WORKSPACE, "subject", "batch-token");
 
     assertThat(uploaded).hasSize(2);
     assertThat(uploaded.get(1).key()).endsWith("/folder/two.txt");
@@ -194,7 +195,7 @@ class DocumentUploadServiceTest {
               ? "ID3".getBytes(StandardCharsets.US_ASCII)
               : new byte[] {0, 0, 0, 0, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm'});
 
-      var uploaded = service.upload(file);
+      var uploaded = service.upload(file, WORKSPACE, SUBJECT);
 
       assertThat(uploaded.indexable()).isFalse();
       verify(objectWriter).write(uploaded.key(), uploaded.contentType(), file);
@@ -207,7 +208,7 @@ class DocumentUploadServiceTest {
     MockMultipartFile file = new MockMultipartFile(
         "file", "talk.mp3", "application/octet-stream", "ID3".getBytes(StandardCharsets.US_ASCII));
 
-    var uploaded = service.upload(file);
+    var uploaded = service.upload(file, WORKSPACE, SUBJECT);
 
     assertThat(uploaded.indexable()).isTrue();
     verify(objectWriter).write(uploaded.key(), uploaded.contentType(), file);
@@ -218,7 +219,7 @@ class DocumentUploadServiceTest {
     MockMultipartFile file = new MockMultipartFile("file", "program.exe", "application/octet-stream",
         new byte[] {1});
 
-    assertThatThrownBy(() -> service.upload(file))
+    assertThatThrownBy(() -> service.upload(file, WORKSPACE, SUBJECT))
         .isInstanceOf(ResponseStatusException.class)
         .hasMessageContaining("Supported file types");
     verifyNoInteractions(objectWriter);
@@ -229,7 +230,7 @@ class DocumentUploadServiceTest {
     MockMultipartFile file = new MockMultipartFile("file", "clip.mov", "video/quicktime",
         new byte[] {0, 0, 0, 0, 'f', 't', 'y', 'p', 'q', 't', ' ', ' '});
 
-    assertThatThrownBy(() -> service.upload(file))
+    assertThatThrownBy(() -> service.upload(file, WORKSPACE, SUBJECT))
         .isInstanceOf(ResponseStatusException.class)
         .hasMessageContaining("Supported file types");
     verifyNoInteractions(objectWriter);
@@ -240,7 +241,7 @@ class DocumentUploadServiceTest {
     MockMultipartFile file = new MockMultipartFile("file", "../../private notes.pdf", "application/pdf",
         "%PDF-1.7 content".getBytes(StandardCharsets.UTF_8));
 
-    var uploaded = service.upload(file);
+    var uploaded = service.upload(file, WORKSPACE, SUBJECT);
 
     assertThat(uploaded.filename()).isEqualTo("private notes.pdf");
     assertThat(uploaded.key()).endsWith("/private notes.pdf");
@@ -276,13 +277,13 @@ class DocumentUploadServiceTest {
     MockMultipartFile invalidImage = new MockMultipartFile(
         "file", "photo.jpg", "image/jpeg", "not a JPEG".getBytes(StandardCharsets.UTF_8));
 
-    assertThatThrownBy(() -> service.upload(executable))
+    assertThatThrownBy(() -> service.upload(executable, WORKSPACE, SUBJECT))
         .isInstanceOf(ResponseStatusException.class)
         .hasMessageContaining("does not match");
-    assertThatThrownBy(() -> service.upload(invalidUtf8))
+    assertThatThrownBy(() -> service.upload(invalidUtf8, WORKSPACE, SUBJECT))
         .isInstanceOf(ResponseStatusException.class)
         .hasMessageContaining("does not match");
-    assertThatThrownBy(() -> service.upload(invalidImage))
+    assertThatThrownBy(() -> service.upload(invalidImage, WORKSPACE, SUBJECT))
         .isInstanceOf(ResponseStatusException.class)
         .hasMessageContaining("does not match");
     verifyNoInteractions(objectWriter);
@@ -296,7 +297,7 @@ class DocumentUploadServiceTest {
       MockMultipartFile file =
           new MockMultipartFile("file", filename, "application/octet-stream", content);
 
-      assertThatThrownBy(() -> service.upload(file))
+      assertThatThrownBy(() -> service.upload(file, WORKSPACE, SUBJECT))
           .as("invalid fixture %s", filename)
           .isInstanceOf(ResponseStatusException.class)
           .hasMessageContaining("does not match");
@@ -313,7 +314,7 @@ class DocumentUploadServiceTest {
             org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
             org.mockito.ArgumentMatchers.anyString());
 
-    assertThatThrownBy(() -> service.upload(file))
+    assertThatThrownBy(() -> service.upload(file, WORKSPACE, SUBJECT))
         .isInstanceOf(IllegalStateException.class)
         .hasMessage("database unavailable");
 
@@ -328,10 +329,10 @@ class DocumentUploadServiceTest {
         "file", "notes.txt", "text/plain", "stable content".getBytes(StandardCharsets.UTF_8));
     var existing = new java.util.concurrent.atomic.AtomicReference<UploadedObjectStore.IdempotentUpload>();
     org.mockito.Mockito.when(uploadedObjects.findIdempotent(
-        eq(WorkspaceAccessService.LEGACY_WORKSPACE_ID), eq("owner"), org.mockito.ArgumentMatchers.anyString()))
+        eq(WORKSPACE), eq("owner"), org.mockito.ArgumentMatchers.anyString()))
         .thenAnswer(invocation -> java.util.Optional.ofNullable(existing.get()));
     org.mockito.Mockito.when(uploadedObjects.record(
-        org.mockito.ArgumentMatchers.anyString(), eq(WorkspaceAccessService.LEGACY_WORKSPACE_ID),
+        org.mockito.ArgumentMatchers.anyString(), eq(WORKSPACE),
         eq("owner"), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
         .thenAnswer(invocation -> {
           if (existing.get() != null) return false;
@@ -340,13 +341,13 @@ class DocumentUploadServiceTest {
           return true;
         });
 
-    var first = service.upload(file, WorkspaceAccessService.LEGACY_WORKSPACE_ID, "owner", null, "retry-token");
-    var replay = service.upload(file, WorkspaceAccessService.LEGACY_WORKSPACE_ID, "owner", null, "retry-token");
+    var first = service.upload(file, WORKSPACE, "owner", null, "retry-token");
+    var replay = service.upload(file, WORKSPACE, "owner", null, "retry-token");
 
     assertThat(replay.key()).isEqualTo(first.key());
     verify(objectWriter, times(1)).write(first.key(), "text/plain", file);
     verify(storageQuota, times(1)).checkS3Upload(eq("owner"),
-        eq(WorkspaceAccessService.LEGACY_WORKSPACE_ID), anyLong());
+        eq(WORKSPACE), anyLong());
   }
 
   @Test
@@ -357,20 +358,20 @@ class DocumentUploadServiceTest {
         "file", "notes.txt", "text/plain", "second".getBytes(StandardCharsets.UTF_8));
     var existing = new java.util.concurrent.atomic.AtomicReference<UploadedObjectStore.IdempotentUpload>();
     org.mockito.Mockito.when(uploadedObjects.findIdempotent(
-        eq(WorkspaceAccessService.LEGACY_WORKSPACE_ID), eq("owner"), org.mockito.ArgumentMatchers.anyString()))
+        eq(WORKSPACE), eq("owner"), org.mockito.ArgumentMatchers.anyString()))
         .thenAnswer(invocation -> java.util.Optional.ofNullable(existing.get()));
     org.mockito.Mockito.when(uploadedObjects.record(
-        org.mockito.ArgumentMatchers.anyString(), eq(WorkspaceAccessService.LEGACY_WORKSPACE_ID),
+        org.mockito.ArgumentMatchers.anyString(), eq(WORKSPACE),
         eq("owner"), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
         .thenAnswer(invocation -> {
           existing.set(new UploadedObjectStore.IdempotentUpload(
               invocation.getArgument(0), invocation.getArgument(4)));
           return true;
         });
-    service.upload(firstFile, WorkspaceAccessService.LEGACY_WORKSPACE_ID, "owner", null, "retry-token");
+    service.upload(firstFile, WORKSPACE, "owner", null, "retry-token");
 
     assertThatThrownBy(() -> service.upload(
-        secondFile, WorkspaceAccessService.LEGACY_WORKSPACE_ID, "owner", null, "retry-token"))
+        secondFile, WORKSPACE, "owner", null, "retry-token"))
         .isInstanceOf(ResponseStatusException.class)
         .extracting(error -> ((ResponseStatusException) error).getStatusCode())
         .isEqualTo(HttpStatus.CONFLICT);
@@ -384,7 +385,7 @@ class DocumentUploadServiceTest {
         "file", "notes.txt", "text/plain", "content".getBytes(StandardCharsets.UTF_8));
     org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
     try {
-      var uploaded = service.upload(file);
+      var uploaded = service.upload(file, WORKSPACE, SUBJECT);
       var synchronizations =
           org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations();
 
@@ -403,11 +404,11 @@ class DocumentUploadServiceTest {
     var empty = new MockMultipartFile("file", "notes.txt", "text/plain", new byte[0]);
     var file = new MockMultipartFile("file", "notes.txt", "text/plain", "content".getBytes(StandardCharsets.UTF_8));
 
-    assertThatThrownBy(() -> service.upload(empty))
+    assertThatThrownBy(() -> service.upload(empty, WORKSPACE, SUBJECT))
         .isInstanceOfSatisfying(ResponseStatusException.class,
             error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
     assertThatThrownBy(() -> service.upload(
-        file, WorkspaceAccessService.LEGACY_WORKSPACE_ID, "owner", null, "contains a space"))
+        file, WORKSPACE, "owner", null, "contains a space"))
         .isInstanceOfSatisfying(ResponseStatusException.class, error -> {
           assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
           assertThat(error.getReason()).contains("Idempotency-Key");
@@ -421,10 +422,10 @@ class DocumentUploadServiceTest {
         "file", "notes.txt", "text/plain", "stable content".getBytes(StandardCharsets.UTF_8));
     var winner = new java.util.concurrent.atomic.AtomicReference<UploadedObjectStore.IdempotentUpload>();
     org.mockito.Mockito.when(uploadedObjects.findIdempotent(
-        eq(WorkspaceAccessService.LEGACY_WORKSPACE_ID), eq("owner"), org.mockito.ArgumentMatchers.anyString()))
+        eq(WORKSPACE), eq("owner"), org.mockito.ArgumentMatchers.anyString()))
         .thenAnswer(invocation -> java.util.Optional.ofNullable(winner.get()));
     org.mockito.Mockito.when(uploadedObjects.record(
-        org.mockito.ArgumentMatchers.anyString(), eq(WorkspaceAccessService.LEGACY_WORKSPACE_ID),
+        org.mockito.ArgumentMatchers.anyString(), eq(WORKSPACE),
         eq("owner"), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
         .thenAnswer(invocation -> {
           winner.set(new UploadedObjectStore.IdempotentUpload(
@@ -432,7 +433,7 @@ class DocumentUploadServiceTest {
           return false;
         });
 
-    var uploaded = service.upload(file, WorkspaceAccessService.LEGACY_WORKSPACE_ID, "owner", null, "retry-token");
+    var uploaded = service.upload(file, WORKSPACE, "owner", null, "retry-token");
 
     assertThat(uploaded.key()).isEqualTo(winner.get().key());
     verify(objectWriter, org.mockito.Mockito.never()).delete(org.mockito.ArgumentMatchers.anyString());
@@ -443,17 +444,17 @@ class DocumentUploadServiceTest {
     var file = new MockMultipartFile(
         "file", "notes.txt", "text/plain", "my content".getBytes(StandardCharsets.UTF_8));
     org.mockito.Mockito.when(uploadedObjects.findIdempotent(
-        eq(WorkspaceAccessService.LEGACY_WORKSPACE_ID), eq("owner"), org.mockito.ArgumentMatchers.anyString()))
+        eq(WORKSPACE), eq("owner"), org.mockito.ArgumentMatchers.anyString()))
         .thenReturn(java.util.Optional.empty())
         .thenReturn(java.util.Optional.of(
             new UploadedObjectStore.IdempotentUpload("uploads/other/notes.txt", "f".repeat(64))));
     org.mockito.Mockito.when(uploadedObjects.record(
-        org.mockito.ArgumentMatchers.anyString(), eq(WorkspaceAccessService.LEGACY_WORKSPACE_ID),
+        org.mockito.ArgumentMatchers.anyString(), eq(WORKSPACE),
         eq("owner"), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
         .thenReturn(false);
 
     assertThatThrownBy(() -> service.upload(
-        file, WorkspaceAccessService.LEGACY_WORKSPACE_ID, "owner", null, "retry-token"))
+        file, WORKSPACE, "owner", null, "retry-token"))
         .isInstanceOfSatisfying(ResponseStatusException.class,
             error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
     var writtenKey = org.mockito.ArgumentCaptor.forClass(String.class);
@@ -465,7 +466,7 @@ class DocumentUploadServiceTest {
   void rejectsMalformedBatchesBeforeWritingAnyObject() {
     var file = new MockMultipartFile("files", "a.txt", "text/plain", "a".getBytes(StandardCharsets.UTF_8));
     var empty = new MockMultipartFile("files", "b.txt", "text/plain", new byte[0]);
-    var workspace = WorkspaceAccessService.LEGACY_WORKSPACE_ID;
+    var workspace = WORKSPACE;
 
     for (org.assertj.core.api.ThrowableAssert.ThrowingCallable call
         : List.<org.assertj.core.api.ThrowableAssert.ThrowingCallable>of(

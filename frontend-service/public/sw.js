@@ -1,33 +1,48 @@
-// Offline shell for the RAG Assistant. Only static, user-independent files are cached;
-// API, sign-in, and sign-out traffic always goes to the network and is never stored.
-const CACHE = 'rag-shell-v1';
+// Offline shell for the RAG Assistant. Only static, user-independent files are cached.
+// Subresources are handled by allowlist: only the listed shell files are intercepted. Page
+// navigations fall back to offline.html, except NETWORK_ONLY paths (API downloads, sign-in,
+// sign-out), which always go straight to the network. Only shell files are ever stored.
+// Bump VERSION whenever a shell file changes so installed clients see the update notice.
+const VERSION = 'v2';
+const CACHE = `rag-shell-${VERSION}`;
+const PAGES = ['/', '/index.html', '/files', '/files.html'];
 const SHELL = [
-  '/', '/index.html', '/files', '/files.html', '/offline.html',
+  ...PAGES, '/offline.html',
   '/files.css', '/files.js', '/rag-flow.css', '/offline.css', '/pwa.js',
   '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png'
 ];
+const NETWORK_ONLY = ['/api/', '/oauth2/', '/login/', '/logout', '/files/sign-in'];
 const SHELL_PATHS = new Set(SHELL);
-const PASS_THROUGH = ['/api/', '/oauth2/', '/login/', '/logout', '/files/sign-in'];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));
+  // No skipWaiting here: a new version waits until the page accepts the update notice.
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)));
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(caches.keys()
-    .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+    .then((keys) => Promise.all(keys
+      .filter((key) => key.startsWith('rag-shell-') && key !== CACHE)
+      .map((key) => caches.delete(key))))
     .then(() => self.clients.claim()));
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   const url = new URL(request.url);
-  if (request.method !== 'GET' || url.origin !== self.location.origin
-      || PASS_THROUGH.some((prefix) => url.pathname.startsWith(prefix))) {
+  if (request.method !== 'GET' || url.origin !== self.location.origin) {
     return;
   }
   if (request.mode === 'navigate') {
-    event.respondWith(networkFirst(request, url.pathname, '/offline.html'));
+    if (!NETWORK_ONLY.some((prefix) => url.pathname.startsWith(prefix))) {
+      event.respondWith(networkFirst(request, url.pathname, '/offline.html'));
+    }
   } else if (SHELL_PATHS.has(url.pathname)) {
     event.respondWith(networkFirst(request, url.pathname, null));
   }
@@ -42,7 +57,8 @@ async function networkFirst(request, path, fallback) {
     }
     return response;
   } catch (error) {
-    const cached = await caches.match(path) || (fallback && await caches.match(fallback));
+    const cached = await caches.match(path, { cacheName: CACHE })
+      || (fallback && await caches.match(fallback, { cacheName: CACHE }));
     if (cached) {
       return cached;
     }

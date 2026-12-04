@@ -21,6 +21,8 @@ compose_dev_test() {
     --env-file .env \
     --env-file .env.dev_test \
     --profile llama-reranker \
+    --profile local-models \
+    --profile docling \
     -f compose.yaml \
     -f compose.dev_test.yaml \
     "$@"
@@ -67,6 +69,7 @@ stop_dev_test() {
       --env-file .env.dev_test \
       --profile docling \
       --profile llama-reranker \
+      --profile local-models \
       -f compose.yaml \
       -f compose.langfuse.yaml \
       -f compose.dev_test.yaml \
@@ -115,14 +118,6 @@ require_files() {
 
 run_dev_test() {
   require_files .env .env.dev_test
-  if ! command -v ollama >/dev/null 2>&1; then
-    echo "Ollama is required for dev_test; install/start the local Ollama runtime first." >&2
-    return 1
-  fi
-  if ! ollama list >/dev/null 2>&1; then
-    echo "Ollama is not available; start the local Ollama runtime before dev_test." >&2
-    return 1
-  fi
 
   echo "Starting local offline dev_test services."
   dev_test_running=true

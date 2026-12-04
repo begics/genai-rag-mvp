@@ -27,6 +27,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class RagServiceTest {
+  private static final UUID WORKSPACE = UUID.fromString("3f1d2c4b-5a69-4e70-8b91-a2b3c4d5e6f7");
   private final DocumentStore store = Mockito.mock(DocumentStore.class);
   private final EmbeddingModel embeddings = new EmbeddingModel() {
     @Override
@@ -73,11 +74,11 @@ class RagServiceTest {
     String objectKey = "uploads/workspace-id/private-id/source.txt";
     when(store.search(any(UUID.class), anyString(), any(), anyString(), any(Integer.class))).thenReturn(List.of(
         new RetrievedChunk("doc-1", objectKey, 3, "retrieved text", 0.9)));
-    ApiModels.QueryResponse response = service.query(new ApiModels.QueryRequest("question"));
+    ApiModels.QueryResponse response = service.query(new ApiModels.QueryRequest("question"), WORKSPACE);
     assertThat(response.answer()).isEqualTo("answer");
     assertThat(response.sources()).containsExactly(
         new ApiModels.SourceReference("doc-1", "source.txt", 3, "retrieved text"));
-    verify(store).search(eq(WorkspaceAccessService.LEGACY_WORKSPACE_ID),
+    verify(store).search(eq(WORKSPACE),
         eq("question"), any(), eq("test-model-v1"), eq(20));
   }
 
@@ -88,7 +89,7 @@ class RagServiceTest {
         guardrails, (question, answer, context) -> true);
 
     org.assertj.core.api.Assertions.assertThatThrownBy(
-        () -> guarded.query(new ApiModels.QueryRequest("Synthetic blocked marker")))
+        () -> guarded.query(new ApiModels.QueryRequest("Synthetic blocked marker"), WORKSPACE))
         .isInstanceOf(ResponseStatusException.class);
 
     Mockito.verifyNoInteractions(store);
@@ -111,8 +112,8 @@ class RagServiceTest {
           return false;
         });
 
-    ApiModels.QueryResponse response = guarded.query(new ApiModels.QueryRequest("question"));
-    guarded.query(new ApiModels.QueryRequest("question"));
+    ApiModels.QueryResponse response = guarded.query(new ApiModels.QueryRequest("question"), WORKSPACE);
+    guarded.query(new ApiModels.QueryRequest("question"), WORKSPACE);
 
     assertThat(response.answer()).contains("could not verify");
     assertThat(response.sources()).hasSize(1);
@@ -197,14 +198,14 @@ class RagServiceTest {
 
     QueryExecutionResult result = multiQueryService.queryWithSearchQueries(
         "How do I set it up?", List.of("setup overview", "setup prerequisites"),
-        WorkspaceAccessService.LEGACY_WORKSPACE_ID, null, null);
+        WORKSPACE, null, null);
 
     assertThat(result.outcome()).isEqualTo(QueryExecutionResult.Outcome.ANSWERED);
     assertThat(result.response().answer()).contains("shared passage", "focused passage");
     assertThat(rerankedCandidates).containsExactly(shared, focused);
-    verify(store).search(eq(WorkspaceAccessService.LEGACY_WORKSPACE_ID), eq("setup overview"),
+    verify(store).search(eq(WORKSPACE), eq("setup overview"),
         any(), eq("test-model-v1"), eq(20));
-    verify(store).search(eq(WorkspaceAccessService.LEGACY_WORKSPACE_ID), eq("setup prerequisites"),
+    verify(store).search(eq(WORKSPACE), eq("setup prerequisites"),
         any(), eq("test-model-v1"), eq(20));
   }
 
@@ -237,7 +238,7 @@ class RagServiceTest {
 
     batchingService.queryWithSearchQueries(
         "How do I configure it?", List.of("q1", "q2", "q3"),
-        WorkspaceAccessService.LEGACY_WORKSPACE_ID, null, null);
+        WORKSPACE, null, null);
 
     assertThat(embedAllCalls).hasValue(1);
     assertThat(batchedInputs).containsExactly(List.of("q1", "q2", "q3"));
@@ -250,9 +251,9 @@ class RagServiceTest {
     DocumentStore.DocumentFilter filter = new DocumentStore.DocumentFilter("manual.pdf", "pdf");
 
     service.query(new ApiModels.QueryRequest("question", "manual.pdf", "pdf"),
-        WorkspaceAccessService.LEGACY_WORKSPACE_ID, filter);
+        WORKSPACE, filter);
 
-    verify(store).search(eq(WorkspaceAccessService.LEGACY_WORKSPACE_ID), eq("question"), any(),
+    verify(store).search(eq(WORKSPACE), eq("question"), any(),
         eq("test-model-v1"), eq(20), eq(filter));
   }
 
@@ -269,12 +270,12 @@ class RagServiceTest {
         }, reranker);
 
     profiledService.query(new ApiModels.QueryRequest("How do I fix it?", null, null, "support"),
-        WorkspaceAccessService.LEGACY_WORKSPACE_ID);
+        WORKSPACE);
 
     assertThat(suppliedQuestions).containsExactly(
         "Answer as a product support assistant. Give concise troubleshooting steps and state "
             + "when the indexed sources do not establish a solution. Question: How do I fix it?");
-    verify(store).search(eq(WorkspaceAccessService.LEGACY_WORKSPACE_ID), eq("How do I fix it?"),
+    verify(store).search(eq(WORKSPACE), eq("How do I fix it?"),
         any(), eq("test-model-v1"), eq(20));
   }
 
@@ -282,7 +283,7 @@ class RagServiceTest {
   void rejectsUnknownAssistantProfiles() {
     org.assertj.core.api.Assertions.assertThatThrownBy(() ->
         service.query(new ApiModels.QueryRequest("question", null, null, "unrestricted"),
-            WorkspaceAccessService.LEGACY_WORKSPACE_ID))
+            WORKSPACE))
         .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
         .hasMessageContaining("Unsupported assistant mode");
   }
@@ -305,7 +306,7 @@ class RagServiceTest {
           return "answer";
         }, orderingReranker);
 
-    ApiModels.QueryResponse response = rerankedService.query(new ApiModels.QueryRequest("question"));
+    ApiModels.QueryResponse response = rerankedService.query(new ApiModels.QueryRequest("question"), WORKSPACE);
 
     assertThat(reranked).containsExactly(lessRelevant, moreRelevant);
     assertThat(suppliedContext).containsExactly("more relevant\n");
@@ -319,7 +320,7 @@ class RagServiceTest {
     RagService noMatchService = new RagService(store, embeddings,
         (question, context) -> { throw new AssertionError("chat model must not be called"); },
         reranker);
-    ApiModels.QueryResponse response = noMatchService.query(new ApiModels.QueryRequest("question"));
+    ApiModels.QueryResponse response = noMatchService.query(new ApiModels.QueryRequest("question"), WORKSPACE);
     assertThat(response.answer()).contains("could not find an answer");
     assertThat(response.sources()).isEmpty();
   }
@@ -328,7 +329,7 @@ class RagServiceTest {
   void reportsStoreFailureRatherThanFabricatingSuccess() {
     when(store.search(any(UUID.class), anyString(), any(), anyString(), any(Integer.class)))
         .thenThrow(new IllegalStateException("database unavailable"));
-    org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.query(new ApiModels.QueryRequest("question")))
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.query(new ApiModels.QueryRequest("question"), WORKSPACE))
         .isInstanceOf(IllegalStateException.class).hasMessage("database unavailable");
   }
 
@@ -344,10 +345,10 @@ class RagServiceTest {
         },
         reranker);
     org.assertj.core.api.Assertions.assertThatThrownBy(
-        () -> failingProviderService.query(new ApiModels.QueryRequest("question")))
+        () -> failingProviderService.query(new ApiModels.QueryRequest("question"), WORKSPACE))
         .isInstanceOf(IllegalStateException.class).hasMessage("provider unavailable");
     org.assertj.core.api.Assertions.assertThatThrownBy(
-        () -> failingProviderService.query(new ApiModels.QueryRequest("question")))
+        () -> failingProviderService.query(new ApiModels.QueryRequest("question"), WORKSPACE))
         .isInstanceOf(IllegalStateException.class).hasMessage("provider unavailable");
     assertThat(chatCalls).hasValue(2);
   }
@@ -363,7 +364,7 @@ class RagServiceTest {
         new RagService(store, embeddings, chat, failingReranker);
 
     org.assertj.core.api.Assertions.assertThatThrownBy(
-        () -> failingService.query(new ApiModels.QueryRequest("question")))
+        () -> failingService.query(new ApiModels.QueryRequest("question"), WORKSPACE))
         .isInstanceOf(IllegalStateException.class)
         .hasMessage("reranker unavailable");
   }
@@ -384,7 +385,7 @@ class RagServiceTest {
 
     for (int attempt = 0; attempt < 2; attempt++) {
       org.assertj.core.api.Assertions.assertThatThrownBy(
-          () -> failingService.query(new ApiModels.QueryRequest("question")))
+          () -> failingService.query(new ApiModels.QueryRequest("question"), WORKSPACE))
           .isInstanceOf(IllegalStateException.class)
           .hasMessage("grounding verifier unavailable");
     }

@@ -102,9 +102,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     }
     if ("POST".equalsIgnoreCase(method) && ("/api/uploads".equals(path)
         || path.equals("/api/indexing-jobs")
-        || path.equals("/api/indexing-jobs/s3")
-        || path.equals("/api/documents")
-        || path.equals("/api/documents/s3"))) {
+        || path.equals("/api/indexing-jobs/s3"))) {
       return 10;
     }
     if ("POST".equalsIgnoreCase(method) && INDEXING_JOB_ACTION.matcher(path).matches()) {

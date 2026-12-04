@@ -171,7 +171,8 @@ final class RagEvaluationSession implements AutoCloseable {
     request.put("method", method);
     request.put("path", path);
     request.put("workspaceId", targetWorkspaceId);
-    if (payload != null) request.put("payload", payload);
+    // Playwright serializes only plain Java types, not JsonNode.
+    if (payload != null) request.put("payload", JSON.convertValue(payload, Object.class));
     if (upload != null) {
       request.put("file", Map.of(
           "filename", upload.filename(),

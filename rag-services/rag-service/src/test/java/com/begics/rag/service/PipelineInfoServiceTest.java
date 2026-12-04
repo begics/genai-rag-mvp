@@ -56,7 +56,7 @@ class PipelineInfoServiceTest {
 
     var result = new PipelineInfoService(environment).current();
 
-    assertThat(result.embeddingModel()).isEqualTo("embeddinggemma-2");
+    assertThat(result.embeddingModel()).isEqualTo("embeddinggemma:300m");
     assertThat(result.embeddingDimensions()).isEqualTo(768);
     assertThat(result.chatModel()).isEqualTo("gemma4:12b-mlx");
     assertThat(result.chatContextTokens()).isEqualTo(32_768);

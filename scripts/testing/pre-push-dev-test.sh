@@ -22,7 +22,7 @@ printf '%s\n' "$changed_files" | grep -Eq '(^|/)src/main/|(^|/)pom\.xml$|^tests/
   && tier=1
 
 # Tier 2 deep suites, triggered only by the subsystem they exercise.
-printf '%s\n' "$changed_files" | grep -Eq 'DoclingDocumentParser|S3DocumentReader|DocumentUploadService|IndexingJobWorker|model/.*Vision|model/.*Screening|ClamAv' \
+printf '%s\n' "$changed_files" | grep -Eq 'DoclingDocumentParser|shared-docling-client/|S3DocumentReader|DocumentUploadService|IndexingJobWorker|model/.*Vision|model/.*Screening|ClamAv' \
   && deep_ingestion=true
 printf '%s\n' "$changed_files" | grep -Eq 'RagService|JdbcDocumentStore|rerank|TextChunker|db/migration|prompt|rag-services/rag-service/|rag-services/shared-spring-common/' \
   && deep_rag=true
@@ -76,6 +76,7 @@ compose_dev_test() {
     --env-file .env.dev_test \
     --profile docling \
     --profile llama-reranker \
+    --profile local-models \
     -f compose.yaml \
     -f compose.langfuse.yaml \
     -f compose.dev_test.yaml \
@@ -87,14 +88,14 @@ compose_dev_test up -d --build --wait --wait-timeout 1200 || warn "Failed to sta
 
 sh scripts/testing/install-playwright-browser.sh || warn "Playwright Chromium install failed"
 sh scripts/testing/test.sh eval rag-local || warn "rag-local failed"
-EXPECTED_CONTEXT_TOKENS=32768 sh scripts/testing/test.sh eval ollama-context || warn "ollama-context failed"
+EXPECTED_CONTEXT_TOKENS=8192 sh scripts/testing/test.sh eval ollama-context || warn "ollama-context failed"
 sh scripts/testing/test.sh eval local-model-browser || warn "local-model-browser failed"
 
 # Tier 2 deep suites, triggered only by the matching subsystem.
 if [ "$deep_ingestion" = true ]; then
   echo "Running the HSLU ingestion evaluation (Docling)."
   docker compose --env-file .env --env-file .env.dev_test \
-    --profile docling --profile llama-reranker \
+    --profile docling --profile llama-reranker --profile local-models \
     -f compose.yaml -f compose.langfuse.yaml \
     -f compose.dev_test.yaml up -d --build --wait --wait-timeout 1200 || warn "HSLU ingestion stack failed"
   sh scripts/testing/test.sh eval hslu-local || warn "hslu-local failed"

@@ -22,6 +22,9 @@ spring:
     enabled: true
     placeholders:
       embeddingDimensions: 1536
+      # Sizes chunks.embedding once. 3584 matches Infomaniak bge_multilingual_gemma2; set
+      # RAG_EMBEDDING_DIMENSIONS=768 for Ollama EmbeddingGemma before the first migration.
+      # EmbeddingDimensionCheck fails startup when the column and active provider disagree.
       targetEmbeddingDimensions: ${RAG_EMBEDDING_DIMENSIONS:3584}
   security:
     oauth2:
@@ -104,7 +107,7 @@ rag:
     base-url: ${RAG_OLLAMA_BASE_URL:http://host.docker.internal:11434}
     chat-model: ${RAG_OLLAMA_CHAT_MODEL:gemma4:12b-mlx}
     context-tokens: ${RAG_OLLAMA_CONTEXT_TOKENS:32768}
-    embedding-model: ${RAG_OLLAMA_EMBEDDING_MODEL:embeddinggemma-2}
+    embedding-model: ${RAG_OLLAMA_EMBEDDING_MODEL:embeddinggemma:300m}
     rerank-provider: ${RAG_OLLAMA_RERANK_PROVIDER:infomaniak}
     rerank-model: ${RAG_OLLAMA_RERANK_MODEL:AuditAid/Qwen3_Reranker:0.6B_Q8}
     request-timeout-ms: ${RAG_OLLAMA_REQUEST_TIMEOUT_MS:180000}
@@ -118,6 +121,7 @@ rag:
     rerank-base-url: ${RAG_LLAMACPP_RERANK_BASE_URL:http://localhost:8081}
     rerank-model: ${RAG_LLAMACPP_RERANK_MODEL:paulalesius/Qwen3-Reranker-0.6B-GGUF:Q6_K}
     rerank-timeout-ms: ${RAG_LLAMACPP_RERANK_TIMEOUT_MS:180000}
+  # Infomaniak bge_multilingual_gemma2 vector size; also used by the offline provider.
   embedding-dimensions: ${RAG_EMBEDDING_DIMENSIONS:3584}
   guardrails:
     denied-topics: ${RAG_GUARDRAILS_DENIED_TOPICS:}

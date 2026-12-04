@@ -84,12 +84,12 @@ final class MlxWhisperSpeechTranscription implements SpeechTranscription {
       if (!"http".equals(uri.getScheme()) || host == null || uri.getUserInfo() != null
           || uri.getQuery() != null || uri.getFragment() != null
           || !(host.equals("localhost") || host.equals("127.0.0.1")
-              || host.equals("host.docker.internal"))) {
+              || host.equals("host.docker.internal") || host.equals("whisper"))) {
         throw new IllegalArgumentException();
       }
     } catch (IllegalArgumentException exception) {
       throw new IllegalStateException(
-          "RAG_MLX_WHISPER_BASE_URL must use HTTP on localhost or host.docker.internal", exception);
+          "RAG_MLX_WHISPER_BASE_URL must use HTTP on localhost, host.docker.internal, or whisper", exception);
     }
   }
 

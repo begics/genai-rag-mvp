@@ -168,7 +168,7 @@ class ModelConfigurationTest {
           assertThat(context).hasSingleBean(ChatModel.class);
           assertThat(context).hasSingleBean(Reranker.class);
           assertThat(context.getBean(Reranker.class)).isInstanceOf(InfomaniakReranker.class);
-          assertThat(context.getBean(EmbeddingModel.class).modelId()).contains("embeddinggemma-2");
+          assertThat(context.getBean(EmbeddingModel.class).modelId()).contains("embeddinggemma:300m");
         });
   }
 

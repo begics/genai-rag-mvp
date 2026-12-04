@@ -1,5 +1,6 @@
 package com.begics.rag.storage;
 
+import com.begics.docling.DoclingDocumentParser;
 import com.begics.rag.domain.DocumentParser;
 import com.begics.rag.domain.SpeechTranscription;
 import com.begics.rag.domain.TranscriptionFormats;

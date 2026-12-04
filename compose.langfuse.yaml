@@ -8,6 +8,8 @@ services:
       SPRING_PROFILES_INCLUDE: langfuse
       LANGFUSE_OTEL_AUTHORIZATION: ${LANGFUSE_OTEL_AUTHORIZATION:?set LANGFUSE_OTEL_AUTHORIZATION}
   langfuse-postgres:
+    networks:
+      - rag-network
     image: postgres:17-alpine
     restart: unless-stopped
     mem_limit: 512m
@@ -23,6 +25,8 @@ services:
       timeout: 3s
       retries: 10
   langfuse-clickhouse:
+    networks:
+      - rag-network
     image: docker.io/clickhouse/clickhouse-server:26.3.62.3
     restart: unless-stopped
     mem_limit: 1536m
@@ -42,6 +46,8 @@ services:
       timeout: 3s
       retries: 20
   langfuse-redis:
+    networks:
+      - rag-network
     image: redis:7.4.2-alpine
     restart: unless-stopped
     mem_limit: 256m
@@ -59,6 +65,8 @@ services:
       timeout: 3s
       retries: 10
   langfuse-storage-init:
+    networks:
+      - rag-network
     image: amazon/aws-cli:2.42.3
     restart: "no"
     depends_on:
@@ -86,6 +94,8 @@ services:
       AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY}
       AWS_DEFAULT_REGION: us-east-1
   langfuse-web:
+    networks:
+      - rag-network
     image: docker.langfuse.com/langfuse/langfuse:4.88.0
     restart: unless-stopped
     mem_limit: 1g
@@ -138,6 +148,8 @@ services:
     ports:
       - "127.0.0.1:3000:3000"
   langfuse-worker:
+    networks:
+      - rag-network
     image: docker.langfuse.com/langfuse/langfuse-worker:4.88.0
     restart: unless-stopped
     mem_limit: 1g

@@ -150,7 +150,13 @@ class RagPipelineContextIntegrationTest {
     String source = "handbook-" + java.util.UUID.randomUUID() + ".txt";
     String text = "The quarterly maintenance window for the Zurich cluster starts on Sunday at 02:00.";
 
-    String jobId = JsonPath.read(mvc.perform(asUser(post("/api/documents"))
+    for (String removedRoute : List.of("/api/documents", "/api/documents/s3")) {
+      mvc.perform(asUser(post(removedRoute)).contentType(MediaType.APPLICATION_JSON)
+              .content("{\"source\":\"" + source + "\",\"text\":\"" + text + "\"}"))
+          .andExpect(result -> assertThat(result.getResponse().getStatus())
+              .as("removed legacy ingestion route %s", removedRoute).isIn(404, 405));
+    }
+    String jobId = JsonPath.read(mvc.perform(asUser(post("/api/indexing-jobs"))
             .contentType(MediaType.APPLICATION_JSON)
             .content("{\"source\":\"" + source + "\",\"text\":\"" + text + "\"}"))
         .andExpect(status().isAccepted())

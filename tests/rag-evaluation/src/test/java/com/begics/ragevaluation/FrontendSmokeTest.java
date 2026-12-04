@@ -256,6 +256,7 @@ class FrontendSmokeTest {
     try {
       page.navigate(baseUrl + "/files");
       assertEquals("Files · RAG Assistant", page.title());
+      assertThat(page.locator("#pwa-banner")).containsText("You are offline");
       page.navigate(baseUrl + "/demo.html");
       assertThat(page.locator("h1")).hasText("You are offline");
     } finally {
@@ -323,6 +324,66 @@ class FrontendSmokeTest {
     singleCall("POST", "/api/query");
     assertFalse(apiCalls.stream().anyMatch(call -> call.path().equals("/api/agent/query")));
   }
+
+  @Test
+  void everyPageMeetsTheBasicAccessibilityRules() {
+    for (boolean anonymous : new boolean[] {false, true}) {
+      signedIn = !anonymous;
+      for (String path : List.of("/", "/files", "/demo.html")) {
+        page.navigate(baseUrl + path);
+        page.waitForLoadState(com.microsoft.playwright.options.LoadState.NETWORKIDLE);
+
+        @SuppressWarnings("unchecked")
+        List<String> violations = (List<String>) page.evaluate(ACCESSIBILITY_AUDIT);
+
+        assertEquals(List.of(), violations,
+            "Accessibility violations on " + path + (anonymous ? " (anonymous)" : " (signed in)"));
+      }
+    }
+  }
+
+  // Dependency-free subset of WCAG checks: document language and title, one main landmark, at least
+  // one h1, no skipped heading levels, unique ids, image alternatives, and accessible names for
+  // every visible form control, button, link, and disclosure summary.
+  private static final String ACCESSIBILITY_AUDIT = """
+      () => {
+        const violations = [];
+        const describe = el => el.tagName.toLowerCase() + (el.id ? '#' + el.id : '')
+            + (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\\s+/).join('.') : '');
+        const visible = el => el.checkVisibility({ visibilityProperty: true });
+        const labelledBy = el => (el.getAttribute('aria-labelledby') || '').split(/\\s+/)
+            .map(id => document.getElementById(id)).filter(Boolean)
+            .map(ref => ref.textContent.trim()).join(' ');
+        const text = el => [...el.childNodes].map(node => node.nodeType === Node.TEXT_NODE ? node.textContent
+            : node.nodeType === Node.ELEMENT_NODE && node.getAttribute('aria-hidden') !== 'true'
+              ? (node.tagName === 'IMG' ? node.getAttribute('alt') || '' : text(node)) : '').join('').trim();
+        const name = el => (el.getAttribute('aria-label') || '').trim() || labelledBy(el)
+            || [...(el.labels || [])].map(label => label.textContent.trim()).join(' ')
+            || (el.getAttribute('title') || '').trim();
+
+        if (!document.documentElement.lang) violations.push('html has no lang attribute');
+        if (!document.title.trim()) violations.push('document has no title');
+        if (document.querySelectorAll('main, [role=main]').length !== 1) violations.push('page needs exactly one main landmark');
+        const headings = [...document.querySelectorAll('h1, h2, h3, h4, h5, h6')];
+        if (!headings.some(h => h.tagName === 'H1')) violations.push('page has no h1');
+        headings.reduce((previous, heading) => {
+          const level = Number(heading.tagName[1]);
+          if (level > previous + 1) violations.push('heading level skipped at ' + describe(heading));
+          return level;
+        }, 0);
+        const ids = {};
+        document.querySelectorAll('[id]').forEach(el => { ids[el.id] = (ids[el.id] || 0) + 1; });
+        Object.entries(ids).filter(([, count]) => count > 1).forEach(([id]) => violations.push('duplicate id ' + id));
+        document.querySelectorAll('img:not([alt])').forEach(img => violations.push('image without alt: ' + describe(img)));
+        document.querySelectorAll('input:not([type=hidden]), select, textarea').forEach(control => {
+          if (visible(control) && !name(control)) violations.push('form control without accessible name: ' + describe(control));
+        });
+        document.querySelectorAll('button, a[href], summary, [role=button]').forEach(control => {
+          if (visible(control) && !name(control) && !text(control)) violations.push('control without accessible name: ' + describe(control));
+        });
+        return violations;
+      }
+      """;
 
   private static ApiCall singleCall(String method, String path) {
     List<ApiCall> matching = apiCalls.stream()

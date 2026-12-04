@@ -48,14 +48,11 @@ class OllamaAiModels {
   @Bean
   EmbeddingModel ollamaEmbeddingModel(
       RestClient ollamaRestClient, Environment environment, ObjectMapper objectMapper) {
-    String model = environment.getProperty("rag.ollama.embedding-model", "embeddinggemma-2");
-    int dimensions = environment.getProperty("rag.ollama.embedding-dimensions", Integer.class, 768);
+    String model = environment.getProperty("rag.ollama.embedding-model", "embeddinggemma:300m");
     if (model.isBlank()) {
       throw new IllegalStateException("RAG_OLLAMA_EMBEDDING_MODEL must not be blank");
     }
-    if (dimensions < 1 || dimensions > 4000) {
-      throw new IllegalStateException("RAG_EMBEDDING_DIMENSIONS must be between 1 and 4000");
-    }
+    int dimensions = EmbeddingDimensions.ollama(environment);
     return new OllamaEmbeddingModel(ollamaRestClient, model, dimensions, objectMapper);
   }
 

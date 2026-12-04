@@ -33,9 +33,16 @@ store), Retrieval, and Generation.
   extraction). ArchUnit forbids backward stage dependencies and stage
   dependencies on `improvement` or `document`; `/api/pipeline-info` exposes the `stages` grouping. No `/internal/**` routes or service token.
 - `rag-services/shared-libs-and-api` (DTOs, domain types, ports, no Spring) and
-  `shared-spring-common` (shared Spring code).
+  `shared-spring-common` (shared Spring code); `shared-docling-client`
+  (auto-configured `DoclingDocumentParser`, used by both services).
+- `rag-services/extractor-service` — small private Spring Boot service
+  (profile `docling`): `POST /api/extractions` reads a RustFS object, converts
+  it with Docling, writes `extracted/<key>.md`; bearer token
+  `EXTRACTOR_API_TOKEN`; not yet called by `rag-service`; no ClamAV scan.
 - `frontend-service`, `platform-core` (Keycloak, Traefik, ClamAV, Docling,
   reranker, storage), PostgreSQL/pgvector, RustFS, and Redis via Compose.
+  Local models run as containers: `ollama`/`ollama-init`/`whisper` (profile
+  `local-models`) and llama.cpp (profile `llama-reranker`).
 
 Cover service ownership and contracts, synchronous or job-based calls between
 services, schema and Flyway ownership in the shared `rag` database, shared

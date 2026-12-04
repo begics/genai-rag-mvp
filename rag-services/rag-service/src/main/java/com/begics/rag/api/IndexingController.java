@@ -32,26 +32,6 @@ public class IndexingController {
     this.workspaces = workspaces;
   }
 
-  @PostMapping("/documents")
-  @ResponseStatus(HttpStatus.ACCEPTED)
-  public ApiModels.IndexingJobResponse ingest(Authentication authentication,
-      @RequestHeader(name = "X-Workspace-ID", required = false) String workspace,
-      @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
-      @Valid @RequestBody ApiModels.IngestRequest request) {
-    return jobs.enqueueText(
-        request, workspaces.resolve(authentication, workspace), authentication.getName(), idempotencyKey);
-  }
-
-  @PostMapping("/documents/s3")
-  @ResponseStatus(HttpStatus.ACCEPTED)
-  public ApiModels.IndexingJobResponse ingestFromS3(Authentication authentication,
-      @RequestHeader(name = "X-Workspace-ID", required = false) String workspace,
-      @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
-      @Valid @RequestBody ApiModels.S3IngestRequest request) {
-    return jobs.enqueueS3(request, workspaces.resolve(authentication, workspace),
-        authentication.getName(), idempotencyKey);
-  }
-
   @PostMapping("/indexing-jobs")
   @ResponseStatus(HttpStatus.ACCEPTED)
   public ApiModels.IndexingJobResponse enqueueText(Authentication authentication,

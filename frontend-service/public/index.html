@@ -236,7 +236,7 @@
     .current-model-retry { margin-top: 8px; padding: 6px 9px; border: 1px solid #dce5ff; border-radius: 7px; color: var(--blue-dark); background: #f5f7ff; font: inherit; font-size: .7rem; font-weight: 650; cursor: pointer; }
     .current-model-groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
     .current-model-group { min-width: 0; }
-    .current-model-group h3 { margin: 0 0 6px; color: #526174; font-size: .68rem; font-weight: 750; letter-spacing: .04em; text-transform: uppercase; }
+    .current-model-group h2 { margin: 0 0 6px; color: #526174; font-size: .68rem; font-weight: 750; letter-spacing: .04em; text-transform: uppercase; }
     .current-model-list { display: flex; flex-wrap: wrap; gap: 6px; }
     .current-model { min-width: 0; padding: 6px 9px; border: 1px solid #e7ebf2; border-radius: 7px; color: #58677b; background: #f8f9fc; font-size: .68rem; line-height: 1.45; overflow-wrap: anywhere; }
     .current-model strong { color: #354359; }
@@ -419,7 +419,7 @@
       <button class="current-model-retry" id="current-model-retry" type="button" hidden>Retry</button>
       <div class="current-model-groups" id="current-model-groups" aria-live="polite" hidden>
         <section class="current-model-group" aria-label="Indexing models">
-          <h3>Indexing</h3>
+          <h2>Indexing</h2>
           <div class="current-model-list">
             <span class="current-model"><strong>Document screening:</strong> <span data-pipeline-model="document-screening-summary">Loading screening model…</span></span>
             <span class="current-model"><strong>Embeddings:</strong> <span data-pipeline-model="embedding-summary">Loading…</span></span>
@@ -427,7 +427,7 @@
           </div>
         </section>
         <section class="current-model-group" aria-label="Search and answer models">
-          <h3>Search &amp; answer</h3>
+          <h2>Search &amp; answer</h2>
           <div class="current-model-list">
             <span class="current-model"><strong>Reranking:</strong> <span data-pipeline-model="rerank-summary">Loading…</span></span>
             <span class="current-model"><strong>Answer &amp; invoice extraction:</strong> <span data-pipeline-model="chat-summary">Loading…</span></span>
@@ -435,7 +435,7 @@
           </div>
         </section>
         <section class="current-model-group" aria-label="Agent models">
-          <h3>Agent</h3>
+          <h2>Agent</h2>
           <div class="current-model-list">
             <span class="current-model"><strong>Planning:</strong> <span data-pipeline-model="planner-summary">Loading…</span></span>
           </div>
