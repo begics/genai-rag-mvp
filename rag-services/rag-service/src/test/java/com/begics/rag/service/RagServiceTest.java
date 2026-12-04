@@ -4,6 +4,9 @@ import com.begics.rag.cache.RagQueryCache;
 
 import com.begics.rag.contract.ApiModels;
 import com.begics.rag.domain.RetrievedChunk;
+import com.begics.rag.generation.GenerationResult;
+import com.begics.rag.retrieval.RetrievalResult;
+import io.opentelemetry.api.OpenTelemetry;
 import com.begics.rag.generation.ChatModel;
 import com.begics.rag.model.EmbeddingModel;
 import com.begics.rag.model.Reranker;
@@ -44,6 +47,26 @@ class RagServiceTest {
   private final ChatModel chat = (question, context) -> "answer";
   private final Reranker reranker = (query, candidates, limit) -> candidates.stream().limit(limit).toList();
   private final RagService service = new RagService(store, embeddings, chat, reranker);
+
+  @Test
+  void countsCompletedQueriesByOutcome() {
+    SimpleMeterRegistry meters = new SimpleMeterRegistry();
+    RetrievedChunk chunk = new RetrievedChunk("doc", "a.txt", 0, "evidence", 1.0);
+    AtomicInteger retrievals = new AtomicInteger();
+    RagService counted = new RagService(
+        request -> new RetrievalResult(retrievals.getAndIncrement() == 0 ? List.of() : List.of(chunk), 1),
+        request -> new GenerationResult(
+            new ApiModels.QueryResponse("unverified", List.of()), GenerationResult.Outcome.UNGROUNDED),
+        new RequestGuardrails(""), OpenTelemetry.noop(), meters);
+
+    counted.query(new ApiModels.QueryRequest("first question"), UUID.randomUUID());
+    counted.query(new ApiModels.QueryRequest("second question"), UUID.randomUUID());
+
+    assertThat(meters.get("rag.query.outcomes").tag("outcome", "no_evidence").counter().count()).isEqualTo(1);
+    assertThat(meters.get("rag.query.outcomes").tag("outcome", "ungrounded").counter().count()).isEqualTo(1);
+    assertThat(meters.get("rag.query.outcomes").tag("outcome", "answered").counter().count()).isZero();
+    assertThat(meters.get("rag.query.outcomes").tag("outcome", "cached").counter().count()).isZero();
+  }
 
   @Test
   void queriesRetrievedContentAndReferences() {

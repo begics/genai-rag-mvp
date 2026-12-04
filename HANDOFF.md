@@ -57,17 +57,44 @@ instructions.
   pages in headless Chromium with the Nginx security headers and a stubbed
   backend; CI installs Chromium and runs it, which has not yet been observed
   on a GitHub runner. No behaviour change. Not deployed.
-- **Phase 7 – Typed query outcomes (uncommitted):** `RagService` and
+- **Phase 7 – Typed query outcomes (committed `0e304bf`):** `RagService` and
   `AgentService` share an internal `QueryExecutionResult` with typed
   outcomes (no evidence, answered, refused, etc.) used for agent steps and
   traces; the API response is unchanged. Not deployed.
-- **Optimisations (uncommitted):** `HybridRetriever` searches multiple
+- **Optimisations (parallel retrieval and settings cache committed `0e304bf`):** `HybridRetriever` searches multiple
   planned queries (max three) concurrently on virtual threads with OTel
   context propagation and query-ordered merge; a failure cancels the rest.
   `JdbcImprovementStore` caches retrieval config and active prompt per
   workspace (Caffeine, `RAG_IMPROVEMENT_SETTINGS_CACHE_TTL`, default 30s),
   evicting on local writes. Legacy `RagService` constructors kept for tests.
   `./mvnw -B -Pall verify` is green. Not deployed.
+- **Ingestion cleanup (committed):** `DocumentStore` is now read/delete
+  only; the unused duplicate write path (`save`, stale-embedding lookup,
+  `updateEmbedding(s)`, legacy-workspace overloads) was removed from
+  `JdbcDocumentStore`, leaving `IndexedChunkStore` as the only chunk writer.
+  Measured on pgvector 17 and dropped as not worth it: computing
+  `size_bytes` in the INSERT (≈0.5 ms/chunk saved) and a running quota
+  total (the `SUM` takes 27–50 ms at a full 1 GB owner).
+- **Runtime tuning (committed):** the Hikari pool is explicit and
+  configurable (`RAG_DB_POOL_MAX_SIZE`, default 20 per replica, was the
+  implicit 10) to cover parallel retrieval, two indexing workers, and
+  uploads. Known pool pressure: `DocumentUploadService.upload` holds a
+  connection and the owner advisory lock during the S3 write (by design, for
+  quota serialization); moving the write out of the transaction needs a
+  separate redesign. Tracing sampling stays at 1.0 for Langfuse; Docling's
+  6g limit is unchanged until usage is measured.
+- **CI speed (committed, not yet run on GitHub):** `ci.yml` runs `maven`,
+  `frontend smoke` (Playwright browser cache), and `build images` (Buildx
+  bake with GHA layer cache) in parallel; an aggregate `verify` job keeps
+  the ruleset's required check name and fails unless all three succeed.
+  Validated with `actionlint`, a local bake, and a clean-clone frontend run.
+- **Generation cost (committed):** no behavior change. Each uncached query
+  already makes one answer and one grounding call, skips the LLM without
+  evidence, and caches grounded answers by workspace, prompt, question, and
+  evidence. A negative cache for ungrounded answers would block successful
+  retries, so it waits for data: `RagService` now counts
+  `rag.query.outcomes{outcome}`. Revisit when the ungrounded share and
+  repeat rate are known.
 - **Layout (after Phase 4A):** The Maven reactor has three
   application/shared modules, `rag-services/shared-libs-and-api`,
   `rag-services/shared-spring-common`, and `rag-services/rag-service`, plus

@@ -19,6 +19,8 @@ import com.begics.rag.retrieval.Retriever;
 import com.begics.rag.store.DocumentStore;
 import com.begics.rag.store.ImprovementStore;
 import com.begics.rag.store.NoopImprovementStore;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.trace.Span;
@@ -26,6 +28,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.UUID;
 
@@ -37,15 +40,29 @@ public class RagService {
   private final Generator generator;
   private final RequestGuardrails requestGuardrails;
   private final TraceOperations tracing;
+  private final EnumMap<QueryExecutionResult.Outcome, Counter> outcomeCounters =
+      new EnumMap<>(QueryExecutionResult.Outcome.class);
 
   @Autowired
   public RagService(
       Retriever retriever, Generator generator, RequestGuardrails requestGuardrails,
-      OpenTelemetry openTelemetry) {
+      OpenTelemetry openTelemetry, MeterRegistry meters) {
     this.retriever = retriever;
     this.generator = generator;
     this.requestGuardrails = requestGuardrails;
     this.tracing = new TraceOperations(openTelemetry);
+    for (QueryExecutionResult.Outcome outcome : QueryExecutionResult.Outcome.values()) {
+      outcomeCounters.put(outcome, Counter.builder("rag.query.outcomes")
+          .description("Completed RAG queries by outcome; ungrounded and cached rates guide generation cost work")
+          .tag("outcome", outcome.label())
+          .register(meters));
+    }
+  }
+
+  public RagService(
+      Retriever retriever, Generator generator, RequestGuardrails requestGuardrails,
+      OpenTelemetry openTelemetry) {
+    this(retriever, generator, requestGuardrails, openTelemetry, new SimpleMeterRegistry());
   }
 
   public RagService(
@@ -109,6 +126,7 @@ public class RagService {
       span.setAttribute("rag.assistant_mode", AssistantPrompt.modeLabel(assistantMode));
       QueryExecutionResult result = executeQuery(question, searchQueries, workspaceId, filter, assistantMode, span);
       span.setAttribute("rag.outcome", result.outcome().label());
+      outcomeCounters.get(result.outcome()).increment();
       return result;
     });
   }

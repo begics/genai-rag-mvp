@@ -38,7 +38,7 @@ answer quality with real models. Those remain Tier 1–3 checks.
   demo, Files, and Assistant pages. It serves the static files with the Nginx
   security headers and a stubbed `/api/`, so it needs only a Playwright
   Chromium (`sh scripts/testing/install-playwright-browser.sh`), not a running
-  stack. CI runs it after the Maven suite.
+  stack. CI runs it in a job parallel to the Maven suite.
 - Validate the base and test-environment Compose configurations with
   `docker compose config --quiet`.
 - The isolated JUnit evaluation module also has deterministic offline tests,

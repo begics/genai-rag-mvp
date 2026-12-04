@@ -14,6 +14,10 @@ spring:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/rag}
     username: ${DATABASE_USERNAME:rag}
     password: ${DATABASE_PASSWORD:rag}
+    hikari:
+      # Covers parallel retrieval (up to 3 searches per query), two indexing workers,
+      # and uploads that hold a connection during the S3 write.
+      maximum-pool-size: ${RAG_DB_POOL_MAX_SIZE:20}
   flyway:
     enabled: true
     placeholders:

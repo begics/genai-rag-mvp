@@ -13,11 +13,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.begics.rag.model.DocumentRiskScreening;
 import com.jayway.jsonpath.JsonPath;
+import com.zaxxer.hikari.HikariDataSource;
 import java.io.ByteArrayInputStream;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import javax.sql.DataSource;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -80,6 +82,8 @@ class RagPipelineContextIntegrationTest {
   private MockMvc mvc;
   @Autowired
   private ClientRegistrationRepository clientRegistrations;
+  @Autowired
+  private DataSource dataSource;
   @MockitoBean
   private S3Client s3;
   @MockitoBean
@@ -124,6 +128,12 @@ class RagPipelineContextIntegrationTest {
             .contentType(MediaType.APPLICATION_JSON).content("{\"question\":\"test\"}"))
         .andExpect(status().isUnauthorized());
     mvc.perform(get("/actuator/health/liveness")).andExpect(status().isOk());
+  }
+
+  @Test
+  void sizesTheConnectionPoolForParallelRetrievalAndIndexing() {
+    assertThat(dataSource).isInstanceOf(HikariDataSource.class);
+    assertThat(((HikariDataSource) dataSource).getMaximumPoolSize()).isEqualTo(20);
   }
 
   @Test

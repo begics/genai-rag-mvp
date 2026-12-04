@@ -33,6 +33,7 @@ import java.io.InputStream;
 class JdbcDocumentStoreIntegrationTest {
   private static final int INITIAL_VECTOR_DIMENSIONS = 768;
   private static final int VECTOR_DIMENSIONS = 3_584;
+  private static final UUID LEGACY = WorkspaceAccessService.LEGACY_WORKSPACE_ID;
 
   @Container
   static final PostgreSQLContainer POSTGRES =
@@ -43,6 +44,7 @@ class JdbcDocumentStoreIntegrationTest {
 
   private DriverManagerDataSource dataSource;
   private JdbcDocumentStore store;
+  private IndexedChunkStore writer;
 
   @BeforeEach
   void migrateAndCreateStore() {
@@ -60,15 +62,16 @@ class JdbcDocumentStoreIntegrationTest {
         .load()
         .migrate();
     store = new JdbcDocumentStore(jdbc);
+    writer = new IndexedChunkStore(jdbc);
   }
 
   @Test
   void persistsAndRanksChunksWithTheirSourceReferences() {
-    String firstId = store.save("notes.txt", List.of("aligned", "orthogonal"),
+    String firstId = save("notes.txt", List.of("aligned", "orthogonal"),
         List.of(vector(1, 0), vector(0, 1)), "test-model", null);
-    String secondId = store.save("other.txt", List.of("nearby"), List.of(vector(0.8f, 0.6f)), "test-model", null);
+    String secondId = save("other.txt", List.of("nearby"), List.of(vector(0.8f, 0.6f)), "test-model", null);
 
-    List<RetrievedChunk> results = store.search("no lexical match", vector(1, 0), "test-model", 3);
+    List<RetrievedChunk> results = search("no lexical match", vector(1, 0), "test-model", 3);
 
     assertThat(results).extracting(RetrievedChunk::content)
         .containsExactly("aligned", "nearby", "orthogonal");
@@ -87,18 +90,19 @@ class JdbcDocumentStoreIntegrationTest {
     JdbcTemplate jdbc = jdbc();
     jdbc.update("insert into workspaces(id, name) values (?, ?)", firstWorkspace, "First");
     jdbc.update("insert into workspaces(id, name) values (?, ?)", secondWorkspace, "Second");
-    store.save(firstWorkspace, "private.txt", List.of("private workspace token"),
+    writer.save(firstWorkspace, "private.txt", List.of("private workspace token"),
         List.of(vector(1, 0)), "test-model", null);
-    String secondDocumentId = store.save(secondWorkspace, "other.txt", List.of("other workspace token"),
+    String secondDocumentId = writer.save(secondWorkspace, "other.txt", List.of("other workspace token"),
         List.of(vector(0, 1)), "old-model", null);
 
     assertThat(store.search(firstWorkspace, "other workspace token", vector(0, 1), "test-model", 5))
         .extracting(RetrievedChunk::source)
         .doesNotContain("other.txt");
-    List<DocumentStore.ChunkToEmbed> stale = store.findChunksWithStaleEmbeddings(firstWorkspace, "new-model", 10);
-    assertThat(stale).extracting(DocumentStore.ChunkToEmbed::content)
+    List<IndexedChunkStore.ChunkToEmbed> stale = writer.findChunksWithStaleEmbeddings(firstWorkspace, "new-model", 10);
+    assertThat(stale).extracting(IndexedChunkStore.ChunkToEmbed::content)
         .containsExactly("private workspace token");
-    store.updateEmbedding(firstWorkspace, stale.getFirst().id(), vector(1, 0), "new-model");
+    writer.updateEmbeddings(firstWorkspace,
+        List.of(new IndexedChunkStore.EmbeddingUpdate(stale.getFirst().id(), vector(1, 0))), "new-model");
     assertThat(jdbc.queryForObject("""
         select embedding_model from chunks c join documents d on d.id = c.document_id
          where d.id = ?::uuid
@@ -107,36 +111,36 @@ class JdbcDocumentStoreIntegrationTest {
 
   @Test
   void updatesEmbeddingsInOneBatchAndRejectsChunksOutsideTheWorkspace() {
-    store.save("batch.txt", List.of("first chunk", "second chunk"),
+    save("batch.txt", List.of("first chunk", "second chunk"),
         List.of(vector(0, 1), vector(0, 1)), "old-model", null);
-    List<DocumentStore.ChunkToEmbed> pending = store.findChunksWithStaleEmbeddings("new-model", 100);
+    List<IndexedChunkStore.ChunkToEmbed> pending = writer.findChunksWithStaleEmbeddings(LEGACY, "new-model", 100);
     assertThat(pending).hasSize(2);
 
-    store.updateEmbeddings(WorkspaceAccessService.LEGACY_WORKSPACE_ID, List.of(
-        new DocumentStore.EmbeddingUpdate(pending.get(0).id(), vector(1, 0)),
-        new DocumentStore.EmbeddingUpdate(pending.get(1).id(), vector(1, 0))), "new-model");
+    writer.updateEmbeddings(LEGACY, List.of(
+        new IndexedChunkStore.EmbeddingUpdate(pending.get(0).id(), vector(1, 0)),
+        new IndexedChunkStore.EmbeddingUpdate(pending.get(1).id(), vector(1, 0))), "new-model");
 
-    assertThat(store.findChunksWithStaleEmbeddings("new-model", 100)).isEmpty();
+    assertThat(writer.findChunksWithStaleEmbeddings(LEGACY, "new-model", 100)).isEmpty();
 
     UUID otherWorkspace = UUID.randomUUID();
     new JdbcTemplate(dataSource).update(
         "insert into workspaces(id, name) values (?, ?)", otherWorkspace, "Other");
-    assertThatThrownBy(() -> store.updateEmbeddings(otherWorkspace, List.of(
-        new DocumentStore.EmbeddingUpdate(pending.getFirst().id(), vector(0, 1))), "other-model"))
+    assertThatThrownBy(() -> writer.updateEmbeddings(otherWorkspace, List.of(
+        new IndexedChunkStore.EmbeddingUpdate(pending.getFirst().id(), vector(0, 1))), "other-model"))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining(Long.toString(pending.getFirst().id()));
   }
 
   @Test
   void listsIndexedDocumentsForPlanningWithoutByteSizesAndHonoursTheLimit() {
-    store.save("older.txt", List.of("older"), List.of(vector(1, 0)), "test-model", null);
-    store.save("newer.txt", List.of("newer one", "newer two"),
+    save("older.txt", List.of("older"), List.of(vector(1, 0)), "test-model", null);
+    save("newer.txt", List.of("newer one", "newer two"),
         List.of(vector(1, 0), vector(0, 1)), "test-model", null);
 
     List<DocumentStore.IndexedDocument> all = store.listIndexedDocumentsForPlanning(
-        WorkspaceAccessService.LEGACY_WORKSPACE_ID, 10);
+        LEGACY, 10);
     List<DocumentStore.IndexedDocument> limited = store.listIndexedDocumentsForPlanning(
-        WorkspaceAccessService.LEGACY_WORKSPACE_ID, 1);
+        LEGACY, 1);
 
     assertThat(all).extracting(DocumentStore.IndexedDocument::source)
         .containsExactlyInAnyOrder("older.txt", "newer.txt");
@@ -153,9 +157,9 @@ class JdbcDocumentStoreIntegrationTest {
     JdbcTemplate jdbc = jdbc();
     jdbc.update("insert into workspaces(id, name) values (?, ?)", firstWorkspace, "First");
     jdbc.update("insert into workspaces(id, name) values (?, ?)", secondWorkspace, "Second");
-    store.save(firstWorkspace, "private.txt", List.of("first workspace document"),
+    writer.save(firstWorkspace, "private.txt", List.of("first workspace document"),
         List.of(vector(1, 0)), "test-model", null);
-    store.save(secondWorkspace, "other.txt", List.of("second workspace document"),
+    writer.save(secondWorkspace, "other.txt", List.of("second workspace document"),
         List.of(vector(0, 1)), "test-model", null);
 
     List<RetrievedChunk> sourceInjection = store.search(
@@ -180,9 +184,9 @@ class JdbcDocumentStoreIntegrationTest {
     JdbcTemplate jdbc = jdbc();
     jdbc.update("insert into workspaces(id, name) values (?, ?)", firstWorkspace, "First");
     jdbc.update("insert into workspaces(id, name) values (?, ?)", secondWorkspace, "Second");
-    store.save(firstWorkspace, "uploads/first/notes.txt",
+    writer.save(firstWorkspace, "uploads/first/notes.txt",
         List.of("first chunk", "second chunk"), List.of(vector(1, 0), vector(0, 1)), "test-model", null);
-    store.save(secondWorkspace, "uploads/second/private.pdf",
+    writer.save(secondWorkspace, "uploads/second/private.pdf",
         List.of("private chunk"), List.of(vector(1, 0)), "test-model", null);
 
     assertThat(store.listDocuments(firstWorkspace))
@@ -196,7 +200,7 @@ class JdbcDocumentStoreIntegrationTest {
     UUID secondWorkspace = UUID.randomUUID();
     jdbc().update("insert into workspaces(id, name) values (?, ?)", firstWorkspace, "First");
     jdbc().update("insert into workspaces(id, name) values (?, ?)", secondWorkspace, "Second");
-    String id = store.save(firstWorkspace, "uploads/" + firstWorkspace + "/notes.txt",
+    String id = writer.save(firstWorkspace, "uploads/" + firstWorkspace + "/notes.txt",
         List.of("content"), List.of(vector(1, 0)), "test-model", null);
 
     assertThat(store.sourceChunk(firstWorkspace, UUID.fromString(id), 0))
@@ -242,7 +246,7 @@ class JdbcDocumentStoreIntegrationTest {
             + "join pg_class c on c.oid = a.attrelid "
             + "where c.relname = 'chunks' and a.attname = 'embedding'",
         String.class);
-    List<RetrievedChunk> results = store.search("existing searchable content", vector(1, 0), "test-model", 5);
+    List<RetrievedChunk> results = search("existing searchable content", vector(1, 0), "test-model", 5);
 
     assertThat(legacyColumnExists).isFalse();
     assertThat(indexedDimensions).isNull();
@@ -253,12 +257,12 @@ class JdbcDocumentStoreIntegrationTest {
 
   @Test
   void combinesVectorAndPostgresFullTextResultsWithReciprocalRankFusion() {
-    String lexicalId = store.save("manual.txt", List.of("zebralight calibration procedure"),
+    String lexicalId = save("manual.txt", List.of("zebralight calibration procedure"),
         List.of(vector(0, 1)), "test-model", null);
-    String vectorId = store.save("misc.txt", List.of("unrelated reference material"),
+    String vectorId = save("misc.txt", List.of("unrelated reference material"),
         List.of(vector(1, 0)), "test-model", null);
 
-    List<RetrievedChunk> results = store.search("zebralight", vector(1, 0), "test-model", 2);
+    List<RetrievedChunk> results = search("zebralight", vector(1, 0), "test-model", 2);
 
     assertThat(results).extracting(RetrievedChunk::content)
         .containsExactly("zebralight calibration procedure", "unrelated reference material");
@@ -268,18 +272,18 @@ class JdbcDocumentStoreIntegrationTest {
 
   @Test
   void filtersRetrievalByDocumentTypeAndSource() {
-    store.save("manual.pdf", List.of("pdf calibration procedure"),
+    save("manual.pdf", List.of("pdf calibration procedure"),
         List.of(vector(1, 0)), "test-model", null);
-    store.save("notes.txt", List.of("text calibration procedure"),
+    save("notes.txt", List.of("text calibration procedure"),
         List.of(vector(1, 0)), "test-model", null);
 
     List<RetrievedChunk> pdfResults = store.search(
-        JdbcDocumentStore.LEGACY_WORKSPACE_ID, "calibration",
+        LEGACY, "calibration",
         vector(1, 0), "test-model", 5,
         new DocumentStore.DocumentFilter(null, "pdf"));
 
     List<RetrievedChunk> sourceResults = store.search(
-        JdbcDocumentStore.LEGACY_WORKSPACE_ID, "calibration",
+        LEGACY, "calibration",
         vector(1, 0), "test-model", 5,
         new DocumentStore.DocumentFilter("manual.pdf", null));
 
@@ -289,20 +293,21 @@ class JdbcDocumentStoreIntegrationTest {
 
   @Test
   void selectsAndUpdatesChunksWithMissingEmbeddings() {
-    String documentId = store.save("manual.txt", List.of("needs embedding"), List.of(vector(0, 1)), "old-model", null);
+    String documentId = save("manual.txt", List.of("needs embedding"), List.of(vector(0, 1)), "old-model", null);
     JdbcTemplate jdbc = new JdbcTemplate(dataSource);
-    List<DocumentStore.ChunkToEmbed> pending = store.findChunksWithStaleEmbeddings("new-model", 100);
+    List<IndexedChunkStore.ChunkToEmbed> pending = writer.findChunksWithStaleEmbeddings(LEGACY, "new-model", 100);
 
     assertThat(pending).hasSize(1);
     assertThat(pending.getFirst().content()).isEqualTo("needs embedding");
-    assertThat(store.search("no lexical match", vector(1, 0), "new-model", 1)).isEmpty();
+    assertThat(search("no lexical match", vector(1, 0), "new-model", 1)).isEmpty();
     assertThat(new JdbcTemplate(dataSource).queryForObject(
         "select embedding_model from chunks where document_id = ?::uuid", String.class, documentId))
         .isEqualTo("old-model");
-    store.updateEmbedding(pending.getFirst().id(), vector(1, 0), "new-model");
+    writer.updateEmbeddings(LEGACY,
+        List.of(new IndexedChunkStore.EmbeddingUpdate(pending.getFirst().id(), vector(1, 0))), "new-model");
 
-    assertThat(store.findChunksWithStaleEmbeddings("new-model", 100)).isEmpty();
-    assertThat(store.search("no lexical match", vector(1, 0), "new-model", 1))
+    assertThat(writer.findChunksWithStaleEmbeddings(LEGACY, "new-model", 100)).isEmpty();
+    assertThat(search("no lexical match", vector(1, 0), "new-model", 1))
         .extracting(RetrievedChunk::content)
         .containsExactly("needs embedding");
   }
@@ -310,16 +315,16 @@ class JdbcDocumentStoreIntegrationTest {
   @Test
   void indexingJobDocumentIdMakesRetriesIdempotent() {
     UUID documentId = UUID.randomUUID();
-    store.save("job-source.txt", List.of("first attempt", "stale extra chunk"),
+    save("job-source.txt", List.of("first attempt", "stale extra chunk"),
         List.of(vector(1, 0), vector(0, 1)), "model-v1", documentId);
-    String retriedId = store.save("job-source.txt", List.of("successful retry"),
+    String retriedId = save("job-source.txt", List.of("successful retry"),
         List.of(vector(1, 0)), "model-v1", documentId);
 
     assertThat(retriedId).isEqualTo(documentId.toString());
     assertThat(new JdbcTemplate(dataSource).queryForObject(
         "select count(*) from chunks where document_id = ?::uuid", Integer.class, documentId.toString()))
         .isEqualTo(1);
-    assertThat(store.search("successful retry", vector(1, 0), "model-v1", 5))
+    assertThat(search("successful retry", vector(1, 0), "model-v1", 5))
         .extracting(RetrievedChunk::content)
         .containsExactly("successful retry");
   }
@@ -339,11 +344,11 @@ class JdbcDocumentStoreIntegrationTest {
     double reciprocalRankSum = 0;
     for (RetrievalCase evaluation : cases) {
       for (EvaluationDocument document : evaluation.documents()) {
-        store.save(document.source(), List.of(document.text()),
+        save(document.source(), List.of(document.text()),
             List.of(vector((float) document.vector()[0], (float) document.vector()[1])),
             "evaluation-model", null);
       }
-      List<RetrievedChunk> results = store.search(
+      List<RetrievedChunk> results = search(
           evaluation.question(),
           vector((float) evaluation.queryVector()[0], (float) evaluation.queryVector()[1]),
           "evaluation-model", 5);
@@ -384,6 +389,15 @@ class JdbcDocumentStoreIntegrationTest {
     assertThat(access.resolve(alice, aliceTeam.id().toString())).isEqualTo(aliceTeam.id());
     assertThatThrownBy(() -> access.resolve(bob, aliceTeam.id().toString()))
         .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+  }
+
+  private String save(String source, List<String> chunks, List<float[]> embeddings, String model,
+      UUID documentId) {
+    return writer.save(LEGACY, source, chunks, embeddings, model, documentId);
+  }
+
+  private List<RetrievedChunk> search(String query, float[] embedding, String model, int limit) {
+    return store.search(LEGACY, query, embedding, model, limit);
   }
 
   private JdbcTemplate jdbc() {
