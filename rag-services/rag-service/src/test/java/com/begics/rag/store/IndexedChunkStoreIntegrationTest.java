@@ -3,15 +3,13 @@ package com.begics.rag.store;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.begics.rag.MigratedDatabase;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -22,22 +20,16 @@ class IndexedChunkStoreIntegrationTest {
   @Container
   static final PostgreSQLContainer POSTGRES =
       new PostgreSQLContainer("pgvector/pgvector:pg17")
-          .withDatabaseName("file_service")
-          .withUsername("file_service")
-          .withPassword("file_service");
+          .withDatabaseName("rag")
+          .withUsername("rag")
+          .withPassword("rag");
 
   private JdbcTemplate jdbc;
   private IndexedChunkStore store;
 
   @BeforeEach
   void createDatabaseSchema() {
-    var dataSource = new DriverManagerDataSource(
-        POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
-    jdbc = new JdbcTemplate(dataSource);
-    jdbc.execute("drop schema public cascade");
-    jdbc.execute("create schema public");
-    new ResourceDatabasePopulator(
-        new ClassPathResource("db/file-service-integration-schema.sql")).execute(dataSource);
+    jdbc = new JdbcTemplate(MigratedDatabase.reset(POSTGRES, 3));
     store = new IndexedChunkStore(jdbc);
   }
 

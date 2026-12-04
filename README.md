@@ -338,11 +338,16 @@ selected through Maven profiles:
 | `./scripts/testing/test.sh negative` / `./mvnw -Pnegative test` | Rejection/validation tests |
 | `./scripts/testing/test.sh load` / `./mvnw -Pload test` | Concurrent RAG load regression |
 | `./scripts/testing/test.sh all` / `./mvnw -Pall test` | Every suite, including load |
+| `./scripts/testing/test.sh frontend` | Browser smoke test of the static frontend against a stubbed backend (needs a Playwright Chromium) |
 
 `./scripts/testing/test.sh` forwards any extra arguments to Maven (for example
 `./scripts/testing/test.sh unit -Dtest=RagServiceTest`). ArchUnit enforces package
 dependency boundaries, cycle-free slices, and the RAG stage direction
-(`preparation` → `retrieval` → `generation`, with no backward dependencies). PostgreSQL integration tests use a
+(`preparation` → `retrieval` → `generation`, with no backward dependencies).
+Application code outside the stages is grouped by feature: `service` holds the
+query and agent orchestration, `improvement` the feedback and self-improvement
+loop, and `document` the read-side document features (content, comparison,
+invoice extraction); the stages must not depend on the two feature packages. PostgreSQL integration tests use a
 disposable Testcontainer and are skipped when Docker is unavailable.
 `RagPipelineContextIntegrationTest` starts the whole application with the
 offline models, real Flyway migrations, and in-memory object storage, then
@@ -354,11 +359,26 @@ retrieval, and a cited answer, and checks workspace isolation.
 floors set in the root `pom.xml`: 73 % lines / 56 % branches for the default
 run and 85 % / 65 % with `-Pall` (the CI run, which uploads the report as the
 `jacoco-report` artifact). The floors cover `rag-service` only; raise them when
-coverage rises. The
-File-Service integration tests exercise persisted upload/idempotency metadata,
-workspace-scoped job review/approval/completion, and retry/recovery against
-PostgreSQL. Their test schema follows the shared tables currently used by both
-services; Flyway migrations remain owned and run by `rag-service`. The small
+coverage rises. Each run is measured on its own. Profiles that select a single
+test group (`unit`, `integration`, `security`, `load`, `error`, `negative`)
+write the report but do not enforce the floors.
+
+`FrontendSmokeTest` (in `tests/rag-evaluation`, tag `frontend`) loads the
+demo, Files, and Assistant pages in headless Chromium. A loopback server
+serves `frontend-service/public` with the response headers from
+`frontend-service/nginx/security-headers.conf` and answers `/api/` with fixed
+JSON, so an inline script or style that the deployed Content-Security-Policy
+would block fails the test. It checks rendering, the anonymous sign-in state,
+and that state-changing calls carry the CSRF token and workspace header. It
+does not start the application, so it cannot detect a mismatch between the
+stubbed JSON and the real API. Install the browser once with
+`sh scripts/testing/install-playwright-browser.sh`; CI runs the test after the
+Maven suite.
+
+The upload and indexing-job store integration tests exercise persisted
+upload/idempotency metadata, workspace-scoped job review/approval/completion,
+and retry/recovery against PostgreSQL. All PostgreSQL integration tests build
+their schema by running the real Flyway migrations. The small
 deterministic retrieval evaluation corpus is in
 `src/test/resources/retrieval-evaluation.json`; its integration test checks
 Recall@5 ≥ 1.0 and MRR ≥ 0.75. It exercises lexical and vector retrieval only,

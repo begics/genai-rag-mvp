@@ -30,6 +30,8 @@
     <!-- Coverage floors for rag-service; the default run skips integration and load tests. -->
     <jacoco.line.minimum>0.73</jacoco.line.minimum>
     <jacoco.branch.minimum>0.56</jacoco.branch.minimum>
+    <!-- Profiles that run only one test group report coverage but do not enforce the floors. -->
+    <jacoco.haltOnFailure>true</jacoco.haltOnFailure>
   </properties>
   <dependencyManagement>
     <dependencies>
@@ -80,6 +82,10 @@
           <execution>
             <id>jacoco-prepare-agent</id>
             <goals><goal>prepare-agent</goal></goals>
+            <configuration>
+              <!-- Measure each run on its own; appended data from earlier runs would mask a drop. -->
+              <append>false</append>
+            </configuration>
           </execution>
           <execution>
             <id>jacoco-report</id>
@@ -94,6 +100,7 @@
     <profile>
       <id>unit</id>
       <properties>
+        <jacoco.haltOnFailure>false</jacoco.haltOnFailure>
         <surefire.groups></surefire.groups>
         <surefire.excludedGroups>integration,load,security,error,negative</surefire.excludedGroups>
       </properties>
@@ -101,6 +108,7 @@
     <profile>
       <id>integration</id>
       <properties>
+        <jacoco.haltOnFailure>false</jacoco.haltOnFailure>
         <surefire.groups>integration</surefire.groups>
         <surefire.excludedGroups></surefire.excludedGroups>
       </properties>
@@ -108,6 +116,7 @@
     <profile>
       <id>security</id>
       <properties>
+        <jacoco.haltOnFailure>false</jacoco.haltOnFailure>
         <surefire.groups>security</surefire.groups>
         <surefire.excludedGroups></surefire.excludedGroups>
       </properties>
@@ -115,6 +124,7 @@
     <profile>
       <id>load</id>
       <properties>
+        <jacoco.haltOnFailure>false</jacoco.haltOnFailure>
         <surefire.groups>load</surefire.groups>
         <surefire.excludedGroups></surefire.excludedGroups>
         <rag.load-tests>true</rag.load-tests>
@@ -123,6 +133,7 @@
     <profile>
       <id>error</id>
       <properties>
+        <jacoco.haltOnFailure>false</jacoco.haltOnFailure>
         <surefire.groups>error</surefire.groups>
         <surefire.excludedGroups></surefire.excludedGroups>
       </properties>
@@ -130,6 +141,7 @@
     <profile>
       <id>negative</id>
       <properties>
+        <jacoco.haltOnFailure>false</jacoco.haltOnFailure>
         <surefire.groups>negative</surefire.groups>
         <surefire.excludedGroups></surefire.excludedGroups>
       </properties>

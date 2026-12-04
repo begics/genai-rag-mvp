@@ -1,4 +1,4 @@
-package com.begics.rag.service;
+package com.begics.rag.improvement;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;

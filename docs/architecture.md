@@ -45,15 +45,24 @@ tests/
     generation-owned `ChatModel` and `GroundingVerifier` ports are implemented
     by `model` adapters). `RagService` is a thin Retrieval → Generation
     orchestrator that rejects unsupported modes before retrieval.
-  - Plus OIDC login, workspace authorization, agent planning, feedback and
-    self-improvement, model providers, the shared two-level query/answer
-    `cache` package, and the Flyway-managed schema. `EmbeddingModel` and
+  - Outside the stages, application code is grouped by feature: `service`
+    (`RagService`, `AgentService`, `RequestGuardrails`, `PipelineInfoService`)
+    orchestrates queries and agent runs; `improvement` holds answer feedback
+    and the self-improvement loop (`SelfImprovementService`,
+    `FailureModeClassifier`, `KnowledgeGapDetector`, `RetrievalTuner`,
+    `PromptVersionService`); `document` holds read-side document features
+    (`DocumentContentService`, `DocumentCompareService`,
+    `InvoiceExtractionService`, and the `RagDocumentAccessService` adapter
+    behind the `FileWorkflowDocumentAccess` port).
+  - Plus OIDC login, workspace authorization, model providers, the shared
+    two-level query/answer `cache` package, and the Flyway-managed schema. `EmbeddingModel` and
     `Reranker` stay in `model` because Data Preparation and Retrieval both use
     embeddings.
   - ArchUnit enforces the stage direction: `preparation` must not depend on
     `api`, `security`, `retrieval`, or `generation`; `retrieval` must not
     depend on `preparation` or `generation`; `generation` must not depend on
-    `preparation`. `/api/pipeline-info` returns a `stages` list that groups the
+    `preparation`. No stage may depend on `improvement` or `document`, and
+    those two feature packages depend neither on each other nor on a stage. `/api/pipeline-info` returns a `stages` list that groups the
     active components by stage and package for the UI and demo.
 - `frontend-service` serves the static Assistant, Files, and public demo pages.
   It reverse-proxies same-origin API and OIDC routes to `rag-service`, which

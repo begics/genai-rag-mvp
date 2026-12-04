@@ -14,16 +14,14 @@ import com.begics.rag.domain.StorageLimits;
 import com.begics.rag.storage.S3ObjectWriter;
 import com.begics.rag.storage.S3ObjectWriter.StoredObject;
 import com.begics.rag.store.IndexingJobStore;
+import com.begics.rag.MigratedDatabase;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.web.server.ResponseStatusException;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -35,9 +33,9 @@ class StorageQuotaServiceIntegrationTest {
   @Container
   static final PostgreSQLContainer POSTGRES =
       new PostgreSQLContainer("pgvector/pgvector:pg17")
-          .withDatabaseName("file_service")
-          .withUsername("file_service")
-          .withPassword("file_service");
+          .withDatabaseName("rag")
+          .withUsername("rag")
+          .withPassword("rag");
 
   private final S3ObjectWriter objects = mock(S3ObjectWriter.class);
   private final FileWorkflowDocumentAccess documents = mock(FileWorkflowDocumentAccess.class);
@@ -49,13 +47,7 @@ class StorageQuotaServiceIntegrationTest {
 
   @BeforeEach
   void createDatabaseSchema() {
-    var dataSource = new DriverManagerDataSource(
-        POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
-    jdbc = new JdbcTemplate(dataSource);
-    jdbc.execute("drop schema public cascade");
-    jdbc.execute("create schema public");
-    new ResourceDatabasePopulator(
-        new ClassPathResource("db/file-service-integration-schema.sql")).execute(dataSource);
+    jdbc = new JdbcTemplate(MigratedDatabase.reset(POSTGRES, 3));
     quota = new StorageQuotaService(jdbc, objects, documents, jobs, transcription);
     workspaceId = createWorkspace("owner");
   }

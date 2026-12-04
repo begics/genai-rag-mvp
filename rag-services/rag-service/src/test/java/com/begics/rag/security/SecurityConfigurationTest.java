@@ -27,12 +27,12 @@ import com.begics.rag.model.EmbeddingModel;
 import com.begics.rag.model.InvoiceExtractor;
 import com.begics.rag.domain.SpeechTranscription;
 import com.begics.rag.service.AgentService;
-import com.begics.rag.service.AnswerFeedbackService;
+import com.begics.rag.improvement.AnswerFeedbackService;
 import com.begics.rag.service.PipelineInfoService;
-import com.begics.rag.service.PromptVersionService;
-import com.begics.rag.service.RagDocumentAccessService;
+import com.begics.rag.improvement.PromptVersionService;
+import com.begics.rag.document.RagDocumentAccessService;
 import com.begics.rag.service.RagService;
-import com.begics.rag.service.SelfImprovementService;
+import com.begics.rag.improvement.SelfImprovementService;
 import com.begics.rag.service.WorkspaceAccessService;
 
 import java.time.Instant;

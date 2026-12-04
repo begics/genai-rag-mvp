@@ -26,16 +26,39 @@ class ArchitectureTest {
 
   @ArchTest
   static final ArchRule applicationShouldNotDependOnWebOrSecurity =
-      noClasses().that().resideInAPackage("com.begics.rag.service..")
+      noClasses().that().resideInAnyPackage(
+              "com.begics.rag.service..", "com.begics.rag.improvement..", "com.begics.rag.document..")
           .should().dependOnClassesThat().resideInAnyPackage(
               "com.begics.rag.api..", "com.begics.rag.security..");
+
+  @ArchTest
+  static final ArchRule improvementShouldNotDependOnDocumentFeaturesOrStages =
+      noClasses().that().resideInAPackage("com.begics.rag.improvement..")
+          .should().dependOnClassesThat().resideInAnyPackage(
+              "com.begics.rag.document..", "com.begics.rag.preparation..",
+              "com.begics.rag.retrieval..", "com.begics.rag.generation..");
+
+  @ArchTest
+  static final ArchRule documentFeaturesShouldNotDependOnImprovementOrStages =
+      noClasses().that().resideInAPackage("com.begics.rag.document..")
+          .should().dependOnClassesThat().resideInAnyPackage(
+              "com.begics.rag.improvement..", "com.begics.rag.preparation..",
+              "com.begics.rag.retrieval..", "com.begics.rag.generation..");
+
+  @ArchTest
+  static final ArchRule stagesShouldNotDependOnFeaturePackages =
+      noClasses().that().resideInAnyPackage(
+              "com.begics.rag.preparation..", "com.begics.rag.retrieval..", "com.begics.rag.generation..")
+          .should().dependOnClassesThat().resideInAnyPackage(
+              "com.begics.rag.improvement..", "com.begics.rag.document..");
 
   @ArchTest
   static final ArchRule domainShouldNotDependOnApplicationPackages =
       noClasses().that().resideInAPackage("com.begics.rag.domain..")
           .should().dependOnClassesThat().resideInAnyPackage(
               "com.begics.rag.api..", "com.begics.rag.contract..", "com.begics.rag.model..",
-              "com.begics.rag.security..", "com.begics.rag.service..", "com.begics.rag.preparation..",
+              "com.begics.rag.security..", "com.begics.rag.service..", "com.begics.rag.improvement..",
+              "com.begics.rag.document..", "com.begics.rag.preparation..",
               "com.begics.rag.storage..",
               "com.begics.rag.store..");
 
@@ -44,7 +67,8 @@ class ArchitectureTest {
       noClasses().that().resideInAPackage("com.begics.rag.model..")
           .should().dependOnClassesThat().resideInAnyPackage(
               "com.begics.rag.api..", "com.begics.rag.contract..", "com.begics.rag.security..",
-              "com.begics.rag.service..", "com.begics.rag.preparation..", "com.begics.rag.storage..",
+              "com.begics.rag.service..", "com.begics.rag.improvement..",
+              "com.begics.rag.document..", "com.begics.rag.preparation..", "com.begics.rag.storage..",
               "com.begics.rag.store..");
 
   @ArchTest
@@ -52,7 +76,8 @@ class ArchitectureTest {
       noClasses().that().resideInAPackage("com.begics.rag.store..")
           .should().dependOnClassesThat().resideInAnyPackage(
               "com.begics.rag.api..", "com.begics.rag.contract..", "com.begics.rag.model..",
-              "com.begics.rag.security..", "com.begics.rag.service..", "com.begics.rag.preparation..",
+              "com.begics.rag.security..", "com.begics.rag.service..", "com.begics.rag.improvement..",
+              "com.begics.rag.document..", "com.begics.rag.preparation..",
               "com.begics.rag.storage..");
 
   @ArchTest
@@ -60,7 +85,8 @@ class ArchitectureTest {
       noClasses().that().resideInAPackage("com.begics.rag.security..")
           .should().dependOnClassesThat().resideInAnyPackage(
               "com.begics.rag.api..", "com.begics.rag.contract..", "com.begics.rag.domain..",
-              "com.begics.rag.model..", "com.begics.rag.service..", "com.begics.rag.preparation..",
+              "com.begics.rag.model..", "com.begics.rag.service..", "com.begics.rag.improvement..",
+              "com.begics.rag.document..", "com.begics.rag.preparation..",
               "com.begics.rag.storage..",
               "com.begics.rag.store..");
 

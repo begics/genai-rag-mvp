@@ -1,8 +1,8 @@
 package com.begics.rag.api;
 
 import com.begics.rag.contract.ApiModels;
-import com.begics.rag.service.PromptVersionService;
-import com.begics.rag.service.SelfImprovementService;
+import com.begics.rag.improvement.PromptVersionService;
+import com.begics.rag.improvement.SelfImprovementService;
 import com.begics.rag.service.WorkspaceAccessService;
 import jakarta.validation.Valid;
 import java.util.List;

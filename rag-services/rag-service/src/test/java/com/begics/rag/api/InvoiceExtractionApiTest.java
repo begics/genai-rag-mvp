@@ -10,7 +10,7 @@ import com.begics.rag.domain.InvoiceExtraction;
 import com.begics.rag.domain.InvoiceField;
 import com.begics.rag.model.InvoiceExtractor;
 import com.begics.rag.preparation.IndexingJobService;
-import com.begics.rag.service.InvoiceExtractionService;
+import com.begics.rag.document.InvoiceExtractionService;
 import com.begics.rag.service.WorkspaceAccessService;
 import com.begics.rag.storage.S3DocumentReader;
 

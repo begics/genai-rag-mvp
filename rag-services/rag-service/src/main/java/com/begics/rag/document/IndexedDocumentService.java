@@ -1,4 +1,4 @@
-package com.begics.rag.service;
+package com.begics.rag.document;
 
 import com.begics.rag.contract.ApiModels.IndexedDocumentResponse;
 import com.begics.rag.contract.FileWorkflowDocumentAccess;

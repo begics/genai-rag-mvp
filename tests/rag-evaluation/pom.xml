@@ -30,9 +30,17 @@
   </dependencies>
   <properties>
     <surefire.groups></surefire.groups>
-    <surefire.excludedGroups>external-evaluation</surefire.excludedGroups>
+    <!-- Live evaluations need a running application; frontend tests need a Playwright browser. -->
+    <surefire.excludedGroups>external-evaluation,frontend</surefire.excludedGroups>
   </properties>
   <profiles>
+    <profile>
+      <id>frontend</id>
+      <properties>
+        <surefire.groups>frontend</surefire.groups>
+        <surefire.excludedGroups></surefire.excludedGroups>
+      </properties>
+    </profile>
     <profile>
       <id>evaluation</id>
       <properties>

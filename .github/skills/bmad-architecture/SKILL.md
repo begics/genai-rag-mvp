@@ -25,8 +25,11 @@ store), Retrieval, and Generation.
   answer cache → sources; owns the `ChatModel`/`GroundingVerifier` ports and
   the `AssistantPrompt` bean; `RagService` only orchestrates; shared
   query/answer cache in `cache`), agents, model providers, and the Flyway
-  migrations (sole schema owner). ArchUnit forbids backward stage
-  dependencies; `/api/pipeline-info` exposes the `stages` grouping. No `/internal/**` routes or service token.
+  migrations (sole schema owner). Non-stage application code is grouped by
+  feature: `service` (query and agent orchestration), `improvement` (feedback
+  and self-improvement loop), `document` (content, comparison, invoice
+  extraction). ArchUnit forbids backward stage dependencies and stage
+  dependencies on `improvement` or `document`; `/api/pipeline-info` exposes the `stages` grouping. No `/internal/**` routes or service token.
 - `rag-services/shared-libs-and-api` (DTOs, domain types, ports, no Spring) and
   `shared-spring-common` (shared Spring code).
 - `frontend-service`, `platform-core` (Keycloak, Traefik, ClamAV, Docling,

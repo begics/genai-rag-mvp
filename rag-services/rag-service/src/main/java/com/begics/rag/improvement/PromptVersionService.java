@@ -1,4 +1,4 @@
-package com.begics.rag.service;
+package com.begics.rag.improvement;
 
 import com.begics.rag.store.ImprovementStore;
 import java.util.UUID;

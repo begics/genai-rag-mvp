@@ -5,6 +5,23 @@ deterministic and excludes live application evaluations. Browser and provider
 evaluations require a running local or designated pre-production application
 and are opt-in. The manual pre-push gate is not installed as a Git hook.
 
+## Test layers
+
+| Layer | Where | Runs in | Proves |
+| --- | --- | --- | --- |
+| Unit and MVC | `rag-services/rag-service/src/test`, untagged plus `security`, `error`, `negative` | `./mvnw test`, CI | Behavior of one class or controller with stubbed collaborators |
+| Architecture | `ArchitectureTest` | `./mvnw test`, CI | Package boundaries and the `preparation` → `retrieval` → `generation` direction |
+| Database integration | tag `integration` (Testcontainers, real Flyway migrations) | `-Pintegration` / `-Pall`, CI | SQL, constraints, and workspace scoping against PostgreSQL/pgvector |
+| Pipeline context | `RagPipelineContextIntegrationTest`, tag `integration` | `-Pintegration` / `-Pall`, CI | The wired application takes a document from ingest through approval to a cited answer with offline models |
+| Retrieval quality | `JdbcDocumentStoreIntegrationTest` with `retrieval-evaluation.json` | `-Pintegration` / `-Pall`, CI | Recall@5 and MRR floors on a five-case deterministic corpus |
+| Coverage gate | JaCoCo in `verify` | `./mvnw verify`, CI | `rag-service` line and branch coverage stays above the floors in the root `pom.xml` |
+| Frontend smoke | `FrontendSmokeTest`, tag `frontend` | `test.sh frontend`, CI | Pages render under the deployed CSP and send CSRF and workspace headers; backend is stubbed |
+| Load regression | `RagServiceLoadTest`, tag `load` | `-Pload` / `-Pall`, CI | Concurrent queries with stubbed adapters |
+| Live evaluations | `RagEvaluationTest`, tag `external-evaluation` | `test.sh eval <suite>`, manual | Real models, browser login, RAGAS; Tier 1–3 below |
+
+Not covered automatically: the real Nginx proxy rules, live OIDC login, and
+answer quality with real models. Those remain Tier 1–3 checks.
+
 ## Tiers
 
 ### Tier 0: baseline local checks
@@ -15,6 +32,13 @@ and are opt-in. The manual pre-push gate is not installed as a Git hook.
   including the full-context pipeline test, and the JaCoCo coverage floors
   (85 % lines / 65 % branches for `rag-service`; 73 % / 56 % without `-Pall`).
   The HTML report is under `rag-services/rag-service/target/site/jacoco/`.
+  Single-group profiles such as `-Pintegration` report coverage without
+  enforcing the floors.
+- Run `sh scripts/testing/test.sh frontend` for the browser smoke test of the
+  demo, Files, and Assistant pages. It serves the static files with the Nginx
+  security headers and a stubbed `/api/`, so it needs only a Playwright
+  Chromium (`sh scripts/testing/install-playwright-browser.sh`), not a running
+  stack. CI runs it after the Maven suite.
 - Validate the base and test-environment Compose configurations with
   `docker compose config --quiet`.
 - The isolated JUnit evaluation module also has deterministic offline tests,

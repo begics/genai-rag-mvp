@@ -48,5 +48,11 @@ jobs:
           path: rag-services/rag-service/target/site/jacoco
           if-no-files-found: ignore
 
+      - name: Install Playwright Chromium
+        run: sh scripts/testing/install-playwright-browser.sh --with-deps
+
+      - name: Run frontend smoke test
+        run: sh scripts/testing/test.sh frontend
+
       - name: Build application images
         run: docker compose build rag-service frontend

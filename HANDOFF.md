@@ -11,33 +11,33 @@ instructions.
   temporary Keycloak callback allow-list entry was removed after the run.
   PR #4 and PR #5 have since merged; verify whether the temporary VM still
   needs shutdown.
-- **Retrieval stage + document-store removal (branch `feature/option-3-domain-driven-microservices`, uncommitted):**
+- **Retrieval stage + document-store removal (branch `feature/option-3-domain-driven-microservices`, committed):**
   The orphaned `document-store-service` (never routed by frontend/Traefik) was
   removed from the reactor, Compose and CI. rag-service now has an explicit
   `retrieval` package: `Retriever`/`HybridRetriever` performs query
   preparation (`QueryPreparation`, identity by default), cached embedding,
   hybrid search with metadata filters through the narrow `ChunkSearch` port,
   dedup, and rerank. Not deployed.
-- **Phase 3 – Generation stage (uncommitted/next commit):** new `generation`
+- **Phase 3 – Generation stage (committed):** new `generation`
   package in rag-service: `Generator`/`GroundedGenerator` (context
   augmentation → LLM → grounding check → answer cache → sources) and
   `AssistantPrompt` (mode + active self-improvement prompt). `RagService` is a
   thin orchestrator (guardrails → `Retriever` → `Generator`); its old
   convenience constructors are kept for tests. Not deployed.
-- **Phase 3b – Generation clean-up (uncommitted):** `RagQueryCache` moved to
+- **Phase 3b – Generation clean-up (committed):** `RagQueryCache` moved to
   a `cache` package; `ChatModel`/`GroundingVerifier` ports moved from `model`
   to `generation` (model adapters implement them; no cycle); `AssistantPrompt`
   is a Spring bean injected into `GroundedGenerator`, and `GenerationRequest`
   carries the assistant mode. Mode validation still fails with 400 before
   retrieval. No behaviour change.
-- **Phase 4A – Service merge (uncommitted):** `file-service` was merged into
+- **Phase 4A – Service merge (committed):** `file-service` was merged into
   `rag-service`, which now owns all three stages (Data Preparation, Retrieval,
   Generation) plus OIDC, workspace authorization, and Flyway in one process.
   Embedding is called in-process; the `/internal/**` routes, the internal
   security chain, and `RAG_INTERNAL_SERVICE_TOKEN` were removed. Compose,
   overlays, nginx (proxies to `rag-service:8080`), CI, Dockerfile, and scripts
   were updated. `./mvnw -q verify` is green. Not deployed.
-- **Phase 5 – Data Preparation package (uncommitted):** the ingestion
+- **Phase 5 – Data Preparation package (committed):** the ingestion
   classes (`DocumentUploadService`, `IndexingJob*`, `TextChunker*`,
   `StorageQuotaService`, `LocalDocumentIndexer`, `IndexingConfiguration`)
   moved from `service` to `preparation`; Docling and scanners stay in
@@ -45,6 +45,18 @@ instructions.
   boundaries. `/api/pipeline-info` adds an additive `stages` field (name,
   package, components); `demo.html` labels each stage with its package. Not
   deployed.
+- **Phase 6 – Test gate and structure (uncommitted):** the remaining
+  `service` classes were split by feature: `service` keeps query and agent
+  orchestration, `improvement` holds feedback and the self-improvement loop,
+  `document` holds document content, comparison, invoice extraction, and the
+  document-access adapter. ArchUnit keeps the stages independent of both
+  feature packages. The hand-maintained `file-service-integration-schema.sql`
+  was removed; all PostgreSQL integration tests now run the real Flyway
+  migrations. `FrontendSmokeTest` (tag `frontend`, `sh
+  scripts/testing/test.sh frontend`) loads the demo, Files, and Assistant
+  pages in headless Chromium with the Nginx security headers and a stubbed
+  backend; CI installs Chromium and runs it, which has not yet been observed
+  on a GitHub runner. No behaviour change. Not deployed.
 - **Layout (after Phase 4A):** The Maven reactor has three
   application/shared modules, `rag-services/shared-libs-and-api`,
   `rag-services/shared-spring-common`, and `rag-services/rag-service`, plus

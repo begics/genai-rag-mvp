@@ -2,7 +2,7 @@ package com.begics.rag.api;
 
 import com.begics.rag.contract.ApiModels;
 import com.begics.rag.preparation.IndexingJobService;
-import com.begics.rag.service.InvoiceExtractionService;
+import com.begics.rag.document.InvoiceExtractionService;
 import com.begics.rag.service.WorkspaceAccessService;
 import jakarta.validation.Valid;
 import java.util.List;

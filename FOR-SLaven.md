@@ -42,6 +42,12 @@ indexes, and state constraints required by the two stores. If those shared
 tables change, keep this fixture synchronized with the corresponding
 `rag-service` migrations.
 
+Update after the Phase 4A merge: File-Service now lives inside `rag-service`,
+so the dependency-cycle reason no longer applies. The hand-written fixture was
+removed and these tests run the real Flyway migrations through the
+`MigratedDatabase` test helper, so the test schema cannot drift from
+production.
+
 ## How to run
 
 From the repository root, Docker must be available:

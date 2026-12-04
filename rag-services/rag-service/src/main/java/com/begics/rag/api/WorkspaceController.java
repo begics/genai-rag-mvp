@@ -4,7 +4,7 @@ import com.begics.rag.contract.ApiModels;
 import com.begics.rag.contract.ApiModels.IndexedDocumentResponse;
 import com.begics.rag.service.WorkspaceAccessService;
 import com.begics.rag.service.WorkspaceAccessService.Workspace;
-import com.begics.rag.service.IndexedDocumentService;
+import com.begics.rag.document.IndexedDocumentService;
 import com.begics.rag.preparation.StorageQuotaService;
 import jakarta.validation.Valid;
 import java.util.List;

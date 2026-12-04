@@ -64,6 +64,7 @@
             <phase>verify</phase>
             <goals><goal>check</goal></goals>
             <configuration>
+              <haltOnFailure>${jacoco.haltOnFailure}</haltOnFailure>
               <rules>
                 <rule>
                   <element>BUNDLE</element>

@@ -1,4 +1,4 @@
-package com.begics.rag.service;
+package com.begics.rag.improvement;
 
 import java.util.ArrayList;
 import java.util.List;

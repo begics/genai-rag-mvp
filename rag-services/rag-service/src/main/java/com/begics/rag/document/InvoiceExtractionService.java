@@ -1,5 +1,6 @@
-package com.begics.rag.service;
+package com.begics.rag.document;
 
+import com.begics.rag.service.WorkspaceAccessService;
 import com.begics.rag.contract.ApiModels;
 import com.begics.rag.domain.InvoiceExtraction;
 import com.begics.rag.model.InvoiceExtractor;

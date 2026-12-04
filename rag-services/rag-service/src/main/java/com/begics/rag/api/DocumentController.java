@@ -1,8 +1,8 @@
 package com.begics.rag.api;
 
 import com.begics.rag.contract.ApiModels;
-import com.begics.rag.service.DocumentCompareService;
-import com.begics.rag.service.DocumentContentService;
+import com.begics.rag.document.DocumentCompareService;
+import com.begics.rag.document.DocumentContentService;
 import com.begics.rag.service.WorkspaceAccessService;
 import jakarta.validation.Valid;
 import java.util.UUID;

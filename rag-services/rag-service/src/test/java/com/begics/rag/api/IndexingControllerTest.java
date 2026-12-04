@@ -8,7 +8,7 @@ import static org.mockito.Mockito.verify;
 
 import com.begics.rag.contract.ApiModels.IndexingJobResponse;
 import com.begics.rag.preparation.IndexingJobService;
-import com.begics.rag.service.InvoiceExtractionService;
+import com.begics.rag.document.InvoiceExtractionService;
 import com.begics.rag.service.WorkspaceAccessService;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
