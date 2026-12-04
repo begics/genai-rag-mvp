@@ -223,6 +223,17 @@ Besides the administrator, Compose can create up to two non-admin accounts for t
 
 Keycloak can offer GitHub on its login page. Create a GitHub OAuth app whose callback URL is `<KEYCLOAK_PUBLIC_URL>/realms/rag/broker/github/endpoint`, set `KEYCLOAK_GITHUB_CLIENT_ID` and `KEYCLOAK_GITHUB_CLIENT_SECRET` in the ignored `.env`, and redeploy; details are in `platform-core/auth/keycloak/README.md`. Each environment needs its own OAuth app. Any GitHub account can then sign in and gets a personal workspace without admin rights. `sh scripts/testing/test.sh eval github-login` checks the handover to GitHub.
 
+### Storing preprod settings without editing files on the VM
+
+`scripts/preprod/set-env.sh` writes settings into the `.env` of the preprod release over SSH. It asks for each value with hidden input, sends it on standard input and keeps nothing on the developer machine:
+
+```sh
+RAG_PREPROD_REMOTE_DIR=/home/ubuntu/releases/<release>/genai-rag-mvp \
+  sh scripts/preprod/set-env.sh KEYCLOAK_GITHUB_CLIENT_ID KEYCLOAK_GITHUB_CLIENT_SECRET
+```
+
+Each name replaces its existing line; the file stays private (mode 600). Redeploy preprod afterwards.
+
 ### Code quality with SonarQube
 
 A local SonarQube Community server runs as its own Compose project (`compose.sonarqube.yaml`, loopback port 19000, about 3 GB of memory) and does not touch the application stacks:

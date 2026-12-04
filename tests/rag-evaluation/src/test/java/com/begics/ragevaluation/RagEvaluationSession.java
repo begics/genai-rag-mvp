@@ -98,16 +98,16 @@ final class RagEvaluationSession implements AutoCloseable {
         .setHeadless(true)
         .setArgs(List.of("--ignore-certificate-errors")));
     context = browser.newContext(new Browser.NewContextOptions().setIgnoreHTTPSErrors(true));
-    rewriteForwardedKeycloakPort(baseUrl);
+    rewriteForwardedKeycloakPort(context, baseUrl);
     page = context.newPage();
     login(baseUrl, usernameSetting, passwordSetting);
   }
 
-  private void rewriteForwardedKeycloakPort(String baseUrl) {
+  private static void rewriteForwardedKeycloakPort(BrowserContext target, String baseUrl) {
     java.net.URI baseUri = java.net.URI.create(baseUrl);
     String port = baseUri.getPort() < 0 ? "" : Integer.toString(baseUri.getPort());
     if (port.isEmpty()) return;
-    context.route("**/oauth2/authorization/keycloak", route -> {
+    target.route("**/oauth2/authorization/keycloak", route -> {
       var response = route.fetch(new Route.FetchOptions().setMaxRedirects(0));
       Map<String, String> headers = new HashMap<>(response.headers());
       String location = headers.get("location");
@@ -207,6 +207,29 @@ final class RagEvaluationSession implements AutoCloseable {
   void trackUploadedKey(String key) {
     Assertions.assertFalse(key.isBlank(), "Cannot track an empty upload key.");
     uploadedKeys.add(key);
+  }
+
+  /** A signed-out browser context that reaches Keycloak the same way this session does. */
+  BrowserContext newAnonymousContext() {
+    BrowserContext anonymous = browser.newContext(new Browser.NewContextOptions().setIgnoreHTTPSErrors(true));
+    rewriteForwardedKeycloakPort(anonymous, baseUrl());
+    return anonymous;
+  }
+
+  /**
+   * Keycloak links name its public address. When the application is reached on another port (an SSH
+   * tunnel), the same port leads to Keycloak; this returns the link with that port.
+   */
+  String throughApplicationPort(String keycloakLink) {
+    java.net.URI link = java.net.URI.create(keycloakLink);
+    int port = java.net.URI.create(baseUrl()).getPort();
+    if (port < 0 || !"auth.localhost".equalsIgnoreCase(link.getHost())) return keycloakLink;
+    try {
+      return new java.net.URI(link.getScheme(), link.getUserInfo(), link.getHost(), port,
+          link.getPath(), link.getQuery(), link.getFragment()).toString();
+    } catch (java.net.URISyntaxException exception) {
+      throw new IllegalStateException("Could not address Keycloak through the application port.", exception);
+    }
   }
 
   /** Whether both the username and the password of an optional account are configured. */

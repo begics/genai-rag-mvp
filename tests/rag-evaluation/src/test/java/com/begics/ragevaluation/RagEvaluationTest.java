@@ -181,8 +181,7 @@ class RagEvaluationTest {
     assertFalse(clientId.isBlank(),
         "Set KEYCLOAK_GITHUB_CLIENT_ID and KEYCLOAK_GITHUB_CLIENT_SECRET in the ignored .env file and redeploy.");
     String keycloakUrl = session.setting("KEYCLOAK_PUBLIC_URL", "https://auth.localhost");
-    try (var anonymous = session.page().context().browser().newContext(
-        new com.microsoft.playwright.Browser.NewContextOptions().setIgnoreHTTPSErrors(true))) {
+    try (var anonymous = session.newAnonymousContext()) {
       var page = anonymous.newPage();
       page.navigate(session.baseUrl() + "/oauth2/authorization/keycloak");
       Locator github = page.locator("#social-github");
@@ -190,7 +189,7 @@ class RagEvaluationTest {
       String brokerLink = github.getAttribute("href");
       assertNotNull(brokerLink, "The GitHub button must link to the Keycloak broker.");
       var handover = anonymous.request().get(
-          java.net.URI.create(page.url()).resolve(brokerLink).toString(),
+          session.throughApplicationPort(java.net.URI.create(page.url()).resolve(brokerLink).toString()),
           com.microsoft.playwright.options.RequestOptions.create().setMaxRedirects(0));
       assertTrue(handover.status() >= 300 && handover.status() < 400,
           "Choosing GitHub must redirect, but returned HTTP " + handover.status() + ".");
