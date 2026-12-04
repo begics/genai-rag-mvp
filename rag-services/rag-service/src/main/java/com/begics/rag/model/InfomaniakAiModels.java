@@ -5,11 +5,15 @@ import java.nio.charset.StandardCharsets;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.List;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.openai.OpenAiChatModel;
 import org.springframework.ai.openai.OpenAiChatOptions;
@@ -122,6 +126,13 @@ public class InfomaniakAiModels {
       }
 
       @Override
+      public String answer(String question, String context, Consumer<String> onText) {
+        Prompt prompt = groundedAnswerPrompt(redactor.redact(question), redactor.redact(context));
+        return limiter.call(ProviderCallLimiter.Operation.CHAT,
+            () -> streamAnswer(model, prompt, redactor, onText));
+      }
+
+      @Override
       public String answerWithSchema(String instructions, String context, String jsonSchema) {
         Prompt prompt = new Prompt(
             List.of(new SystemMessage(redactor.redact(instructions)),
@@ -132,6 +143,25 @@ public class InfomaniakAiModels {
         return redactor.redact(output);
       }
     };
+  }
+
+  /**
+   * Streams the answer and reports it redacted, piece by piece. Closing the stream cancels the
+   * provider call, so a failing {@code onText} (the reader left) ends the generation.
+   */
+  static String streamAnswer(
+      org.springframework.ai.chat.model.ChatModel model, Prompt prompt,
+      ProviderTextRedactor redactor, Consumer<String> onText) {
+    ProviderTextRedactor.Incremental redacted = redactor.incremental(onText);
+    try (Stream<ChatResponse> chunks = model.stream(prompt).toStream()) {
+      chunks.forEach(chunk -> {
+        Generation result = chunk.getResult();
+        if (result != null && result.getOutput() != null) {
+          redacted.append(result.getOutput().getText());
+        }
+      });
+    }
+    return redacted.finish();
   }
 
   static Prompt groundedAnswerPrompt(String question, String context) {

@@ -17,3 +17,14 @@ updates:
     directory: /
     schedule:
       interval: weekly
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directories:
+      - /platform-core/models/offline/mlx-ragas/config
+      - /platform-core/models/offline/mlx-whisper/config
+      - /scripts/local-models/whisper
+    schedule:
+      interval: weekly

@@ -122,6 +122,8 @@ rag:
   ollama:
     base-url: ${RAG_OLLAMA_BASE_URL:http://host.docker.internal:11434}
     chat-model: ${RAG_OLLAMA_CHAT_MODEL:gemma4:12b-mlx}
+    # Model for agent planning only; blank uses the chat model. Small models often return invalid plans.
+    planner-model: ${RAG_OLLAMA_PLANNER_MODEL:}
     context-tokens: ${RAG_OLLAMA_CONTEXT_TOKENS:32768}
     embedding-model: ${RAG_OLLAMA_EMBEDDING_MODEL:embeddinggemma:300m}
     rerank-provider: ${RAG_OLLAMA_RERANK_PROVIDER:infomaniak}

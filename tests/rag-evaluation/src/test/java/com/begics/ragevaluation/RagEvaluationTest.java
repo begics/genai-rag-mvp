@@ -34,7 +34,8 @@ class RagEvaluationTest {
   private static final Set<String> SUITES = Set.of(
       "rag", "rag-local", "rag-live", "agent", "agent-local", "agent-live",
       "hslu", "hslu-local", "hslu-live", "ragas", "ragas-local", "preprod-smoke",
-      "local-model-browser", "ollama-context", "extraction-local", "extraction-live", "browser-live");
+      "local-model-browser", "ollama-context", "extraction-local", "extraction-live", "browser-live",
+      "test-users");
 
   @Test
   void runsConfiguredEvaluationAgainstAuthenticatedApplication() throws Exception {
@@ -43,7 +44,7 @@ class RagEvaluationTest {
     assertFalse(suite.isBlank(),
         "Set -Drag.evaluation.suite to rag-local, rag-live, agent-local, agent-live, hslu-local, "
             + "hslu-live, ragas-local, preprod-smoke, local-model-browser, ollama-context, "
-            + "extraction-local, extraction-live, or browser-live.");
+            + "extraction-local, extraction-live, browser-live, or test-users.");
     assertTrue(SUITES.contains(suite), "Unsupported evaluation suite: " + suite);
     try (RagEvaluationSession session = RagEvaluationSession.open()) {
       JsonNode pipeline = session.pipeline();
@@ -60,6 +61,10 @@ class RagEvaluationTest {
       }
       if ("browser-live".equals(suite)) {
         runBrowserEvaluation(session);
+        return;
+      }
+      if ("test-users".equals(suite)) {
+        runTestUsersEvaluation(session);
         return;
       }
       String workspace = session.createWorkspace("JUnit evaluation " + UUID.randomUUID());
@@ -110,6 +115,8 @@ class RagEvaluationTest {
     events.stream().filter(event -> "draft".equals(event.name()))
         .forEach(event -> draft.append(event.data().path("text").asText()));
     assertFalse(draft.toString().isBlank(), "Expected draft text before the verified result.");
+    long draftEvents = events.stream().filter(event -> "draft".equals(event.name())).count();
+    assertTrue(draftEvents > 1, "The draft must arrive in several pieces, but arrived in " + draftEvents + ".");
     JsonNode streamed = events.getLast().data();
     assertTrue(streamed.path("answer").asText().toLowerCase().contains("april"),
         "Expected the project start month in the streamed result.");
@@ -122,6 +129,66 @@ class RagEvaluationTest {
         "Expected an abstention for a missing fact but got: " + abstention.path("answer").asText());
     assertFalse(abstention.path("sources").toString().matches("(?is).*1988|convention.*"),
         "The answer should not cite unrelated evidence.");
+  }
+
+  /**
+   * Checks the Keycloak test accounts: each can sign in, is an ordinary user and not an administrator,
+   * owns a personal workspace, and cannot reach a workspace created by another account. No model calls.
+   */
+  private static void runTestUsersEvaluation(RagEvaluationSession admin) {
+    assertTrue(authorities(admin).contains("ROLE_ADMIN"), "The administrator must hold the ADMIN role.");
+    assertTrue(admin.hasAccount("KEYCLOAK_TEST_USER_1_USERNAME", "KEYCLOAK_TEST_USER_1_PASSWORD"),
+        "Set KEYCLOAK_TEST_USER_1_USERNAME and KEYCLOAK_TEST_USER_1_PASSWORD and redeploy.");
+    String adminWorkspace = admin.createWorkspace("JUnit admin-only " + UUID.randomUUID());
+
+    try (RagEvaluationSession first = RagEvaluationSession.openAs(
+        "KEYCLOAK_TEST_USER_1_USERNAME", "KEYCLOAK_TEST_USER_1_PASSWORD")) {
+      String firstSubject = assertOrdinaryUser(first, admin);
+      assertEquals(403, first.apiStatus("GET", "/api/documents", adminWorkspace, null),
+          "A test user must not reach a workspace created by the administrator.");
+      String firstWorkspace = first.createWorkspace("JUnit test-user-1 " + UUID.randomUUID());
+      assertEquals(200, first.apiStatus("GET", "/api/documents", firstWorkspace, null),
+          "A test user must reach a workspace it created.");
+
+      if (!admin.hasAccount("KEYCLOAK_TEST_USER_2_USERNAME", "KEYCLOAK_TEST_USER_2_PASSWORD")) {
+        return;
+      }
+      try (RagEvaluationSession second = RagEvaluationSession.openAs(
+          "KEYCLOAK_TEST_USER_2_USERNAME", "KEYCLOAK_TEST_USER_2_PASSWORD")) {
+        String secondSubject = assertOrdinaryUser(second, admin);
+        assertFalse(firstSubject.equals(secondSubject), "The two test users must be different accounts.");
+        assertEquals(403, second.apiStatus("GET", "/api/documents", firstWorkspace, null),
+            "The second test user must not reach the first test user's workspace.");
+        for (JsonNode workspace : second.api("GET", "/api/workspaces", null, null, null)) {
+          assertFalse(firstWorkspace.equals(workspace.path("id").asText()),
+              "The first test user's workspace must not be listed for the second.");
+        }
+      }
+    }
+  }
+
+  /** Returns the account's subject after checking its roles and personal workspace. */
+  private static String assertOrdinaryUser(RagEvaluationSession user, RagEvaluationSession admin) {
+    JsonNode me = user.api("GET", "/api/me", null, null, null);
+    String subject = me.path("subject").asText();
+    assertFalse(subject.isBlank(), "A signed-in test user must have a subject.");
+    assertFalse(subject.equals(admin.api("GET", "/api/me", null, null, null).path("subject").asText()),
+        "A test user must not be the administrator account.");
+    List<String> roles = authorities(user);
+    assertTrue(roles.contains("ROLE_USER"), "A test user must hold the USER role, but has " + roles);
+    assertFalse(roles.contains("ROLE_ADMIN"), "A test user must not hold the ADMIN role.");
+    boolean ownsWorkspace = false;
+    for (JsonNode workspace : user.api("GET", "/api/workspaces", null, null, null)) {
+      ownsWorkspace |= "OWNER".equals(workspace.path("role").asText());
+    }
+    assertTrue(ownsWorkspace, "A test user must own a personal workspace.");
+    return subject;
+  }
+
+  private static List<String> authorities(RagEvaluationSession session) {
+    List<String> result = new ArrayList<>();
+    session.api("GET", "/api/me", null, null, null).path("authorities").forEach(role -> result.add(role.asText()));
+    return result;
   }
 
   /** Indexes a generated one-page PDF, which rag-service converts through extractor-service and Docling. */

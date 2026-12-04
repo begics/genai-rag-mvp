@@ -39,11 +39,13 @@ store), Retrieval, and Generation.
   (profile `docling`): `POST /api/extractions` reads a RustFS object, converts
   it with Docling, optionally writes `extracted/<key>.md`; bearer token
   `EXTRACTOR_API_TOKEN`; no ClamAV scan. When `EXTRACTOR_BASE_URL` is set
-  (as in `dev_test`), `rag-service` scans the object, then calls it with
+  (the `dev_test_2` deploy script and `dev_test` set it), `rag-service` scans the object, then calls it with
   `store:false` and the scanned ETag instead of calling Docling itself.
 - `frontend-service`, `platform-core` (Keycloak, Traefik, ClamAV, Docling,
   reranker, storage), PostgreSQL/pgvector, RustFS, and Redis via Compose.
-  Local models run as containers: `ollama`/`ollama-init`/`whisper` (profile
+  The working local environment is `dev_test_2` (Infomaniak only, deployed with
+  `scripts/local-development/deploy-dev-test-2.sh`). `dev_test` is deactivated;
+  its local models run as containers: `ollama`/`ollama-init`/`whisper` (profile
   `local-models`) and llama.cpp (profile `llama-reranker`).
 
 Cover service ownership and contracts, synchronous or job-based calls between

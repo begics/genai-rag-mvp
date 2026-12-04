@@ -1,5 +1,9 @@
 # syntax=docker/dockerfile:1
 FROM eclipse-temurin:27-jdk@sha256:efb718e704212897cae823d91ac5cc9ce4597419c39449299faee2eadbc8294a AS build
+# The Maven wrapper checks the checksum of the .zip distribution; without unzip it downloads the
+# .tar.gz instead and the check fails on a build with an empty cache.
+RUN apt-get update && apt-get install -y --no-install-recommends unzip \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /workspace
 COPY .mvn .mvn
 COPY mvnw pom.xml ./

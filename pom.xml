@@ -34,6 +34,11 @@
     <jacoco.branch.minimum>0.56</jacoco.branch.minimum>
     <!-- Profiles that run only one test group report coverage but do not enforce the floors. -->
     <jacoco.haltOnFailure>true</jacoco.haltOnFailure>
+    <!-- Local SonarQube analysis: sh scripts/quality/sonar-scan.sh -->
+    <sonar-maven-plugin.version>5.9.0.7382</sonar-maven-plugin.version>
+    <sonar.projectKey>genai-rag-mvp</sonar.projectKey>
+    <sonar.projectName>GenAI RAG MVP</sonar.projectName>
+    <sonar.host.url>http://127.0.0.1:19000</sonar.host.url>
   </properties>
   <dependencyManagement>
     <dependencies>
@@ -64,6 +69,15 @@
     </dependencies>
   </dependencyManagement>
   <build>
+    <pluginManagement>
+      <plugins>
+        <plugin>
+          <groupId>org.sonarsource.scanner.maven</groupId>
+          <artifactId>sonar-maven-plugin</artifactId>
+          <version>${sonar-maven-plugin.version}</version>
+        </plugin>
+      </plugins>
+    </pluginManagement>
     <plugins>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>

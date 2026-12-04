@@ -9,6 +9,8 @@ set -eu
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 
+sh scripts/testing/require-dev-test.sh
+
 for file in .env .env.dev_test; do
   if [ ! -f "$file" ]; then
     echo "Missing local dev_test configuration file: $file" >&2

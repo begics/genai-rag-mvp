@@ -59,10 +59,16 @@ class OllamaAiModels {
   @Bean
   AgentPlanner ollamaAgentPlanner(
       RestClient ollamaRestClient, Environment environment, ObjectMapper objectMapper) {
-    String model = environment.getProperty("rag.ollama.chat-model", "gemma4:12b-mlx");
+    String model = plannerModel(environment);
     int contextTokens = contextTokens(environment);
     return new StructuredAgentPlanner(
         new OllamaStructuredChatModel(ollamaRestClient, model, objectMapper, 512, contextTokens), objectMapper);
+  }
+
+  /** The planner may use a larger model than chat; a blank setting falls back to the chat model. */
+  static String plannerModel(Environment environment) {
+    String planner = environment.getProperty("rag.ollama.planner-model", "");
+    return planner.isBlank() ? environment.getProperty("rag.ollama.chat-model", "gemma4:12b-mlx") : planner.strip();
   }
 
   private static int contextTokens(Environment environment) {

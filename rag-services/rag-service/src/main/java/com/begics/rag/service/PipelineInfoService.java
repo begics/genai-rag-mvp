@@ -88,8 +88,7 @@ public class PipelineInfoService {
                       : "AuditAid/Qwen3_Reranker:0.6B_Q8"),
           "Ollama chat API",
           environment.getProperty("rag.ollama.chat-model", "gemma4:12b-mlx"),
-          "Local Gemma structured-output planner · "
-              + environment.getProperty("rag.ollama.chat-model", "gemma4:12b-mlx"),
+          "Local Gemma structured-output planner · " + ollamaPlannerModel(),
           "Workspace hybrid search; indexed text/Markdown/CSV/PDF paragraph comparison",
           3,
           contextTokens,
@@ -134,6 +133,12 @@ public class PipelineInfoService {
               : "Unavailable: local transcription is not configured";
     }
     return "Unavailable in offline mode";
+  }
+
+  private String ollamaPlannerModel() {
+    String configured = environment.getProperty("rag.ollama.planner-model", "");
+    return configured.isBlank()
+        ? environment.getProperty("rag.ollama.chat-model", "gemma4:12b-mlx") : configured.strip();
   }
 
   private String agentPlannerModel() {

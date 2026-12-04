@@ -16,10 +16,17 @@ Identity and Access Management for the GenAI RAG MVP. Provides OIDC authenticati
 | `KEYCLOAK_ADMIN_PASSWORD` | *(required)* | Bootstrap admin password |
 | `KEYCLOAK_ADMIN_EMAIL` | `admin@localhost` | Admin email |
 | `KEYCLOAK_PUBLIC_URL` | `https://auth.localhost` | Public Keycloak URL |
+| `KEYCLOAK_TEST_USER_1_USERNAME` / `_PASSWORD` | *(unset)* | Optional first non-admin test account |
+| `KEYCLOAK_TEST_USER_2_USERNAME` / `_PASSWORD` | *(unset)* | Optional second non-admin test account |
+
+`init/admin-init.sh` runs on every deploy. For each test account whose username and password are
+both set it creates the user if missing, sets the configured password, and makes sure the account
+does not hold the `ADMIN` role. Setting only one of the two values fails the deploy.
 
 ## Testing
 
 ```bash
-# From platform-core/auth/keycloak/
-# Run realm import and OIDC flow tests
+# Against a running stack: signs in as the administrator and as each configured test account,
+# and checks roles, the personal workspace and workspace isolation. Makes no model calls.
+sh scripts/testing/test.sh eval test-users
 ```

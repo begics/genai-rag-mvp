@@ -4,6 +4,8 @@ set -eu
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 
+sh scripts/testing/require-dev-test.sh
+
 base_sha=${1:-HEAD^}
 
 if git rev-parse --verify "$base_sha^{commit}" >/dev/null 2>&1; then

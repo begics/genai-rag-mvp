@@ -85,6 +85,18 @@ class ModelConfigurationTest {
   }
 
   @Test
+  void plansWithTheChatModelUnlessALargerPlannerModelIsConfigured() {
+    var environment = new org.springframework.mock.env.MockEnvironment()
+        .withProperty("rag.ollama.chat-model", "gemma4:small");
+
+    assertThat(OllamaAiModels.plannerModel(environment)).isEqualTo("gemma4:small");
+    environment.setProperty("rag.ollama.planner-model", " ");
+    assertThat(OllamaAiModels.plannerModel(environment)).isEqualTo("gemma4:small");
+    environment.setProperty("rag.ollama.planner-model", "gemma4:large");
+    assertThat(OllamaAiModels.plannerModel(environment)).isEqualTo("gemma4:large");
+  }
+
+  @Test
   void selectsMlxWhisperOnlyWhenExplicitlyEnabledForOllama() {
     contextRunner
         .withBean(RestClient.Builder.class, RestClient::builder)

@@ -6,13 +6,16 @@ services:
       - --providers.file.directory=/etc/traefik/dynamic
       - --providers.file.watch=true
       - --entrypoints.web.address=:80
-      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      # The redirect target is the published HTTPS port, which differs from 443 on the local stacks.
+      - --entrypoints.web.http.redirections.entrypoint.to=:${RAG_HTTPS_PORT:-443}
       - --entrypoints.web.http.redirections.entrypoint.scheme=https
       - --entrypoints.websecure.address=:443
       - --api.dashboard=false
     ports:
-      - "127.0.0.1:80:80"
-      - "127.0.0.1:443:443"
+      # preprod_test keeps 80/443; dev_test and dev_test_2 publish other ports (see their env files),
+      # so a tunnel to preprod can use 443 on the same machine.
+      - "127.0.0.1:${RAG_HTTP_PORT:-80}:80"
+      - "127.0.0.1:${RAG_HTTPS_PORT:-443}:443"
     volumes:
       - "./platform-core/proxy/traefik/config/dynamic.yml:/etc/traefik/dynamic/dynamic.yml:ro"
       - "./platform-core/certs:/etc/traefik/certs:ro"
@@ -57,6 +60,11 @@ services:
       KEYCLOAK_ADMIN_EMAIL: ${KEYCLOAK_ADMIN_EMAIL:-admin@localhost}
       KEYCLOAK_ADMIN_FIRST_NAME: ${KEYCLOAK_ADMIN_FIRST_NAME:-RAG}
       KEYCLOAK_ADMIN_LAST_NAME: ${KEYCLOAK_ADMIN_LAST_NAME:-Administrator}
+      # Optional non-admin test accounts; each is created only when its username and password are set.
+      KEYCLOAK_TEST_USER_1_USERNAME: ${KEYCLOAK_TEST_USER_1_USERNAME:-}
+      KEYCLOAK_TEST_USER_1_PASSWORD: ${KEYCLOAK_TEST_USER_1_PASSWORD:-}
+      KEYCLOAK_TEST_USER_2_USERNAME: ${KEYCLOAK_TEST_USER_2_USERNAME:-}
+      KEYCLOAK_TEST_USER_2_PASSWORD: ${KEYCLOAK_TEST_USER_2_PASSWORD:-}
     networks:
       - rag-network
   postgres:

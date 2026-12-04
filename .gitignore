@@ -24,3 +24,6 @@ target/
 
 # Local IDE configuration
 .idea/
+
+# Local SonarQube scanner cache
+.sonar/

@@ -65,7 +65,13 @@ final class RagEvaluationSession implements AutoCloseable {
   private boolean closed;
 
   static RagEvaluationSession open() {
-    return new RagEvaluationSession(findRepositoryRoot(Path.of(System.getProperty("user.dir"))));
+    return openAs("KEYCLOAK_ADMIN_USERNAME", "KEYCLOAK_ADMIN_PASSWORD");
+  }
+
+  /** Signs in with the account whose username and password are stored under the given setting names. */
+  static RagEvaluationSession openAs(String usernameSetting, String passwordSetting) {
+    return new RagEvaluationSession(
+        findRepositoryRoot(Path.of(System.getProperty("user.dir"))), usernameSetting, passwordSetting);
   }
 
   static Path findRepositoryRoot(Path workingDirectory) {
@@ -78,7 +84,7 @@ final class RagEvaluationSession implements AutoCloseable {
     throw new IllegalStateException("Could not locate the repository root for the evaluation run.");
   }
 
-  private RagEvaluationSession(Path repositoryRoot) {
+  private RagEvaluationSession(Path repositoryRoot, String usernameSetting, String passwordSetting) {
     this.repositoryRoot = repositoryRoot;
     this.settings = loadSettings(repositoryRoot);
     String baseUrl = System.getProperty("rag.evaluation.base-url");
@@ -94,7 +100,7 @@ final class RagEvaluationSession implements AutoCloseable {
     context = browser.newContext(new Browser.NewContextOptions().setIgnoreHTTPSErrors(true));
     rewriteForwardedKeycloakPort(baseUrl);
     page = context.newPage();
-    login(baseUrl);
+    login(baseUrl, usernameSetting, passwordSetting);
   }
 
   private void rewriteForwardedKeycloakPort(String baseUrl) {
@@ -121,7 +127,7 @@ final class RagEvaluationSession implements AutoCloseable {
     });
   }
 
-  private void login(String baseUrl) {
+  private void login(String baseUrl, String usernameSetting, String passwordSetting) {
     page.navigate(baseUrl + "/oauth2/authorization/keycloak");
     page.locator("input[name='username']").waitFor(
         new com.microsoft.playwright.Locator.WaitForOptions().setTimeout(30_000));
@@ -136,11 +142,14 @@ final class RagEvaluationSession implements AutoCloseable {
           }
           """, port);
     }
-    page.locator("input[name='username']").fill(settings.getOrDefault("KEYCLOAK_ADMIN_USERNAME", "admin"));
-    String password = settings.get("KEYCLOAK_ADMIN_PASSWORD");
-    if (password == null || password.isBlank()) {
-      fail("Set KEYCLOAK_ADMIN_PASSWORD in the ignored .env file before running live evaluations.");
+    String username = settings.getOrDefault(
+        usernameSetting, "KEYCLOAK_ADMIN_USERNAME".equals(usernameSetting) ? "admin" : "");
+    String password = settings.get(passwordSetting);
+    if (username.isBlank() || password == null || password.isBlank()) {
+      fail("Set " + usernameSetting + " and " + passwordSetting
+          + " in the ignored .env file before running live evaluations.");
     }
+    page.locator("input[name='username']").fill(username);
     page.locator("input[name='password']").fill(password);
     page.locator("button[type='submit'], input[type='submit']").first().click();
     page.waitForURL(url -> java.net.URI.create(url).getHost().equalsIgnoreCase(java.net.URI.create(baseUrl).getHost()),
@@ -198,6 +207,12 @@ final class RagEvaluationSession implements AutoCloseable {
   void trackUploadedKey(String key) {
     Assertions.assertFalse(key.isBlank(), "Cannot track an empty upload key.");
     uploadedKeys.add(key);
+  }
+
+  /** Whether both the username and the password of an optional account are configured. */
+  boolean hasAccount(String usernameSetting, String passwordSetting) {
+    return !settings.getOrDefault(usernameSetting, "").isBlank()
+        && !settings.getOrDefault(passwordSetting, "").isBlank();
   }
 
   String currentWorkspaceId() {

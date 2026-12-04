@@ -150,9 +150,14 @@ definitions that can drift from the full stack.
   `rag-service`. Public ingress is not part of the maintained Compose stack.
   No host-published RAG port is configured. PostgreSQL/pgvector, RustFS,
   ClamAV, Docling, Redis, Keycloak, and model providers remain shared
-  dependencies. In `dev_test`, the local models run as containers (profile
+  dependencies. The working local environment is `dev_test_2` (Infomaniak for
+  every model call, no local model; `scripts/local-development/deploy-dev-test-2.sh`).
+  `dev_test` is deactivated; in it, the local models run as containers (profile
   `local-models`: `ollama`, `ollama-init`, `whisper`; profile
   `llama-reranker`: llama.cpp), not on the host OS. Published Compose ports stay bound to loopback.
+- **Code quality**: an optional local SonarQube server (`compose.sonarqube.yaml`, separate Compose
+  project, loopback port 19000) analyses the Java modules through Maven and the frontend through a
+  scanner container. It is not part of the application stacks or CI.
 - **VM / pre-prod**: deployment of the `rag-service` and `frontend-service` images against the shared
   database and object store. Do not deploy or change firewall settings without
   explicit authorization.
