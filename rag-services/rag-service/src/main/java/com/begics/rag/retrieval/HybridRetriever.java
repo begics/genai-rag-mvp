@@ -10,8 +10,15 @@ import com.begics.rag.store.ChunkSearch;
 import com.begics.rag.store.DocumentStore;
 import com.begics.rag.store.ImprovementStore;
 import io.opentelemetry.api.OpenTelemetry;
+import io.opentelemetry.context.Context;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.function.Function;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -74,21 +81,20 @@ public class HybridRetriever implements Retriever {
               ? List.of(embeddings.embed(missing.get(0)))
               : embeddings.embedAll(missing);
         }));
-    LinkedHashMap<String, RetrievedChunk> uniqueCandidates = new LinkedHashMap<>();
-    for (int i = 0; i < searchQueries.size(); i++) {
-      String searchQuery = searchQueries.get(i);
-      float[] searchEmbedding = searchEmbeddings.get(i);
-      List<RetrievedChunk> results = tracing.span("rag.retrieval", span -> {
+    List<List<RetrievedChunk>> resultsPerQuery = searchAll(searchQueries, searchEmbeddings,
+        query -> tracing.span("rag.retrieval", span -> {
         span.setAttribute("rag.retrieval.limit", candidateResults);
         span.setAttribute("rag.retrieval.filtered", filtered);
         List<RetrievedChunk> retrieved = filtered
-            ? search.search(request.workspaceId(), searchQuery, searchEmbedding,
+            ? search.search(request.workspaceId(), query.text(), query.embedding(),
                 embeddings.modelId(), candidateResults, filter)
-            : search.search(request.workspaceId(), searchQuery, searchEmbedding,
+            : search.search(request.workspaceId(), query.text(), query.embedding(),
                 embeddings.modelId(), candidateResults);
         span.setAttribute("rag.retrieval.result_count", retrieved.size());
         return retrieved;
-      });
+      }));
+    LinkedHashMap<String, RetrievedChunk> uniqueCandidates = new LinkedHashMap<>();
+    for (List<RetrievedChunk> results : resultsPerQuery) {
       for (RetrievedChunk result : results) {
         uniqueCandidates.putIfAbsent(result.documentId() + ":" + result.chunk(), result);
       }
@@ -102,6 +108,53 @@ public class HybridRetriever implements Retriever {
       return reranked;
     });
     return new RetrievalResult(matches, uniqueCandidates.size());
+  }
+
+  /**
+   * Runs one search per prepared query. Multiple queries run concurrently on virtual threads with
+   * the caller's trace context; results keep query order so de-duplication stays deterministic.
+   */
+  private static List<List<RetrievedChunk>> searchAll(
+      List<String> queries, List<float[]> embeddings, Function<SearchQuery, List<RetrievedChunk>> searchOne) {
+    if (queries.size() == 1) {
+      return List.of(searchOne.apply(new SearchQuery(queries.get(0), embeddings.get(0))));
+    }
+    Context context = Context.current();
+    try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      List<Future<List<RetrievedChunk>>> futures = new ArrayList<>(queries.size());
+      for (int i = 0; i < queries.size(); i++) {
+        SearchQuery query = new SearchQuery(queries.get(i), embeddings.get(i));
+        futures.add(executor.submit(context.wrap(() -> searchOne.apply(query))));
+      }
+      List<List<RetrievedChunk>> results = new ArrayList<>(futures.size());
+      for (Future<List<RetrievedChunk>> future : futures) {
+        results.add(await(future, futures));
+      }
+      return results;
+    }
+  }
+
+  private static List<RetrievedChunk> await(
+      Future<List<RetrievedChunk>> future, List<Future<List<RetrievedChunk>>> all) {
+    try {
+      return future.get();
+    } catch (InterruptedException exception) {
+      all.forEach(other -> other.cancel(true));
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("Retrieval interrupted", exception);
+    } catch (ExecutionException exception) {
+      all.forEach(other -> other.cancel(true));
+      if (exception.getCause() instanceof RuntimeException runtime) {
+        throw runtime;
+      }
+      if (exception.getCause() instanceof Error error) {
+        throw error;
+      }
+      throw new IllegalStateException("Retrieval failed", exception.getCause());
+    }
+  }
+
+  private record SearchQuery(String text, float[] embedding) {
   }
 
   private static boolean isFiltered(DocumentStore.DocumentFilter filter) {

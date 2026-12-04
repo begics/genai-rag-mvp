@@ -45,7 +45,7 @@ instructions.
   boundaries. `/api/pipeline-info` adds an additive `stages` field (name,
   package, components); `demo.html` labels each stage with its package. Not
   deployed.
-- **Phase 6 – Test gate and structure (uncommitted):** the remaining
+- **Phase 6 – Test gate and structure (committed as `7626108`):** the remaining
   `service` classes were split by feature: `service` keeps query and agent
   orchestration, `improvement` holds feedback and the self-improvement loop,
   `document` holds document content, comparison, invoice extraction, and the
@@ -57,6 +57,17 @@ instructions.
   pages in headless Chromium with the Nginx security headers and a stubbed
   backend; CI installs Chromium and runs it, which has not yet been observed
   on a GitHub runner. No behaviour change. Not deployed.
+- **Phase 7 – Typed query outcomes (uncommitted):** `RagService` and
+  `AgentService` share an internal `QueryExecutionResult` with typed
+  outcomes (no evidence, answered, refused, etc.) used for agent steps and
+  traces; the API response is unchanged. Not deployed.
+- **Optimisations (uncommitted):** `HybridRetriever` searches multiple
+  planned queries (max three) concurrently on virtual threads with OTel
+  context propagation and query-ordered merge; a failure cancels the rest.
+  `JdbcImprovementStore` caches retrieval config and active prompt per
+  workspace (Caffeine, `RAG_IMPROVEMENT_SETTINGS_CACHE_TTL`, default 30s),
+  evicting on local writes. Legacy `RagService` constructors kept for tests.
+  `./mvnw -B -Pall verify` is green. Not deployed.
 - **Layout (after Phase 4A):** The Maven reactor has three
   application/shared modules, `rag-services/shared-libs-and-api`,
   `rag-services/shared-spring-common`, and `rag-services/rag-service`, plus

@@ -95,6 +95,44 @@ class JdbcImprovementStoreIntegrationTest {
   }
 
   @Test
+  void cachesSettingsUntilLocalWriteEvictsThem() {
+    assertThat(store.retrievalConfig(workspaceId)).isEqualTo(RetrievalConfig.defaults());
+    assertThat(store.activePrompt(workspaceId)).isNull();
+
+    jdbc.update("""
+        insert into retrieval_configs(workspace_id, max_results, candidate_results)
+        values (?, 3, 9)
+        """, workspaceId);
+    jdbc.update("""
+        insert into prompt_versions(workspace_id, version, instruction, status)
+        values (?, 'v0', 'External.', 'ACTIVE')
+        """, workspaceId);
+
+    assertThat(store.retrievalConfig(workspaceId)).isEqualTo(RetrievalConfig.defaults());
+    assertThat(store.activePrompt(workspaceId)).isNull();
+
+    store.saveRetrievalConfig(workspaceId, new RetrievalConfig(5, 25));
+    store.savePrompt(workspaceId, "v1", "Draft.", "CHALLENGER");
+
+    assertThat(store.retrievalConfig(workspaceId)).isEqualTo(new RetrievalConfig(5, 25));
+    assertThat(store.activePrompt(workspaceId)).isEqualTo("External.");
+  }
+
+  @Test
+  void expiresCachedSettingsAfterTtl() throws InterruptedException {
+    store = new JdbcImprovementStore(jdbc, java.time.Duration.ofMillis(50));
+    assertThat(store.activePrompt(workspaceId)).isNull();
+    jdbc.update("""
+        insert into prompt_versions(workspace_id, version, instruction, status)
+        values (?, 'v0', 'External.', 'ACTIVE')
+        """, workspaceId);
+
+    Thread.sleep(100);
+
+    assertThat(store.activePrompt(workspaceId)).isEqualTo("External.");
+  }
+
+  @Test
   void managesPromptVersionsAndPromotion() {
     store.savePrompt(workspaceId, "v1", "Be concise.", "ACTIVE");
     store.savePrompt(workspaceId, "v2", "Be detailed.", "CHALLENGER");

@@ -89,7 +89,7 @@ public class AgentService {
     ApiModels.DocumentCompareResponse compareResult =
         executeComparison(plan, indexedDocuments, workspaceId, steps);
     long searchStarted = System.nanoTime();
-    ApiModels.QueryResponse answer = tracing.span("agent.evidence_and_answer", span -> {
+    QueryExecutionResult result = tracing.span("agent.evidence_and_answer", span -> {
       span.setAttribute("agent.search_query_count", queries.size());
       return rag.queryWithSearchQueries(
           request.question(), queries, workspaceId,
@@ -101,15 +101,18 @@ public class AgentService {
           "workspace-search", "completed", "Search workspace knowledge",
           "Planned query: " + query + ". Executed in the bounded combined search run.", 0));
     }
-    steps.add(step("evidence-and-answer", "completed", "Retrieve, rank evidence, and answer",
-        answer.sources().isEmpty()
-            ? "Executed all planned searches; no supporting passages were found, so the assistant abstained."
-            : answer.answer().startsWith("I could not verify")
-                ? "Executed all planned searches and reranked passages; grounding verification did not confirm support, so the assistant abstained."
-                : "Executed all planned searches, merged and reranked passages, then generated an answer with source references.",
-        searchStarted));
-    agentSpan.setAttribute("agent.outcome", answer.sources().isEmpty() ? "no_evidence"
-        : answer.answer().startsWith("I could not verify") ? "ungrounded" : "answered");
+    String detail = switch (result.outcome()) {
+      case NO_EVIDENCE ->
+          "Executed all planned searches; no supporting passages were found, so the assistant abstained.";
+      case UNGROUNDED ->
+          "Executed all planned searches and reranked passages; grounding verification did not confirm support, so the assistant abstained.";
+      case ANSWERED, CACHED ->
+          "Executed all planned searches, merged and reranked passages, then generated an answer with source references.";
+    };
+    steps.add(step("evidence-and-answer", "completed", "Retrieve, rank evidence, and answer", detail, searchStarted));
+    agentSpan.setAttribute("agent.outcome", result.outcome() == QueryExecutionResult.Outcome.CACHED
+        ? QueryExecutionResult.Outcome.ANSWERED.label() : result.outcome().label());
+    ApiModels.QueryResponse answer = result.response();
     agentSpan.setAttribute("agent.source_count", answer.sources().size());
     return new ApiModels.AgentQueryResponse(answer.answer(), answer.sources(), List.copyOf(steps),
         compareResult, MAX_PLAN_STEPS);

@@ -2,18 +2,59 @@ package com.begics.rag.store;
 
 import com.begics.rag.domain.FailureMode;
 import com.begics.rag.domain.RetrievalConfig;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Repository
 public class JdbcImprovementStore implements ImprovementStore {
+  static final Duration DEFAULT_SETTINGS_TTL = Duration.ofSeconds(30);
+  private static final int MAX_CACHED_WORKSPACES = 10_000;
   private final JdbcTemplate jdbc;
+  // Retrieval config and the active prompt are read on every query but change rarely; a short TTL
+  // bounds staleness for writes made by other replicas, and local writes evict after commit.
+  private final Cache<UUID, RetrievalConfig> retrievalConfigs;
+  private final Cache<UUID, Optional<String>> activePrompts;
 
   public JdbcImprovementStore(JdbcTemplate jdbc) {
+    this(jdbc, DEFAULT_SETTINGS_TTL);
+  }
+
+  @Autowired
+  public JdbcImprovementStore(
+      JdbcTemplate jdbc, @Value("${rag.improvement.settings-cache-ttl:30s}") Duration settingsTtl) {
     this.jdbc = jdbc;
+    this.retrievalConfigs = settingsCache(settingsTtl);
+    this.activePrompts = settingsCache(settingsTtl);
+  }
+
+  private static <V> Cache<UUID, V> settingsCache(Duration ttl) {
+    return Caffeine.newBuilder()
+        .maximumSize(MAX_CACHED_WORKSPACES)
+        .expireAfterWrite(ttl)
+        .build();
+  }
+
+  private static void evictAfterCommit(Cache<UUID, ?> cache, UUID workspaceId) {
+    cache.invalidate(workspaceId);
+    if (TransactionSynchronizationManager.isSynchronizationActive()) {
+      TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+        @Override
+        public void afterCompletion(int status) {
+          cache.invalidate(workspaceId);
+        }
+      });
+    }
   }
 
   @Override
@@ -68,6 +109,10 @@ public class JdbcImprovementStore implements ImprovementStore {
 
   @Override
   public RetrievalConfig retrievalConfig(UUID workspaceId) {
+    return retrievalConfigs.get(workspaceId, this::loadRetrievalConfig);
+  }
+
+  private RetrievalConfig loadRetrievalConfig(UUID workspaceId) {
     return jdbc.query("""
         select max_results, candidate_results from retrieval_configs where workspace_id = ?
         """, rs -> rs.next()
@@ -86,15 +131,20 @@ public class JdbcImprovementStore implements ImprovementStore {
               candidate_results = excluded.candidate_results,
               updated_at = now()
         """, workspaceId, config.maxResults(), config.candidateResults());
+    evictAfterCommit(retrievalConfigs, workspaceId);
   }
 
   @Override
   public String activePrompt(UUID workspaceId) {
-    return jdbc.query("""
+    return activePrompts.get(workspaceId, this::loadActivePrompt).orElse(null);
+  }
+
+  private Optional<String> loadActivePrompt(UUID workspaceId) {
+    return Optional.ofNullable(jdbc.query("""
         select instruction from prompt_versions
         where workspace_id = ? and status = 'ACTIVE'
         order by id desc limit 1
-        """, rs -> rs.next() ? rs.getString(1) : null, workspaceId);
+        """, rs -> rs.next() ? rs.getString(1) : null, workspaceId));
   }
 
   @Override
@@ -105,6 +155,7 @@ public class JdbcImprovementStore implements ImprovementStore {
         on conflict (workspace_id, version) do update
           set instruction = excluded.instruction, status = excluded.status
         """, workspaceId, version, instruction, status);
+    evictAfterCommit(activePrompts, workspaceId);
   }
 
   @Override
@@ -118,6 +169,7 @@ public class JdbcImprovementStore implements ImprovementStore {
         update prompt_versions set status = 'ACTIVE'
         where workspace_id = ? and version = ?
         """, workspaceId, version);
+    evictAfterCommit(activePrompts, workspaceId);
   }
 
   @Override

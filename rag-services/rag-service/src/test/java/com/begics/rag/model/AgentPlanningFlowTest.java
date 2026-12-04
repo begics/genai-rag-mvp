@@ -13,10 +13,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.begics.rag.contract.ApiModels;
 import com.begics.rag.contract.FileWorkflowDocumentComparison;
 import com.begics.rag.api.AgentController;
+import com.begics.rag.domain.RetrievedChunk;
+import com.begics.rag.generation.GenerationRequest;
+import com.begics.rag.generation.GenerationResult;
+import com.begics.rag.generation.Generator;
+import com.begics.rag.retrieval.RetrievalRequest;
+import com.begics.rag.retrieval.RetrievalResult;
+import com.begics.rag.retrieval.Retriever;
 import com.begics.rag.service.AgentService;
 import com.begics.rag.service.RagService;
+import com.begics.rag.service.RequestGuardrails;
 import com.begics.rag.service.WorkspaceAccessService;
 import com.begics.rag.store.DocumentStore;
+import io.opentelemetry.api.OpenTelemetry;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -42,13 +51,18 @@ class AgentPlanningFlowTest {
 
   private final StructuredChatModel plannerChat = Mockito.mock(StructuredChatModel.class);
   private final DocumentStore documents = Mockito.mock(DocumentStore.class);
-  private final RagService rag = Mockito.mock(RagService.class);
+  private static final List<RetrievedChunk> EVIDENCE =
+      List.of(new RetrievedChunk("manual-1", SOURCE, 1, "Install the package.", 0.9));
+
+  private final Retriever retriever = Mockito.mock(Retriever.class);
+  private final Generator generator = Mockito.mock(Generator.class);
   private final FileWorkflowDocumentComparison comparison =
       Mockito.mock(FileWorkflowDocumentComparison.class);
   private final WorkspaceAccessService workspaces = Mockito.mock(WorkspaceAccessService.class);
   private final AgentPlanner planner =
       new StructuredAgentPlanner(plannerChat, JsonMapper.builder().build());
-  private final AgentService agent = new AgentService(planner, documents, rag, comparison);
+  private final AgentService agent = new AgentService(planner, documents,
+      new RagService(retriever, generator, new RequestGuardrails(""), OpenTelemetry.noop()), comparison);
   private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new AgentController(agent, workspaces))
       .setControllerAdvice(new ValidationAdvice())
       .build();
@@ -60,6 +74,14 @@ class AgentPlanningFlowTest {
         new DocumentStore.IndexedDocument("manual-1", SOURCE, 2, 128)));
   }
 
+  private void stubAnswer(String answer) {
+    when(retriever.retrieve(any())).thenReturn(new RetrievalResult(EVIDENCE, EVIDENCE.size()));
+    when(generator.generate(any())).thenReturn(new GenerationResult(
+        new ApiModels.QueryResponse(answer,
+            List.of(new ApiModels.SourceReference("manual-1", "manual.md", 1, "Install the package."))),
+        GenerationResult.Outcome.ANSWERED));
+  }
+
   @Test
   void plansSearchesAndReturnsAnswerSourcesAndVisibleToolTrace() throws Exception {
     when(plannerChat.answerWithSchema(anyString(), anyString(), anyString()))
@@ -67,11 +89,7 @@ class AgentPlanningFlowTest {
             "searchQueries":["setup overview","setup prerequisites"],
             "firstDocumentId":null,"secondDocumentId":null,"comparisonRationale":null
             """));
-    var source = new ApiModels.SourceReference("manual-1", "manual.md", 1, "Install the package.");
-    when(rag.queryWithSearchQueries(eq("How do I set this up?"),
-        eq(List.of("setup overview", "setup prerequisites")), eq(WORKSPACE_ID),
-        any(DocumentStore.DocumentFilter.class), eq(null)))
-        .thenReturn(new ApiModels.QueryResponse("Install the package first.", List.of(source)));
+    stubAnswer("Install the package first.");
 
     mvc.perform(post("/api/agent/query")
             .header("X-Workspace-ID", WORKSPACE_HEADER)
@@ -86,7 +104,8 @@ class AgentPlanningFlowTest {
         .andExpect(jsonPath("$.steps[2].tool").value("workspace-search"))
         .andExpect(jsonPath("$.steps[3].tool").value("workspace-search"))
         .andExpect(jsonPath("$.steps[4].tool").value("evidence-and-answer"))
-        .andExpect(jsonPath("$.maxSteps").value(6));
+        .andExpect(jsonPath("$.maxSteps").value(6))
+        .andExpect(jsonPath("$.outcome").doesNotHaveJsonPath());
 
     verify(plannerChat).answerWithSchema(anyString(),
         org.mockito.ArgumentMatchers.argThat(input ->
@@ -94,9 +113,9 @@ class AgentPlanningFlowTest {
                 && input.contains("\"id\":\"manual-1\"")
                 && input.contains("manual.md")),
         anyString());
-    verify(rag).queryWithSearchQueries(eq("How do I set this up?"),
-        eq(List.of("setup overview", "setup prerequisites")), eq(WORKSPACE_ID),
-        any(DocumentStore.DocumentFilter.class), eq(null));
+    verify(retriever).retrieve(new RetrievalRequest("How do I set this up?",
+        List.of("setup overview", "setup prerequisites"), WORKSPACE_ID,
+        new DocumentStore.DocumentFilter(null, null)));
   }
 
   @Test
@@ -106,9 +125,7 @@ class AgentPlanningFlowTest {
             "searchQueries":["retention policy"],
             "firstDocumentId":null,"secondDocumentId":null,"comparisonRationale":null
             """));
-    when(rag.queryWithSearchQueries(eq("How long is data retained?"), eq(List.of("retention policy")),
-        eq(WORKSPACE_ID), eq(new DocumentStore.DocumentFilter("manual.md", "policy")), eq("support")))
-        .thenReturn(new ApiModels.QueryResponse("The policy says 30 days.", List.of()));
+    stubAnswer("The policy says 30 days.");
 
     mvc.perform(post("/api/agent/query")
             .header("X-Workspace-ID", WORKSPACE_HEADER)
@@ -120,8 +137,10 @@ class AgentPlanningFlowTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.answer").value("The policy says 30 days."));
 
-    verify(rag).queryWithSearchQueries(eq("How long is data retained?"), eq(List.of("retention policy")),
-        eq(WORKSPACE_ID), eq(new DocumentStore.DocumentFilter("manual.md", "policy")), eq("support"));
+    verify(retriever).retrieve(new RetrievalRequest("How long is data retained?", List.of("retention policy"),
+        WORKSPACE_ID, new DocumentStore.DocumentFilter("manual.md", "policy")));
+    verify(generator).generate(new GenerationRequest("How long is data retained?", "support", WORKSPACE_ID,
+        EVIDENCE));
   }
 
   @Test
@@ -140,8 +159,7 @@ class AgentPlanningFlowTest {
     when(comparison.compare(new ApiModels.DocumentCompareRequest(firstSource, secondSource), WORKSPACE_ID))
         .thenReturn(new ApiModels.DocumentCompareResponse(
             "policy-2025.txt", "policy-2026.pdf", List.of("Old limit"), List.of("New limit")));
-    when(rag.queryWithSearchQueries(anyString(), any(), eq(WORKSPACE_ID), any(), any()))
-        .thenReturn(new ApiModels.QueryResponse("The limit changed.", List.of()));
+    stubAnswer("The limit changed.");
 
     mvc.perform(post("/api/agent/query")
             .header("X-Workspace-ID", WORKSPACE_HEADER)
@@ -171,9 +189,7 @@ class AgentPlanningFlowTest {
             .content("{\"question\":\"Compare documents\"}"))
         .andExpect(status().isBadGateway());
 
-    verify(rag).validateQuestion("Compare documents");
-    Mockito.verifyNoMoreInteractions(rag);
-    verifyNoInteractions(comparison);
+    verifyNoInteractions(retriever, generator, comparison);
   }
 
   @Test
@@ -183,9 +199,7 @@ class AgentPlanningFlowTest {
             "searchQueries":["exact match","exact match","related topic"],
             "firstDocumentId":null,"secondDocumentId":null,"comparisonRationale":null
             """));
-    when(rag.queryWithSearchQueries(anyString(), eq(List.of("exact match", "related topic")),
-        eq(WORKSPACE_ID), any(), any()))
-        .thenReturn(new ApiModels.QueryResponse("Answer", List.of()));
+    stubAnswer("Answer");
 
     mvc.perform(post("/api/agent/query")
             .header("X-Workspace-ID", WORKSPACE_HEADER)
@@ -196,8 +210,8 @@ class AgentPlanningFlowTest {
         .andExpect(jsonPath("$.steps[3].tool").value("workspace-search"))
         .andExpect(jsonPath("$.steps[4].tool").value("evidence-and-answer"));
 
-    verify(rag).queryWithSearchQueries(anyString(), eq(List.of("exact match", "related topic")),
-        eq(WORKSPACE_ID), any(), any());
+    verify(retriever).retrieve(new RetrievalRequest("Find this", List.of("exact match", "related topic"),
+        WORKSPACE_ID, new DocumentStore.DocumentFilter(null, null)));
   }
 
   @Test
@@ -214,9 +228,7 @@ class AgentPlanningFlowTest {
             .content("{\"question\":\"Find something\"}"))
         .andExpect(status().isBadGateway());
 
-    verify(rag).validateQuestion("Find something");
-    Mockito.verifyNoMoreInteractions(rag);
-    verifyNoInteractions(comparison);
+    verifyNoInteractions(retriever, generator, comparison);
   }
 
   @Test
@@ -233,9 +245,7 @@ class AgentPlanningFlowTest {
             .content("{\"question\":\"Find something\"}"))
         .andExpect(status().isBadGateway());
 
-    verify(rag).validateQuestion("Find something");
-    Mockito.verifyNoMoreInteractions(rag);
-    verifyNoInteractions(comparison);
+    verifyNoInteractions(retriever, generator, comparison);
   }
 
   @Test
@@ -253,9 +263,7 @@ class AgentPlanningFlowTest {
         .andExpect(status().isBadGateway())
         .andExpect(jsonPath("$.error").value("Agent planner returned invalid structured output"));
 
-    verify(rag).validateQuestion("Find something");
-    Mockito.verifyNoMoreInteractions(rag);
-    verifyNoInteractions(comparison);
+    verifyNoInteractions(retriever, generator, comparison);
   }
 
   @Test
@@ -267,7 +275,7 @@ class AgentPlanningFlowTest {
             .content("{\"question\":\"" + "x".repeat(10_001) + "\"}"))
         .andExpect(status().isBadRequest());
 
-    verifyNoInteractions(plannerChat, documents, rag, comparison);
+    verifyNoInteractions(plannerChat, documents, retriever, generator, comparison);
   }
 
   @Test
@@ -282,9 +290,7 @@ class AgentPlanningFlowTest {
         .andExpect(status().isBadGateway())
         .andExpect(jsonPath("$.error").value("planner unavailable"));
 
-    verify(rag).validateQuestion("Find something");
-    Mockito.verifyNoMoreInteractions(rag);
-    verifyNoInteractions(comparison);
+    verifyNoInteractions(retriever, generator, comparison);
   }
 
   @Test
@@ -300,9 +306,7 @@ class AgentPlanningFlowTest {
         .andExpect(status().isServiceUnavailable())
         .andExpect(jsonPath("$.error").value("Agent planner is unavailable"));
 
-    verify(rag).validateQuestion("Find something");
-    Mockito.verifyNoMoreInteractions(rag);
-    verifyNoInteractions(comparison);
+    verifyNoInteractions(retriever, generator, comparison);
   }
 
   private static String plan(String fields) {

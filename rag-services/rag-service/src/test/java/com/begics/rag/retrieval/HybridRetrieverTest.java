@@ -10,6 +10,12 @@ import com.begics.rag.store.DocumentStore;
 import com.begics.rag.store.ImprovementStore;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.opentelemetry.api.OpenTelemetry;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.sdk.OpenTelemetrySdk;
+import io.opentelemetry.sdk.testing.exporter.InMemorySpanExporter;
+import io.opentelemetry.sdk.trace.SdkTracerProvider;
+import io.opentelemetry.sdk.trace.data.SpanData;
+import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
@@ -17,8 +23,11 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -115,6 +124,68 @@ class HybridRetrieverTest {
     assertThat(result.chunks()).containsExactly(shared, other);
     assertThat(result.uniqueCandidateCount()).isEqualTo(2);
     assertThat(embedAllCalls).containsExactly(List.of("first", "second"));
+  }
+
+  @Test
+  void runsMultipleQueriesConcurrentlyAndKeepsQueryOrder() throws Exception {
+    RetrievedChunk first = new RetrievedChunk("doc-1", "a.txt", 0, "first", 0.9);
+    RetrievedChunk second = new RetrievedChunk("doc-2", "b.txt", 0, "second", 0.8);
+    CountDownLatch bothStarted = new CountDownLatch(2);
+    when(search.search(eq(WORKSPACE), eq("slow"), any(), anyString(), anyInt())).thenAnswer(invocation -> {
+      bothStarted.countDown();
+      assertThat(bothStarted.await(5, TimeUnit.SECONDS)).isTrue();
+      Thread.sleep(50);
+      return List.of(first, second);
+    });
+    when(search.search(eq(WORKSPACE), eq("fast"), any(), anyString(), anyInt())).thenAnswer(invocation -> {
+      bothStarted.countDown();
+      assertThat(bothStarted.await(5, TimeUnit.SECONDS)).isTrue();
+      return List.of(second);
+    });
+
+    RetrievalResult result = retriever(QueryPreparation.IDENTITY)
+        .retrieve(new RetrievalRequest("q", List.of("slow", "fast"), WORKSPACE, null));
+
+    assertThat(result.chunks()).containsExactly(first, second);
+    assertThat(result.uniqueCandidateCount()).isEqualTo(2);
+  }
+
+  @Test
+  void propagatesSearchFailureFromConcurrentQueries() {
+    when(search.search(eq(WORKSPACE), eq("bad"), any(), anyString(), anyInt()))
+        .thenThrow(new IllegalStateException("search down"));
+    when(search.search(eq(WORKSPACE), eq("good"), any(), anyString(), anyInt())).thenReturn(List.of());
+
+    assertThatThrownBy(() -> retriever(QueryPreparation.IDENTITY)
+        .retrieve(new RetrievalRequest("q", List.of("good", "bad"), WORKSPACE, null)))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("search down");
+  }
+
+  @Test
+  void concurrentSearchSpansShareTheCallerTrace() {
+    InMemorySpanExporter exporter = InMemorySpanExporter.create();
+    try (SdkTracerProvider provider = SdkTracerProvider.builder()
+        .addSpanProcessor(SimpleSpanProcessor.create(exporter)).build()) {
+      OpenTelemetrySdk otel = OpenTelemetrySdk.builder().setTracerProvider(provider).build();
+      when(improvementStore.retrievalConfig(WORKSPACE)).thenReturn(RetrievalConfig.defaults());
+      HybridRetriever retriever = new HybridRetriever(search, embeddings, reranker,
+          new RagQueryCache(10, Duration.ofMinutes(1), new SimpleMeterRegistry()),
+          improvementStore, otel, QueryPreparation.IDENTITY);
+      Span parent = otel.getTracer("test").spanBuilder("rag.query").startSpan();
+      try (var ignored = parent.makeCurrent()) {
+        retriever.retrieve(new RetrievalRequest("q", List.of("a", "b"), WORKSPACE, null));
+      } finally {
+        parent.end();
+      }
+
+      List<SpanData> searches = exporter.getFinishedSpanItems().stream()
+          .filter(span -> span.getName().equals("rag.retrieval")).toList();
+      assertThat(searches).hasSize(2).allSatisfy(span -> {
+        assertThat(span.getTraceId()).isEqualTo(parent.getSpanContext().getTraceId());
+        assertThat(span.getParentSpanId()).isEqualTo(parent.getSpanContext().getSpanId());
+      });
+    }
   }
 
   @Test

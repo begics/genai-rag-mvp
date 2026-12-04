@@ -165,6 +165,7 @@ class RagPipelineContextIntegrationTest {
                 + source + "\"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.answer").value(org.hamcrest.Matchers.containsString("Sunday at 02:00")))
+        .andExpect(jsonPath("$.outcome").doesNotHaveJsonPath())
         .andExpect(jsonPath("$.sources[0].source").value(source));
 
     mvc.perform(asOtherUser(post("/api/query"))

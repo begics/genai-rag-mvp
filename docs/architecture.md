@@ -38,19 +38,29 @@ tests/
     stay in `storage` as infrastructure adapters.
   - **Retrieval** (`retrieval` package: `Retriever` / `HybridRetriever` with
     query preparation, cached embeddings, hybrid search with metadata filters
-    via the `ChunkSearch` port, dedup, and rerank).
+    via the `ChunkSearch` port, dedup, and rerank). Multiple planned queries
+    (at most three) are searched concurrently on virtual threads with the
+    trace context propagated; results keep query order.
   - **Generation** (`generation` package: `Generator` / `GroundedGenerator`
     with context augmentation, LLM call, grounding check, answer cache, and
     sources; `AssistantPrompt` builds mode/self-improvement instructions; the
     generation-owned `ChatModel` and `GroundingVerifier` ports are implemented
     by `model` adapters). `RagService` is a thin Retrieval → Generation
-    orchestrator that rejects unsupported modes before retrieval.
+    orchestrator that rejects unsupported modes before retrieval. Direct and
+    agent queries share an internal result that distinguishes no evidence,
+    failed grounding, a fresh answer, and a cache hit. Agent steps and traces
+    use that outcome rather than inspect the answer text. The public response
+    shapes are unchanged.
   - Outside the stages, application code is grouped by feature: `service`
     (`RagService`, `AgentService`, `RequestGuardrails`, `PipelineInfoService`)
     orchestrates queries and agent runs; `improvement` holds answer feedback
     and the self-improvement loop (`SelfImprovementService`,
     `FailureModeClassifier`, `KnowledgeGapDetector`, `RetrievalTuner`,
-    `PromptVersionService`); `document` holds read-side document features
+    `PromptVersionService`). `JdbcImprovementStore` caches each workspace's
+    retrieval config and active prompt in memory
+    (`rag.improvement.settings-cache-ttl`, default 30s). Local writes evict
+    the entry immediately and again when the transaction completes, so other
+    replicas see changes within the TTL. `document` holds read-side document features
     (`DocumentContentService`, `DocumentCompareService`,
     `InvoiceExtractionService`, and the `RagDocumentAccessService` adapter
     behind the `FileWorkflowDocumentAccess` port).

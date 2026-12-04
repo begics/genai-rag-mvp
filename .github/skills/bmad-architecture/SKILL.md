@@ -20,10 +20,12 @@ store), Retrieval, and Generation.
   chunking, in-process embedding, and writing documents/chunks/vectors to
   pgvector (`IndexedChunkStore`, `LocalDocumentIndexer`). Retrieval
   (`retrieval` package: `HybridRetriever` = query preparation → embed → hybrid
-  search + metadata filter via `ChunkSearch` → dedup → rerank) and Generation
+  search + metadata filter via `ChunkSearch`, concurrent per planned query →
+  dedup → rerank) and Generation
   (`generation` package: `GroundedGenerator` = context → LLM → grounding →
   answer cache → sources; owns the `ChatModel`/`GroundingVerifier` ports and
-  the `AssistantPrompt` bean; `RagService` only orchestrates; shared
+  the `AssistantPrompt` bean; `RagService` orchestrates and reports typed
+  query outcomes internally for agent steps and traces, not in the API; shared
   query/answer cache in `cache`), agents, model providers, and the Flyway
   migrations (sole schema owner). Non-stage application code is grouped by
   feature: `service` (query and agent orchestration), `improvement` (feedback

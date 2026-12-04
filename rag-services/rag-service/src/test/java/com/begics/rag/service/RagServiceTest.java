@@ -172,11 +172,12 @@ class RagServiceTest {
           return candidates;
         });
 
-    ApiModels.QueryResponse result = multiQueryService.queryWithSearchQueries(
+    QueryExecutionResult result = multiQueryService.queryWithSearchQueries(
         "How do I set it up?", List.of("setup overview", "setup prerequisites"),
         WorkspaceAccessService.LEGACY_WORKSPACE_ID, null, null);
 
-    assertThat(result.answer()).contains("shared passage", "focused passage");
+    assertThat(result.outcome()).isEqualTo(QueryExecutionResult.Outcome.ANSWERED);
+    assertThat(result.response().answer()).contains("shared passage", "focused passage");
     assertThat(rerankedCandidates).containsExactly(shared, focused);
     verify(store).search(eq(WorkspaceAccessService.LEGACY_WORKSPACE_ID), eq("setup overview"),
         any(), eq("test-model-v1"), eq(20));

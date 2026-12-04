@@ -81,6 +81,8 @@ rag:
   cache:
     max-entries: ${RAG_CACHE_MAX_ENTRIES:1000}
     ttl-seconds: ${RAG_CACHE_TTL_SECONDS:300}
+  improvement:
+    settings-cache-ttl: ${RAG_IMPROVEMENT_SETTINGS_CACHE_TTL:30s}
   provider-limits:
     max-concurrent-calls: ${RAG_PROVIDER_MAX_CONCURRENT_CALLS:8}
   offline-agent-planner:

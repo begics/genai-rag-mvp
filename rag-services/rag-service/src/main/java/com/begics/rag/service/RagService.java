@@ -98,20 +98,22 @@ public class RagService {
   public ApiModels.QueryResponse query(
       ApiModels.QueryRequest request, UUID workspaceId, DocumentStore.DocumentFilter filter) {
     return queryWithSearchQueries(request.question(), List.of(request.question()), workspaceId,
-        filter, request.assistantMode());
+        filter, request.assistantMode()).response();
   }
 
-  public ApiModels.QueryResponse queryWithSearchQueries(
+  QueryExecutionResult queryWithSearchQueries(
       String question, List<String> searchQueries, UUID workspaceId,
       DocumentStore.DocumentFilter filter, String assistantMode) {
     return tracing.span("rag.query", span -> {
       span.setAttribute("rag.search_query_count", searchQueries.size());
       span.setAttribute("rag.assistant_mode", AssistantPrompt.modeLabel(assistantMode));
-      return executeQuery(question, searchQueries, workspaceId, filter, assistantMode, span);
+      QueryExecutionResult result = executeQuery(question, searchQueries, workspaceId, filter, assistantMode, span);
+      span.setAttribute("rag.outcome", result.outcome().label());
+      return result;
     });
   }
 
-  private ApiModels.QueryResponse executeQuery(
+  private QueryExecutionResult executeQuery(
       String question, List<String> searchQueries, UUID workspaceId,
       DocumentStore.DocumentFilter filter, String assistantMode, Span querySpan) {
     validateQuestion(question);
@@ -120,17 +122,21 @@ public class RagService {
         new RetrievalRequest(question, searchQueries, workspaceId, filter));
     querySpan.setAttribute("rag.retrieval.unique_candidate_count", retrieval.uniqueCandidateCount());
     if (retrieval.chunks().isEmpty()) {
-      querySpan.setAttribute("rag.outcome", "no_evidence");
-      return new ApiModels.QueryResponse(NO_EVIDENCE_ANSWER, List.of());
+      return new QueryExecutionResult(new ApiModels.QueryResponse(NO_EVIDENCE_ANSWER, List.of()),
+          QueryExecutionResult.Outcome.NO_EVIDENCE);
     }
     GenerationResult generation = generator.generate(
         new GenerationRequest(question, assistantMode, workspaceId, retrieval.chunks()));
-    querySpan.setAttribute("rag.answer.cache_hit", generation.outcome() == GenerationResult.Outcome.CACHED);
-    querySpan.setAttribute("rag.outcome", generation.outcome().label());
-    if (generation.outcome() == GenerationResult.Outcome.ANSWERED) {
+    QueryExecutionResult.Outcome outcome = switch (generation.outcome()) {
+      case UNGROUNDED -> QueryExecutionResult.Outcome.UNGROUNDED;
+      case ANSWERED -> QueryExecutionResult.Outcome.ANSWERED;
+      case CACHED -> QueryExecutionResult.Outcome.CACHED;
+    };
+    querySpan.setAttribute("rag.answer.cache_hit", outcome == QueryExecutionResult.Outcome.CACHED);
+    if (outcome == QueryExecutionResult.Outcome.ANSWERED) {
       querySpan.setAttribute("rag.answer.source_count", generation.response().sources().size());
     }
-    return generation.response();
+    return new QueryExecutionResult(generation.response(), outcome);
   }
 
   public void validateQuestion(String question) {
