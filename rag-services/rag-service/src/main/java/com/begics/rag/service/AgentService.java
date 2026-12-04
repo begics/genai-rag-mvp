@@ -60,6 +60,14 @@ public class AgentService {
   private ApiModels.AgentQueryResponse executeQuery(
       ApiModels.AgentQueryRequest request, UUID workspaceId, Span agentSpan, AnswerProgress progress) {
     rag.validateQuestion(request.question());
+    rag.validateModel(request.chatModel());
+    AgentPlanner selectedPlanner;
+    try {
+      selectedPlanner = request.plannerModel() == null || request.plannerModel().isBlank()
+          ? planner : planner.select(request.plannerModel());
+    } catch (IllegalArgumentException exception) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Planner model is not enabled");
+    }
     long planningStarted = System.nanoTime();
     List<DocumentStore.IndexedDocument> indexedDocuments = tracing.span(
         "agent.list_workspace_documents",
@@ -75,7 +83,7 @@ public class AgentService {
     try {
       plan = tracing.span("agent.plan", span -> {
         span.setAttribute("agent.planner_document_count", plannerDocuments.size());
-        return planner.plan(request.question(), plannerDocuments);
+        return selectedPlanner.plan(request.question(), plannerDocuments);
       });
     } catch (AgentPlanner.PlannerUnavailableException exception) {
       throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
@@ -105,7 +113,7 @@ public class AgentService {
       return rag.queryWithSearchQueries(
           request.question(), queries, workspaceId,
           new DocumentStore.DocumentFilter(request.source(), request.documentType()),
-          request.assistantMode(), progress);
+          request.assistantMode(), progress, request.chatModel());
     });
     for (String query : queries) {
       steps.add(new ApiModels.AgentStepResponse(

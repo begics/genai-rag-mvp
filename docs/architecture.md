@@ -1,5 +1,36 @@
 # Architecture
 
+## Request-scoped model selection
+
+The authenticated `GET /api/models` catalog exposes only operator-enabled answer
+and planner IDs for the configured provider. In the GUI's advanced options, users
+can select either role for their next question; direct RAG disables the planner.
+`chatModel` is optional on direct and agent query requests, and `plannerModel` is
+optional on agent requests, including their streaming endpoints. Omitted values
+retain server defaults. Invalid or unlisted IDs fail with HTTP 400 before
+retrieval or provider work.
+
+`RagService` passes the answer choice into `generation`; `AgentService` chooses
+its planner independently. Immutable provider adapter registries are selected
+per request, never by mutating singleton state. Answer cache keys include the
+effective answer model, so cached answers cannot cross model choices. Provider
+usage attribution retains the selected adapter's actual model ID. Embeddings,
+reranking, grounding, screening, invoice extraction, and existing indexes are
+not changed by the GUI. No new service, database migration, or inter-service
+boundary is introduced.
+
+Configure comma-separated additional IDs with `INFOMANIAK_AI_CHAT_MODELS` and
+`INFOMANIAK_AI_PLANNER_MODELS`, or `RAG_OLLAMA_CHAT_MODELS` and
+`RAG_OLLAMA_PLANNER_MODELS`. Defaults are always included, with at most 16 IDs
+per role. Preprod uses the `PREPROD_INFOMANIAK_AI_CHAT_MODELS` and
+`PREPROD_INFOMANIAK_AI_PLANNER_MODELS` overrides. Changing operator allowlists
+requires restarting the app; choosing an enabled model does not. These lists
+are curated, not automatically populated from the provider inventory: an ID
+alone does not demonstrate streaming or strict JSON-schema compatibility.
+Verify both protocols on preprod with synthetic inputs before enabling a model
+for the corresponding role. Model availability and pricing remain provider
+dependent.
+
 ## Current state: two Spring services, six Maven modules
 
 The Maven reactor contains five application/shared modules and one standalone

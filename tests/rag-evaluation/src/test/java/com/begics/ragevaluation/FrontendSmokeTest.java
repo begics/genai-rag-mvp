@@ -125,6 +125,25 @@ class FrontendSmokeTest {
   }
 
   @Test
+  void invalidModelCatalogDisablesBothSelectorsAndReportsTheFailure() {
+    page.route("**/api/models", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions()
+            .setContentType("application/json")
+            .setBody("""
+                {"chatModels":["answer-alternative"],"defaultChatModel":"answer-default",
+                 "plannerModels":"invalid","defaultPlannerModel":"planner-default"}
+                """)));
+    page.navigate(baseUrl + "/");
+    page.locator("details.advanced-settings summary").click();
+    assertThat(page.locator("#model-selection-status")).containsText("Model selection unavailable");
+    assertThat(page.locator("#chat-model")).isDisabled();
+    assertThat(page.locator("#planner-model")).isDisabled();
+    page.locator("#agentic-enabled").uncheck();
+    page.locator("#agentic-enabled").check();
+    assertThat(page.locator("#planner-model")).isDisabled();
+  }
+
+  @Test
   void servesPagesWithTheNginxSecurityHeaders() {
     var response = page.navigate(baseUrl + "/demo.html");
 
@@ -327,6 +346,29 @@ class FrontendSmokeTest {
     assertThat(page.locator("#question")).isDisabled();
     assertThat(page.locator("#ask-button")).isDisabled();
     assertThat(page.locator("#account-name")).isEmpty();
+  }
+
+  @Test
+  void assistantSubmitsSelectedModelsAndDisablesPlannerForDirectQuestions() throws IOException {
+    page.navigate(baseUrl + "/");
+    page.locator("details.advanced-settings summary").click();
+    assertThat(page.locator("#chat-model")).isEnabled();
+    page.locator("#chat-model").selectOption("chat-alternative");
+    page.locator("#planner-model").selectOption("planner-alternative");
+    page.locator("#question").fill("Selected models?");
+    page.locator("#ask-button").click();
+    assertThat(page.locator("#chat-status")).containsText("Agent completed");
+    var agentBody = new ObjectMapper().readTree(singleCall("POST", "/api/agent/query/stream").body());
+    assertEquals("chat-alternative", agentBody.path("chatModel").asText());
+    assertEquals("planner-alternative", agentBody.path("plannerModel").asText());
+    page.locator("#agentic-enabled").uncheck();
+    assertThat(page.locator("#planner-model")).isDisabled();
+    page.locator("#question").fill("Direct models?");
+    page.locator("#ask-button").click();
+    assertThat(page.locator("#chat-log .message.assistant")).hasCount(2);
+    var directBody = new ObjectMapper().readTree(singleCall("POST", "/api/query/stream").body());
+    assertEquals("chat-alternative", directBody.path("chatModel").asText());
+    assertFalse(directBody.has("plannerModel"));
   }
 
   @Test
@@ -575,6 +617,10 @@ class FrontendSmokeTest {
           "[{\"id\":\"doc-1\",\"source\":\"" + UPLOADS + "handbook.pdf\",\"chunks\":4}]");
       case "GET /api/documents/doc-1/statistics" -> json(exchange, 200, documentStatistics);
       case "GET /api/pipeline-info" -> json(exchange, 200, PIPELINE_INFO);
+      case "GET /api/models" -> json(exchange, 200, """
+          {"chatModels":["chat-default","chat-alternative"],"defaultChatModel":"chat-default",
+           "plannerModels":["planner-default","planner-alternative"],"defaultPlannerModel":"planner-default"}
+          """);
       case "GET /api/feedback/summary" -> json(exchange, 200,
           "{\"totalResponses\":4,\"helpfulResponses\":3,\"unhelpfulResponses\":1,\"helpfulRatePercent\":75.0}");
       case "POST /api/indexing-jobs/s3" -> json(exchange, 202, QUEUED_JOB);

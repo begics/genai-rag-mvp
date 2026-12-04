@@ -61,7 +61,8 @@ import org.springframework.web.server.ResponseStatusException;
 
 @WebMvcTest(controllers = {
         RagController.class, AgentController.class, FeedbackController.class,
-        PipelineInfoController.class, SelfImprovementController.class, ProviderUsageController.class
+        PipelineInfoController.class, SelfImprovementController.class, ProviderUsageController.class,
+        com.begics.rag.api.ModelCatalogController.class
 }, properties = {
         "spring.security.oauth2.client.registration.keycloak.client-id=test-client",
         "spring.security.oauth2.client.provider.keycloak.authorization-uri=http://localhost:8180/realms/rag/protocol/openid-connect/auth",
@@ -99,6 +100,9 @@ class SecurityConfigurationTest {
     private PipelineInfoService pipelineInfoService;
 
     @MockitoBean
+    private com.begics.rag.service.ModelCatalogService modelCatalogService;
+
+    @MockitoBean
     private PromptVersionService promptVersionService;
 
     @MockitoBean
@@ -121,6 +125,17 @@ class SecurityConfigurationTest {
 
     @MockitoBean
     private EmbeddingModel embeddingModel;
+
+    @Test
+    void modelCatalogRequiresAuthenticationAndListsOnlyEnabledIds() throws Exception {
+        mvc.perform(get("/api/models")).andExpect(status().isUnauthorized());
+        when(modelCatalogService.current()).thenReturn(new com.begics.rag.contract.ApiModels.ModelCatalogResponse(
+            List.of("answer-a", "answer-b"), "answer-a", List.of("planner-a"), "planner-a"));
+        mvc.perform(get("/api/models").with(oidcLogin()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.chatModels[1]").value("answer-b"))
+            .andExpect(jsonPath("$.defaultPlannerModel").value("planner-a"));
+    }
 
     @Test
     void rejectsUnauthenticatedApiRequests() throws Exception {

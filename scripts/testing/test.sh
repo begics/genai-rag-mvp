@@ -38,7 +38,7 @@ case "$profile" in
       rag-live|agent-live|hslu-live|extraction-live|browser-live|test-users|github-login)
         eval_env_file=${RAG_EVAL_ENV_FILE:-.env.dev_test_2}
         ;;
-      preprod-smoke)
+      preprod-smoke|preprod-models)
         RAG_EVAL_CLEANUP=${RAG_EVAL_CLEANUP:-ssh} \
           ./mvnw -B -pl tests/rag-evaluation -Pevaluation \
           -Drag.evaluation.suite="$suite" test "$@"

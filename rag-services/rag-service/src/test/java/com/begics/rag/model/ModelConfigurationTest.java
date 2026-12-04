@@ -208,6 +208,30 @@ class ModelConfigurationTest {
   }
 
   @Test
+  void exposesOnlyTheProviderAndRoleSpecificModelAllowLists() {
+    contextRunner.withPropertyValues(
+        "rag.provider=infomaniak",
+        "rag.infomaniak.product-id=12345",
+        "rag.infomaniak.api-key=test-key",
+        "rag.infomaniak.chat-model=test-chat",
+        "rag.infomaniak.chat-models=test-alternative",
+        "rag.infomaniak.planner-models=test-planner",
+        "rag.infomaniak.embedding-model=test-embedding",
+        "rag.infomaniak.rerank-model=test-reranker",
+        "rag.embedding-dimensions=768").run(context -> {
+          assertThat(context).hasNotFailed();
+          var chat = context.getBean(ChatModel.class);
+          var planner = context.getBean(AgentPlanner.class);
+          assertThat(chat.availableModels()).containsExactly("test-chat", "test-alternative");
+          assertThat(planner.availableModels()).containsExactly("google/gemma-4-31B-it", "test-planner");
+          assertThat(chat.select("test-alternative")).isNotNull();
+          assertThat(planner.select("test-planner")).isInstanceOf(StructuredAgentPlanner.class);
+          org.assertj.core.api.Assertions.assertThatThrownBy(() -> chat.select("test-embedding"))
+              .isInstanceOf(IllegalArgumentException.class);
+        });
+  }
+
+  @Test
   void configuresInfomaniakModelsWithoutMakingProviderCalls() {
     contextRunner.withPropertyValues(
         "rag.provider=infomaniak",

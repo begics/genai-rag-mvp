@@ -44,7 +44,8 @@ class OllamaAiModels {
       throw new IllegalStateException("RAG_OLLAMA_CHAT_MODEL must not be blank");
     }
     int contextTokens = contextTokens(environment);
-    return new OllamaStructuredChatModel(ollamaRestClient, model, objectMapper, 2_048, contextTokens);
+    return new SelectableChatModel(model, environment.getProperty("rag.ollama.chat-models", ""),
+        id -> new OllamaStructuredChatModel(ollamaRestClient, id, objectMapper, 2_048, contextTokens));
   }
 
   @Bean
@@ -63,8 +64,9 @@ class OllamaAiModels {
       RestClient ollamaRestClient, Environment environment, ObjectMapper objectMapper) {
     String model = plannerModel(environment);
     int contextTokens = contextTokens(environment);
-    return new StructuredAgentPlanner(
-        new OllamaStructuredChatModel(ollamaRestClient, model, objectMapper, 512, contextTokens), objectMapper);
+    return new SelectableAgentPlanner(model, environment.getProperty("rag.ollama.planner-models", ""),
+        id -> new StructuredAgentPlanner(
+            new OllamaStructuredChatModel(ollamaRestClient, id, objectMapper, 512, contextTokens), objectMapper));
   }
 
   /** The planner may use a larger model than chat; a blank setting falls back to the chat model. */

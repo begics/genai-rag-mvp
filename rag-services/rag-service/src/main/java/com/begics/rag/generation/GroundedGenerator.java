@@ -59,7 +59,14 @@ public class GroundedGenerator implements Generator {
   }
 
   @Override
+  public void validateModel(String model) {
+    chat.select(model);
+  }
+
+  @Override
   public GenerationResult generate(GenerationRequest request, Consumer<String> onDraft) {
+    ChatModel selected = request.chatModel() == null || request.chatModel().isBlank()
+        ? chat : chat.select(request.chatModel());
     List<RetrievedChunk> matches = request.chunks();
     Map<String, ApiModels.DocumentStatisticsEvidence> statistics = metadata.apply(request.workspaceId(), matches);
     String context = context(matches, statistics);
@@ -70,7 +77,10 @@ public class GroundedGenerator implements Generator {
         .toList();
     String instruction = assistantPrompt.instruction(request.assistantMode(), request.workspaceId());
     String effectiveQuestion = instruction + request.question();
-    String answerCacheKey = queryCache.answerKey(request.workspaceId().toString(), effectiveQuestion, sources, context);
+    String modelKey = request.chatModel() == null || request.chatModel().isBlank()
+        ? chat.modelId() : request.chatModel();
+    String answerCacheKey = queryCache.answerKey(request.workspaceId().toString(),
+        modelKey + "\n" + effectiveQuestion, sources, context);
     var cachedAnswer = queryCache.answer(answerCacheKey);
     if (cachedAnswer.isPresent()) {
       return new GenerationResult(cachedAnswer.get(), GenerationResult.Outcome.CACHED);
@@ -78,7 +88,7 @@ public class GroundedGenerator implements Generator {
     String answer = tracing.span("rag.answer", span -> {
       span.setAttribute("rag.model_role", "answer");
       span.setAttribute("rag.answer.source_count", sources.size());
-      return chat.answer(effectiveQuestion, context, onDraft);
+      return selected.answer(effectiveQuestion, context, onDraft);
     });
     boolean grounded = tracing.span("rag.grounding", span -> {
       span.setAttribute("rag.grounding.source_count", sources.size());

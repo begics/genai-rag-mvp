@@ -5,6 +5,15 @@ import java.util.List;
 public interface AgentPlanner {
   AgentPlan plan(String question, List<AgentDocument> documents);
 
+  default String modelId() { return ""; }
+
+  default List<String> availableModels() { return List.of(); }
+
+  default AgentPlanner select(String model) {
+    if (model == null || model.isBlank()) return this;
+    throw new IllegalArgumentException("Planner model is not enabled");
+  }
+
   final class InvalidPlanException extends IllegalStateException {
     public InvalidPlanException(String message) {
       super(message);

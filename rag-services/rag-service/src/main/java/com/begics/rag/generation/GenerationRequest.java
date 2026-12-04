@@ -6,7 +6,11 @@ import java.util.List;
 import java.util.UUID;
 
 /** Input of the Generation stage: the user question, its assistant mode and the retrieved context. */
-public record GenerationRequest(String question, String assistantMode, UUID workspaceId, List<RetrievedChunk> chunks) {
+public record GenerationRequest(String question, String assistantMode, UUID workspaceId,
+                                List<RetrievedChunk> chunks, String chatModel) {
+  public GenerationRequest(String question, String assistantMode, UUID workspaceId, List<RetrievedChunk> chunks) {
+    this(question, assistantMode, workspaceId, chunks, null);
+  }
   public GenerationRequest {
     chunks = List.copyOf(chunks);
   }

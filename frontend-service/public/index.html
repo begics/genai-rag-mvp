@@ -337,8 +337,19 @@
         </div>
         <div class="composer-wrap">
           <details class="advanced-settings">
-            <summary>Search options · filters, answer style, research mode</summary>
+            <summary>Search options · models, filters, answer style, research mode</summary>
             <div class="advanced-options">
+              <div class="retrieval-filters">
+                <label for="chat-model">Answer model</label>
+                <select id="chat-model" aria-describedby="model-selection-status" disabled>
+                  <option value="">Server default</option>
+                </select>
+                <label for="planner-model">Planner model</label>
+                <select id="planner-model" aria-describedby="model-selection-status" disabled>
+                  <option value="">Server default</option>
+                </select>
+              </div>
+              <p id="model-selection-status" role="status">Sign in to choose enabled models. Embedding, reranking and grounding stay fixed.</p>
               <div class="retrieval-filters" aria-label="Retrieval filters">
                 <label class="sr-only" for="source-filter">Filter by file name</label>
                 <input id="source-filter" type="text" maxlength="500" placeholder="Exact file name or full source key">

@@ -50,6 +50,14 @@ class RagServiceTest {
   private final RagService service = new RagService(store, embeddings, chat, reranker);
 
   @Test
+  void rejectsUnsupportedModelBeforeRetrievalEvenWhenNoEvidenceWouldBeFound() {
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.query(
+        new ApiModels.QueryRequest("Question?", null, null, null, "unlisted"), WORKSPACE))
+        .isInstanceOf(ResponseStatusException.class).hasMessageContaining("400");
+    Mockito.verifyNoInteractions(store);
+  }
+
+  @Test
   void countsCompletedQueriesByOutcome() {
     SimpleMeterRegistry meters = new SimpleMeterRegistry();
     RetrievedChunk chunk = new RetrievedChunk("doc", "a.txt", 0, "evidence", 1.0);

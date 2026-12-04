@@ -220,8 +220,18 @@ VM's services. Provider usage is bounded but billable.
 
 Additional opt-in JUnit suites are selected with
 `sh scripts/testing/test.sh eval <suite>`: `rag-live`, `agent-live`,
-`hslu-live`, and `preprod-smoke`. Review their target environment and possible
+`hslu-live`, `preprod-smoke`, and `preprod-models`. Review their target environment and possible
 provider cost before running.
+
+For model selection, run **only on preprod**. `preprod-models` requires one
+previously protocol-verified alternative answer model and planner model in the
+operator allowlists. It creates a unique synthetic reference, verifies cited
+answers with the alternate models through direct and agent APIs and the
+streaming GUI, checks rejection of unlisted choices, and confirms that global
+defaults are unchanged. Run it twice after deployment for the test/retest gate;
+retain both evaluation and provider-usage reports. This does not ingest the
+downloaded real-record corpus. The wrapper accepts this suite only in the
+preprod evaluation path; running inside the VM avoids external callback changes.
 
 ## LangSmith tracing
 

@@ -124,6 +124,8 @@ rag:
   ollama:
     base-url: ${RAG_OLLAMA_BASE_URL:http://host.docker.internal:11434}
     chat-model: ${RAG_OLLAMA_CHAT_MODEL:gemma4:12b-mlx}
+    chat-models: ${RAG_OLLAMA_CHAT_MODELS:}
+    planner-models: ${RAG_OLLAMA_PLANNER_MODELS:}
     # Model for agent planning only; blank uses the chat model. Small models often return invalid plans.
     planner-model: ${RAG_OLLAMA_PLANNER_MODEL:}
     context-tokens: ${RAG_OLLAMA_CONTEXT_TOKENS:32768}
@@ -153,6 +155,8 @@ rag:
     agent-planner-model: ${INFOMANIAK_AI_AGENT_PLANNER_MODEL:google/gemma-4-31B-it}
     embedding-model: ${INFOMANIAK_AI_EMBEDDING_MODEL:}
     rerank-model: ${INFOMANIAK_AI_RERANK_MODEL:}
+    chat-models: ${INFOMANIAK_AI_CHAT_MODELS:}
+    planner-models: ${INFOMANIAK_AI_PLANNER_MODELS:}
     request-timeout-ms: ${INFOMANIAK_AI_REQUEST_TIMEOUT_MS:60000}
     connect-timeout-ms: ${INFOMANIAK_AI_CONNECT_TIMEOUT_MS:10000}
     read-timeout-ms: ${INFOMANIAK_AI_READ_TIMEOUT_MS:60000}

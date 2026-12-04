@@ -42,6 +42,32 @@ class AgentServiceTest {
   private final AgentService service = new AgentService(planner, documents, rag, comparison);
 
   @Test
+  void rejectsUnsupportedPlannerBeforeDocumentAccessOrProviderCalls() {
+    when(planner.select("unlisted")).thenThrow(new IllegalArgumentException("not enabled"));
+    assertThatThrownBy(() -> service.query(
+        new ApiModels.AgentQueryRequest("Question?", null, null, null, null, "unlisted"), WORKSPACE_ID))
+        .isInstanceOf(ResponseStatusException.class).hasMessageContaining("400");
+    Mockito.verifyNoInteractions(documents, comparison);
+  }
+
+  @Test
+  void dispatchesExplicitPlannerAndAnswerChoices() {
+    AgentPlanner selected = Mockito.mock(AgentPlanner.class);
+    when(planner.select("alternative")).thenReturn(selected);
+    when(selected.plan(eq("Question?"), any())).thenReturn(
+        new AgentPlanner.AgentPlan(List.of("search"), null, null, null));
+    when(rag.queryWithSearchQueries(any(), any(), eq(WORKSPACE_ID), any(), any(), any(), eq("answer-choice")))
+        .thenReturn(new QueryExecutionResult(
+            new ApiModels.QueryResponse("Selected answer", List.of()), QueryExecutionResult.Outcome.ANSWERED));
+    var result = service.query(new ApiModels.AgentQueryRequest(
+        "Question?", null, null, null, "answer-choice", "alternative"), WORKSPACE_ID);
+    assertThat(result.answer()).isEqualTo("Selected answer");
+    verify(rag).validateModel("answer-choice");
+    verify(selected).plan(eq("Question?"), any());
+    Mockito.verifyNoMoreInteractions(selected);
+  }
+
+  @Test
   void rejectsConfiguredTopicsBeforeListingDocumentsOrCallingThePlanner() {
     Mockito.doThrow(new ResponseStatusException(HttpStatus.BAD_REQUEST, "restricted topic"))
         .when(rag).validateQuestion("restricted topic");
@@ -64,7 +90,7 @@ class AgentServiceTest {
         new AgentPlanner.AgentPlan(List.of("setup overview", "setup prerequisites"), null, null, null));
     when(rag.queryWithSearchQueries(eq("How does setup work?"),
         eq(List.of("setup overview", "setup prerequisites")), eq(WORKSPACE_ID),
-        any(DocumentStore.DocumentFilter.class), eq(null), any()))
+        any(DocumentStore.DocumentFilter.class), eq(null), any(), eq(null)))
         .thenReturn(new QueryExecutionResult(new ApiModels.QueryResponse("Grounded response", List.of()),
             QueryExecutionResult.Outcome.ANSWERED));
 
@@ -87,7 +113,7 @@ class AgentServiceTest {
         .containsOnly("completed", "not-needed");
     verify(rag).queryWithSearchQueries(eq("How does setup work?"),
         eq(List.of("setup overview", "setup prerequisites")), eq(WORKSPACE_ID),
-        any(DocumentStore.DocumentFilter.class), eq(null), any());
+        any(DocumentStore.DocumentFilter.class), eq(null), any(), eq(null));
   }
 
   @ParameterizedTest
@@ -158,7 +184,7 @@ class AgentServiceTest {
         new DocumentStore.IndexedDocument("second", secondSource, 1, 50)));
     when(planner.plan(eq("Compare the policies"), any())).thenReturn(
         new AgentPlanner.AgentPlan(List.of("policy changes"), "first", "second", "Compare versions"));
-    when(rag.queryWithSearchQueries(any(), any(), eq(WORKSPACE_ID), any(), any(), any()))
+    when(rag.queryWithSearchQueries(any(), any(), eq(WORKSPACE_ID), any(), any(), any(), any()))
         .thenReturn(new QueryExecutionResult(new ApiModels.QueryResponse("Summary", List.of()),
             QueryExecutionResult.Outcome.ANSWERED));
     when(comparison.compare(any(), eq(WORKSPACE_ID)))
@@ -200,7 +226,7 @@ class AgentServiceTest {
         new DocumentStore.IndexedDocument("second", secondSource, 1, 50)));
     when(planner.plan(eq("Compare the policies"), any())).thenReturn(
         new AgentPlanner.AgentPlan(List.of("policy changes"), "first", "second", "Compare versions"));
-    when(rag.queryWithSearchQueries(any(), any(), eq(WORKSPACE_ID), any(), any(), any()))
+    when(rag.queryWithSearchQueries(any(), any(), eq(WORKSPACE_ID), any(), any(), any(), any()))
         .thenReturn(new QueryExecutionResult(new ApiModels.QueryResponse("Summary", List.of()),
             QueryExecutionResult.Outcome.ANSWERED));
     ApiModels.DocumentCompareResponse diff = new ApiModels.DocumentCompareResponse(
@@ -243,6 +269,7 @@ class AgentServiceTest {
         .hasMessageContaining("invalid search query");
 
     verify(rag).validateQuestion("question");
+    verify(rag).validateModel(null);
     Mockito.verifyNoMoreInteractions(rag);
     Mockito.verifyNoInteractions(comparison);
   }
@@ -260,6 +287,7 @@ class AgentServiceTest {
         .hasMessageContaining("invalid workspace document IDs");
 
     verify(rag).validateQuestion("question");
+    verify(rag).validateModel(null);
     Mockito.verifyNoMoreInteractions(rag);
     Mockito.verifyNoInteractions(comparison);
   }
@@ -277,6 +305,7 @@ class AgentServiceTest {
         .hasMessageContaining("invalid workspace document IDs");
 
     verify(rag).validateQuestion("question");
+    verify(rag).validateModel(null);
     Mockito.verifyNoMoreInteractions(rag);
     Mockito.verifyNoInteractions(comparison);
   }
@@ -297,6 +326,7 @@ class AgentServiceTest {
         .hasMessageContaining("invalid workspace document IDs");
 
     verify(rag).validateQuestion("question");
+    verify(rag).validateModel(null);
     Mockito.verifyNoMoreInteractions(rag);
     Mockito.verifyNoInteractions(comparison);
   }

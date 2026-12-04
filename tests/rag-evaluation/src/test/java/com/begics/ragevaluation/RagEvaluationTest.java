@@ -33,7 +33,7 @@ class RagEvaluationTest {
   private static final String OPERATIONS_SOURCE = "rag-eval-operations.txt";
   private static final Set<String> SUITES = Set.of(
       "rag", "rag-local", "rag-live", "agent", "agent-local", "agent-live",
-      "hslu", "hslu-local", "hslu-live", "ragas", "ragas-local", "preprod-smoke",
+      "hslu", "hslu-local", "hslu-live", "ragas", "ragas-local", "preprod-smoke", "preprod-models",
       "local-model-browser", "ollama-context", "extraction-local", "extraction-live", "browser-live",
       "test-users", "github-login");
 
@@ -79,6 +79,7 @@ class RagEvaluationTest {
         case "hslu", "hslu-local", "hslu-live" -> runHsluEvaluation(session, false);
         case "ragas", "ragas-local" -> runHsluEvaluation(session, true);
         case "preprod-smoke" -> runPreproductionSmoke(session, pipeline);
+        case "preprod-models" -> runPreproductionModelSelection(session);
         default -> throw new IllegalArgumentException("Unsupported evaluation suite: " + suite);
       }
       assertNotNull(workspace);
@@ -414,6 +415,65 @@ class RagEvaluationTest {
     }
   }
 
+  private static void runPreproductionModelSelection(RagEvaluationSession session) {
+    JsonNode catalog = session.api("GET", "/api/models", null, null, null);
+    String chat = alternativeModel(catalog.path("chatModels"), catalog.path("defaultChatModel").asText());
+    String planner = alternativeModel(catalog.path("plannerModels"), catalog.path("defaultPlannerModel").asText());
+    String filename = "model-selection-" + UUID.randomUUID() + ".txt";
+    String code = "MODEL-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+    session.uploadAndIndex(new RagEvaluationSession.Upload(filename, "text/plain",
+        ("Synthetic data only. Project LUMEN reference code is " + code + ".").getBytes(StandardCharsets.UTF_8)));
+    String workspace = session.currentWorkspaceId();
+    for (String endpoint : List.of("/api/query", "/api/query/stream", "/api/agent/query", "/api/agent/query/stream")) {
+      assertEquals(400, session.apiStatusOnce("POST", endpoint, workspace,
+          JSON.valueToTree(Map.of("question", "Find LUMEN", "chatModel", "not-enabled"))));
+    }
+    assertEquals(400, session.apiStatusOnce("POST", "/api/agent/query", workspace,
+        JSON.valueToTree(Map.of("question", "Find LUMEN", "plannerModel", "not-enabled"))));
+    JsonNode direct = session.api("POST", "/api/query", workspace, JSON.valueToTree(Map.of(
+        "question", "What is the fictional LUMEN reference code?", "chatModel", chat)), null);
+    assertTrue(direct.path("answer").asText().contains(code));
+    assertSource(direct, filename);
+    JsonNode agent = session.api("POST", "/api/agent/query", workspace, JSON.valueToTree(Map.of(
+        "question", "Find the reference code for fictional LUMEN.", "chatModel", chat,
+        "plannerModel", planner)), null);
+    assertTrue(agent.path("answer").asText().contains(code));
+    assertSource(agent, filename);
+    assertCompletedTool(agent, "planner");
+    var page = session.page();
+    page.navigate(session.baseUrl() + "/");
+    page.locator("#workspace-select:not([disabled])").waitFor();
+    page.locator("#workspace-select").selectOption(workspace);
+    page.locator("details.advanced-settings summary").click();
+    page.locator("#chat-model:not([disabled])").waitFor();
+    page.locator("#chat-model").selectOption(chat);
+    page.locator("#planner-model").selectOption(planner);
+    page.locator("#question").fill("Tell me the reference code of the fictional project LUMEN.");
+    Response streamed = page.waitForResponse(r -> r.url().endsWith("/api/agent/query/stream")
+            && "POST".equals(r.request().method()),
+        new com.microsoft.playwright.Page.WaitForResponseOptions().setTimeout(300_000),
+        () -> page.locator("#ask-button").click());
+    JsonNode selectedRequest;
+    try {
+      selectedRequest = JSON.readTree(streamed.request().postData());
+    } catch (IOException exception) {
+      throw new IllegalStateException("Could not read the selected-model request", exception);
+    }
+    assertEquals(chat, selectedRequest.path("chatModel").asText());
+    assertEquals(planner, selectedRequest.path("plannerModel").asText());
+    assertTrue(streamed.ok());
+    JsonNode streamedAnswer = readStreamResult(streamed);
+    assertTrue(streamedAnswer.path("answer").asText().contains(code));
+    assertSource(streamedAnswer, filename);
+    assertEquals(catalog, session.api("GET", "/api/models", null, null, null),
+        "Per-request selection must not mutate shared defaults");
+  }
+
+  private static String alternativeModel(JsonNode ids, String defaultId) {
+    for (JsonNode id : ids) if (!id.asText().equals(defaultId)) return id.asText();
+    throw new AssertionError("Preprod model selection requires a verified alternative for each role");
+  }
+
   private static void runPreproductionSmoke(RagEvaluationSession session, JsonNode pipeline) {
     String code = "PREPROD-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
     String filename = "preprod-smoke-" + UUID.randomUUID() + ".txt";
@@ -636,7 +696,7 @@ class RagEvaluationTest {
           "Local evaluation requires a local reranker.");
       assertTrue(pipeline.path("agentPlanner").asText().startsWith("Local Gemma"),
           "Local evaluation requires the local Gemma planner.");
-    } else if (suite.endsWith("-live") || "preprod-smoke".equals(suite)) {
+    } else if (suite.endsWith("-live") || suite.startsWith("preprod-")) {
       assertEquals("Infomaniak AI", pipeline.path("provider").asText());
       assertEquals("OpenAI-compatible Chat Completions API", pipeline.path("chatService").asText());
       assertEquals("OpenAI-compatible Embeddings API", pipeline.path("embeddingService").asText());

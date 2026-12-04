@@ -35,6 +35,29 @@ class GroundedGeneratorTest {
   private final RagQueryCache cache = new RagQueryCache(100, Duration.ofMinutes(5), new SimpleMeterRegistry());
 
   @Test
+  void separatesAnswerCachesBySelectedModelAndReusesEachModelsOwnAnswer() {
+    List<String> calls = new ArrayList<>();
+    ChatModel selectable = new ChatModel() {
+      public String modelId() { return "default"; }
+      public String answer(String q, String c) { calls.add("default"); return "default answer"; }
+      public ChatModel select(String id) {
+        if (id == null || id.equals("default")) return this;
+        if (!id.equals("alternative")) throw new IllegalArgumentException("not enabled");
+        return (q, c) -> { calls.add(id); return "alternative answer"; };
+      }
+    };
+    var generator = new GroundedGenerator(selectable, (q, a, c) -> true, cache, prompt, OpenTelemetry.noop());
+    var first = new GenerationRequest("Question?", null, WORKSPACE, CHUNKS);
+    var alternative = new GenerationRequest("Question?", null, WORKSPACE, CHUNKS, "alternative");
+    assertThat(generator.generate(first).response().answer()).isEqualTo("default answer");
+    assertThat(generator.generate(alternative).response().answer()).isEqualTo("alternative answer");
+    assertThat(generator.generate(first).outcome()).isEqualTo(GenerationResult.Outcome.CACHED);
+    assertThat(generator.generate(alternative).outcome()).isEqualTo(GenerationResult.Outcome.CACHED);
+    assertThat(calls).containsExactly("default", "alternative");
+    assertThatThrownBy(() -> generator.validateModel("unlisted")).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
   void answersFromContextAndCachesGroundedAnswer() {
     var generator = new GroundedGenerator(chat, (q, a, c) -> true, cache, prompt, OpenTelemetry.noop());
     var request = new GenerationRequest("How do I reset?", "summary", WORKSPACE, CHUNKS);

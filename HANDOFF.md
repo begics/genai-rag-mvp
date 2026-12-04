@@ -1,5 +1,16 @@
 # GenAI RAG MVP Handoff
 
+## Request-scoped model choices
+
+Answer and planner models can be selected in the GUI for the next question.
+`GET /api/models` lists only operator-enabled provider/role IDs; omitted choices
+use server defaults and unsupported choices return 400 before model work.
+Embedding, reranking, grounding, screening and invoice models remain fixed.
+See `docs/architecture.md` for the four allowlist variables and preprod
+overrides, and `docs/test-plan.md` for the `preprod-models` test/retest gate.
+Provider inventory alone is not compatibility evidence. No web-search fallback
+or real-record ingestion is enabled by this feature.
+
 ## Project snapshot (updated 2026-12-02)
 
 This file is a working handoff, not the canonical setup guide. Some entries

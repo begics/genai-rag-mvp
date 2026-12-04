@@ -127,7 +127,7 @@ public class RagService {
       ApiModels.QueryRequest request, UUID workspaceId, DocumentStore.DocumentFilter filter,
       AnswerProgress progress) {
     return queryWithSearchQueries(request.question(), List.of(request.question()), workspaceId,
-        filter, request.assistantMode(), progress).response();
+        filter, request.assistantMode(), progress, request.chatModel()).response();
   }
 
   QueryExecutionResult queryWithSearchQueries(
@@ -140,11 +140,18 @@ public class RagService {
   QueryExecutionResult queryWithSearchQueries(
       String question, List<String> searchQueries, UUID workspaceId,
       DocumentStore.DocumentFilter filter, String assistantMode, AnswerProgress progress) {
+    return queryWithSearchQueries(question, searchQueries, workspaceId, filter, assistantMode, progress, null);
+  }
+
+  QueryExecutionResult queryWithSearchQueries(
+      String question, List<String> searchQueries, UUID workspaceId,
+      DocumentStore.DocumentFilter filter, String assistantMode, AnswerProgress progress, String chatModel) {
+    validateModel(chatModel);
     return tracing.span("rag.query", span -> {
       span.setAttribute("rag.search_query_count", searchQueries.size());
       span.setAttribute("rag.assistant_mode", AssistantPrompt.modeLabel(assistantMode));
       QueryExecutionResult result =
-          executeQuery(question, searchQueries, workspaceId, filter, assistantMode, span, progress);
+          executeQuery(question, searchQueries, workspaceId, filter, assistantMode, span, progress, chatModel);
       span.setAttribute("rag.outcome", result.outcome().label());
       outcomeCounters.get(result.outcome()).increment();
       return result;
@@ -153,7 +160,8 @@ public class RagService {
 
   private QueryExecutionResult executeQuery(
       String question, List<String> searchQueries, UUID workspaceId,
-      DocumentStore.DocumentFilter filter, String assistantMode, Span querySpan, AnswerProgress progress) {
+      DocumentStore.DocumentFilter filter, String assistantMode, Span querySpan, AnswerProgress progress,
+      String chatModel) {
     validateQuestion(question);
     AssistantPrompt.requireSupportedMode(assistantMode);
     RetrievalResult retrieval = retriever.retrieve(
@@ -164,7 +172,7 @@ public class RagService {
           QueryExecutionResult.Outcome.NO_EVIDENCE);
     }
     GenerationResult generation = generator.generate(
-        new GenerationRequest(question, assistantMode, workspaceId, retrieval.chunks()), progress::draft);
+        new GenerationRequest(question, assistantMode, workspaceId, retrieval.chunks(), chatModel), progress::draft);
     QueryExecutionResult.Outcome outcome = switch (generation.outcome()) {
       case UNGROUNDED -> QueryExecutionResult.Outcome.UNGROUNDED;
       case ANSWERED -> QueryExecutionResult.Outcome.ANSWERED;
@@ -179,5 +187,15 @@ public class RagService {
 
   public void validateQuestion(String question) {
     requestGuardrails.validateQuestion(question);
+  }
+
+  public void validateModel(String model) {
+    if (model == null || model.isBlank()) return;
+    try {
+      generator.validateModel(model);
+    } catch (IllegalArgumentException exception) {
+      throw new org.springframework.web.server.ResponseStatusException(
+          org.springframework.http.HttpStatus.BAD_REQUEST, "Answer model is not enabled");
+    }
   }
 }

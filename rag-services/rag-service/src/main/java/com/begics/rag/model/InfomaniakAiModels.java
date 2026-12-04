@@ -107,20 +107,23 @@ public class InfomaniakAiModels {
   StructuredChatModel infomaniakChatModel(
       InfomaniakAiProperties properties, ProviderTextRedactor redactor, ProviderCallLimiter limiter,
       ObjectProvider<TraceOperations> tracingProvider, ProviderUsageRecorder recorder,
-      InfomaniakSdkTransport sdkTransport) {
-    return structuredChatModel(properties, properties.chatModel(), redactor, limiter,
-        tracingProvider.getIfAvailable(TraceOperations::noop), recorder, sdkTransport);
+      InfomaniakSdkTransport sdkTransport, org.springframework.core.env.Environment environment) {
+    return new SelectableChatModel(properties.chatModel(),
+        environment.getProperty("rag.infomaniak.chat-models", ""),
+        model -> structuredChatModel(properties, model, redactor, limiter,
+            tracingProvider.getIfAvailable(TraceOperations::noop), recorder, sdkTransport));
   }
 
   @Bean
   AgentPlanner infomaniakAgentPlanner(
       InfomaniakAiProperties properties, ObjectMapper objectMapper, ProviderTextRedactor redactor,
       ProviderCallLimiter limiter, ObjectProvider<TraceOperations> tracingProvider, ProviderUsageRecorder recorder,
-      InfomaniakSdkTransport sdkTransport) {
-    StructuredChatModel plannerChat =
-        structuredChatModel(properties, properties.agentPlannerModel(), redactor, limiter,
-            tracingProvider.getIfAvailable(TraceOperations::noop), recorder, sdkTransport);
-    return new StructuredAgentPlanner(plannerChat, objectMapper);
+      InfomaniakSdkTransport sdkTransport, org.springframework.core.env.Environment environment) {
+    return new SelectableAgentPlanner(properties.agentPlannerModel(),
+        environment.getProperty("rag.infomaniak.planner-models", ""),
+        model -> new StructuredAgentPlanner(
+            structuredChatModel(properties, model, redactor, limiter,
+                tracingProvider.getIfAvailable(TraceOperations::noop), recorder, sdkTransport), objectMapper));
   }
 
   @Bean
