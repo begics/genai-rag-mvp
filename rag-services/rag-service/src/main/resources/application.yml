@@ -1,5 +1,7 @@
 spring:
   application.name: genai-rag-mvp
+  # Request threads block on model, Docling, and S3 calls; virtual threads keep that cheap.
+  threads.virtual.enabled: true
   config.import: optional:file:.env[.properties]
   data.redis:
     host: ${RAG_CACHE_REDIS_HOST:localhost}
@@ -57,6 +59,9 @@ app:
     access-key: ${S3_ACCESS_KEY:local-access-key}
     secret-key: ${S3_SECRET_KEY:local-secret-key}
     bucket: ${S3_BUCKET:rag-documents}
+    connect-timeout: ${S3_CONNECT_TIMEOUT:5s}
+    socket-timeout: ${S3_SOCKET_TIMEOUT:60s}
+    api-call-timeout: ${S3_API_CALL_TIMEOUT:5m}
   antivirus:
     host: ${CLAMAV_HOST:localhost}
     port: ${CLAMAV_PORT:3310}
@@ -95,6 +100,9 @@ rag:
     lease-duration: ${RAG_INDEXING_LEASE_DURATION:2m}
     lease-renewal-interval: ${RAG_INDEXING_LEASE_RENEWAL_INTERVAL:30s}
     lease-recovery-interval: ${RAG_INDEXING_LEASE_RECOVERY_INTERVAL:30s}
+    # Each worker holds a DB connection; raise RAG_DB_POOL_MAX_SIZE together with this.
+    worker-threads: ${RAG_INDEXING_WORKER_THREADS:2}
+    queue-capacity: ${RAG_INDEXING_QUEUE_CAPACITY:100}
   provider-limits:
     max-concurrent-calls: ${RAG_PROVIDER_MAX_CONCURRENT_CALLS:8}
   offline-agent-planner:

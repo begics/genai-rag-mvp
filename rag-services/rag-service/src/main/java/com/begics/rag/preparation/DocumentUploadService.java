@@ -26,7 +26,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
@@ -70,30 +70,87 @@ public class DocumentUploadService {
   private final StorageQuotaService storageQuota;
   private final SpeechTranscription transcription;
   private final DocumentParser documentParser;
+  private final TransactionOperations transactions;
 
   public DocumentUploadService(
       S3ObjectWriter objectWriter, UploadedObjectStore uploadedObjects, StorageQuotaService storageQuota,
-      SpeechTranscription transcription, DocumentParser documentParser) {
+      SpeechTranscription transcription, DocumentParser documentParser, TransactionOperations transactions) {
     this.objectWriter = objectWriter;
     this.uploadedObjects = uploadedObjects;
     this.storageQuota = storageQuota;
     this.transcription = transcription;
     this.documentParser = documentParser;
+    this.transactions = transactions;
   }
 
-  @Transactional
   public ApiModels.UploadResponse upload(MultipartFile file, UUID workspaceId, String subject) {
     return upload(file, workspaceId, subject, null);
   }
 
-  @Transactional
   public ApiModels.UploadResponse upload(
       MultipartFile file, UUID workspaceId, String subject, String relativePath) {
     return upload(file, workspaceId, subject, relativePath, null);
   }
 
-  @Transactional
   public ApiModels.UploadResponse upload(
+      MultipartFile file, UUID workspaceId, String subject, String relativePath, String idempotencyKey) {
+    Prepared prepared = prepare(file, workspaceId, subject, relativePath, idempotencyKey);
+    if (prepared.existing() != null) {
+      return prepared.existing();
+    }
+    return transactions.execute(status -> store(prepared));
+  }
+
+  public List<ApiModels.UploadResponse> uploadBatch(
+      List<MultipartFile> files, List<String> relativePaths,
+      UUID workspaceId, String subject, String idempotencyKey) {
+    if (files == null || files.isEmpty()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose at least one file to upload");
+    }
+    if (files.size() > MAX_BATCH_FILES) {
+      throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "An upload batch can contain at most 100 files");
+    }
+    if (relativePaths != null && relativePaths.size() != files.size()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Each uploaded file must have one relative path");
+    }
+    try {
+      IdempotencyKeys.hash(idempotencyKey);
+    } catch (IllegalArgumentException exception) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage(), exception);
+    }
+    long totalBytes = 0;
+    for (MultipartFile file : files) {
+      if (file == null || file.isEmpty()) {
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose non-empty files to upload");
+      }
+      if (file.getSize() > MAX_FILE_BYTES) {
+        throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Files must be 100 MiB or smaller");
+      }
+      totalBytes = Math.addExact(totalBytes, file.getSize());
+      if (totalBytes > MAX_BATCH_BYTES) {
+        throw new ResponseStatusException(
+            HttpStatus.PAYLOAD_TOO_LARGE, "An upload batch cannot exceed 500 MiB in total");
+      }
+    }
+
+    // Validation and hashing run before the transaction so no DB connection is held while reading files.
+    List<Prepared> prepared = new ArrayList<>(files.size());
+    for (int i = 0; i < files.size(); i++) {
+      String relativePath = relativePaths == null ? null : relativePaths.get(i);
+      String fileIdempotencyKey = idempotencyKey == null
+          ? null : IdempotencyKeys.fingerprint("UPLOAD_BATCH", idempotencyKey, Integer.toString(i));
+      prepared.add(prepare(files.get(i), workspaceId, subject, relativePath, fileIdempotencyKey));
+    }
+    return transactions.execute(status -> {
+      List<ApiModels.UploadResponse> uploads = new ArrayList<>(prepared.size());
+      for (Prepared upload : prepared) {
+        uploads.add(upload.existing() != null ? upload.existing() : store(upload));
+      }
+      return List.copyOf(uploads);
+    });
+  }
+
+  private Prepared prepare(
       MultipartFile file, UUID workspaceId, String subject, String relativePath, String idempotencyKey) {
     if (file.isEmpty()) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a non-empty file to upload");
@@ -128,22 +185,35 @@ public class DocumentUploadService {
     }
     String fingerprint = keyHash == null ? null : IdempotencyKeys.fingerprint(
         subject, filename, fileType.contentType(), objectPath, Long.toString(file.getSize()), contentHash(file));
+    ApiModels.UploadResponse existingResponse = null;
     if (keyHash != null) {
       var existing = uploadedObjects.findIdempotent(workspaceId, subject, keyHash);
       if (existing.isPresent()) {
         if (!fingerprint.equals(existing.get().fingerprint())) {
-          throw new org.springframework.web.server.ResponseStatusException(
-              HttpStatus.CONFLICT, new IdempotencyConflictException().getMessage());
+          throw new ResponseStatusException(HttpStatus.CONFLICT, new IdempotencyConflictException().getMessage());
         }
-        return uploadResponse(existing.get().key(), filename, fileType, file.getSize());
+        existingResponse = uploadResponse(existing.get().key(), filename, fileType, file.getSize());
       }
     }
+    return new Prepared(file, workspaceId, subject, filename, fileType, objectPath, keyHash, fingerprint,
+        existingResponse);
+  }
 
+  // Runs inside the transaction: the quota check lists S3 under a transaction-scoped advisory lock,
+  // so the PUT must happen before that lock is released to keep concurrent uploads within quota.
+  private ApiModels.UploadResponse store(Prepared prepared) {
+    MultipartFile file = prepared.file();
+    UUID workspaceId = prepared.workspaceId();
+    String subject = prepared.subject();
+    String keyHash = prepared.keyHash();
+    String fingerprint = prepared.fingerprint();
+    String filename = prepared.filename();
+    FileType fileType = prepared.fileType();
     storageQuota.checkS3Upload(subject, workspaceId, file.getSize());
     String key = keyHash == null
-        ? "uploads/" + workspaceId + "/" + UUID.randomUUID() + "/" + objectPath
+        ? "uploads/" + workspaceId + "/" + UUID.randomUUID() + "/" + prepared.objectPath()
         : "uploads/" + workspaceId + "/" + IdempotencyKeys.fingerprint(subject) + "/"
-            + keyHash + "/" + fingerprint + "/" + objectPath;
+            + keyHash + "/" + fingerprint + "/" + prepared.objectPath();
     objectWriter.write(key, fileType.contentType(), file);
     AtomicBoolean compensationStarted = new AtomicBoolean();
     if (TransactionSynchronizationManager.isSynchronizationActive()) {
@@ -164,63 +234,19 @@ public class DocumentUploadService {
             .orElseThrow(() -> new IllegalStateException("Idempotent upload could not be loaded"));
         if (!fingerprint.equals(existing.fingerprint())) {
           compensateOnce(key, null, compensationStarted);
-          throw new org.springframework.web.server.ResponseStatusException(
-              HttpStatus.CONFLICT, new IdempotencyConflictException().getMessage());
+          throw new ResponseStatusException(HttpStatus.CONFLICT, new IdempotencyConflictException().getMessage());
         }
         compensationStarted.set(true);
         return uploadResponse(existing.key(), filename, fileType, file.getSize());
       }
     } catch (RuntimeException exception) {
-      if (!(exception instanceof org.springframework.web.server.ResponseStatusException statusException)
+      if (!(exception instanceof ResponseStatusException statusException)
           || statusException.getStatusCode() != HttpStatus.CONFLICT) {
         compensateOnce(key, exception, compensationStarted);
       }
       throw exception;
     }
     return uploadResponse(key, filename, fileType, file.getSize());
-  }
-
-  @Transactional
-  public List<ApiModels.UploadResponse> uploadBatch(
-      List<MultipartFile> files, List<String> relativePaths,
-      UUID workspaceId, String subject, String idempotencyKey) {
-    if (files == null || files.isEmpty()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose at least one file to upload");
-    }
-    if (files.size() > MAX_BATCH_FILES) {
-      throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "An upload batch can contain at most 100 files");
-    }
-    if (relativePaths != null && relativePaths.size() != files.size()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Each uploaded file must have one relative path");
-    }
-    try {
-      IdempotencyKeys.hash(idempotencyKey);
-    } catch (IllegalArgumentException exception) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage(), exception);
-    }
-    long totalBytes = 0;
-    for (MultipartFile file : files) {
-      if (file == null || file.isEmpty()) {
-        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose non-empty files to upload");
-      }
-      if (file.getSize() > MAX_FILE_BYTES) {
-        throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Files must be 100 MiB or smaller");
-      }
-      totalBytes = Math.addExact(totalBytes, file.getSize());
-      if (totalBytes > MAX_BATCH_BYTES) {
-        throw new ResponseStatusException(
-            HttpStatus.PAYLOAD_TOO_LARGE, "An upload batch cannot exceed 500 MiB in total");
-      }
-    }
-
-    List<ApiModels.UploadResponse> uploads = new ArrayList<>(files.size());
-    for (int i = 0; i < files.size(); i++) {
-      String relativePath = relativePaths == null ? null : relativePaths.get(i);
-      String fileIdempotencyKey = idempotencyKey == null
-          ? null : IdempotencyKeys.fingerprint("UPLOAD_BATCH", idempotencyKey, Integer.toString(i));
-      uploads.add(upload(files.get(i), workspaceId, subject, relativePath, fileIdempotencyKey));
-    }
-    return List.copyOf(uploads);
   }
 
   private ApiModels.UploadResponse uploadResponse(String key, String filename, FileType fileType, long size) {
@@ -392,6 +418,10 @@ public class DocumentUploadService {
     return new ResponseStatusException(HttpStatus.BAD_REQUEST,
         "File content does not match its supported file type");
   }
+
+  private record Prepared(
+      MultipartFile file, UUID workspaceId, String subject, String filename, FileType fileType,
+      String objectPath, String keyHash, String fingerprint, ApiModels.UploadResponse existing) {}
 
   private record FileType(String contentType, boolean indexable, boolean transcribable, boolean requiresDocling) {
     FileType(String contentType, boolean indexable) {

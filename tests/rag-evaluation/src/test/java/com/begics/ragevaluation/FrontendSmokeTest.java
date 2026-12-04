@@ -226,6 +226,14 @@ class FrontendSmokeTest {
   }
 
   @Test
+  void serviceWorkerCacheVersionIsLeftForTheImageBuildToStamp() throws IOException {
+    String source = Files.readString(publicDirectory.resolve("sw.js"));
+
+    assertEquals(1, source.split("'__BUILD_ID__'", -1).length - 1,
+        "the frontend Dockerfile replaces exactly one quoted __BUILD_ID__ placeholder");
+  }
+
+  @Test
   void serviceWorkerServesTheAppShellOfflineAndNeverStoresApiResponses() {
     page.navigate(baseUrl + "/files");
     page.evaluate("""

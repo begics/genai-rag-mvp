@@ -37,7 +37,8 @@ class DocumentUploadServiceTest {
   private final SpeechTranscription transcription = org.mockito.Mockito.mock(SpeechTranscription.class);
   private final DocumentParser documentParser = org.mockito.Mockito.mock(DocumentParser.class);
   private final DocumentUploadService service =
-      new DocumentUploadService(objectWriter, uploadedObjects, storageQuota, transcription, documentParser);
+      new DocumentUploadService(objectWriter, uploadedObjects, storageQuota, transcription, documentParser,
+          org.springframework.transaction.support.TransactionOperations.withoutTransaction());
 
   @BeforeEach
   void configureDoclingForUploadTests() {
@@ -479,6 +480,20 @@ class DocumentUploadServiceTest {
           error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
     }
     verifyNoInteractions(objectWriter, uploadedObjects, storageQuota);
+  }
+
+  @Test
+  void validatesEveryBatchFileBeforeOpeningATransactionOrWritingAnyObject() {
+    var valid = new MockMultipartFile("files", "a.txt", "text/plain", "a".getBytes(StandardCharsets.UTF_8));
+    var unsupported = new MockMultipartFile("files", "b.exe", "application/octet-stream", new byte[] {1});
+    var transactions = org.mockito.Mockito.mock(org.springframework.transaction.support.TransactionOperations.class);
+    var transactional = new DocumentUploadService(
+        objectWriter, uploadedObjects, storageQuota, transcription, documentParser, transactions);
+
+    assertThatThrownBy(() -> transactional.uploadBatch(List.of(valid, unsupported), null, WORKSPACE, "owner", null))
+        .isInstanceOfSatisfying(ResponseStatusException.class,
+            error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+    verifyNoInteractions(transactions, objectWriter, uploadedObjects, storageQuota);
   }
 
   private static MultipartFile textFile(String filename, long size) {

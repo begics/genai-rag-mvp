@@ -2,13 +2,14 @@
 // Subresources are handled by allowlist: only the listed shell files are intercepted. Page
 // navigations fall back to offline.html, except NETWORK_ONLY paths (API downloads, sign-in,
 // sign-out), which always go straight to the network. Only shell files are ever stored.
-// Bump VERSION whenever a shell file changes so installed clients see the update notice.
-const VERSION = 'v2';
+// The image build replaces __BUILD_ID__ with a hash of public/, so any shell change yields a new
+// cache name and installed clients see the update notice. Unstamped (local) copies keep the placeholder.
+const VERSION = '__BUILD_ID__';
 const CACHE = `rag-shell-${VERSION}`;
 const PAGES = ['/', '/index.html', '/files', '/files.html'];
 const SHELL = [
   ...PAGES, '/offline.html',
-  '/files.css', '/files.js', '/rag-flow.css', '/offline.css', '/pwa.js',
+  '/assistant.css', '/assistant.js', '/files.css', '/files.js', '/rag-flow.css', '/offline.css', '/pwa.js',
   '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png'
 ];
 const NETWORK_ONLY = ['/api/', '/oauth2/', '/login/', '/logout', '/files/sign-in'];

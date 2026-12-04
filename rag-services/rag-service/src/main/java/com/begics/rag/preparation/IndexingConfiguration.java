@@ -4,6 +4,7 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.concurrent.RejectedExecutionException;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableAsync;
@@ -15,11 +16,17 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 @EnableScheduling
 public class IndexingConfiguration {
   @Bean("indexingTaskExecutor")
-  ThreadPoolTaskExecutor indexingTaskExecutor(MeterRegistry meters) {
+  // A bounded platform pool (not virtual threads) caps concurrent DB and provider load and exposes queue metrics.
+  ThreadPoolTaskExecutor indexingTaskExecutor(MeterRegistry meters,
+      @Value("${app.indexing.worker-threads:2}") int workerThreads,
+      @Value("${app.indexing.queue-capacity:100}") int queueCapacity) {
+    if (workerThreads < 1 || queueCapacity < 1) {
+      throw new IllegalStateException("Indexing worker-threads and queue-capacity must be positive");
+    }
     ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
-    executor.setCorePoolSize(2);
-    executor.setMaxPoolSize(2);
-    executor.setQueueCapacity(100);
+    executor.setCorePoolSize(workerThreads);
+    executor.setMaxPoolSize(workerThreads);
+    executor.setQueueCapacity(queueCapacity);
     executor.setThreadNamePrefix("document-index-");
     executor.setWaitForTasksToCompleteOnShutdown(true);
     executor.setAwaitTerminationSeconds(30);

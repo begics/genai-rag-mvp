@@ -22,11 +22,8 @@ import com.begics.rag.service.PipelineInfoService;
 import com.begics.rag.preparation.StorageQuotaService;
 import com.begics.rag.service.WorkspaceAccessService;
 
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -131,8 +128,7 @@ class DocumentSecurityTest {
     }
 
     @Test
-    void contentSecurityPolicyHashesMatchInlineUiBlocks() throws Exception {
-        String html = Files.readString(Path.of("../../frontend-service/public/index.html"));
+    void contentSecurityPolicyAllowsOnlySameOriginScriptsAndStyles() throws Exception {
         String policy = Files.readString(Path.of("../../frontend-service/nginx/security-headers.conf"));
         String backendPolicy = mvc.perform(get("/files/sign-in"))
                 .andExpect(status().is3xxRedirection())
@@ -141,26 +137,28 @@ class DocumentSecurityTest {
                 .getHeader("Content-Security-Policy");
         org.assertj.core.api.Assertions.assertThat(backendPolicy).isNotNull();
 
-        for (String tag : List.of("script", "style")) {
-            Matcher matcher = Pattern.compile("<" + tag + "(\\s[^>]*)?>(.*?)</" + tag + ">",
-                    Pattern.DOTALL).matcher(html);
-            int inlineBlocks = 0;
-            while (matcher.find()) {
-                String attributes = matcher.group(1) == null ? "" : matcher.group(1);
-                if (attributes.matches("(?s).*\\bsrc\\s*=.*")) {
-                    continue;
-                }
-                inlineBlocks++;
-                String digest = Base64.getEncoder().encodeToString(
-                        MessageDigest.getInstance("SHA-256").digest(
-                                matcher.group(2).getBytes(StandardCharsets.UTF_8)));
-                String hashSource = "'sha256-" + digest + "'";
-                org.assertj.core.api.Assertions.assertThat(policy).contains(hashSource);
-                org.assertj.core.api.Assertions.assertThat(backendPolicy).contains(hashSource);
-            }
-            org.assertj.core.api.Assertions.assertThat(inlineBlocks)
-                    .as("inline %s block exists", tag).isPositive();
+        for (String csp : List.of(policy, backendPolicy)) {
+            org.assertj.core.api.Assertions.assertThat(csp)
+                    .contains("script-src 'self';", "style-src 'self';", "frame-ancestors 'none'")
+                    .doesNotContain("'sha256-", "'unsafe-inline'");
         }
-        org.assertj.core.api.Assertions.assertThat(policy).contains("frame-ancestors 'none'");
+
+        Pattern inlineBlock = Pattern.compile("<(script|style)(\\s[^>]*)?>(.*?)</\\1>", Pattern.DOTALL);
+        Pattern inlineAttribute = Pattern.compile("\\s(style|on[a-z]+)\\s*=", Pattern.CASE_INSENSITIVE);
+        try (var pages = Files.list(Path.of("../../frontend-service/public"))) {
+            for (Path page : pages.filter(file -> file.toString().endsWith(".html")).toList()) {
+                String html = Files.readString(page);
+                Matcher matcher = inlineBlock.matcher(html);
+                while (matcher.find()) {
+                    String attributes = matcher.group(2) == null ? "" : matcher.group(2);
+                    org.assertj.core.api.Assertions.assertThat(attributes)
+                            .as("inline <%s> block in %s", matcher.group(1), page.getFileName())
+                            .containsPattern("\\bsrc\\s*=");
+                }
+                org.assertj.core.api.Assertions.assertThat(inlineAttribute.matcher(html).find())
+                        .as("inline style or event-handler attribute in %s", page.getFileName())
+                        .isFalse();
+            }
+        }
     }
 }

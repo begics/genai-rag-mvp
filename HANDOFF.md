@@ -110,12 +110,18 @@ instructions.
   precaches the static shell and serves it network-first with an offline
   page; API/OIDC/logout paths are never intercepted or cached. Subresources
   are intercepted by allowlist; `pwa.js` shows an offline banner and a
-  **Reload** update notice instead of a silent `skipWaiting` (bump `VERSION`
-  in `sw.js` per shell change). Nginx serves
+  **Reload** update notice instead of a silent `skipWaiting` (the image build stamps
+  `VERSION` in `sw.js` with a hash of `public/`). Nginx serves
   `sw.js` and the manifest with `no-cache`; the CSP is unchanged. Covered by
   two `FrontendSmokeTest` cases (installability, offline shell, no API in
   cache). The demo page is excluded.
-- **Legacy paths removed (uncommitted):** the duplicate ingestion aliases
+- **Virtual threads (uncommitted, deployed to dev_test):** rag-service and
+  extractor-service set `spring.threads.virtual.enabled: true`, so request
+  threads blocked on model, Docling, or S3 calls no longer hold a Tomcat
+  platform thread. The bounded `indexingTaskExecutor` is unchanged. The
+  in-memory `RateLimitFilter` stays per instance because every compose
+  deployment runs one replica; move it to Redis before scaling out.
+- **Legacy paths removed (committed `4ba5afc`):** the duplicate ingestion aliases
   `POST /api/documents` and `POST /api/documents/s3` (and their rate-limit
   entries) are gone; use `/api/indexing-jobs` and `/api/indexing-jobs/s3`,
   as the frontend already does. Production fallbacks that silently used the
@@ -176,6 +182,7 @@ instructions.
 - `POST /api/indexing-jobs/s3` reads UTF-8 text and sends PDF, Office, and PNG/JPEG originals to the private Docling service for Markdown extraction after ClamAV scanning; approved text is staged in RustFS and indexed in PostgreSQL while original files remain in RustFS.
 - `RAG_EMBEDDING_DIMENSIONS` drives the Flyway `halfvec` column and both online/offline embeddings. It must match the embedding model output and be at most 4000 for the halfvec HNSW index. `EmbeddingDimensionCheck` fails startup when the stored column dimension differs from the active provider's dimension (Ollama uses `RAG_OLLAMA_EMBEDDING_DIMENSIONS`, default 768). Changing the dimension needs a fresh database plus `POST /api/documents/reindex-embeddings`; reindex alone handles model changes at the same dimension. V22 adds `chunks_document_id_idx`.
 - `./mvnw clean test -q` passed after the module relocation, with the shared-database integration suite previously passing 23 tests. Base Compose configuration validated and both application images rebuilt successfully on 2026-11-30. Previous live evaluation results (9/9 suite checks), local RAG evaluation (3/3), local agent evaluation (10/10), and the authenticated context-UI browser test passed before the migration. The replacement JUnit module's five offline validation tests pass; the opt-in live/browser suites have not been run after migration. The initial local pre-push attempt failed when ClamAV was OOM-killed while Langfuse was consuming Docker memory. After pausing Langfuse and restarting ClamAV, the local dev_test services became healthy; RAG smoke (3/3), authenticated context/session browser checks, and the full upload-review-index-answer browser flow passed. The HSLU evaluation subsequently passed all 6 cases in 17m30s and removed its temporary workspace records. RAGAS was not run because its optional MLX evaluator and model cache are not installed; the full local gate has not been rerun. No remote VM deployment has occurred.
+- Resilience/infra hardening (2026-12-04, deployed to local `dev_test`, eval `rag-local` passed): both services set S3 client timeouts (`app.s3`: connect 5s, socket 60s, API call 5m); upload validation and hashing run outside the database transaction, while the quota advisory lock, S3 PUT and record write stay inside it; the indexing pool is configurable via `RAG_INDEXING_WORKER_THREADS` (default 2) and `RAG_INDEXING_QUEUE_CAPACITY` (default 100); the frontend image stamps `sw.js` with a build ID so service-worker caches roll over per build; Keycloak has a `/health/ready` healthcheck that `keycloak-admin-init` waits on; `DATABASE_PASSWORD` is required (no default); CI also validates the LangSmith overlay. The UI script and styles live in `assistant.js`/`assistant.css`, and the CSP is strict `script-src 'self'; style-src 'self'` with no inline code.
 - LangSmith is an optional alternate OTLP destination using `compose.langsmith.yaml` and the `langsmith` Spring profile. It is not enabled by default, and its overlay must not be combined with `compose.langfuse.yaml`. No LangSmith credentials are committed or required by CI.
 - The authenticated preprod smoke made bounded live Infomaniak calls and
   cleaned up its synthetic records. PR #5 has since been merged to `main`;

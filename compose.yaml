@@ -34,13 +34,20 @@ services:
     volumes:
       - "./platform-core/auth/keycloak/realm/rag-realm.json:/opt/keycloak/data/import/rag-realm.json:ro"
       - "keycloak-data:/opt/keycloak/data"
+    healthcheck:
+      # The image has no curl; probe the management port's readiness endpoint over bash /dev/tcp.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"status\": *\"UP\"' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
     networks:
       - rag-network
   keycloak-admin-init:
     image: quay.io/keycloak/keycloak:26.4
     depends_on:
       keycloak:
-        condition: service_started
+        condition: service_healthy
     volumes:
       - "./platform-core/auth/keycloak/init/admin-init.sh:/opt/admin-init.sh:ro"
     entrypoint: ["/bin/sh", "/opt/admin-init.sh"]
@@ -59,7 +66,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-rag}
       POSTGRES_USER: ${DATABASE_USERNAME:-rag}
-      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-rag}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?set DATABASE_PASSWORD}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:

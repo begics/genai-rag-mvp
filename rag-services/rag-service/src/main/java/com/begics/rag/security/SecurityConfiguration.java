@@ -40,11 +40,11 @@ import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWrite
 @Configuration
 @EnableWebSecurity
 public class SecurityConfiguration {
-  // CSP hashes authorize only the inline UI blocks; refresh them when those blocks change.
+  // The UI ships no inline scripts or styles, so same-origin assets are the only allowed sources.
   private static final String CONTENT_SECURITY_POLICY =
       "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
-          + "form-action 'self'; script-src 'self' 'sha256-VB4OEbpfAOu6QjvbVozl9NOuj5AsdaWE/+Pa4oWs5AY='; "
-          + "style-src 'self' 'sha256-C6iZ5kcUxfTjQ1HrGGh+AnrnLIOOMmfrXoOHTU0JSxo='; "
+          + "form-action 'self'; script-src 'self'; "
+          + "style-src 'self'; "
           + "img-src 'self' data:; connect-src 'self'";
 
   @Bean

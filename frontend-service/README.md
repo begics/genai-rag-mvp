@@ -31,9 +31,9 @@ link the manifest or register the worker.
 `pwa.js` shows a banner while the browser is offline, and when a new worker
 version is installed it offers a **Reload** action instead of activating
 silently. Nginx serves `sw.js` and the manifest with `Cache-Control: no-cache`
-so updates reach installed clients. Whenever a shell file changes, bump
-`VERSION` in `sw.js`; that triggers the update notice and removes old caches
-on activation.
+so updates reach installed clients. The Docker build stamps `VERSION` in
+`sw.js` with a hash of `public/`, so every shell change triggers the update
+notice and removes old caches on activation; no manual bump is needed.
 Installation and service workers require HTTPS (or `localhost`).
 
 Build and run it with the root Compose stack:
@@ -45,9 +45,8 @@ docker compose up -d --build frontend rag-service
 `FrontendSmokeTest` loads these pages in headless Chromium with the headers
 from `nginx/security-headers.conf` and a stubbed backend, and runs a basic
 accessibility audit (language, landmarks, heading order, unique ids, image
-`alt` text, accessible names). Changing the inline `<style>` or `<script>` in
-`index.html` changes its CSP hash: update both `nginx/security-headers.conf`
-and rag-service `SecurityConfiguration`. Run it from the
+`alt` text, accessible names). The Assistant loads its styles and scripts from
+same-origin static assets. Run the test from the
 repository root after changing `public/` or the Content-Security-Policy:
 
 ```sh
