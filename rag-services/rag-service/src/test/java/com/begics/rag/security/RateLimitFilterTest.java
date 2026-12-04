@@ -131,6 +131,31 @@ class RateLimitFilterTest {
         org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
   }
 
+  @Test
+  void countsStreamedQueriesAgainstTheSameBudgetAsPlainOnes() throws Exception {
+    RateLimitFilter filter = new RateLimitFilter(
+        Clock.fixed(Instant.parse("2026-11-25T18:00:00Z"), ZoneOffset.UTC), 4);
+    FilterChain chain = mock(FilterChain.class);
+
+    for (int i = 0; i < 2; i++) {
+      filter.doFilter(request("/api/agent/query", "192.0.2.1"), new MockHttpServletResponse(), chain);
+      filter.doFilter(request("/api/agent/query/stream", "192.0.2.1"), new MockHttpServletResponse(), chain);
+    }
+    MockHttpServletResponse limitedAgent = new MockHttpServletResponse();
+    filter.doFilter(request("/api/agent/query/stream", "192.0.2.1"), limitedAgent, chain);
+
+    for (int i = 0; i < 30; i++) {
+      filter.doFilter(request("/api/query/stream", "192.0.2.1"), new MockHttpServletResponse(), chain);
+    }
+    MockHttpServletResponse limitedQuery = new MockHttpServletResponse();
+    filter.doFilter(request("/api/query", "192.0.2.1"), limitedQuery, chain);
+
+    assertThat(limitedAgent.getStatus()).isEqualTo(429);
+    assertThat(limitedQuery.getStatus()).isEqualTo(429);
+    verify(chain, times(34)).doFilter(
+        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+  }
+
   private static MockHttpServletRequest request(String path, String remoteAddress) {
     MockHttpServletRequest request = new MockHttpServletRequest("POST", path);
     request.setRemoteAddr(remoteAddress);

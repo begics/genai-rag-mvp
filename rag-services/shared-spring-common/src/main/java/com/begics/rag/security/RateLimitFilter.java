@@ -46,14 +46,14 @@ public class RateLimitFilter extends OncePerRequestFilter {
   protected void doFilterInternal(
       HttpServletRequest request, HttpServletResponse response, FilterChain chain)
       throws ServletException, IOException {
-    int limit = limitFor(request.getMethod(), request.getRequestURI());
+    String routeTemplate = routeTemplate(request.getMethod(), request.getRequestURI());
+    int limit = limitFor(request.getMethod(), routeTemplate);
     long now = clock.millis();
     long windowStart = now / WINDOW_MILLIS * WINDOW_MILLIS;
     if (requests.incrementAndGet() % 128 == 0 || windows.size() >= MAX_TRACKED_CLIENTS) {
       windows.entrySet().removeIf(entry -> entry.getValue().startMillis() + WINDOW_MILLIS <= now);
     }
     String client = request.getRemoteAddr();
-    String routeTemplate = routeTemplate(request.getMethod(), request.getRequestURI());
     if (!allow(client + ":all", windowStart, GLOBAL_LIMIT)
         || (limit > 0 && !allow(
             client + ':' + request.getMethod().toUpperCase(java.util.Locale.ROOT)
@@ -84,6 +84,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
   }
 
   private static String routeTemplate(String method, String path) {
+    // The streamed variants run the same paid work, so they share the plain route's budget.
+    if ("POST".equalsIgnoreCase(method)
+        && ("/api/query/stream".equals(path) || "/api/agent/query/stream".equals(path))) {
+      return path.substring(0, path.length() - "/stream".length());
+    }
     if ("POST".equalsIgnoreCase(method) && INDEXING_JOB_ACTION.matcher(path).matches()) {
       if (path.endsWith("/approve")) {
         return "/api/indexing-jobs/{id}/approve";

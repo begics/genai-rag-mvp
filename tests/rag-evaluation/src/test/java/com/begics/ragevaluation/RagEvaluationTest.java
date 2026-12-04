@@ -425,6 +425,20 @@ class RagEvaluationTest {
     assertSource(answer, filename);
     JsonNode abstention = session.query("What is the reference code for fictional project SATURN?");
     assertFalse(abstention.path("answer").asText().contains(code));
+    assertStreamedQueriesAreRateLimited(session);
+  }
+
+  /**
+   * A blank question fails validation after the limiter has counted it, so this reaches the limit
+   * without a provider call. Sixty-two requests cover a window that rolls over part-way.
+   */
+  private static void assertStreamedQueriesAreRateLimited(RagEvaluationSession session) {
+    JsonNode blank = JSON.valueToTree(Map.of("question", ""));
+    int status = 400;
+    for (int sent = 0; sent < 62 && status == 400; sent++) {
+      status = session.apiStatusOnce("POST", "/api/query/stream", session.currentWorkspaceId(), blank);
+    }
+    assertEquals(429, status, "Streamed queries must share the per-minute query limit.");
   }
 
   private static void runLiveAgentGuardrailChecks(RagEvaluationSession session) {

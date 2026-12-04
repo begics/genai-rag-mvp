@@ -248,7 +248,17 @@ final class RagEvaluationSession implements AutoCloseable {
     return apiResponse(method, path, targetWorkspaceId, payload, null).path("status").asInt();
   }
 
+  /** The status of a single attempt, for checks that expect a 429. */
+  int apiStatusOnce(String method, String path, String targetWorkspaceId, JsonNode payload) {
+    return apiResponse(method, path, targetWorkspaceId, payload, null, 1).path("status").asInt();
+  }
+
   private JsonNode apiResponse(String method, String path, String targetWorkspaceId, JsonNode payload, Upload upload) {
+    return apiResponse(method, path, targetWorkspaceId, payload, upload, 3);
+  }
+
+  private JsonNode apiResponse(
+      String method, String path, String targetWorkspaceId, JsonNode payload, Upload upload, int attempts) {
     Map<String, Object> request = new HashMap<>();
     request.put("method", method);
     request.put("path", path);
@@ -266,11 +276,11 @@ final class RagEvaluationSession implements AutoCloseable {
           "base64", Base64.getEncoder().encodeToString(upload.content())));
     }
     try {
-      for (int attempt = 1; attempt <= 3; attempt++) {
+      for (int attempt = 1; attempt <= attempts; attempt++) {
         String responseText = (String) page.evaluate(REQUEST_SCRIPT, request);
         JsonNode response = JSON.readTree(responseText);
         int status = response.path("status").asInt();
-        if (retryable(method, status) && attempt < 3) {
+        if (retryable(method, status) && attempt < attempts) {
           int seconds = status == 429
               ? parseRetryAfter(response.path("retryAfter").asText())
               : 2;
