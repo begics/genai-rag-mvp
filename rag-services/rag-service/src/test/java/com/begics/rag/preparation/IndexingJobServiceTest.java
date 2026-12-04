@@ -105,7 +105,7 @@ class IndexingJobServiceTest {
     verify(worker).process(first);
     org.mockito.Mockito.verify(worker, org.mockito.Mockito.never()).process(second);
     verifyNoInteractions(documents);
-    org.mockito.Mockito.verify(jobs).recoverProcessingJobs();
+    org.mockito.Mockito.verify(jobs).recoverExpiredLeases();
     org.mockito.Mockito.verify(jobs, org.mockito.Mockito.never()).failQueued(
         org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
   }
@@ -255,4 +255,17 @@ class IndexingJobServiceTest {
   }
 
   private final UUID workspaceId = UUID.randomUUID();
+
+  @Test
+  void reclaimsExpiredLeasesPeriodicallyOnlyAfterStartupRecovery() {
+    service.recoverExpiredLeases();
+    org.mockito.Mockito.verify(jobs, org.mockito.Mockito.never()).recoverExpiredLeases();
+
+    when(jobs.queuedPage(List.of(), 100)).thenReturn(List.of());
+    when(jobs.recoverExpiredLeases()).thenReturn(0, 2);
+    service.recoverPendingJobs();
+    service.recoverExpiredLeases();
+
+    org.mockito.Mockito.verify(jobs, org.mockito.Mockito.times(2)).recoverExpiredLeases();
+  }
 }

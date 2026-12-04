@@ -77,10 +77,10 @@ class FileWorkflowStoresIntegrationTest {
         "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01", "request-1"))
         .isInstanceOf(com.begics.rag.domain.IdempotencyConflictException.class);
 
-    assertThat(jobs.markProcessing(created.id())).isTrue();
-    jobs.updateStage(created.id(), IndexingJobStore.Stage.SCREENING);
-    jobs.saveScreeningText(created.id(), "Approved extracted text");
-    jobs.awaitApproval(created.id(), "Approved extracted text", "[{\"category\":\"evidence\"}]");
+    IndexingJobStore.Claim screening = jobs.claim(created.id()).orElseThrow();
+    jobs.updateStage(screening, IndexingJobStore.Stage.SCREENING);
+    jobs.saveScreeningText(screening, "Approved extracted text");
+    jobs.awaitApproval(screening, "Approved extracted text", "[{\"category\":\"evidence\"}]");
     assertThat(jobs.get(created.id()).orElseThrow())
         .satisfies(job -> {
           assertThat(job.status()).isEqualTo("AWAITING_APPROVAL");
@@ -92,11 +92,12 @@ class FileWorkflowStoresIntegrationTest {
     assertThat(jobs.approve(created.id(), otherWorkspace, "reviewer")).isFalse();
     assertThat(jobs.get(created.id(), otherWorkspace)).isEmpty();
     assertThat(jobs.approve(created.id(), workspaceId, "reviewer")).isTrue();
-    assertThat(jobs.markProcessing(created.id())).isTrue();
+    IndexingJobStore.Claim indexing = jobs.claim(created.id()).orElseThrow();
+    assertThat(indexing.attempt()).isEqualTo(2);
     String chunksRef = "approved-chunks/" + workspaceId + "/" + created.id() + ".json";
-    jobs.saveChunksReference(created.id(), chunksRef);
+    jobs.saveChunksReference(indexing, chunksRef);
     assertThat(jobs.get(created.id()).orElseThrow().chunksRef()).isEqualTo(chunksRef);
-    jobs.complete(created.id(), "rag-document-1", 3);
+    jobs.complete(indexing, "rag-document-1", 3);
 
     assertThat(jobs.get(created.id(), workspaceId).orElseThrow())
         .satisfies(job -> {
@@ -115,8 +116,8 @@ class FileWorkflowStoresIntegrationTest {
     UUID workspaceId = createWorkspace("Retry workspace");
     var job = jobs.create(workspaceId, "notes.txt", null, "text to index", "owner");
 
-    assertThat(jobs.markProcessing(job.id())).isTrue();
-    jobs.handleFailure(job.id(), "temporary provider failure", true);
+    IndexingJobStore.Claim first = jobs.claim(job.id()).orElseThrow();
+    assertThat(jobs.handleFailure(first, "temporary provider failure", true)).isTrue();
     assertThat(jobs.get(job.id()).orElseThrow())
         .satisfies(retry -> {
           assertThat(retry.status()).isEqualTo("RETRY_WAIT");
@@ -127,8 +128,11 @@ class FileWorkflowStoresIntegrationTest {
 
     jdbc.update("update indexing_jobs set next_attempt_at = now() - interval '1 second' where id = ?", job.id());
     assertThat(jobs.queuedPage(List.of(), 10)).containsExactly(job.id());
-    assertThat(jobs.markProcessing(job.id())).isTrue();
-    jobs.recoverProcessingJobs();
+    jobs.claim(job.id()).orElseThrow();
+    assertThat(jobs.recoverExpiredLeases()).as("an active lease is never reclaimed").isZero();
+    assertThat(jobs.get(job.id()).orElseThrow().status()).isEqualTo("PROCESSING");
+    expireLease(job.id());
+    assertThat(jobs.recoverExpiredLeases()).isEqualTo(1);
 
     assertThat(jobs.get(job.id()).orElseThrow())
         .satisfies(recovered -> {
@@ -138,6 +142,59 @@ class FileWorkflowStoresIntegrationTest {
           assertThat(recovered.nextAttemptAt()).isNull();
           assertThat(recovered.content()).isEqualTo("text to index");
         });
+  }
+
+  @Test
+  void fencesAStaleWorkerOnceRecoveryHandsTheJobToANewAttempt() {
+    UUID workspaceId = createWorkspace("Lease workspace");
+    var job = jobs.create(workspaceId, "notes.txt", null, "text to index", "owner");
+    IndexingJobStore.Claim stale = jobs.claim(job.id()).orElseThrow();
+    assertThat(jobs.claim(job.id())).as("a held job cannot be claimed twice").isEmpty();
+    assertThat(jobs.renewLease(stale)).isTrue();
+
+    expireLease(job.id());
+    assertThat(jobs.recoverExpiredLeases()).isEqualTo(1);
+    IndexingJobStore.Claim current = jobs.claim(job.id()).orElseThrow();
+    assertThat(current.attempt()).isEqualTo(stale.attempt() + 1);
+
+    assertThat(jobs.renewLease(stale)).isFalse();
+    assertThatThrownBy(() -> jobs.updateStage(stale, IndexingJobStore.Stage.CHUNKING))
+        .isInstanceOf(IndexingJobStore.LeaseLostException.class);
+    assertThatThrownBy(() -> jobs.saveScreeningText(stale, "stale text"))
+        .isInstanceOf(IndexingJobStore.LeaseLostException.class);
+    assertThatThrownBy(() -> jobs.complete(stale, 1))
+        .isInstanceOf(IndexingJobStore.LeaseLostException.class);
+    assertThat(jobs.handleFailure(stale, "stale failure", false)).isFalse();
+    assertThat(jobs.get(job.id()).orElseThrow())
+        .satisfies(owned -> {
+          assertThat(owned.status()).isEqualTo("PROCESSING");
+          assertThat(owned.attemptCount()).isEqualTo(current.attempt());
+          assertThat(owned.content()).isEqualTo("text to index");
+        });
+
+    jobs.updateStage(current, IndexingJobStore.Stage.CHUNKING);
+    assertThat(jobs.handleFailure(current, "temporary provider failure", true)).isTrue();
+    assertThat(jobs.get(job.id()).orElseThrow().status()).isEqualTo("RETRY_WAIT");
+    assertThat(jdbc.queryForObject(
+        "select lease_expires_at from indexing_jobs where id = ?", java.sql.Timestamp.class, job.id())).isNull();
+  }
+
+  @Test
+  void failsAnInterruptedTranscriptionOnlyAfterItsLeaseExpires() {
+    UUID workspaceId = createWorkspace("Transcription workspace");
+    var job = jobs.create(workspaceId, "talk.mp3", "uploads/" + workspaceId + "/talk.mp3", null, "owner");
+    IndexingJobStore.Claim claim = jobs.claim(job.id()).orElseThrow();
+    jobs.updateStage(claim, IndexingJobStore.Stage.TRANSCRIBING);
+
+    assertThat(jobs.recoverExpiredLeases()).isZero();
+    expireLease(job.id());
+    assertThat(jobs.recoverExpiredLeases()).isEqualTo(1);
+
+    assertThat(jobs.get(job.id()).orElseThrow().status()).isEqualTo("FAILED");
+  }
+
+  private void expireLease(UUID jobId) {
+    jdbc.update("update indexing_jobs set lease_expires_at = now() - interval '1 second' where id = ?", jobId);
   }
 
   private UUID createWorkspace(String name) {

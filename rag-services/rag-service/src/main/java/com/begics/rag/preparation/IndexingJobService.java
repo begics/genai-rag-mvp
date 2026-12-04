@@ -175,9 +175,22 @@ public class IndexingJobService {
   }
 
   public void recoverPendingJobs() {
-    jobs.recoverProcessingJobs();
+    jobs.recoverExpiredLeases();
     recoveryComplete = true;
     dispatchQueuedJobs();
+  }
+
+  /** Reclaims jobs whose processing instance stopped renewing its lease (crash or rolling restart). */
+  @Scheduled(fixedDelayString = "${rag.indexing.lease-recovery-interval:30s}",
+      initialDelayString = "${rag.indexing.lease-recovery-interval:30s}")
+  public void recoverExpiredLeases() {
+    if (!recoveryComplete) {
+      return;
+    }
+    int recovered = jobs.recoverExpiredLeases();
+    if (recovered > 0) {
+      logger.warn("Recovered {} indexing job(s) with expired leases", recovered);
+    }
   }
 
   @Scheduled(fixedDelay = 1000)

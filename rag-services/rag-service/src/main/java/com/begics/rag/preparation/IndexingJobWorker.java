@@ -8,7 +8,9 @@ import com.begics.rag.observability.TraceOperations;
 import com.begics.rag.storage.S3DocumentReader;
 import com.begics.rag.storage.S3ObjectWriter;
 import com.begics.rag.store.IndexingJobStore;
+import com.begics.rag.store.IndexingJobStore.Claim;
 import com.begics.rag.store.IndexingJobStore.IndexingJob;
+import com.begics.rag.store.IndexingJobStore.LeaseLostException;
 import com.begics.rag.store.IndexingJobStore.Stage;
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.trace.Span;
@@ -45,14 +47,16 @@ public class IndexingJobWorker {
   private final ObjectMapper objectMapper;
   private final IndexingJobDispatchTracker dispatchTracker;
   private final TraceOperations tracing;
+  private final IndexingLeaseKeeper leases;
 
   @Autowired
   public IndexingJobWorker(
       IndexingJobStore jobs, IndexingTarget indexingTarget, S3DocumentReader documents,
       S3ObjectWriter approvedTextObjects, DocumentRiskScreening screening,
       ObjectMapper objectMapper, IndexingJobDispatchTracker dispatchTracker,
-      TextChunker chunker, OpenTelemetry openTelemetry) {
+      TextChunker chunker, OpenTelemetry openTelemetry, IndexingLeaseKeeper leases) {
     this.jobs = jobs;
+    this.leases = leases;
     this.indexingTarget = indexingTarget;
     this.documents = documents;
     this.approvedTextObjects = approvedTextObjects;
@@ -61,6 +65,15 @@ public class IndexingJobWorker {
     this.objectMapper = objectMapper;
     this.dispatchTracker = dispatchTracker;
     this.tracing = new TraceOperations(openTelemetry);
+  }
+
+  public IndexingJobWorker(
+      IndexingJobStore jobs, IndexingTarget indexingTarget, S3DocumentReader documents,
+      S3ObjectWriter approvedTextObjects, DocumentRiskScreening screening,
+      ObjectMapper objectMapper, IndexingJobDispatchTracker dispatchTracker,
+      TextChunker chunker, OpenTelemetry openTelemetry) {
+    this(jobs, indexingTarget, documents, approvedTextObjects, screening, objectMapper,
+        dispatchTracker, chunker, openTelemetry, new IndexingLeaseKeeper(jobs));
   }
 
   public IndexingJobWorker(
@@ -110,10 +123,22 @@ public class IndexingJobWorker {
 
   private Void processWithinTrace(UUID id, Span span) {
     span.setAttribute("indexing.job_id", id.toString());
-    if (!jobs.markProcessing(id)) {
+    Claim claim = jobs.claim(id).orElse(null);
+    if (claim == null) {
       span.setAttribute("indexing.outcome", "not_dispatched");
       return null;
     }
+    span.setAttribute("indexing.attempt", claim.attempt());
+    leases.hold(claim);
+    try {
+      runClaimed(id, claim, span);
+    } finally {
+      leases.release(claim);
+    }
+    return null;
+  }
+
+  private void runClaimed(UUID id, Claim claim, Span span) {
     boolean awaitingApproval = false;
     String contentRef = null;
     String chunksRef = null;
@@ -122,11 +147,11 @@ public class IndexingJobWorker {
           .orElseThrow(() -> new IllegalStateException("Indexing job disappeared: " + id));
       span.setAttribute("indexing.job_type", job.jobType());
       if ("REEMBED".equals(job.jobType())) {
-        jobs.updateStage(id, Stage.REINDEXING);
+        jobs.updateStage(claim, Stage.REINDEXING);
         int chunks = tracing.span("indexing.reembed", ignored ->
             indexingTarget.reindexMissingEmbeddings(new IndexingTarget.ReindexRequest(job.workspaceId()))
                 .chunksEmbedded());
-        jobs.complete(id, chunks);
+        jobs.complete(claim, chunks);
         span.setAttribute("indexing.chunk_count", chunks);
       } else {
         contentRef = job.contentRef();
@@ -140,10 +165,10 @@ public class IndexingJobWorker {
           } else {
             text = tracing.span("indexing.read_and_extract", readSpan -> {
                 readSpan.setAttribute("indexing.source_type", sourceType(job.objectKey()));
-                jobs.updateStage(id, S3DocumentReader.isTranscribable(job.objectKey())
+                jobs.updateStage(claim, S3DocumentReader.isTranscribable(job.objectKey())
                     ? Stage.TRANSCRIBING : Stage.READING);
                 String extracted = documents.read(job.objectKey(), readStage ->
-                    jobs.updateStage(id, switch (readStage) {
+                    jobs.updateStage(claim, switch (readStage) {
                       case DOCLING -> Stage.READING;
                     }));
                 if (extracted == null || extracted.isBlank()) {
@@ -158,11 +183,11 @@ public class IndexingJobWorker {
           if (contentRef == null && (approvedTextObjects != null || job.screenedAt() == null)) {
             contentRef = approvedTextObjects == null
                 ? text : approvedTextObjects.writeApprovedText(job.workspaceId(), id, text);
-            jobs.saveScreeningText(id, contentRef);
+            jobs.saveScreeningText(claim, contentRef);
           }
         }
         if (job.screenedAt() == null) {
-          jobs.updateStage(id, Stage.SCREENING);
+          jobs.updateStage(claim, Stage.SCREENING);
           String screeningText = text;
           DocumentRiskScreening.ScreeningResult result = tracing.span("indexing.screening", screeningSpan -> {
             screeningSpan.setAttribute("indexing.screening.input_character_count", screeningText.length());
@@ -174,7 +199,7 @@ public class IndexingJobWorker {
           } catch (Exception exception) {
             throw new IllegalStateException("Could not serialize document screening findings", exception);
           }
-          jobs.awaitApproval(id, contentRef, findings);
+          jobs.awaitApproval(claim, contentRef, findings);
           awaitingApproval = true;
         } else {
           if (job.reviewedAt() == null) {
@@ -184,7 +209,7 @@ public class IndexingJobWorker {
             if (text == null || text.isBlank()) {
               throw new IllegalStateException("Approved document text is not available for chunking");
             }
-            jobs.updateStage(id, Stage.CHUNKING);
+            jobs.updateStage(claim, Stage.CHUNKING);
             var chunks = chunker.split(text);
             if (chunks.isEmpty()) {
               throw new ResponseStatusException(
@@ -193,15 +218,15 @@ public class IndexingJobWorker {
             if (approvedTextObjects != null) {
               chunksRef = approvedTextObjects.writeApprovedChunks(
                   new IndexingChunkArtifact(job.workspaceId(), id, chunks));
-              jobs.saveChunksReference(id, chunksRef);
+              jobs.saveChunksReference(claim, chunksRef);
             }
           } else {
-            jobs.updateStage(id, Stage.CHUNKING);
+            jobs.updateStage(claim, Stage.CHUNKING);
           }
           var result = tracing.span("indexing.index_approved_document", ignored ->
               indexingTarget.indexDocument(
                   new IndexingTarget.IndexDocumentRequest(job.source(), job.workspaceId(), id)));
-          jobs.complete(id, result.documentId(), result.chunks());
+          jobs.complete(claim, result.documentId(), result.chunks());
           if (approvedTextObjects != null) {
             deleteArtifact(id, contentRef);
             deleteArtifact(id, chunksRef);
@@ -211,6 +236,12 @@ public class IndexingJobWorker {
       }
       span.setAttribute("indexing.outcome", awaitingApproval ? "awaiting_approval" : "completed");
     } catch (RuntimeException exception) {
+      if (leaseLost(exception)) {
+        span.setAttribute("indexing.outcome", "lease_lost");
+        logger.warn("Indexing job {} attempt {} stopped: another attempt owns the job",
+            id, claim.attempt());
+        return;
+      }
       span.setAttribute("error.type", exception.getClass().getName());
       span.setStatus(StatusCode.ERROR);
       IndexingJob failedJob = jobs.get(id).orElse(null);
@@ -218,7 +249,12 @@ public class IndexingJobWorker {
           && failedJob.stage() != Stage.TRANSCRIBING
           && isRetryable(exception);
       span.setAttribute("indexing.outcome", retryable ? "retry_scheduled" : "failed");
-      jobs.handleFailure(id, exception.getMessage(), retryable);
+      if (!jobs.handleFailure(claim, exception.getMessage(), retryable)) {
+        span.setAttribute("indexing.outcome", "lease_lost");
+        logger.warn("Indexing job {} attempt {} failed after losing its lease ({})",
+            id, claim.attempt(), exception.getClass().getSimpleName());
+        return;
+      }
       if (approvedTextObjects != null
           && (!retryable || failedJob != null && failedJob.attemptCount() >= 4)) {
         deleteArtifact(id, contentRef);
@@ -226,7 +262,15 @@ public class IndexingJobWorker {
       }
       logger.warn("Indexing job {} failed ({})", id, exception.getClass().getSimpleName());
     }
-    return null;
+  }
+
+  private static boolean leaseLost(Throwable exception) {
+    for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+      if (cause instanceof LeaseLostException) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private void deleteArtifact(UUID jobId, String contentRef) {

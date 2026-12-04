@@ -32,7 +32,8 @@ tests/
     `TextChunker`, `StorageQuotaService`, `LocalDocumentIndexer`):
     upload/document/workspace APIs, malware scanning,
     extraction/transcription, screening and review, quota checks,
-    indexing-job state and recovery, approved-text chunking, temporary chunk
+    indexing-job state and lease-based recovery (`IndexingLeaseKeeper`),
+    approved-text chunking, temporary chunk
     artifacts, in-process embedding, re-embedding, and writing
     documents/chunks/vectors to pgvector. Docling parsing and malware scanners
     stay in `storage` as infrastructure adapters.

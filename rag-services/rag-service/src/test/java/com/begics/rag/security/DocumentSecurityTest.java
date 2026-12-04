@@ -142,16 +142,24 @@ class DocumentSecurityTest {
         org.assertj.core.api.Assertions.assertThat(backendPolicy).isNotNull();
 
         for (String tag : List.of("script", "style")) {
-            Matcher matcher = Pattern.compile("<" + tag + "(?:\\s[^>]*)?>(.*?)</" + tag + ">",
+            Matcher matcher = Pattern.compile("<" + tag + "(\\s[^>]*)?>(.*?)</" + tag + ">",
                     Pattern.DOTALL).matcher(html);
-            org.assertj.core.api.Assertions.assertThat(matcher.find())
-                    .as("inline %s block exists", tag).isTrue();
-            String digest = Base64.getEncoder().encodeToString(
-                    MessageDigest.getInstance("SHA-256").digest(
-                            matcher.group(1).getBytes(StandardCharsets.UTF_8)));
-            String hashSource = "'sha256-" + digest + "'";
-            org.assertj.core.api.Assertions.assertThat(policy).contains(hashSource);
-            org.assertj.core.api.Assertions.assertThat(backendPolicy).contains(hashSource);
+            int inlineBlocks = 0;
+            while (matcher.find()) {
+                String attributes = matcher.group(1) == null ? "" : matcher.group(1);
+                if (attributes.matches("(?s).*\\bsrc\\s*=.*")) {
+                    continue;
+                }
+                inlineBlocks++;
+                String digest = Base64.getEncoder().encodeToString(
+                        MessageDigest.getInstance("SHA-256").digest(
+                                matcher.group(2).getBytes(StandardCharsets.UTF_8)));
+                String hashSource = "'sha256-" + digest + "'";
+                org.assertj.core.api.Assertions.assertThat(policy).contains(hashSource);
+                org.assertj.core.api.Assertions.assertThat(backendPolicy).contains(hashSource);
+            }
+            org.assertj.core.api.Assertions.assertThat(inlineBlocks)
+                    .as("inline %s block exists", tag).isPositive();
         }
         org.assertj.core.api.Assertions.assertThat(policy).contains("frame-ancestors 'none'");
     }

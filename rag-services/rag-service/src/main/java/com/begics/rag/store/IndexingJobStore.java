@@ -6,7 +6,10 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -21,10 +24,26 @@ public class IndexingJobStore {
         from indexing_jobs j
         left join uploaded_objects u on u.object_key = j.source and u.workspace_id = j.workspace_id
       """;
+  static final Duration DEFAULT_LEASE_DURATION = Duration.ofMinutes(2);
   private final JdbcTemplate jdbc;
+  private final Duration leaseDuration;
 
   public IndexingJobStore(JdbcTemplate jdbc) {
+    this(jdbc, DEFAULT_LEASE_DURATION);
+  }
+
+  @Autowired
+  public IndexingJobStore(
+      JdbcTemplate jdbc, @Value("${rag.indexing.lease-duration:2m}") Duration leaseDuration) {
+    if (leaseDuration == null || leaseDuration.isNegative() || leaseDuration.isZero()) {
+      throw new IllegalArgumentException("Indexing lease duration must be positive");
+    }
     this.jdbc = jdbc;
+    this.leaseDuration = leaseDuration;
+  }
+
+  public Duration leaseDuration() {
+    return leaseDuration;
   }
 
   public IndexingJob create(UUID workspaceId, String source, String objectKey, String content) {
@@ -180,15 +199,21 @@ public class IndexingJobStore {
     return jdbc.query(sql.toString(), (rs, row) -> rs.getObject(1, UUID.class), parameters.toArray());
   }
 
-  public void recoverProcessingJobs() {
-    jdbc.update("""
+  /**
+   * Requeues (or fails, for interrupted transcriptions) PROCESSING jobs whose lease has expired, so a
+   * running instance's in-flight jobs are never taken over during a rolling restart.
+   */
+  public int recoverExpiredLeases() {
+    int failed = jdbc.update("""
         update indexing_jobs
            set status = 'FAILED',
                error_message = 'Application restarted during Whisper transcription. Re-index the file to retry.',
-               object_key = null, content = null, content_ref = null, chunks_ref = null, updated_at = now()
+               object_key = null, content = null, content_ref = null, chunks_ref = null,
+               lease_expires_at = null, updated_at = now()
          where status = 'PROCESSING' and stage = 'TRANSCRIBING'
+           and (lease_expires_at is null or lease_expires_at < now())
         """);
-    jdbc.update("""
+    int requeued = jdbc.update("""
         update indexing_jobs
            set status = case when attempt_count >= 4 then 'DEAD_LETTER' else 'QUEUED' end,
                stage = case when attempt_count >= 4 then 'DEAD_LETTER' else 'QUEUED' end,
@@ -199,68 +224,88 @@ public class IndexingJobStore {
                content = case when attempt_count >= 4 then null else content end,
                content_ref = case when attempt_count >= 4 then null else content_ref end,
                chunks_ref = case when attempt_count >= 4 then null else chunks_ref end,
-               updated_at = now()
+               lease_expires_at = null, updated_at = now()
          where status = 'PROCESSING' and stage <> 'TRANSCRIBING'
+           and (lease_expires_at is null or lease_expires_at < now())
         """);
+    return failed + requeued;
   }
 
-  public boolean markProcessing(UUID id) {
-    return jdbc.update("""
+  /** Claims a dispatchable job; the returned attempt number fences every later write of this run. */
+  public Optional<Claim> claim(UUID id) {
+    List<Integer> attempts = jdbc.query("""
         update indexing_jobs
            set status = 'PROCESSING', stage = 'READING', attempt_count = attempt_count + 1,
-               next_attempt_at = null, updated_at = now(), error_message = null
+               next_attempt_at = null, updated_at = now(), error_message = null,
+               lease_expires_at = now() + ?::interval
          where id = ? and status in ('QUEUED', 'RETRY_WAIT')
            and attempt_count < 4
            and (status = 'QUEUED' or next_attempt_at <= now())
            and (not review_required or screened_at is null or reviewed_at is not null)
-        """, id) == 1;
+        returning attempt_count
+        """, (rs, row) -> rs.getInt(1), leaseInterval(), id);
+    return attempts.isEmpty() ? Optional.empty() : Optional.of(new Claim(id, attempts.getFirst()));
   }
 
-  public void updateStage(UUID id, Stage stage) {
+  public boolean renewLease(Claim claim) {
+    return jdbc.update("""
+        update indexing_jobs set lease_expires_at = now() + ?::interval
+         where id = ? and status = 'PROCESSING' and attempt_count = ?
+        """, leaseInterval(), claim.jobId(), claim.attempt()) == 1;
+  }
+
+  public void updateStage(Claim claim, Stage stage) {
     if (stage == Stage.QUEUED || stage == Stage.RETRY_WAIT || stage == Stage.REVIEW_PENDING
         || stage == Stage.REJECTED || stage == Stage.COMPLETED || stage == Stage.FAILED
         || stage == Stage.DEAD_LETTER) {
       throw new IllegalArgumentException("Stage is not an active processing stage: " + stage);
     }
-    jdbc.update("""
+    int updated = jdbc.update("""
         update indexing_jobs
            set stage = ?, updated_at = now()
-         where id = ? and status = 'PROCESSING'
-        """, stage.name(), id);
+         where id = ? and status = 'PROCESSING' and attempt_count = ?
+        """, stage.name(), claim.jobId(), claim.attempt());
+    if (updated != 1) {
+      throw new LeaseLostException(claim);
+    }
   }
 
-  public void saveScreeningText(UUID id, String contentRef) {
+  public void saveScreeningText(Claim claim, String contentRef) {
     int updated = jdbc.update("""
         update indexing_jobs set content = null, content_ref = ?, updated_at = now()
-         where id = ? and status = 'PROCESSING'
-        """, contentRef, id);
+         where id = ? and status = 'PROCESSING' and attempt_count = ?
+        """, contentRef, claim.jobId(), claim.attempt());
     if (updated != 1) {
-      throw new IllegalStateException("Could not save screening text for job " + id);
+      requireLease(claim);
+      throw new IllegalStateException("Could not save screening text for job " + claim.jobId());
     }
   }
 
-  public void saveChunksReference(UUID id, String chunksRef) {
+  public void saveChunksReference(Claim claim, String chunksRef) {
     int updated = jdbc.update("""
         update indexing_jobs set chunks_ref = ?, updated_at = now()
-         where id = ? and status = 'PROCESSING' and reviewed_at is not null
-        """, chunksRef, id);
+         where id = ? and status = 'PROCESSING' and attempt_count = ? and reviewed_at is not null
+        """, chunksRef, claim.jobId(), claim.attempt());
     if (updated != 1) {
-      throw new IllegalStateException("Could not save approved chunks for job " + id);
+      requireLease(claim);
+      throw new IllegalStateException("Could not save approved chunks for job " + claim.jobId());
     }
   }
 
-  public void awaitApproval(UUID id, String contentRef, String findingsJson) {
+  public void awaitApproval(Claim claim, String contentRef, String findingsJson) {
     int updated = jdbc.update("""
         update indexing_jobs
            set status = 'AWAITING_APPROVAL', stage = 'REVIEW_PENDING', object_key = null,
                content = null, content_ref = ?,
                review_findings = ?::jsonb, screened_at = now(),
-               updated_at = now()
-         where id = ? and status = 'PROCESSING' and screened_at is null and reviewed_at is null
+               lease_expires_at = null, updated_at = now()
+         where id = ? and status = 'PROCESSING' and attempt_count = ?
+           and screened_at is null and reviewed_at is null
            and review_required
-        """, contentRef, findingsJson, id);
+        """, contentRef, findingsJson, claim.jobId(), claim.attempt());
     if (updated != 1) {
-      throw new IllegalStateException("Could not place job into approval review: " + id);
+      requireLease(claim);
+      throw new IllegalStateException("Could not place job into approval review: " + claim.jobId());
     }
   }
 
@@ -283,36 +328,40 @@ public class IndexingJobStore {
         """, reviewer, id, workspaceId) == 1;
   }
 
-  public void complete(UUID id, String documentId, int chunks) {
+  public void complete(Claim claim, String documentId, int chunks) {
     int updated = jdbc.update("""
         update indexing_jobs
            set status = 'COMPLETED', stage = 'COMPLETED', chunk_count = ?,
                object_key = null, content = null, content_ref = null, chunks_ref = null,
                indexed_document_id = case when review_required then ? else null end,
-               indexed_at = case when review_required then now() else null end, updated_at = now()
-         where id = ? and status = 'PROCESSING'
+               indexed_at = case when review_required then now() else null end,
+               lease_expires_at = null, updated_at = now()
+         where id = ? and status = 'PROCESSING' and attempt_count = ?
            and (not review_required or (screened_at is not null and reviewed_at is not null))
-        """, chunks, documentId, id);
+        """, chunks, documentId, claim.jobId(), claim.attempt());
     if (updated != 1) {
-      throw new IllegalStateException("Cannot complete an unapproved or inactive indexing job: " + id);
+      requireLease(claim);
+      throw new IllegalStateException("Cannot complete an unapproved or inactive indexing job: " + claim.jobId());
     }
   }
 
-  public void complete(UUID id, int chunks) {
-    complete(id, null, chunks);
+  public void complete(Claim claim, int chunks) {
+    complete(claim, null, chunks);
   }
 
   public void fail(UUID id, String message) {
     jdbc.update("""
         update indexing_jobs
            set status = 'FAILED', error_message = ?,
-               object_key = null, content = null, content_ref = null, chunks_ref = null, updated_at = now()
+               object_key = null, content = null, content_ref = null, chunks_ref = null,
+               lease_expires_at = null, updated_at = now()
          where id = ?
         """, safeMessage(message), id);
   }
 
-  public void handleFailure(UUID id, String message, boolean retryable) {
-    jdbc.update("""
+  /** Records a failed run; returns false without changing the job when this claim's lease was lost. */
+  public boolean handleFailure(Claim claim, String message, boolean retryable) {
+    return jdbc.update("""
         update indexing_jobs
            set status = case
                  when ? and attempt_count < 4 then 'RETRY_WAIT'
@@ -334,10 +383,10 @@ public class IndexingJobStore {
                content = case when ? and attempt_count < 4 then content else null end,
                content_ref = case when ? and attempt_count < 4 then content_ref else null end,
                chunks_ref = case when ? and attempt_count < 4 then chunks_ref else null end,
-               updated_at = now()
-         where id = ? and status = 'PROCESSING'
+               lease_expires_at = null, updated_at = now()
+         where id = ? and status = 'PROCESSING' and attempt_count = ?
         """, retryable, retryable, retryable, retryable, retryable, safeMessage(message),
-        retryable, retryable, retryable, retryable, id);
+        retryable, retryable, retryable, retryable, claim.jobId(), claim.attempt()) == 1;
   }
 
   public boolean failQueued(UUID id, String message) {
@@ -347,6 +396,20 @@ public class IndexingJobStore {
                object_key = null, content = null, content_ref = null, chunks_ref = null, updated_at = now()
          where id = ? and status = 'QUEUED'
         """, safeMessage(message), id) == 1;
+  }
+
+  private void requireLease(Claim claim) {
+    Boolean held = jdbc.queryForObject("""
+        select exists (select 1 from indexing_jobs
+                        where id = ? and status = 'PROCESSING' and attempt_count = ?)
+        """, Boolean.class, claim.jobId(), claim.attempt());
+    if (!Boolean.TRUE.equals(held)) {
+      throw new LeaseLostException(claim);
+    }
+  }
+
+  private String leaseInterval() {
+    return leaseDuration.toMillis() + " milliseconds";
   }
 
   private static String safeMessage(String message) {
@@ -369,6 +432,16 @@ public class IndexingJobStore {
 
   private static Instant instant(Timestamp timestamp) {
     return timestamp == null ? null : timestamp.toInstant();
+  }
+
+  /** A worker's ownership of one processing attempt; {@code attempt} is the fencing token. */
+  public record Claim(UUID jobId, int attempt) {}
+
+  /** Thrown when a newer attempt or recovery has taken over the job, so this worker must stop. */
+  public static final class LeaseLostException extends RuntimeException {
+    public LeaseLostException(Claim claim) {
+      super("Indexing job " + claim.jobId() + " attempt " + claim.attempt() + " no longer holds its lease");
+    }
   }
 
   public record IndexingJob(

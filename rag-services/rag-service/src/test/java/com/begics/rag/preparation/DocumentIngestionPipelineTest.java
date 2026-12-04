@@ -114,12 +114,12 @@ class DocumentIngestionPipelineTest {
         id, key, key, null, "PROCESSING", Stage.READING, 0, null, "INDEX", WORKSPACE_ID);
     AtomicReference<String> screenedText = new AtomicReference<>();
 
-    when(jobs.markProcessing(id)).thenReturn(true);
+    when(jobs.claim(id)).thenReturn(Optional.of(claim(id)));
     when(jobs.get(id)).thenReturn(Optional.of(queued));
     doAnswer(invocation -> {
       stages.add(invocation.getArgument(1));
       return null;
-    }).when(jobs).updateStage(eq(id), any(Stage.class));
+    }).when(jobs).updateStage(eq(claim(id)), any(Stage.class));
     when(screening.evaluate(any())).thenAnswer(invocation -> {
       String text = invocation.getArgument(0);
       pipelineEvents.add("screen");
@@ -132,8 +132,8 @@ class DocumentIngestionPipelineTest {
 
     String text = screenedText.get();
     assertThat(text).isEqualTo(extractedValue);
-    verify(jobs).saveScreeningText(id, text);
-    verify(jobs).awaitApproval(id, text, "[]");
+    verify(jobs).saveScreeningText(claim(id), text);
+    verify(jobs).awaitApproval(claim(id), text, "[]");
     verify(indexingTarget, never()).indexDocument(any());
     verify(screening).evaluate(text);
     verify(scanner).scan(content);
@@ -163,7 +163,7 @@ class DocumentIngestionPipelineTest {
 
     verify(indexingTarget).indexDocument(
         new IndexingTarget.IndexDocumentRequest(key, WORKSPACE_ID, id));
-    verify(jobs).complete(id, "synthetic-document-id", 1);
+    verify(jobs).complete(claim(id), "synthetic-document-id", 1);
   }
 
   private static byte[] png() {
@@ -180,5 +180,9 @@ class DocumentIngestionPipelineTest {
     return new ResponseInputStream<>(
         GetObjectResponse.builder().build(),
         AbortableInputStream.create(new ByteArrayInputStream(bytes)));
+  }
+
+  private static IndexingJobStore.Claim claim(UUID id) {
+    return new IndexingJobStore.Claim(id, 1);
   }
 }

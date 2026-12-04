@@ -11,6 +11,7 @@ import com.microsoft.playwright.BrowserContext;
 import com.microsoft.playwright.BrowserType;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Playwright;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -51,7 +52,8 @@ class FrontendSmokeTest {
       "css", "text/css; charset=utf-8",
       "svg", "image/svg+xml",
       "png", "image/png",
-      "ico", "image/x-icon");
+      "ico", "image/x-icon",
+      "webmanifest", "application/manifest+json");
 
   private static Path publicDirectory;
   private static Map<String, String> securityHeaders;
@@ -195,6 +197,72 @@ class FrontendSmokeTest {
     assertEquals(WORKSPACE_ID, submission.headers().get("x-workspace-id"));
     assertNotNull(submission.headers().get("idempotency-key"));
     assertEquals("{\"key\":\"" + UPLOADS + "notes.txt\"}", submission.body());
+  }
+
+  @Test
+  void assistantAndFilesAreInstallableButTheDemoIsNot() throws IOException {
+    for (String path : List.of("/", "/files")) {
+      // Let each page finish its API calls so the next navigation does not abort them.
+      page.navigate(baseUrl + path,
+          new Page.NavigateOptions().setWaitUntil(com.microsoft.playwright.options.WaitUntilState.NETWORKIDLE));
+      assertThat(page.locator("link[rel=manifest]")).hasAttribute("href", "/manifest.webmanifest");
+    }
+    var manifestResponse = page.request().get(baseUrl + "/manifest.webmanifest");
+    assertEquals(200, manifestResponse.status());
+    var manifest = new ObjectMapper().readTree(manifestResponse.body());
+    assertEquals("RAG Assistant", manifest.get("name").asText());
+    assertEquals("/", manifest.get("start_url").asText());
+    assertEquals("/", manifest.get("scope").asText());
+    assertEquals("standalone", manifest.get("display").asText());
+    List<String> iconSizes = new java.util.ArrayList<>();
+    for (var icon : manifest.get("icons")) {
+      assertEquals(200, page.request().get(baseUrl + icon.get("src").asText()).status(), icon.toString());
+      iconSizes.add(icon.get("sizes").asText() + " " + icon.get("purpose").asText());
+    }
+    assertTrue(iconSizes.containsAll(List.of("192x192 any", "512x512 any", "512x512 maskable")), iconSizes.toString());
+
+    page.navigate(baseUrl + "/demo.html");
+    assertEquals(0, page.locator("link[rel=manifest]").count());
+  }
+
+  @Test
+  void serviceWorkerServesTheAppShellOfflineAndNeverStoresApiResponses() {
+    page.navigate(baseUrl + "/files");
+    page.evaluate("""
+        async () => {
+          await navigator.serviceWorker.ready;
+          if (!navigator.serviceWorker.controller) {
+            await new Promise(resolve =>
+                navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }));
+          }
+        }""");
+    page.reload();
+    assertThat(page.locator("#file-list, main").first()).isVisible();
+    @SuppressWarnings("unchecked")
+    List<String> cached = (List<String>) page.evaluate("""
+        async () => {
+          const urls = [];
+          for (const name of await caches.keys()) {
+            for (const request of await (await caches.open(name)).keys()) {
+              urls.push(new URL(request.url).pathname);
+            }
+          }
+          return urls;
+        }""");
+    assertTrue(cached.containsAll(List.of("/", "/files", "/offline.html", "/files.js")), cached.toString());
+    assertTrue(cached.stream().noneMatch(path -> path.startsWith("/api/")), cached.toString());
+
+    context.setOffline(true);
+    try {
+      page.navigate(baseUrl + "/files");
+      assertEquals("Files · RAG Assistant", page.title());
+      page.navigate(baseUrl + "/demo.html");
+      assertThat(page.locator("h1")).hasText("You are offline");
+    } finally {
+      context.setOffline(false);
+    }
+    // Offline API calls and resource loads fail by design; only the assertions above matter here.
+    browserErrors.clear();
   }
 
   @Test

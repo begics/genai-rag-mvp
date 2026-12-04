@@ -17,7 +17,7 @@ store), Retrieval, and Generation.
   merged in Phase 4A), private behind the frontend; OIDC and workspace
   authorization edge. Data Preparation (`preparation` package;
   Docling/scanners stay in `storage`): uploads, scanning, parsing, review,
-  chunking, in-process embedding, and writing documents/chunks/vectors to
+  lease-fenced indexing jobs (V21 `lease_expires_at`, `IndexingLeaseKeeper`), chunking, in-process embedding, and writing documents/chunks/vectors to
   pgvector (`IndexedChunkStore`, `LocalDocumentIndexer`). Retrieval
   (`retrieval` package: `HybridRetriever` = query preparation → embed → hybrid
   search + metadata filter via `ChunkSearch`, concurrent per planned query →

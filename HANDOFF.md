@@ -95,6 +95,31 @@ instructions.
   retries, so it waits for data: `RagService` now counts
   `rag.query.outcomes{outcome}`. Revisit when the ungrounded share and
   repeat rate are known.
+- **Indexing job leases (Phase 8, committed):** V21 adds
+  `indexing_jobs.lease_expires_at`. `IndexingJobStore.claim` returns a
+  `Claim` whose attempt number fences every PROCESSING write (stale writes
+  raise `LeaseLostException`; `handleFailure` returns false).
+  `IndexingLeaseKeeper` renews held leases; startup and a 30 s sweep
+  reclaim only expired leases (previously startup requeued every
+  PROCESSING job, unsafe during rolling restarts). A stale worker stops
+  without failing the job or deleting artifacts. A stale index publish is
+  still possible but idempotent (same job ID and chunk artifact). The 1 s
+  queue poll is unchanged: it is one indexed query per second.
+- **Progressive Web App (committed):** Assistant and Files are
+  installable (`manifest.webmanifest`, PNG/SVG/maskable icons). `sw.js`
+  precaches the static shell and serves it network-first with an offline
+  page; API/OIDC/logout paths are never intercepted or cached. Nginx serves
+  `sw.js` and the manifest with `no-cache`; the CSP is unchanged. Covered by
+  two `FrontendSmokeTest` cases (installability, offline shell, no API in
+  cache). The demo page is excluded.
+- **Search SQL (measured, no change):** `EXPLAIN (ANALYZE, BUFFERS)` of the
+  hybrid search on a migrated pgvector 17 database with 20,400 chunks in 8
+  workspaces: 37 ms total; the vector branch currently plans an exact scan
+  (27 ms) because it is cheaper than HNSW at that size. With seq scan and
+  sort disabled, the same query uses `chunks_embedding_hnsw_idx` (the
+  `params` CTE becomes an InitPlan parameter), so the planner switches to
+  HNSW as the table grows. Final re-join is 20 primary-key lookups. No
+  index or `ef_search` change is justified; re-check at production volume.
 - **Layout (after Phase 4A):** The Maven reactor has three
   application/shared modules, `rag-services/shared-libs-and-api`,
   `rag-services/shared-spring-common`, and `rag-services/rag-service`, plus
