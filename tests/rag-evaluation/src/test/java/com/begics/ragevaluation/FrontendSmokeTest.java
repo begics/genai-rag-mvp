@@ -306,7 +306,10 @@ class FrontendSmokeTest {
     assertThat(page.locator("#chat-log .message.assistant .sources li")).containsText(
         new String[] {"handbook.pdf"});
     assertThat(page.locator("#chat-status")).containsText("Agent completed 2 trace steps");
-    ApiCall query = singleCall("POST", "/api/agent/query");
+    assertThat(page.locator("#chat-log")).not().containsText("Unverified draft text");
+    assertThat(page.locator("#chat-log .draft-text")).hasCount(0);
+    ApiCall query = singleCall("POST", "/api/agent/query/stream");
+    assertEquals("text/event-stream, application/json", query.headers().get("accept"));
     assertEquals(CSRF_TOKEN, query.headers().get("x-xsrf-token"));
     assertEquals(WORKSPACE_ID, query.headers().get("x-workspace-id"));
     assertTrue(query.body().contains("\"question\":\"When does the maintenance window start?\""), query.body());
@@ -329,8 +332,25 @@ class FrontendSmokeTest {
     assertThat(page.locator("#chat-log .message.assistant .agent-trace")).hasCount(0);
     assertThat(page.locator("#chat-log .message.assistant .sources li")).containsText(
         new String[] {"handbook.pdf"});
-    singleCall("POST", "/api/query");
-    assertFalse(apiCalls.stream().anyMatch(call -> call.path().equals("/api/agent/query")));
+    assertThat(page.locator("#chat-log")).not().containsText("Unverified draft text");
+    singleCall("POST", "/api/query/stream");
+    assertFalse(apiCalls.stream().anyMatch(call -> call.path().startsWith("/api/agent/query")));
+  }
+
+  @Test
+  void assistantReplacesTheDraftWithTheErrorWhenTheStreamFailsAndKeepsTheQuestion() {
+    page.navigate(baseUrl + "/");
+    assertThat(page.locator("#account-name")).hasText("smoke-user");
+    page.route("**/api/agent/query/stream", route -> route.resume(
+        new com.microsoft.playwright.Route.ResumeOptions().setUrl(baseUrl + "/api/query/stream-failure")));
+
+    page.locator("#question").fill("When does the maintenance window start?");
+    page.locator("#ask-button").click();
+
+    assertThat(page.locator("#chat-log .message.assistant.error .message-body"))
+        .hasText("The model stopped responding.");
+    assertThat(page.locator("#chat-log")).not().containsText("Unverified draft text");
+    assertThat(page.locator("#question")).hasValue("When does the maintenance window start?");
   }
 
   @Test
@@ -480,8 +500,26 @@ class FrontendSmokeTest {
       case "POST /api/indexing-jobs/s3" -> json(exchange, 202, QUEUED_JOB);
       case "POST /api/query" -> json(exchange, 200, "{" + ANSWER + "}");
       case "POST /api/agent/query" -> json(exchange, 200, "{" + ANSWER + "," + AGENT_TRACE + "}");
+      // The draft differs from the result, as it does when grounding replaces an unverified draft.
+      case "POST /api/query/stream" -> respond(exchange, 200, "text/event-stream;charset=UTF-8",
+          "event: draft\ndata: {\"text\":\"Unverified \"}\n\n"
+              + "event: draft\ndata: {\"text\":\"draft text\"}\n\n"
+              + "event: result\ndata: " + oneLine("{" + ANSWER + "}") + "\n\n");
+      case "POST /api/agent/query/stream" -> respond(exchange, 200, "text/event-stream;charset=UTF-8",
+          "event: step\ndata: {\"tool\":\"planner\",\"status\":\"completed\",\"title\":\"Plan the task\","
+              + "\"detail\":\"Selected 1 workspace search query.\",\"durationMillis\":3}\n\n"
+              + "event: draft\ndata: {\"text\":\"Unverified draft text\"}\n\n"
+              + "event: result\ndata: " + oneLine("{" + ANSWER + "," + AGENT_TRACE + "}") + "\n\n");
+      case "POST /api/query/stream-failure" -> respond(exchange, 200, "text/event-stream;charset=UTF-8",
+          "event: draft\ndata: {\"text\":\"Unverified draft text\"}\n\n"
+              + "event: error\ndata: {\"status\":503,\"message\":\"The model stopped responding.\"}\n\n");
       default -> json(exchange, 404, "{\"detail\":\"No stub for " + route + "\"}");
     }
+  }
+
+  /** An event's data must stay on one line; the JSON fixtures are text blocks. */
+  private static String oneLine(String json) {
+    return json.replaceAll("\\s*\\R\\s*", "");
   }
 
   private static void json(HttpExchange exchange, int status, String body) throws IOException {

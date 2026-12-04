@@ -13,7 +13,8 @@ components. `shared-docling-client` holds the single Docling HTTP client
 used by both services. `rag-service` is the main Spring Boot application. `extractor-service` is a
 small, private, standalone Spring Boot service that reads an object from RustFS,
 converts it with Docling, and writes `extracted/<key>.md` back to RustFS
-(bearer-token protected, no published port, not yet called by `rag-service`,
+(bearer-token protected, no published port; `rag-service` delegates PDF, Office and image
+conversion to it after its own malware scan when `EXTRACTOR_BASE_URL` is set, otherwise it calls Docling directly;
 no ClamAV scan). The evaluation
 module is test tooling, not a deployed service. The former `file-service` was
 merged into `rag-service` (Phase 4A), which removes the private
@@ -29,7 +30,8 @@ rag-services/
      -> 1 Data Preparation (load -> scan -> extract -> review -> chunk -> embed -> store)
      -> 2 Retrieval (query prep -> embed -> hybrid search -> dedup -> rerank)
      -> 3 Generation / agent (augment -> LLM -> grounding -> answer + sources)
-  extractor-service: private RustFS object -> Docling -> extracted/<key>.md
+  extractor-service: private RustFS object -> Docling -> Markdown (optionally extracted/<key>.md)
+     <- called by rag-service after its malware scan when EXTRACTOR_BASE_URL is set
 tests/
   rag-evaluation: standalone JUnit and Playwright evaluation suites
 ```

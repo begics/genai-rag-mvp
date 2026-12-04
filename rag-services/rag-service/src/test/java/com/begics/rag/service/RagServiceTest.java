@@ -56,7 +56,7 @@ class RagServiceTest {
     AtomicInteger retrievals = new AtomicInteger();
     RagService counted = new RagService(
         request -> new RetrievalResult(retrievals.getAndIncrement() == 0 ? List.of() : List.of(chunk), 1),
-        request -> new GenerationResult(
+        (request, onDraft) -> new GenerationResult(
             new ApiModels.QueryResponse("unverified", List.of()), GenerationResult.Outcome.UNGROUNDED),
         new RequestGuardrails(""), OpenTelemetry.noop(), meters);
 

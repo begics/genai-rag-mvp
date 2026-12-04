@@ -101,7 +101,7 @@ class DocumentIngestionPipelineTest {
       });
     }
     S3DocumentReader reader = new S3DocumentReader(
-        s3, "rag-documents", transcription, scanner, documentParser, TraceOperations.noop());
+        s3, "rag-documents", transcription, scanner, documentParser, null, TraceOperations.noop());
 
     IndexingJobStore jobs = mock(IndexingJobStore.class);
     IndexingTarget indexingTarget = mock(IndexingTarget.class);

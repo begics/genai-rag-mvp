@@ -70,7 +70,7 @@ class WorkspaceScopedControllersTest {
       new WorkspaceController(workspaces, documents, storage),
       new FeedbackController(feedback, workspaces),
       new SelfImprovementController(selfImprovement, promptVersions, workspaces),
-      new AgentController(agent, workspaces),
+      new AgentController(agent, workspaces, tools.jackson.databind.json.JsonMapper.builder().build()),
       new HomeController()).build();
 
   @BeforeEach

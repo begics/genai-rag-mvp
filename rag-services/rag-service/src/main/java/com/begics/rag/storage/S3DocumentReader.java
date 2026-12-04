@@ -43,6 +43,7 @@ public class S3DocumentReader {
   private final SpeechTranscription transcription;
   private final FileMalwareScanner malwareScanner;
   private final DocumentParser documentParser;
+  private final ExtractorClient extractor;
   private final TraceOperations tracing;
 
   @org.springframework.beans.factory.annotation.Autowired
@@ -52,12 +53,14 @@ public class S3DocumentReader {
       SpeechTranscription transcription,
       FileMalwareScanner malwareScanner,
       DocumentParser documentParser,
+      ExtractorClient extractor,
       TraceOperations tracing) {
     this.s3 = s3;
     this.bucket = bucket;
     this.transcription = transcription;
     this.malwareScanner = malwareScanner;
     this.documentParser = documentParser;
+    this.extractor = extractor;
     this.tracing = tracing;
   }
 
@@ -67,7 +70,17 @@ public class S3DocumentReader {
       SpeechTranscription transcription,
       FileMalwareScanner malwareScanner,
       DocumentParser documentParser) {
-    this(s3, bucket, transcription, malwareScanner, documentParser, TraceOperations.noop());
+    this(s3, bucket, transcription, malwareScanner, documentParser, null);
+  }
+
+  S3DocumentReader(
+      S3Client s3,
+      String bucket,
+      SpeechTranscription transcription,
+      FileMalwareScanner malwareScanner,
+      DocumentParser documentParser,
+      ExtractorClient extractor) {
+    this(s3, bucket, transcription, malwareScanner, documentParser, extractor, TraceOperations.noop());
   }
 
   public String read(String key) {
@@ -76,10 +89,12 @@ public class S3DocumentReader {
 
   public String read(String key, Consumer<ReadStage> stageUpdater) {
     byte[] content;
+    String etag;
     try (ResponseInputStream<GetObjectResponse> object = s3.getObject(GetObjectRequest.builder()
         .bucket(bucket)
         .key(key)
         .build())) {
+      etag = object.response().eTag();
       Long declaredLength = object.response().contentLength();
       if (declaredLength != null && declaredLength > MAX_INDEX_DOCUMENT_BYTES) {
         object.abort();
@@ -125,13 +140,18 @@ public class S3DocumentReader {
       if (mediaType.startsWith("image/")) {
         validateImage(content);
       }
-      if (!documentParser.available()) {
+      boolean delegated = extractor != null && extractor.configured();
+      if (!delegated && !documentParser.available()) {
         throw new ResponseStatusException(
             HttpStatus.SERVICE_UNAVAILABLE, "PDF, image, and Office extraction requires the local Docling service");
       }
       stageUpdater.accept(ReadStage.DOCLING);
       return tracing.span("document.docling.extraction", span -> {
-        String text = documentParser.extract(filename, mediaType, content);
+        span.setAttribute("document.extraction_route", delegated ? "extractor-service" : "docling");
+        // The ETag pins the extractor to the exact object version that was scanned above.
+        String text = delegated
+            ? extractor.extract(key, etag)
+            : documentParser.extract(filename, mediaType, content);
         if (text == null || text.isBlank()) {
           throw new ResponseStatusException(
               HttpStatus.UNPROCESSABLE_ENTITY, "Docling returned no readable document text");

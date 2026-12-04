@@ -8,6 +8,7 @@ import io.opentelemetry.api.OpenTelemetry;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 /** Builds the mode/workspace instruction and context prompt, calls the chat model, verifies grounding and caches verified answers. */
@@ -33,7 +34,7 @@ public class GroundedGenerator implements Generator {
   }
 
   @Override
-  public GenerationResult generate(GenerationRequest request) {
+  public GenerationResult generate(GenerationRequest request, Consumer<String> onDraft) {
     List<RetrievedChunk> matches = request.chunks();
     String context = matches.stream()
         .map(RetrievedChunk::content)
@@ -52,7 +53,7 @@ public class GroundedGenerator implements Generator {
     String answer = tracing.span("rag.answer", span -> {
       span.setAttribute("rag.model_role", "answer");
       span.setAttribute("rag.answer.source_count", sources.size());
-      return chat.answer(effectiveQuestion, context);
+      return chat.answer(effectiveQuestion, context, onDraft);
     });
     boolean grounded = tracing.span("rag.grounding", span -> {
       span.setAttribute("rag.grounding.source_count", sources.size());

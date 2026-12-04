@@ -19,6 +19,6 @@ class ExtractionController {
 
   @PostMapping
   ExtractionResult extract(@Valid @RequestBody ExtractionRequest request) {
-    return extractionService.extract(request.key());
+    return extractionService.extract(request.key(), request.storeOutput(), request.etag());
   }
 }

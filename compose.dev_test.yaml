@@ -9,8 +9,11 @@ services:
         condition: service_healthy
       llama-reranker:
         condition: service_healthy
+      extractor-service:
+        condition: service_healthy
     environment:
       RAG_TEST_ENVIRONMENT: dev_test
+      EXTRACTOR_BASE_URL: http://extractor-service:8080
       RAG_PROVIDER: ollama
       RAG_OLLAMA_BASE_URL: http://ollama:11434
       RAG_OLLAMA_CHAT_MODEL: ${DEV_TEST_CHAT_MODEL:-gemma4:e2b-it-qat}

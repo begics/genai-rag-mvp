@@ -1,0 +1,19 @@
+version: 2
+updates:
+  # Images are pinned by digest; these updates move the tag and digest together.
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directories:
+      - /frontend-service
+      - /rag-services/rag-service/docker
+      - /rag-services/extractor-service/docker
+      - /scripts/local-models/whisper
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

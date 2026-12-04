@@ -45,4 +45,26 @@ class UploadControllerTest {
         org.mockito.ArgumentMatchers.eq("test-subject"), org.mockito.ArgumentMatchers.isNull(),
         org.mockito.ArgumentMatchers.eq("upload-token"));
   }
+
+  @Test
+  void keepsOneRelativePathPerFileForASingleFileAndForPathsWithCommas() throws Exception {
+    UUID workspaceId = UUID.randomUUID();
+    when(workspaces.resolve(any(), any())).thenReturn(workspaceId);
+    when(uploadService.uploadBatch(any(), any(), any(), any(), any())).thenReturn(java.util.List.of());
+    MockMultipartFile file = new MockMultipartFile("files", "notes.txt", "text/plain", "notes".getBytes());
+
+    // The Files page sends an empty relative path for a file that was not picked from a folder.
+    mvc.perform(multipart("/api/uploads/batch").file(file).param("relativePaths", "")
+            .principal(new TestingAuthenticationToken("test-subject", "n/a")))
+        .andExpect(status().isCreated());
+    mvc.perform(multipart("/api/uploads/batch").file(file).param("relativePaths", "reports/a,b/notes.txt")
+            .principal(new TestingAuthenticationToken("test-subject", "n/a")))
+        .andExpect(status().isCreated());
+
+    verify(uploadService).uploadBatch(any(), org.mockito.ArgumentMatchers.eq(java.util.List.of("")),
+        org.mockito.ArgumentMatchers.eq(workspaceId), org.mockito.ArgumentMatchers.eq("test-subject"), any());
+    verify(uploadService).uploadBatch(any(),
+        org.mockito.ArgumentMatchers.eq(java.util.List.of("reports/a,b/notes.txt")),
+        org.mockito.ArgumentMatchers.eq(workspaceId), org.mockito.ArgumentMatchers.eq("test-subject"), any());
+  }
 }

@@ -64,14 +64,22 @@ class AgentServiceTest {
         new AgentPlanner.AgentPlan(List.of("setup overview", "setup prerequisites"), null, null, null));
     when(rag.queryWithSearchQueries(eq("How does setup work?"),
         eq(List.of("setup overview", "setup prerequisites")), eq(WORKSPACE_ID),
-        any(DocumentStore.DocumentFilter.class), eq(null)))
+        any(DocumentStore.DocumentFilter.class), eq(null), any()))
         .thenReturn(new QueryExecutionResult(new ApiModels.QueryResponse("Grounded response", List.of()),
             QueryExecutionResult.Outcome.ANSWERED));
 
+    List<String> reported = new java.util.ArrayList<>();
     var result = service.query(new ApiModels.AgentQueryRequest("How does setup work?", null, null, null),
-        WORKSPACE_ID);
+        WORKSPACE_ID, new AnswerProgress() {
+          @Override
+          public void step(ApiModels.AgentStepResponse step) {
+            reported.add(step.tool());
+          }
+        });
 
     assertThat(result.answer()).isEqualTo("Grounded response");
+    assertThat(reported).containsExactlyElementsOf(
+        result.steps().stream().map(ApiModels.AgentStepResponse::tool).toList());
     assertThat(result.steps()).extracting(ApiModels.AgentStepResponse::tool)
         .containsExactly("planner", "document-compare", "workspace-search", "workspace-search",
             "evidence-and-answer");
@@ -79,7 +87,7 @@ class AgentServiceTest {
         .containsOnly("completed", "not-needed");
     verify(rag).queryWithSearchQueries(eq("How does setup work?"),
         eq(List.of("setup overview", "setup prerequisites")), eq(WORKSPACE_ID),
-        any(DocumentStore.DocumentFilter.class), eq(null));
+        any(DocumentStore.DocumentFilter.class), eq(null), any());
   }
 
   @ParameterizedTest
@@ -104,7 +112,7 @@ class AgentServiceTest {
       } else {
         when(retriever.retrieve(any())).thenReturn(new RetrievalResult(
             List.of(new RetrievedChunk("doc-1", "manual.txt", 0, "Evidence", 0.9)), 1));
-        when(generator.generate(any())).thenReturn(new GenerationResult(
+        when(generator.generate(any(), any())).thenReturn(new GenerationResult(
             new ApiModels.QueryResponse(answer, sources), generated));
       }
 
@@ -150,7 +158,7 @@ class AgentServiceTest {
         new DocumentStore.IndexedDocument("second", secondSource, 1, 50)));
     when(planner.plan(eq("Compare the policies"), any())).thenReturn(
         new AgentPlanner.AgentPlan(List.of("policy changes"), "first", "second", "Compare versions"));
-    when(rag.queryWithSearchQueries(any(), any(), eq(WORKSPACE_ID), any(), any()))
+    when(rag.queryWithSearchQueries(any(), any(), eq(WORKSPACE_ID), any(), any(), any()))
         .thenReturn(new QueryExecutionResult(new ApiModels.QueryResponse("Summary", List.of()),
             QueryExecutionResult.Outcome.ANSWERED));
     ApiModels.DocumentCompareResponse diff = new ApiModels.DocumentCompareResponse(

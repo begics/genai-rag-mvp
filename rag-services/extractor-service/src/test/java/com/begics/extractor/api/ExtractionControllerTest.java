@@ -29,12 +29,25 @@ class ExtractionControllerTest {
 
   @Test
   void returnsExtractionResult() throws Exception {
-    when(service.extract("docs/a.pdf")).thenReturn(new ExtractionResult("docs/a.pdf", "extracted/docs/a.pdf.md", 2, "md"));
+    when(service.extract("docs/a.pdf", true, null)).thenReturn(new ExtractionResult("docs/a.pdf", "extracted/docs/a.pdf.md", 2, "md"));
 
     mvc.perform(post("/api/extractions").header("Authorization", AUTH)
             .contentType(MediaType.APPLICATION_JSON).content("{\"key\":\"docs/a.pdf\"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.outputKey").value("extracted/docs/a.pdf.md"))
+        .andExpect(jsonPath("$.markdown").value("md"));
+  }
+
+  @Test
+  void passesTheStoreFlagAndEtagThrough() throws Exception {
+    when(service.extract("docs/a.pdf", false, "\"abc\""))
+        .thenReturn(new ExtractionResult("docs/a.pdf", null, 2, "md"));
+
+    mvc.perform(post("/api/extractions").header("Authorization", AUTH)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"key\":\"docs/a.pdf\",\"store\":false,\"etag\":\"\\\"abc\\\"\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.outputKey").doesNotExist())
         .andExpect(jsonPath("$.markdown").value("md"));
   }
 
@@ -59,8 +72,8 @@ class ExtractionControllerTest {
 
   @Test
   void mapsServiceErrors() throws Exception {
-    when(service.extract("a.pdf")).thenThrow(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "down"));
-    when(service.extract("b.pdf")).thenThrow(new IllegalArgumentException("bad"));
+    when(service.extract("a.pdf", true, null)).thenThrow(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "down"));
+    when(service.extract("b.pdf", true, null)).thenThrow(new IllegalArgumentException("bad"));
 
     mvc.perform(post("/api/extractions").header("Authorization", AUTH)
             .contentType(MediaType.APPLICATION_JSON).content("{\"key\":\"a.pdf\"}"))

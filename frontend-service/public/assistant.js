@@ -164,6 +164,54 @@
       return payload;
     }
 
+    // Reads a query as server-sent events. Steps and draft text are reported while it runs; the returned
+    // result is the verified answer, which can differ from the draft.
+    async function streamAnswer(url, payload, { onStep, onDraft }) {
+      const response = await apiFetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "text/event-stream, application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (!response.ok || !response.body
+          || !(response.headers.get("Content-Type") || "").startsWith("text/event-stream")) {
+        return responseJson(response);
+      }
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let result;
+      const dispatch = frame => {
+        let event = "message";
+        const data = [];
+        for (const line of frame.split("\n")) {
+          if (line.startsWith("event:")) event = line.slice(6).trim();
+          else if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
+        }
+        if (!data.length) return;
+        const value = JSON.parse(data.join("\n"));
+        if (event === "step") onStep(value);
+        else if (event === "draft") onDraft(value.text);
+        else if (event === "result") result = value;
+        else if (event === "error") {
+          const error = new Error(value.message || "The answer could not be completed.");
+          error.status = value.status;
+          throw error;
+        }
+      };
+      for (;;) {
+        const { done, value } = await reader.read();
+        buffer += decoder.decode(value || new Uint8Array(), { stream: !done }).replace(/\r\n/g, "\n");
+        let end;
+        while ((end = buffer.indexOf("\n\n")) >= 0) {
+          dispatch(buffer.slice(0, end));
+          buffer = buffer.slice(end + 2);
+        }
+        if (done) break;
+      }
+      if (!result) throw new Error("The connection ended before the answer was complete. Try again.");
+      return result;
+    }
+
     function addMessage(text, kind, sources, question, agentResult) {
       document.getElementById("empty-state")?.remove();
       const message = document.createElement("article");
@@ -358,6 +406,26 @@
       chatLog.append(message);
       message.scrollIntoView({ behavior: "smooth", block: "nearest" });
       return message;
+    }
+
+    // Replaces the dots with the text generated so far. It stays hidden from assistive technology:
+    // only the verified answer is announced.
+    function showDraft(thinking, text) {
+      let draft = thinking.querySelector(".draft-text");
+      if (!draft) {
+        const body = thinking.querySelector(".message-body");
+        body.classList.remove("thinking");
+        body.classList.add("draft");
+        body.replaceChildren();
+        draft = document.createElement("div");
+        draft.className = "draft-text";
+        const note = document.createElement("p");
+        note.className = "draft-note";
+        note.textContent = "Draft · being checked against your sources";
+        body.append(draft, note);
+      }
+      draft.textContent += text;
+      thinking.scrollIntoView({ block: "nearest" });
     }
 
     function updateFileSelection() {
@@ -1217,16 +1285,20 @@
       try {
         const sourceFilter = document.getElementById("source-filter").value.trim();
         const documentTypeFilter = document.getElementById("document-type-filter").value;
-        const result = await responseJson(await apiFetch(agentic ? "/api/agent/query" : "/api/query", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            question,
-            source: sourceFilter || null,
-            documentType: documentTypeFilter || null,
-            assistantMode: document.getElementById("assistant-mode").value
-          })
-        }));
+        const result = await streamAnswer(agentic ? "/api/agent/query/stream" : "/api/query/stream", {
+          question,
+          source: sourceFilter || null,
+          documentType: documentTypeFilter || null,
+          assistantMode: document.getElementById("assistant-mode").value
+        }, {
+          onStep: step => {
+            if (step.tool === "planner") chatStatus.textContent = "Plan ready · searching your knowledge…";
+          },
+          onDraft: text => {
+            showDraft(thinking, text);
+            chatStatus.textContent = "Writing a draft · it is checked against your sources before it is shown as the answer…";
+          }
+        });
         thinking.remove();
         addMessage(result.answer, "assistant", result.sources, question, agentic ? result : null);
         chatStatus.textContent = agentic

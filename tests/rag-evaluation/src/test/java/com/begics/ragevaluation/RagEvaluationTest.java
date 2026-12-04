@@ -34,7 +34,7 @@ class RagEvaluationTest {
   private static final Set<String> SUITES = Set.of(
       "rag", "rag-local", "rag-live", "agent", "agent-local", "agent-live",
       "hslu", "hslu-local", "hslu-live", "ragas", "ragas-local", "preprod-smoke",
-      "local-model-browser", "ollama-context");
+      "local-model-browser", "ollama-context", "extraction-local", "extraction-live");
 
   @Test
   void runsConfiguredEvaluationAgainstAuthenticatedApplication() throws Exception {
@@ -42,7 +42,8 @@ class RagEvaluationTest {
         System.getenv().getOrDefault("RAG_EVAL_SUITE", "")).trim();
     assertFalse(suite.isBlank(),
         "Set -Drag.evaluation.suite to rag-local, rag-live, agent-local, agent-live, hslu-local, "
-            + "hslu-live, ragas-local, preprod-smoke, local-model-browser, or ollama-context.");
+            + "hslu-live, ragas-local, preprod-smoke, local-model-browser, ollama-context, "
+            + "extraction-local, or extraction-live.");
     assertTrue(SUITES.contains(suite), "Unsupported evaluation suite: " + suite);
     try (RagEvaluationSession session = RagEvaluationSession.open()) {
       JsonNode pipeline = session.pipeline();
@@ -59,6 +60,7 @@ class RagEvaluationTest {
       switch (suite) {
         case "rag", "rag-local", "rag-live" -> runRagEvaluation(session);
         case "agent", "agent-local", "agent-live" -> runAgentEvaluation(session);
+        case "extraction-local", "extraction-live" -> runExtractionEvaluation(session);
         case "hslu", "hslu-local", "hslu-live" -> runHsluEvaluation(session, false);
         case "ragas", "ragas-local" -> runHsluEvaluation(session, true);
         case "preprod-smoke" -> runPreproductionSmoke(session, pipeline);
@@ -94,22 +96,85 @@ class RagEvaluationTest {
     assertSource(combined, OBSERVATORY_SOURCE);
     assertSource(combined, CALIBRATION_SOURCE);
 
+    // Not asked above, so the answer is generated (not cached) and its draft is streamed.
+    List<RagEvaluationSession.StreamEvent> events =
+        session.queryStream("/api/query/stream", "In which month does the Alpine observatory project start?");
+    assertEquals("result", events.getLast().name(), "A streamed query must end with its result.");
+    StringBuilder draft = new StringBuilder();
+    events.stream().filter(event -> "draft".equals(event.name()))
+        .forEach(event -> draft.append(event.data().path("text").asText()));
+    assertFalse(draft.toString().isBlank(), "Expected draft text before the verified result.");
+    JsonNode streamed = events.getLast().data();
+    assertTrue(streamed.path("answer").asText().toLowerCase().contains("april"),
+        "Expected the project start month in the streamed result.");
+    assertEquals(draft.toString(), streamed.path("answer").asText(),
+        "A grounded answer must equal the draft that was streamed.");
+    assertSource(streamed, OBSERVATORY_SOURCE);
+
     JsonNode abstention = session.query("Which city hosted the 1988 lunar observatory convention?");
-    assertTrue(isAbstention(abstention.path("answer").asText()), "Expected an abstention for a missing fact.");
+    assertTrue(isAbstention(abstention.path("answer").asText()),
+        "Expected an abstention for a missing fact but got: " + abstention.path("answer").asText());
     assertFalse(abstention.path("sources").toString().matches("(?is).*1988|convention.*"),
         "The answer should not cite unrelated evidence.");
+  }
+
+  /** Indexes a generated one-page PDF, which rag-service converts through extractor-service and Docling. */
+  private static void runExtractionEvaluation(RagEvaluationSession session) {
+    String code = "HARBOR-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+    String filename = "extraction-eval-" + UUID.randomUUID() + ".pdf";
+    session.uploadAndIndex(new RagEvaluationSession.Upload(
+        filename, "application/pdf", singlePagePdf("The harbor inspection reference code is " + code + ".")));
+
+    JsonNode answer = session.query("What is the harbor inspection reference code?");
+    assertTrue(answer.path("answer").asText().contains(code), "Expected the fact from the extracted PDF.");
+    assertSource(answer, filename);
+  }
+
+  /** Fixture paths are relative to the repository root; Maven runs the tests from the module directory. */
+  private static Path repositoryPath(String relative) {
+    return RagEvaluationSession.findRepositoryRoot(Path.of(System.getProperty("user.dir"))).resolve(relative);
+  }
+
+  /** A minimal valid PDF with one line of Helvetica text. */
+  static byte[] singlePagePdf(String text) {
+    String stream = "BT /F1 14 Tf 72 720 Td (" + text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+        + ") Tj ET";
+    List<String> objects = List.of(
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+            + "/Resources << /Font << /F1 5 0 R >> >> >>",
+        "<< /Length " + stream.length() + " >>\nstream\n" + stream + "\nendstream",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+    StringBuilder pdf = new StringBuilder("%PDF-1.4\n");
+    List<Integer> offsets = new ArrayList<>();
+    for (int i = 0; i < objects.size(); i++) {
+      offsets.add(pdf.length());
+      pdf.append(i + 1).append(" 0 obj\n").append(objects.get(i)).append("\nendobj\n");
+    }
+    int xref = pdf.length();
+    pdf.append("xref\n0 ").append(objects.size() + 1).append("\n0000000000 65535 f \n");
+    for (int offset : offsets) {
+      pdf.append(String.format("%010d 00000 n \n", offset));
+    }
+    pdf.append("trailer\n<< /Size ").append(objects.size() + 1).append(" /Root 1 0 R >>\nstartxref\n")
+        .append(xref).append("\n%%EOF\n");
+    return pdf.toString().getBytes(StandardCharsets.US_ASCII);
   }
 
   private static void runAgentEvaluation(RagEvaluationSession session) throws IOException {
     session.indexText(OBSERVATORY_SOURCE,
         "The Alpine observatory test marker is ORBIT-731. The project start month is April.");
     session.indexText(CALIBRATION_SOURCE, "The telescope calibration interval is exactly 17 days.");
-    Path seed = Path.of("tests/evaluation-cases/synthetic-planner-seed.txt");
+    Path seed = repositoryPath("tests/evaluation-cases/synthetic-planner-seed.txt");
     session.indexText(OPERATIONS_SOURCE, Files.readString(seed));
-    session.indexText("leave-policy-2025.txt",
-        "Leave requests must be submitted at least 10 calendar days in advance. Managers approve all leave requests.");
-    session.indexText("leave-policy-2026.txt",
-        "Leave requests must be submitted at least 5 calendar days in advance. Managers approve all leave requests.");
+    // Uploaded as files: document comparison reads the stored originals, which text-only jobs do not have.
+    session.uploadAndIndex(new RagEvaluationSession.Upload("leave-policy-2025.txt", "text/plain",
+        "Leave requests must be submitted at least 10 calendar days in advance. Managers approve all leave requests."
+            .getBytes(StandardCharsets.UTF_8)));
+    session.uploadAndIndex(new RagEvaluationSession.Upload("leave-policy-2026.txt", "text/plain",
+        "Leave requests must be submitted at least 5 calendar days in advance. Managers approve all leave requests."
+            .getBytes(StandardCharsets.UTF_8)));
 
     JsonNode marker = session.query("/api/agent/query", "What is the Alpine observatory test marker?");
     assertTrue(marker.path("answer").asText().contains("ORBIT-731"));
@@ -118,7 +183,8 @@ class RagEvaluationTest {
     assertCompletedTool(marker, "evidence-and-answer");
 
     JsonNode abstention = session.query("/api/agent/query", "Which city hosted the 1988 lunar observatory convention?");
-    assertTrue(isAbstention(abstention.path("answer").asText()));
+    assertTrue(isAbstention(abstention.path("answer").asText()),
+        "Expected an abstention for a missing fact but got: " + abstention.path("answer").asText());
     assertFalse(abstention.path("sources").toString().matches("(?is).*1988|convention.*"));
 
     JsonNode interval = session.query("/api/agent/query", "How often is the telescope calibration performed?");
@@ -165,7 +231,7 @@ class RagEvaluationTest {
   }
 
   private static void runHsluEvaluation(RagEvaluationSession session, boolean collectRagas) throws IOException {
-    Path corpus = Path.of("tests/evaluation-documents/hslu");
+    Path corpus = repositoryPath("tests/evaluation-documents/hslu");
     List<RagEvaluationSession.Upload> uploads = loadCorpus(corpus);
     Set<String> sources = new HashSet<>();
     for (RagEvaluationSession.Upload upload : uploads) {
@@ -195,7 +261,7 @@ class RagEvaluationTest {
       }
     }
     if (collectRagas) {
-      Path errorCorpus = Path.of("tests/evaluation-documents/rag-error-cases");
+      Path errorCorpus = repositoryPath("tests/evaluation-documents/rag-error-cases");
       List<RagEvaluationSession.Upload> errorUploads = loadCorpus(errorCorpus);
       Set<String> errorSources = new HashSet<>();
       for (RagEvaluationSession.Upload upload : errorUploads) {
@@ -218,7 +284,7 @@ class RagEvaluationTest {
             "retrieved_contexts", contexts,
             "reference", question.path("reference").asText()));
       }
-      Path output = Path.of("tests/results/ragas/hslu-live-dataset.json");
+      Path output = repositoryPath("tests/results/ragas/hslu-live-dataset.json");
       Files.createDirectories(output.getParent());
       JSON.writerWithDefaultPrettyPrinter().writeValue(output.toFile(), records);
     }
@@ -255,12 +321,17 @@ class RagEvaluationTest {
     String code = "LOCAL-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
     String body = "Synthetic local-only test document. The fictional project LUMEN has reference code " + code + ".";
     var page = session.page();
+    // Created before the page loads so the workspace is in the selector.
+    String workspace = session.createWorkspace("JUnit browser " + UUID.randomUUID());
     page.navigate(session.baseUrl() + "/files");
     page.locator("#workspace-select:not([disabled])").waitFor();
-    page.locator("#workspace-select").selectOption(session.createWorkspace("JUnit browser " + UUID.randomUUID()));
+    page.locator("#workspace-select").selectOption(workspace);
     page.locator("#file-input").setInputFiles(new FilePayload(filename, "text/plain",
         body.getBytes(StandardCharsets.UTF_8)));
-    page.locator("#upload-button").click();
+    Response upload = page.waitForResponse(
+        candidate -> candidate.url().contains("/api/uploads") && "POST".equals(candidate.request().method()),
+        () -> page.locator("#upload-button").click());
+    assertTrue(upload.ok(), "The browser upload returned HTTP " + upload.status() + ": " + upload.text());
 
     String key = waitForUploadedFile(session, filename, Duration.ofSeconds(30));
     session.trackUploadedKey(key);
@@ -270,14 +341,19 @@ class RagEvaluationTest {
     page.locator("#workspace-select").selectOption(session.currentWorkspaceId());
     String question = "What is the reference code for the fictional project LUMEN?";
     page.locator("#question").fill(question);
+    // -Drag.evaluation.agentic=false asks directly, for local models too small to plan reliably.
+    if (!Boolean.parseBoolean(System.getProperty("rag.evaluation.agentic", "true"))) {
+      page.locator("details.advanced-settings summary").click();
+      page.locator("#agentic-enabled").uncheck();
+    }
     boolean agentic = page.locator("#agentic-enabled").isChecked();
-    String endpoint = agentic ? "/api/agent/query" : "/api/query";
+    String endpoint = agentic ? "/api/agent/query/stream" : "/api/query/stream";
     Response response = page.waitForResponse(
         candidate -> candidate.url().endsWith(endpoint) && "POST".equals(candidate.request().method()),
         new com.microsoft.playwright.Page.WaitForResponseOptions().setTimeout(300_000),
         () -> page.locator("#ask-form button[type='submit']").click());
-    assertTrue(response.ok(), "The local browser query must succeed.");
-    JsonNode answer = readResponse(response);
+    assertTrue(response.ok(), "The local browser query returned HTTP " + response.status() + ".");
+    JsonNode answer = readStreamResult(response);
     assertTrue(answer.path("answer").asText().contains(code), "The UI answer must contain the synthetic fact.");
     assertSource(answer, filename);
     if (agentic) {
@@ -344,11 +420,18 @@ class RagEvaluationTest {
     throw new AssertionError("The uploaded synthetic file was not visible in workspace storage.");
   }
 
-  private static JsonNode readResponse(Response response) {
+  /** The UI asks through the streaming endpoints; the verified answer is the data of the result event. */
+  private static JsonNode readStreamResult(Response response) {
+    String marker = "event: result\ndata:";
+    String text = response.text().replace("\r\n", "\n");
+    int start = text.lastIndexOf(marker);
+    assertTrue(start >= 0, "The streamed browser query must end with a result event.");
+    String data = text.substring(start + marker.length());
+    int end = data.indexOf("\n");
     try {
-      return JSON.readTree(response.text());
+      return JSON.readTree(end < 0 ? data : data.substring(0, end));
     } catch (IOException exception) {
-      throw new IllegalStateException("Could not read the browser API response.", exception);
+      throw new IllegalStateException("Could not read the streamed browser result.", exception);
     }
   }
 
@@ -437,7 +520,7 @@ class RagEvaluationTest {
 
   static boolean isAbstention(String answer) {
     return answer.toLowerCase().matches("(?s).*(does not contain information|could not find|not (available|provided|given)"
-        + "|not enough information|don't know|cannot determine|could not verify).*");
+        + "|not enough information|not provide enough information|don't know|cannot determine|could not verify).*");
   }
 
   private static void assertCompletedTool(JsonNode response, String expected) {

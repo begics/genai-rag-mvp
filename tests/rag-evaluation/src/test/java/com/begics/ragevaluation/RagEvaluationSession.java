@@ -253,6 +253,33 @@ final class RagEvaluationSession implements AutoCloseable {
     return api("POST", endpoint, workspaceId, json(Map.of("question", question)), null);
   }
 
+  /** Runs a streamed query and returns its server-sent events in order. */
+  List<StreamEvent> queryStream(String endpoint, String question) {
+    JsonNode response = apiResponse("POST", endpoint, workspaceId, json(Map.of("question", question)), null);
+    int status = response.path("status").asInt();
+    if (status != 200) {
+      Assertions.fail("Streamed request to " + endpoint + " returned HTTP " + status + ".");
+    }
+    List<StreamEvent> events = new ArrayList<>();
+    for (String frame : response.path("text").asText("").replace("\r\n", "\n").split("\n\n")) {
+      String event = null;
+      String data = null;
+      for (String line : frame.split("\n")) {
+        if (line.startsWith("event:")) event = line.substring(6).strip();
+        if (line.startsWith("data:")) data = line.substring(5).strip();
+      }
+      if (event == null || data == null) continue;
+      try {
+        events.add(new StreamEvent(event, JSON.readTree(data)));
+      } catch (IOException exception) {
+        throw new IllegalStateException("Could not read a streamed event.", exception);
+      }
+    }
+    return events;
+  }
+
+  record StreamEvent(String name, JsonNode data) {}
+
   JsonNode pipeline() {
     return api("GET", "/api/pipeline-info", null, null, null);
   }

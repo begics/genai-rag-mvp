@@ -189,6 +189,31 @@ class ExtractionServiceTest {
     assertThat(ExtractionService.startsWithPdfSignature(new byte[] {1})).isFalse();
   }
 
+  @Test
+  void returnsMarkdownWithoutStoringItWhenStoreIsOff() {
+    byte[] pdf = "%PDF-1.7 body".getBytes(StandardCharsets.US_ASCII);
+    when(s3.headObject(any(HeadObjectRequest.class)))
+        .thenReturn(HeadObjectResponse.builder().contentLength((long) pdf.length).build());
+    when(s3.getObject(eq(GetObjectRequest.builder().bucket("rag-documents").key("a.pdf").ifMatch("\"v1\"").build())))
+        .thenReturn(new ResponseInputStream<>(GetObjectResponse.builder().build(),
+            AbortableInputStream.create(new ByteArrayInputStream(pdf))));
+    when(parser.extract("a.pdf", "application/pdf", pdf)).thenReturn("# A");
+
+    assertThat(service.extract("a.pdf", false, "\"v1\"")).isEqualTo(new ExtractionResult("a.pdf", null, 3, "# A"));
+    verify(s3, never()).putObject(any(PutObjectRequest.class), any(RequestBody.class));
+  }
+
+  @Test
+  void reportsAConflictWhenTheObjectChangedSinceItWasScanned() {
+    when(s3.headObject(any(HeadObjectRequest.class))).thenReturn(HeadObjectResponse.builder().contentLength(3L).build());
+    when(s3.getObject(any(GetObjectRequest.class))).thenThrow(S3Exception.builder().statusCode(412).build());
+
+    assertThatThrownBy(() -> service.extract("a.pdf", false, "\"old\""))
+        .isInstanceOfSatisfying(ResponseStatusException.class,
+            e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+    verify(parser, never()).extract(any(), any(), any());
+  }
+
   private void assertStatus(String key, HttpStatus status) {
     assertThatThrownBy(() -> service.extract(key))
         .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode()).isEqualTo(status));

@@ -114,17 +114,37 @@ public class RagService {
 
   public ApiModels.QueryResponse query(
       ApiModels.QueryRequest request, UUID workspaceId, DocumentStore.DocumentFilter filter) {
+    return query(request, workspaceId, filter, AnswerProgress.NONE);
+  }
+
+  public ApiModels.QueryResponse query(
+      ApiModels.QueryRequest request, UUID workspaceId, AnswerProgress progress) {
+    return query(request, workspaceId,
+        new DocumentStore.DocumentFilter(request.source(), request.documentType()), progress);
+  }
+
+  private ApiModels.QueryResponse query(
+      ApiModels.QueryRequest request, UUID workspaceId, DocumentStore.DocumentFilter filter,
+      AnswerProgress progress) {
     return queryWithSearchQueries(request.question(), List.of(request.question()), workspaceId,
-        filter, request.assistantMode()).response();
+        filter, request.assistantMode(), progress).response();
   }
 
   QueryExecutionResult queryWithSearchQueries(
       String question, List<String> searchQueries, UUID workspaceId,
       DocumentStore.DocumentFilter filter, String assistantMode) {
+    return queryWithSearchQueries(
+        question, searchQueries, workspaceId, filter, assistantMode, AnswerProgress.NONE);
+  }
+
+  QueryExecutionResult queryWithSearchQueries(
+      String question, List<String> searchQueries, UUID workspaceId,
+      DocumentStore.DocumentFilter filter, String assistantMode, AnswerProgress progress) {
     return tracing.span("rag.query", span -> {
       span.setAttribute("rag.search_query_count", searchQueries.size());
       span.setAttribute("rag.assistant_mode", AssistantPrompt.modeLabel(assistantMode));
-      QueryExecutionResult result = executeQuery(question, searchQueries, workspaceId, filter, assistantMode, span);
+      QueryExecutionResult result =
+          executeQuery(question, searchQueries, workspaceId, filter, assistantMode, span, progress);
       span.setAttribute("rag.outcome", result.outcome().label());
       outcomeCounters.get(result.outcome()).increment();
       return result;
@@ -133,7 +153,7 @@ public class RagService {
 
   private QueryExecutionResult executeQuery(
       String question, List<String> searchQueries, UUID workspaceId,
-      DocumentStore.DocumentFilter filter, String assistantMode, Span querySpan) {
+      DocumentStore.DocumentFilter filter, String assistantMode, Span querySpan, AnswerProgress progress) {
     validateQuestion(question);
     AssistantPrompt.requireSupportedMode(assistantMode);
     RetrievalResult retrieval = retriever.retrieve(
@@ -144,7 +164,7 @@ public class RagService {
           QueryExecutionResult.Outcome.NO_EVIDENCE);
     }
     GenerationResult generation = generator.generate(
-        new GenerationRequest(question, assistantMode, workspaceId, retrieval.chunks()));
+        new GenerationRequest(question, assistantMode, workspaceId, retrieval.chunks()), progress::draft);
     QueryExecutionResult.Outcome outcome = switch (generation.outcome()) {
       case UNGROUNDED -> QueryExecutionResult.Outcome.UNGROUNDED;
       case ANSWERED -> QueryExecutionResult.Outcome.ANSWERED;

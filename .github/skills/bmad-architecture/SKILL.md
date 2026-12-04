@@ -37,8 +37,10 @@ store), Retrieval, and Generation.
   (auto-configured `DoclingDocumentParser`, used by both services).
 - `rag-services/extractor-service` — small private Spring Boot service
   (profile `docling`): `POST /api/extractions` reads a RustFS object, converts
-  it with Docling, writes `extracted/<key>.md`; bearer token
-  `EXTRACTOR_API_TOKEN`; not yet called by `rag-service`; no ClamAV scan.
+  it with Docling, optionally writes `extracted/<key>.md`; bearer token
+  `EXTRACTOR_API_TOKEN`; no ClamAV scan. When `EXTRACTOR_BASE_URL` is set
+  (as in `dev_test`), `rag-service` scans the object, then calls it with
+  `store:false` and the scanned ETag instead of calling Docling itself.
 - `frontend-service`, `platform-core` (Keycloak, Traefik, ClamAV, Docling,
   reranker, storage), PostgreSQL/pgvector, RustFS, and Redis via Compose.
   Local models run as containers: `ollama`/`ollama-init`/`whisper` (profile

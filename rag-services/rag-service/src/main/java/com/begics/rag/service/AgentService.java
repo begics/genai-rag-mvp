@@ -49,11 +49,16 @@ public class AgentService {
   }
 
   public ApiModels.AgentQueryResponse query(ApiModels.AgentQueryRequest request, UUID workspaceId) {
-    return tracing.span("agent.query", span -> executeQuery(request, workspaceId, span));
+    return query(request, workspaceId, AnswerProgress.NONE);
+  }
+
+  public ApiModels.AgentQueryResponse query(
+      ApiModels.AgentQueryRequest request, UUID workspaceId, AnswerProgress progress) {
+    return tracing.span("agent.query", span -> executeQuery(request, workspaceId, span, progress));
   }
 
   private ApiModels.AgentQueryResponse executeQuery(
-      ApiModels.AgentQueryRequest request, UUID workspaceId, Span agentSpan) {
+      ApiModels.AgentQueryRequest request, UUID workspaceId, Span agentSpan, AnswerProgress progress) {
     rag.validateQuestion(request.question());
     long planningStarted = System.nanoTime();
     List<DocumentStore.IndexedDocument> indexedDocuments = tracing.span(
@@ -80,7 +85,13 @@ public class AgentService {
           "Agent planner returned invalid structured output", exception);
     }
     List<String> queries = validatePlan(plan, indexedDocuments, plannerDocuments);
-    List<ApiModels.AgentStepResponse> steps = new ArrayList<>();
+    List<ApiModels.AgentStepResponse> steps = new ArrayList<>() {
+      @Override
+      public boolean add(ApiModels.AgentStepResponse step) {
+        progress.step(step);
+        return super.add(step);
+      }
+    };
     steps.add(step("planner", "completed", "Plan the task",
         "Selected " + queries.size() + (queries.size() == 1 ? " workspace search query" : " workspace search queries")
             + " and checked whether a document comparison is needed.",
@@ -94,7 +105,7 @@ public class AgentService {
       return rag.queryWithSearchQueries(
           request.question(), queries, workspaceId,
           new DocumentStore.DocumentFilter(request.source(), request.documentType()),
-          request.assistantMode());
+          request.assistantMode(), progress);
     });
     for (String query : queries) {
       steps.add(new ApiModels.AgentStepResponse(

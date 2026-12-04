@@ -63,7 +63,7 @@ class AgentPlanningFlowTest {
       new StructuredAgentPlanner(plannerChat, JsonMapper.builder().build());
   private final AgentService agent = new AgentService(planner, documents,
       new RagService(retriever, generator, new RequestGuardrails(""), OpenTelemetry.noop()), comparison);
-  private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new AgentController(agent, workspaces))
+  private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new AgentController(agent, workspaces, tools.jackson.databind.json.JsonMapper.builder().build()))
       .setControllerAdvice(new ValidationAdvice())
       .build();
 
@@ -76,7 +76,7 @@ class AgentPlanningFlowTest {
 
   private void stubAnswer(String answer) {
     when(retriever.retrieve(any())).thenReturn(new RetrievalResult(EVIDENCE, EVIDENCE.size()));
-    when(generator.generate(any())).thenReturn(new GenerationResult(
+    when(generator.generate(any(), any())).thenReturn(new GenerationResult(
         new ApiModels.QueryResponse(answer,
             List.of(new ApiModels.SourceReference("manual-1", "manual.md", 1, "Install the package."))),
         GenerationResult.Outcome.ANSWERED));
@@ -139,8 +139,8 @@ class AgentPlanningFlowTest {
 
     verify(retriever).retrieve(new RetrievalRequest("How long is data retained?", List.of("retention policy"),
         WORKSPACE_ID, new DocumentStore.DocumentFilter("manual.md", "policy")));
-    verify(generator).generate(new GenerationRequest("How long is data retained?", "support", WORKSPACE_ID,
-        EVIDENCE));
+    verify(generator).generate(eq(new GenerationRequest("How long is data retained?", "support", WORKSPACE_ID,
+        EVIDENCE)), any());
   }
 
   @Test

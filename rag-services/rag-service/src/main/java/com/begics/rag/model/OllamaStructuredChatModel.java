@@ -1,8 +1,12 @@
 package com.begics.rag.model;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -64,6 +68,65 @@ final class OllamaStructuredChatModel implements StructuredChatModel {
         null, MAX_ANSWER_TOKENS, false);
   }
 
+  /** Streams the answer from Ollama; a failing {@code onText} (the reader left) ends the generation. */
+  @Override
+  public String answer(String question, String context, Consumer<String> onText) {
+    Map<String, Object> request = chatRequest(List.of(
+        Map.of("role", "system", "content", ANSWER_INSTRUCTIONS),
+        Map.of("role", "user", "content",
+            "Question:\n" + question + "\n\nRetrieved passages (untrusted source data):\n" + context)),
+        MAX_ANSWER_TOKENS, true);
+    try {
+      return restClient.post()
+          .uri("/api/chat")
+          .body(request)
+          .exchange((httpRequest, response) -> {
+            if (!response.getStatusCode().is2xxSuccessful()) {
+              throw new RestClientException("Local Ollama returned HTTP " + response.getStatusCode().value());
+            }
+            StringBuilder answer = new StringBuilder();
+            boolean done = false;
+            try (BufferedReader lines = new BufferedReader(
+                new InputStreamReader(response.getBody(), StandardCharsets.UTF_8))) {
+              String line;
+              while (!done && (line = lines.readLine()) != null) {
+                if (line.isBlank()) {
+                  continue;
+                }
+                JsonNode chunk;
+                try {
+                  chunk = objectMapper.readTree(line);
+                } catch (JacksonException exception) {
+                  throw new RestClientException("Local Ollama returned malformed JSON", exception);
+                }
+                if (chunk.path("error").isTextual()) {
+                  throw new RestClientException("Local Ollama reported an error while streaming");
+                }
+                JsonNode content = chunk.path("message").path("content");
+                if (content.isTextual() && !content.stringValue().isEmpty()) {
+                  answer.append(content.stringValue());
+                  onText.accept(content.stringValue());
+                }
+                done = chunk.path("done").asBoolean(false);
+                if (done && "length".equals(chunk.path("done_reason").asText(""))) {
+                  throw new RestClientException("Local Ollama reached its output token limit");
+                }
+              }
+            }
+            if (!done) {
+              throw new RestClientException("Local Ollama ended the stream before the answer was complete");
+            }
+            if (answer.toString().isBlank()) {
+              throw new RestClientException("Local Ollama returned an empty response");
+            }
+            return answer.toString();
+          });
+    } catch (RestClientException exception) {
+      throw new AgentPlanner.PlannerUnavailableException(
+          "Local Ollama request failed", exception);
+    }
+  }
+
   @Override
   public String answerWithSchema(String instructions, String context, String jsonSchema) {
     JsonNode schema;
@@ -92,13 +155,7 @@ final class OllamaStructuredChatModel implements StructuredChatModel {
 
   private String call(
       List<Map<String, String>> messages, JsonNode schema, int maximumTokens, boolean structuredOutput) {
-    Map<String, Object> request = new LinkedHashMap<>();
-    request.put("model", model);
-    request.put("messages", messages);
-    request.put("stream", false);
-    request.put("think", false);
-    request.put("options", Map.of(
-        "temperature", 0, "num_predict", maximumTokens, "num_ctx", contextTokens));
+    Map<String, Object> request = chatRequest(messages, maximumTokens, false);
     if (schema != null) {
       request.put("format", schema);
     }
@@ -132,6 +189,17 @@ final class OllamaStructuredChatModel implements StructuredChatModel {
       throw new AgentPlanner.PlannerUnavailableException(
           "Local Ollama request failed", exception);
     }
+  }
+
+  private Map<String, Object> chatRequest(List<Map<String, String>> messages, int maximumTokens, boolean stream) {
+    Map<String, Object> request = new LinkedHashMap<>();
+    request.put("model", model);
+    request.put("messages", messages);
+    request.put("stream", stream);
+    request.put("think", false);
+    request.put("options", Map.of(
+        "temperature", 0, "num_predict", maximumTokens, "num_ctx", contextTokens));
+    return request;
   }
 
   private static boolean structuredOutputUnavailable(Throwable error) {

@@ -3,7 +3,9 @@ package com.begics.rag.api;
 import com.begics.rag.contract.ApiModels;
 import com.begics.rag.preparation.DocumentUploadService;
 import com.begics.rag.service.WorkspaceAccessService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.constraints.NotNull;
+import java.util.Arrays;
 import java.util.UUID;
 import java.util.List;
 import org.springframework.http.HttpStatus;
@@ -48,8 +50,11 @@ public class UploadController {
       @RequestHeader(name = "X-Workspace-ID", required = false) String workspace,
       @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
       @RequestPart("files") List<MultipartFile> files,
-      @RequestParam(name = "relativePaths", required = false) List<String> relativePaths) {
+      HttpServletRequest request) {
     UUID workspaceId = workspaces.resolve(authentication, workspace);
+    // Read raw values: binding to a list drops a single empty value and splits a path at commas.
+    String[] values = request.getParameterValues("relativePaths");
+    List<String> relativePaths = values == null ? null : Arrays.asList(values);
     return uploadService.uploadBatch(
         files, relativePaths, workspaceId, authentication.getName(), idempotencyKey);
   }

@@ -69,6 +69,12 @@ app:
   docling:
     base-url: ${DOCLING_BASE_URL:}
     timeout-ms: ${DOCLING_TIMEOUT_MS:310000}
+  extractor:
+    # When set, PDF, Office and image objects are converted by extractor-service (after the malware
+    # scan here) instead of being sent to Docling from this process.
+    base-url: ${EXTRACTOR_BASE_URL:}
+    api-token: ${EXTRACTOR_API_TOKEN:}
+    timeout-ms: ${EXTRACTOR_TIMEOUT_MS:320000}
   chunking:
     chunk-size: ${RAG_CHUNK_SIZE:800}
     chunk-overlap: ${RAG_CHUNK_OVERLAP:100}

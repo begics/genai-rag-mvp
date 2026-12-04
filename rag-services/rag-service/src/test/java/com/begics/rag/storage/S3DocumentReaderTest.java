@@ -81,6 +81,41 @@ class S3DocumentReaderTest {
   }
 
   @Test
+  void delegatesExtractionOfTheScannedVersionToTheExtractorWhenItIsConfigured() {
+    byte[] pdf = "%PDF-1.7".getBytes(StandardCharsets.US_ASCII);
+    ExtractorClient extractor = mock(ExtractorClient.class);
+    when(extractor.configured()).thenReturn(true);
+    when(extractor.extract("uploads/w/report.pdf", "\"v1\"")).thenReturn("# Report");
+    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(new ResponseInputStream<>(
+        GetObjectResponse.builder().eTag("\"v1\"").build(),
+        AbortableInputStream.create(new ByteArrayInputStream(pdf))));
+    S3DocumentReader delegating =
+        new S3DocumentReader(s3, "rag-documents", transcription, malwareScanner, documentParser, extractor);
+
+    assertThat(delegating.read("uploads/w/report.pdf")).isEqualTo("# Report");
+
+    InOrder order = org.mockito.Mockito.inOrder(malwareScanner, extractor);
+    order.verify(malwareScanner).scan(pdf);
+    order.verify(extractor).extract("uploads/w/report.pdf", "\"v1\"");
+    org.mockito.Mockito.verifyNoInteractions(documentParser);
+  }
+
+  @Test
+  void neverCallsTheExtractorForADocumentThatFailsTheMalwareScan() {
+    ExtractorClient extractor = mock(ExtractorClient.class);
+    when(extractor.configured()).thenReturn(true);
+    when(s3.getObject(any(GetObjectRequest.class)))
+        .thenReturn(stream("%PDF-1.7".getBytes(StandardCharsets.US_ASCII)));
+    org.mockito.Mockito.doThrow(new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Malware detected"))
+        .when(malwareScanner).scan(any());
+    S3DocumentReader delegating =
+        new S3DocumentReader(s3, "rag-documents", transcription, malwareScanner, documentParser, extractor);
+
+    assertThatThrownBy(() -> delegating.read("uploads/w/report.pdf")).isInstanceOf(ResponseStatusException.class);
+    verify(extractor, org.mockito.Mockito.never()).extract(any(), any());
+  }
+
+  @Test
   void failsClearlyWhenDoclingIsNotConfigured() throws IOException {
     when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(png()));
 

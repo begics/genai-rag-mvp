@@ -58,31 +58,38 @@ public class ExtractionService {
     this.permits = new Semaphore(maxConcurrent);
   }
 
-  /** Rejects work beyond the configured limit so concurrent 100 MiB buffers cannot exhaust the heap. */
   public ExtractionResult extract(String key) {
+    return extract(key, true, null);
+  }
+
+  /**
+   * Rejects work beyond the configured limit so concurrent 100 MiB buffers cannot exhaust the heap.
+   * With {@code store} false the Markdown is only returned; {@code etag} pins the object version the caller scanned.
+   */
+  public ExtractionResult extract(String key, boolean store, String etag) {
     if (key.startsWith(outputPrefix)) {
       throw new IllegalArgumentException("Extraction output objects cannot be extracted again");
     }
-    String outputKey = outputPrefix + key + ".md";
-    if (outputKey.getBytes(StandardCharsets.UTF_8).length > MAX_KEY_BYTES) {
+    String outputKey = store ? outputPrefix + key + ".md" : null;
+    if (outputKey != null && outputKey.getBytes(StandardCharsets.UTF_8).length > MAX_KEY_BYTES) {
       throw new IllegalArgumentException("Object key is too long for an extraction output key");
     }
     if (!permits.tryAcquire()) {
       throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Extractor is busy; retry later");
     }
     try {
-      return extractPermitted(key, outputKey);
+      return extractPermitted(key, outputKey, etag == null || etag.isBlank() ? null : etag);
     } finally {
       permits.release();
     }
   }
 
-  private ExtractionResult extractPermitted(String key, String outputKey) {
+  private ExtractionResult extractPermitted(String key, String outputKey, String etag) {
     long size = objectSize(key);
     if (size > MAX_OBJECT_BYTES) {
       throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE, "Object exceeds the 100 MiB extraction limit");
     }
-    byte[] content = read(key);
+    byte[] content = read(key, etag);
     if (content.length == 0) {
       throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Object is empty");
     }
@@ -94,12 +101,14 @@ public class ExtractionService {
       throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported document format", exception);
     }
     String markdown = parser.extract(filename, mediaType, content);
-    try {
-      s3.putObject(
-          PutObjectRequest.builder().bucket(bucket).key(outputKey).contentType("text/markdown; charset=utf-8").build(),
-          RequestBody.fromString(markdown, StandardCharsets.UTF_8));
-    } catch (S3Exception exception) {
-      throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Could not store the extracted Markdown", exception);
+    if (outputKey != null) {
+      try {
+        s3.putObject(
+            PutObjectRequest.builder().bucket(bucket).key(outputKey).contentType("text/markdown; charset=utf-8").build(),
+            RequestBody.fromString(markdown, StandardCharsets.UTF_8));
+      } catch (S3Exception exception) {
+        throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Could not store the extracted Markdown", exception);
+      }
     }
     return new ExtractionResult(key, outputKey, markdown.length(), markdown);
   }
@@ -118,8 +127,8 @@ public class ExtractionService {
     }
   }
 
-  private byte[] read(String key) {
-    try (InputStream stream = s3.getObject(GetObjectRequest.builder().bucket(bucket).key(key).build())) {
+  private byte[] read(String key, String etag) {
+    try (InputStream stream = s3.getObject(GetObjectRequest.builder().bucket(bucket).key(key).ifMatch(etag).build())) {
       byte[] content = stream.readNBytes((int) MAX_OBJECT_BYTES + 1);
       if (content.length > MAX_OBJECT_BYTES) {
         throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE, "Object exceeds the 100 MiB extraction limit");
@@ -127,7 +136,12 @@ public class ExtractionService {
       return content;
     } catch (NoSuchKeyException exception) {
       throw notFound(exception);
-    } catch (S3Exception | IOException exception) {
+    } catch (S3Exception exception) {
+      if (exception.statusCode() == 412) {
+        throw new ResponseStatusException(HttpStatus.CONFLICT, "Object changed since it was scanned", exception);
+      }
+      throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Could not read the object from storage", exception);
+    } catch (IOException exception) {
       throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Could not read the object from storage", exception);
     }
   }

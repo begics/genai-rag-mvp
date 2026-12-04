@@ -50,6 +50,36 @@ class GroundedGeneratorTest {
   }
 
   @Test
+  void reportsTheDraftBeforeGroundingAndNothingForACachedAnswer() {
+    List<String> events = new ArrayList<>();
+    ChatModel streaming = new ChatModel() {
+      @Override
+      public String answer(String question, String context) {
+        throw new AssertionError("the streaming variant must be used");
+      }
+
+      @Override
+      public String answer(String question, String context, java.util.function.Consumer<String> onText) {
+        onText.accept("Reset ");
+        onText.accept("it.");
+        return "Reset it.";
+      }
+    };
+    var generator = new GroundedGenerator(streaming, (q, a, c) -> {
+      events.add("grounding");
+      return true;
+    }, cache, prompt, OpenTelemetry.noop());
+    var request = new GenerationRequest("How do I reset?", null, WORKSPACE, CHUNKS);
+
+    GenerationResult first = generator.generate(request, text -> events.add("draft:" + text));
+    GenerationResult second = generator.generate(request, text -> events.add("draft:" + text));
+
+    assertThat(first.response().answer()).isEqualTo("Reset it.");
+    assertThat(second.outcome()).isEqualTo(GenerationResult.Outcome.CACHED);
+    assertThat(events).containsExactly("draft:Reset ", "draft:it.", "grounding");
+  }
+
+  @Test
   void returnsFallbackAndSkipsCacheWhenAnswerIsUngrounded() {
     var generator = new GroundedGenerator(chat, (q, a, c) -> false, cache, prompt, OpenTelemetry.noop());
     var request = new GenerationRequest("How do I reset?", null, WORKSPACE, CHUNKS);
