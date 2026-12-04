@@ -30,6 +30,54 @@ class RagEvaluationSupportTest {
   @TempDir Path temporaryDirectory;
 
   @Test
+  void checksAllJobStatesBeforeAllowingEvaluationCleanup() throws IOException {
+    String id = UUID.randomUUID().toString();
+    for (String status : List.of("COMPLETED", "FAILED", "DEAD_LETTER", "REJECTED")) {
+      assertTrue(RagEvaluationSession.allJobsTerminal(JSON.readTree(
+          "[{\"id\":\"" + id + "\",\"status\":\"" + status + "\"}]")));
+    }
+    for (String status : List.of("PROCESSING", "QUEUED", "RETRY_WAIT", "AWAITING_APPROVAL", "unknown", "")) {
+      assertFalse(RagEvaluationSession.allJobsTerminal(JSON.readTree(
+          "[{\"id\":\"" + id + "\",\"status\":\"" + status + "\"}]")));
+    }
+    assertFalse(RagEvaluationSession.allJobsTerminal(JSON.readTree("[{\"status\":\"COMPLETED\"}]")));
+    assertFalse(RagEvaluationSession.allJobsTerminal(JSON.readTree("{}")));
+    var jobs = JSON.createArrayNode();
+    for (int i = 0; i < 20; i++) jobs.addObject().put("id", id).put("status", "COMPLETED");
+    assertFalse(RagEvaluationSession.allJobsTerminal(jobs));
+  }
+
+  @Test
+  void cleansOnlyConfirmedTerminalWorkspacesEvenWhenUsageReportingFails() {
+    var cleaned = new java.util.concurrent.atomic.AtomicBoolean();
+    var failure = new IllegalStateException("report failed");
+    assertEquals(failure, assertThrows(IllegalStateException.class,
+        () -> RagEvaluationSession.finishUsageAndWorkspace(
+            () -> { throw failure; }, JSON::createArrayNode, () -> cleaned.set(true), "workspace")));
+    assertTrue(cleaned.get());
+
+    cleaned.set(false);
+    var jobs = JSON.createArrayNode();
+    jobs.addObject().put("id", UUID.randomUUID().toString()).put("status", "PROCESSING");
+    assertEquals(failure, assertThrows(IllegalStateException.class,
+        () -> RagEvaluationSession.finishUsageAndWorkspace(
+            () -> { throw failure; }, () -> jobs, () -> cleaned.set(true), "workspace")));
+    assertFalse(cleaned.get());
+  }
+
+  @Test
+  void preservesReportingFailureWhenJobInspectionFails() {
+    var failure = new IllegalStateException("report failed");
+    var inspectionFailure = new IllegalStateException("inspection failed");
+    var cleaned = new java.util.concurrent.atomic.AtomicBoolean();
+    assertEquals(failure, assertThrows(IllegalStateException.class,
+        () -> RagEvaluationSession.finishUsageAndWorkspace(
+            () -> { throw failure; }, () -> { throw inspectionFailure; }, () -> cleaned.set(true), "workspace")));
+    assertEquals(inspectionFailure, failure.getSuppressed()[0]);
+    assertFalse(cleaned.get());
+  }
+
+  @Test
   void loadsManifestedHsluCorpusAndOneQuestionPerFile() throws IOException {
     Path corpus = RagEvaluationSession.findRepositoryRoot(Path.of(System.getProperty("user.dir")))
         .resolve("tests/evaluation-documents/hslu");
@@ -240,6 +288,51 @@ class RagEvaluationSupportTest {
 
     assertThrows(IOException.class,
         () -> RagEvaluationTest.readQuestionFile(questions, Set.of("known.md")));
+  }
+
+  @ParameterizedTest
+  @MethodSource("leavePolicyComparisonCases")
+  void checksEitherComparisonOrderWithoutExposingResponseContent(
+      JsonNode response, RagEvaluationTest.ComparisonCheck expected) {
+    assertEquals(expected, RagEvaluationTest.checkLeavePolicyComparison(response));
+  }
+
+  static Stream<Arguments> leavePolicyComparisonCases() throws IOException {
+    return Stream.of(
+        Arguments.of(JSON.readTree("""
+            {"comparison":{"firstFilename":"leave-policy-2025.txt","secondFilename":"leave-policy-2026.txt",
+              "removedParagraphs":["10 calendar days"],"addedParagraphs":["5 calendar days"]}}
+            """), RagEvaluationTest.ComparisonCheck.OK),
+        Arguments.of(JSON.readTree("""
+            {"comparison":{"firstFilename":"leave-policy-2026.txt","secondFilename":"leave-policy-2025.txt",
+              "removedParagraphs":["5 calendar days"],"addedParagraphs":["10 calendar days"]}}
+            """), RagEvaluationTest.ComparisonCheck.OK),
+        Arguments.of(JSON.readTree("""
+            {"comparison":{"firstFilename":"leave-policy-2026.txt","secondFilename":"leave-policy-2025.txt",
+              "removedParagraphs":["10 calendar days"],"addedParagraphs":["5 calendar days"]}}
+            """), RagEvaluationTest.ComparisonCheck.WRONG_DIRECTIONAL_DIFF),
+        Arguments.of(JSON.readTree("""
+            {"comparison":{"firstFilename":"leave-policy-2025.txt","secondFilename":"leave-policy-2026.txt",
+              "removedParagraphs":["10 calendar days","5 calendar days"],
+              "addedParagraphs":["5 calendar days","10 calendar days"]}}
+            """), RagEvaluationTest.ComparisonCheck.WRONG_DIRECTIONAL_DIFF),
+        Arguments.of(JSON.readTree("""
+            {"comparison":{"firstFilename":"wrong.txt","secondFilename":"leave-policy-2025.txt",
+              "removedParagraphs":["5 calendar days"],"addedParagraphs":["10 calendar days"]}}
+            """), RagEvaluationTest.ComparisonCheck.WRONG_DOCUMENTS),
+        Arguments.of(JSON.readTree("""
+            {"comparison":null,"steps":[{"tool":"document-compare","status":"not-needed"}]}
+            """), RagEvaluationTest.ComparisonCheck.NOT_SELECTED),
+        Arguments.of(JSON.readTree("""
+            {"comparison":null,"steps":[{"tool":"document-compare","status":"skipped",
+              "detail":"Skipped because the original file of a selected document is not stored."}]}
+            """), RagEvaluationTest.ComparisonCheck.ORIGINAL_MISSING),
+        Arguments.of(JSON.readTree("""
+            {"comparison":null,"steps":[{"tool":"document-compare","status":"skipped","detail":"other"}]}
+            """), RagEvaluationTest.ComparisonCheck.SKIPPED),
+        Arguments.of(JSON.readTree("""
+            {"comparison":null,"steps":[{"tool":"document-compare","status":"completed"}]}
+            """), RagEvaluationTest.ComparisonCheck.MISSING_RESULT));
   }
 
   @ParameterizedTest

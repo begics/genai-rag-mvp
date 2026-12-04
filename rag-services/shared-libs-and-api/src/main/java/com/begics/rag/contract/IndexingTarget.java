@@ -1,5 +1,7 @@
 package com.begics.rag.contract;
 
+import com.begics.rag.domain.TextStatistics;
+import com.begics.rag.domain.DocumentLayout;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -24,7 +26,18 @@ public interface IndexingTarget {
   record IndexingChunkArtifact(
       @NotNull UUID workspaceId,
       @NotNull UUID indexingJobId,
-      @NotNull List<IndexingChunk> chunks) {}
+      @NotNull List<IndexingChunk> chunks,
+      TextStatistics textStatistics,
+      DocumentLayout layout) {
+    public IndexingChunkArtifact(UUID workspaceId, UUID indexingJobId, List<IndexingChunk> chunks) {
+      this(workspaceId, indexingJobId, chunks, null, null);
+    }
+
+    public IndexingChunkArtifact(UUID workspaceId, UUID indexingJobId, List<IndexingChunk> chunks,
+        TextStatistics textStatistics) {
+      this(workspaceId, indexingJobId, chunks, textStatistics, null);
+    }
+  }
 
   record ReindexRequest(@NotNull UUID workspaceId) {}
 

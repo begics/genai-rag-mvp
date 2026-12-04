@@ -1,5 +1,7 @@
 package com.begics.rag.storage;
 
+import com.begics.rag.domain.DocumentLayout;
+import com.begics.rag.domain.DocumentParser;
 import java.net.URI;
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -64,6 +66,10 @@ public class ExtractorClient {
 
   /** Returns the Markdown for the object; the extractor does not keep a copy. */
   public String extract(String key, String etag) {
+    return extractWithLayout(key, etag).markdown();
+  }
+
+  public DocumentParser.Result extractWithLayout(String key, String etag) {
     if (!configured) {
       throw new IllegalStateException("The extractor service is not configured");
     }
@@ -89,11 +95,20 @@ public class ExtractorClient {
               throw new ResponseStatusException(
                   HttpStatus.BAD_GATEWAY, "Extractor response exceeded the size limit");
             }
-            JsonNode markdown = objectMapper.readTree(responseBody).path("markdown");
+            JsonNode result = objectMapper.readTree(responseBody);
+            JsonNode markdown = result.path("markdown");
             if (!markdown.isTextual()) {
               throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Extractor returned an invalid response");
             }
-            return markdown.asText();
+            JsonNode layout = result.path("layout");
+            DocumentLayout parsedLayout = layout.isMissingNode() || layout.isNull()
+                ? null : objectMapper.treeToValue(layout, DocumentLayout.class);
+            if (parsedLayout != null && parsedLayout.pageTextHash() != null
+                && (!DocumentLayout.textHash(markdown.asText()).equals(parsedLayout.pageTextHash())
+                    || parsedLayout.pageSpans().stream().anyMatch(span -> span.end() > markdown.asText().length()))) {
+              throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Extractor returned invalid page provenance");
+            }
+            return new DocumentParser.Result(markdown.asText(), parsedLayout);
           });
     } catch (ResponseStatusException exception) {
       throw exception;

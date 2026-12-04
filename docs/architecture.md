@@ -113,8 +113,32 @@ model used for query embeddings), and `IndexedChunkStore` replaces the
 document's chunks and vectors in one transaction under a workspace-owner
 advisory lock that enforces the storage quota. The artifact contains
 workspace/job identity and chunk sequence numbers, with optional page/time
-fields for extractors that provide structured locations. Current extractors
-return text without those structured anchors. Both temporary artifacts remain
+fields for extractors that provide structured locations. Docling returns optional
+PDF page, PPTX slide and detected picture/table counts plus conservative PDF text-to-page
+spans through the private extractor response; the scanned object is pinned by ETag.
+Slide counts require a contiguous converter page map and are not PDF page counts.
+Spans refer to UTF-16 offsets in the exact Markdown and are bound to its SHA-256
+hash. Only uniquely matched structured text with valid non-conflicting page
+provenance is mapped. Counts, spans and hash are staged on the
+lease-fenced job across review. The approved chunk artifact contains the counts
+and statistics computed once from the complete approved extracted text, before
+chunking. The index transaction stores these counts with the document, and the
+workspace-scoped `/api/documents/{id}/statistics` endpoint exposes them.
+For retrieved documents, generation loads the statistics in a single
+workspace-scoped query, identifies the document in its context, and returns
+the same optional statistics with source references. The answer cache key
+includes the resulting context so replacing document statistics cannot reuse a
+stale answer. Retrieval can miss a requested document and model grounding is
+not a guarantee; source disclosures distinguish unknown values from zero.
+For matching approved text, chunking preserves only unambiguous single-page
+locations; unmapped, repeated, changed or multi-page passages remain unknown.
+Fully mapped page blocks are chunked separately with overlap within a page, not
+across page boundaries, so cross-page retrieval context may be reduced.
+The chunk artifact and indexed chunks carry nullable page numbers, not the
+temporary spans or hash. Retrieval, reranking, source references and the answer
+cache preserve the page number. Page references depend on Docling and OCR and
+are not independently verified. Legacy artifacts have unknown counts and
+locations. Both temporary artifacts remain
 available across bounded retries and are deleted after completion or terminal
 failure. This keeps document text and chunks out of the job table.
 Uploads accept up to 100 files per batch, 100 MiB per file, 500 MiB total, and

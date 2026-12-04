@@ -518,6 +518,33 @@ function renderDetail(file) {
 
   const previewSection = detailSection("Searchable text");
   if (indexedDocument) {
+    const statistics = document.createElement("p");
+    statistics.setAttribute("role", "status");
+    const statisticsButton = makeButton("Load document statistics", "row-action", async () => {
+      statisticsButton.disabled = true;
+      statistics.textContent = "Loading document statistics...";
+      try {
+        const result = await apiRequest(`/api/documents/${encodeURIComponent(indexedDocument.id)}/statistics`);
+        const layoutAvailable = result.physicalPages != null || result.slideCount != null
+          || result.detectedPictures != null || result.detectedTables != null;
+        statistics.textContent = result.available || layoutAvailable
+          ? (result.available
+            ? `${result.words} words · ${result.letters} letters · ${result.characters} characters. `
+              + "Text counts use approved extracted text; formatting and OCR affect the result. "
+            : "Text counts are unavailable. ")
+            + `PDF pages reported by converter: ${result.physicalPages ?? "unknown"} · `
+            + `Presentation slides reported by converter: ${result.slideCount ?? "unknown"} · `
+            + `Detected pictures: ${result.detectedPictures ?? "unknown"} · `
+            + `Detected tables: ${result.detectedTables ?? "unknown"}. `
+            + "Pictures and tables are converter detections, not necessarily every graphic or table."
+          : "Statistics are unavailable for this indexed document.";
+      } catch (error) {
+        statistics.textContent = `Could not load document statistics: ${error.message}`;
+      } finally {
+        statisticsButton.disabled = false;
+      }
+    });
+    previewSection.append(statisticsButton, statistics);
     const toolbar = document.createElement("div");
     toolbar.className = "preview-toolbar";
     const position = document.createElement("span");

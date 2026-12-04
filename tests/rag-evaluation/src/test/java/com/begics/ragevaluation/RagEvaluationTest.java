@@ -322,11 +322,8 @@ class RagEvaluationTest {
 
     JsonNode comparison = session.query("/api/agent/query",
         "Compare the required advance notice in the two leave policies.");
-    JsonNode details = comparison.path("comparison");
-    assertTrue(details.path("firstFilename").asText().endsWith("leave-policy-2025.txt"));
-    assertTrue(details.path("secondFilename").asText().endsWith("leave-policy-2026.txt"));
-    assertTrue(containsText(details.path("removedParagraphs"), "10 calendar days"));
-    assertTrue(containsText(details.path("addedParagraphs"), "5 calendar days"));
+    assertEquals(ComparisonCheck.OK, checkLeavePolicyComparison(comparison),
+        "Leave policy comparison failed; the category does not include response content.");
 
     if ("agent-live".equals(System.getProperty("rag.evaluation.suite"))
         || "agent-live".equals(System.getenv("RAG_EVAL_SUITE"))) {
@@ -667,6 +664,38 @@ class RagEvaluationTest {
       if (value.asText().contains(expected)) return true;
     }
     return false;
+  }
+
+  enum ComparisonCheck {
+    OK, NOT_SELECTED, ORIGINAL_MISSING, SKIPPED, MISSING_RESULT, WRONG_DOCUMENTS, WRONG_DIRECTIONAL_DIFF
+  }
+
+  static ComparisonCheck checkLeavePolicyComparison(JsonNode response) {
+    JsonNode details = response.path("comparison");
+    if (!details.isObject()) {
+      for (JsonNode step : response.path("steps")) {
+        if (!"document-compare".equals(step.path("tool").asText())) continue;
+        if ("not-needed".equals(step.path("status").asText())) return ComparisonCheck.NOT_SELECTED;
+        if ("skipped".equals(step.path("status").asText())) {
+          if ("Skipped because the original file of a selected document is not stored."
+              .equals(step.path("detail").asText())) return ComparisonCheck.ORIGINAL_MISSING;
+          return ComparisonCheck.SKIPPED;
+        }
+      }
+      return ComparisonCheck.MISSING_RESULT;
+    }
+    String first = details.path("firstFilename").asText();
+    String second = details.path("secondFilename").asText();
+    boolean chronological = first.equals("leave-policy-2025.txt") && second.equals("leave-policy-2026.txt");
+    boolean reversed = first.equals("leave-policy-2026.txt") && second.equals("leave-policy-2025.txt");
+    if (!chronological && !reversed) return ComparisonCheck.WRONG_DOCUMENTS;
+    String removed = chronological ? "10 calendar days" : "5 calendar days";
+    String added = chronological ? "5 calendar days" : "10 calendar days";
+    return containsText(details.path("removedParagraphs"), removed)
+        && containsText(details.path("addedParagraphs"), added)
+        && !containsText(details.path("removedParagraphs"), added)
+        && !containsText(details.path("addedParagraphs"), removed)
+        ? ComparisonCheck.OK : ComparisonCheck.WRONG_DIRECTIONAL_DIFF;
   }
 
   private record ExpectedAnswer(String question, String source, java.util.function.Predicate<String> answer) {}

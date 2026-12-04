@@ -71,6 +71,8 @@ class RagQueryCacheTest {
 
     assertThat(cache.answerKey("workspace-2", "question", List.of(first))).isNotEqualTo(key);
     assertThat(cache.answerKey("workspace-1", "question", List.of(differentDocument))).isNotEqualTo(key);
+    assertThat(cache.answerKey("workspace-1", "question", List.of(
+        new ApiModels.SourceReference("doc-1", "manual.txt", 0, "evidence", null, 2)))).isNotEqualTo(key);
     assertThat(cache.answerKey("workspace-1", "question", List.of(first)))
         .isEqualTo(key);
   }

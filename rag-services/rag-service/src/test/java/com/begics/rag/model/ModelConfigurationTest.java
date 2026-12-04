@@ -2,6 +2,7 @@ package com.begics.rag.model;
 
 import com.begics.rag.generation.GroundingVerifier;
 import com.begics.rag.generation.ChatModel;
+import com.begics.rag.observability.ProviderUsageRecorder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
@@ -17,6 +18,7 @@ class ModelConfigurationTest {
           DeterministicModels.class, InfomaniakAiModels.class, InfomaniakSpeechTranscription.class,
           InfomaniakGroundingVerifier.class, OfflineAgentPlannerConfiguration.class,
           OllamaAiModels.class)
+      .withBean(ProviderUsageRecorder.class, () -> org.mockito.Mockito.mock(ProviderUsageRecorder.class))
       .withBean(tools.jackson.databind.ObjectMapper.class, () -> JsonMapper.builder().build());
 
   @Test

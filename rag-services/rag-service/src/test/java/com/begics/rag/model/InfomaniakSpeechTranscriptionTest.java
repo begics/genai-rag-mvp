@@ -1,5 +1,7 @@
 package com.begics.rag.model;
 
+import com.begics.rag.observability.ProviderUsageRecorder;
+import com.begics.rag.observability.TraceOperations;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
@@ -45,7 +47,8 @@ class InfomaniakSpeechTranscriptionTest {
         .andRespond(withSuccess("The searchable transcript.", MediaType.TEXT_PLAIN));
 
     var transcription = new InfomaniakSpeechTranscription(
-        builder, PROPERTIES, 1, 1_000, new ProviderCallLimiter(new SimpleMeterRegistry(), 2));
+        builder, PROPERTIES, 1, 1_000, new ProviderCallLimiter(new SimpleMeterRegistry(), 2),
+        org.mockito.Mockito.mock(ProviderUsageRecorder.class));
 
     assertThat(transcription.transcribe("meeting.mp3", new byte[] {'I', 'D', '3'}))
         .isEqualTo("The searchable transcript.");
@@ -62,7 +65,8 @@ class InfomaniakSpeechTranscriptionTest {
         .andRespond(withSuccess("{\"status\":\"failed\"}", MediaType.APPLICATION_JSON));
 
     var transcription = new InfomaniakSpeechTranscription(
-        builder, PROPERTIES, 1, 1_000, new ProviderCallLimiter(new SimpleMeterRegistry(), 2));
+        builder, PROPERTIES, 1, 1_000, new ProviderCallLimiter(new SimpleMeterRegistry(), 2),
+        org.mockito.Mockito.mock(ProviderUsageRecorder.class));
 
     assertThatThrownBy(() -> transcription.transcribe("meeting.mp3", new byte[] {'I', 'D', '3'}))
         .hasMessageContaining("transcription failed");
@@ -82,7 +86,7 @@ class InfomaniakSpeechTranscriptionTest {
         PROPERTIES, 500, 500, new ProviderCallLimiter(new SimpleMeterRegistry(), 2), timeout -> {
           requestTimeouts.add(timeout);
           return builder.build();
-        });
+        }, TraceOperations.noop(), org.mockito.Mockito.mock(ProviderUsageRecorder.class));
 
     assertThatThrownBy(() -> transcription.transcribe("meeting.mp3", new byte[] {'I', 'D', '3'}))
         .hasMessageContaining("Timed out waiting");

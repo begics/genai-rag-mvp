@@ -2,6 +2,8 @@ package com.begics.rag.store;
 
 import com.begics.rag.domain.IdempotencyConflictException;
 import com.begics.rag.domain.IdempotencyKeys;
+import com.begics.rag.domain.DocumentLayout;
+import com.begics.rag.observability.UsageContext;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -15,6 +17,9 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public class IndexingJobStore {
+  private static final tools.jackson.databind.ObjectMapper JSON = new tools.jackson.databind.ObjectMapper();
+  private static final tools.jackson.core.type.TypeReference<List<DocumentLayout.PageSpan>> PAGE_SPANS =
+      new tools.jackson.core.type.TypeReference<>() {};
   private static final String SELECT_JOB = """
       select j.id, j.source, j.object_key, j.content, j.status, j.stage, j.chunk_count,
              j.error_message, j.job_type, j.workspace_id, j.review_findings::text,
@@ -67,14 +72,16 @@ public class IndexingJobStore {
     String keyHash = IdempotencyKeys.hash(idempotencyKey);
     String fingerprint = requestFingerprint(source, objectKey, content, keyHash);
     UUID id = UUID.randomUUID();
+    UsageContext usage = UsageContext.current();
     int inserted = jdbc.update("""
         insert into indexing_jobs(
           id, source, object_key, content, status, stage, workspace_id, submitted_by,
-          review_required, traceparent, idempotency_key_hash, request_fingerprint)
-        values (?, ?, ?, ?, 'QUEUED', 'QUEUED', ?, ?, true, ?, ?, ?)
+          review_required, traceparent, idempotency_key_hash, request_fingerprint, usage_run_id, usage_suite)
+        values (?, ?, ?, ?, 'QUEUED', 'QUEUED', ?, ?, true, ?, ?, ?, ?, ?)
         on conflict (workspace_id, submitted_by, idempotency_key_hash)
           where idempotency_key_hash is not null do nothing
-        """, id, source, objectKey, content, workspaceId, submittedBy, traceparent, keyHash, fingerprint);
+        """, id, source, objectKey, content, workspaceId, submittedBy, traceparent, keyHash, fingerprint,
+        usage == null ? null : usage.runId(), usage == null ? null : usage.suite());
     if (inserted == 0) {
       var existing = jdbc.query("""
           select id, request_fingerprint from indexing_jobs
@@ -123,10 +130,13 @@ public class IndexingJobStore {
 
   public IndexingJob createReembed(UUID workspaceId, String traceparent) {
     UUID id = UUID.randomUUID();
+    UsageContext usage = UsageContext.current();
     jdbc.update("""
-        insert into indexing_jobs(id, source, job_type, status, stage, workspace_id, traceparent)
-        values (?, 'embedding-reindex', 'REEMBED', 'QUEUED', 'QUEUED', ?, ?)
-        """, id, workspaceId, traceparent);
+        insert into indexing_jobs(id, source, job_type, status, stage, workspace_id, traceparent,
+                                  usage_run_id, usage_suite)
+        values (?, 'embedding-reindex', 'REEMBED', 'QUEUED', 'QUEUED', ?, ?, ?, ?)
+        """, id, workspaceId, traceparent,
+        usage == null ? null : usage.runId(), usage == null ? null : usage.suite());
     return get(id).orElseThrow(() -> new IllegalStateException("Created re-embedding job could not be loaded"));
   }
 
@@ -138,6 +148,14 @@ public class IndexingJobStore {
     List<String> values = jdbc.query("select traceparent from indexing_jobs where id = ?",
         (rs, row) -> rs.getString(1), id);
     return values.isEmpty() ? Optional.empty() : Optional.ofNullable(values.getFirst());
+  }
+
+  public Optional<UsageContext> usageContext(UUID id) {
+    return jdbc.query("""
+        select usage_run_id, usage_suite from indexing_jobs
+         where id = ? and usage_run_id is not null
+        """, (rs, row) -> new UsageContext(rs.getObject("usage_run_id", UUID.class),
+            rs.getString("usage_suite")), id).stream().findFirst();
   }
 
   public Optional<IndexingJob> get(UUID id, UUID workspaceId) {
@@ -271,14 +289,43 @@ public class IndexingJobStore {
   }
 
   public void saveScreeningText(Claim claim, String contentRef) {
+    saveScreeningText(claim, contentRef, null);
+  }
+
+  public void saveScreeningText(Claim claim, String contentRef, DocumentLayout layout) {
+    String spans = layout == null || layout.pageSpans().isEmpty()
+        ? null : JSON.writeValueAsString(layout.pageSpans());
     int updated = jdbc.update("""
-        update indexing_jobs set content = null, content_ref = ?, updated_at = now()
+        update indexing_jobs set content = null, content_ref = ?, extracted_physical_pages = ?,
+               extracted_detected_pictures = ?, extracted_detected_tables = ?, extracted_slide_count = ?,
+               extracted_page_spans = ?::jsonb, extracted_page_text_hash = ?, updated_at = now()
          where id = ? and status = 'PROCESSING' and attempt_count = ?
-        """, contentRef, claim.jobId(), claim.attempt());
+        """, contentRef, layout == null ? null : layout.physicalPages(),
+        layout == null ? null : layout.detectedPictures(), layout == null ? null : layout.detectedTables(),
+        layout == null ? null : layout.slideCount(),
+        spans, layout == null ? null : layout.pageTextHash(), claim.jobId(), claim.attempt());
     if (updated != 1) {
       requireLease(claim);
       throw new IllegalStateException("Could not save screening text for job " + claim.jobId());
     }
+  }
+
+  public java.util.Optional<DocumentLayout> documentLayout(UUID id, UUID workspaceId) {
+    return jdbc.query("""
+        select extracted_physical_pages, extracted_detected_pictures, extracted_detected_tables,
+               extracted_page_spans::text, extracted_page_text_hash, extracted_slide_count
+          from indexing_jobs where id = ? and workspace_id = ?
+        """, rs -> {
+          if (!rs.next()) return java.util.Optional.empty();
+          Integer pages = rs.getObject(1, Integer.class);
+          Integer pictures = rs.getObject(2, Integer.class);
+          Integer tables = rs.getObject(3, Integer.class);
+          String serialized = rs.getString(4);
+          Integer slides = rs.getObject(6, Integer.class);
+          List<DocumentLayout.PageSpan> spans = serialized == null ? List.of() : JSON.readValue(serialized, PAGE_SPANS);
+          return pages == null && pictures == null && tables == null && slides == null ? java.util.Optional.empty()
+              : java.util.Optional.of(new DocumentLayout(pages, pictures, tables, spans, rs.getString(5), slides));
+        }, id, workspaceId);
   }
 
   public void saveChunksReference(Claim claim, String chunksRef) {

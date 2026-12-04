@@ -63,8 +63,10 @@ public class LocalDocumentIndexer implements IndexingTarget {
     return tracing.span("indexing.index_document", span -> {
       Embedded embedded = embedInBatches(chunks);
       String documentId = tracing.span("indexing.persist", ignored ->
-          store.save(request.workspaceId(), request.source(), chunks, embedded.vectors(), embedded.modelId(),
-              request.indexingJobId()));
+          store.saveChunks(request.workspaceId(), request.source(), artifact.chunks().stream()
+                  .map(chunk -> new IndexedChunkStore.StoredChunk(chunk.content(), chunk.pageNumber())).toList(),
+              embedded.vectors(), embedded.modelId(),
+              request.indexingJobId(), artifact.textStatistics(), artifact.layout()));
       span.setAttribute("indexing.chunk_count", chunks.size());
       return new IndexingResult(documentId, chunks.size());
     });

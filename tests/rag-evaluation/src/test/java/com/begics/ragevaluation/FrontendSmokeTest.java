@@ -62,6 +62,7 @@ class FrontendSmokeTest {
   private static Playwright playwright;
   private static Browser browser;
   private static volatile boolean signedIn;
+  private static volatile String documentStatistics;
   private static final List<ApiCall> apiCalls = new CopyOnWriteArrayList<>();
 
   private final List<String> browserErrors = new CopyOnWriteArrayList<>();
@@ -94,6 +95,10 @@ class FrontendSmokeTest {
   @BeforeEach
   void openPage() {
     signedIn = true;
+    documentStatistics = """
+        {"available":true,"characters":100,"letters":80,"words":15,
+         "physicalPages":4,"detectedPictures":0,"detectedTables":null,"slideCount":3}
+        """;
     apiCalls.clear();
     context = browser.newContext();
     page = context.newPage();
@@ -197,6 +202,44 @@ class FrontendSmokeTest {
     assertEquals(WORKSPACE_ID, submission.headers().get("x-workspace-id"));
     assertNotNull(submission.headers().get("idempotency-key"));
     assertEquals("{\"key\":\"" + UPLOADS + "notes.txt\"}", submission.body());
+  }
+
+  @Test
+  void filesLibraryShowsDocumentStatisticsAndUnknownDetections() {
+    page.navigate(baseUrl + "/files");
+    page.locator("#file-rows tr").first()
+        .getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+            new com.microsoft.playwright.Locator.GetByRoleOptions().setName("Details").setExact(true))
+        .click();
+    page.getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+        new Page.GetByRoleOptions().setName("Load document statistics")).click();
+
+    assertThat(page.locator("#detail-content [role=status]")).containsText("15 words");
+    assertThat(page.locator("#detail-content [role=status]")).containsText("PDF pages reported by converter: 4");
+    assertThat(page.locator("#detail-content [role=status]"))
+        .containsText("Presentation slides reported by converter: 3");
+    assertThat(page.locator("#detail-content [role=status]")).containsText("Detected pictures: 0");
+    assertThat(page.locator("#detail-content [role=status]")).containsText("Detected tables: unknown");
+    assertEquals(WORKSPACE_ID, singleCall("GET", "/api/documents/doc-1/statistics").headers().get("x-workspace-id"));
+  }
+
+  @Test
+  void filesLibraryDistinguishesUnavailableTextFromAvailableLayout() {
+    documentStatistics = """
+        {"available":false,"characters":null,"letters":null,"words":null,
+         "physicalPages":null,"detectedPictures":null,"detectedTables":null,"slideCount":2}
+        """;
+    page.navigate(baseUrl + "/files");
+    page.locator("#file-rows tr").first()
+        .getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+            new com.microsoft.playwright.Locator.GetByRoleOptions().setName("Details").setExact(true))
+        .click();
+    page.getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+        new Page.GetByRoleOptions().setName("Load document statistics")).click();
+
+    assertThat(page.locator("#detail-content [role=status]")).containsText("Text counts are unavailable");
+    assertThat(page.locator("#detail-content [role=status]"))
+        .containsText("Presentation slides reported by converter: 2");
   }
 
   @Test
@@ -335,6 +378,42 @@ class FrontendSmokeTest {
     assertThat(page.locator("#chat-log")).not().containsText("Unverified draft text");
     singleCall("POST", "/api/query/stream");
     assertFalse(apiCalls.stream().anyMatch(call -> call.path().startsWith("/api/agent/query")));
+  }
+
+  @Test
+  void assistantShowsDocumentStatisticsAndUnknownValuesWithTheSource() {
+    page.navigate(baseUrl + "/");
+    assertThat(page.locator("#account-name")).hasText("smoke-user");
+    page.locator("#question").fill("How many pages?");
+    page.locator("#ask-button").click();
+
+    var summary = page.locator("#chat-log .message.assistant .source-reference summary");
+    assertThat(summary).hasCount(1);
+    assertThat(summary).containsText("PDF page 3");
+    summary.focus();
+    page.keyboard().press("Enter");
+    var statistics = page.locator("#chat-log .message.assistant .source-statistics");
+    assertThat(statistics).containsText("PDF pages reported by converter 4");
+    assertThat(statistics).containsText("presentation slides reported by converter 3");
+    assertThat(statistics).containsText("detected pictures 0");
+    assertThat(statistics).containsText("detected tables unknown");
+    assertThat(statistics).containsText("extracted text characters 100, letters 70, words 20");
+    assertThat(statistics).containsText("citation and quotation counts are unknown");
+  }
+
+  @Test
+  void assistantShowsSourceStatisticsOnANarrowScreen() {
+    page.setViewportSize(375, 812);
+    page.navigate(baseUrl + "/");
+    assertThat(page.locator("#account-name")).hasText("smoke-user");
+    page.locator("#question").fill("How many pages?");
+    page.locator("#ask-button").click();
+
+    page.locator("#chat-log .message.assistant .source-reference summary").click();
+    assertThat(page.locator("#chat-log .message.assistant .source-statistics"))
+        .containsText("PDF pages reported by converter 4");
+    assertTrue((Boolean) page.evaluate(
+        "() => document.documentElement.scrollWidth <= document.documentElement.clientWidth"));
   }
 
   @Test
@@ -494,6 +573,7 @@ class FrontendSmokeTest {
       case "GET /api/indexing-jobs" -> json(exchange, 200, "[" + REVIEW_JOB + "]");
       case "GET /api/documents" -> json(exchange, 200,
           "[{\"id\":\"doc-1\",\"source\":\"" + UPLOADS + "handbook.pdf\",\"chunks\":4}]");
+      case "GET /api/documents/doc-1/statistics" -> json(exchange, 200, documentStatistics);
       case "GET /api/pipeline-info" -> json(exchange, 200, PIPELINE_INFO);
       case "GET /api/feedback/summary" -> json(exchange, 200,
           "{\"totalResponses\":4,\"helpfulResponses\":3,\"unhelpfulResponses\":1,\"helpfulRatePercent\":75.0}");
@@ -564,7 +644,9 @@ class FrontendSmokeTest {
   private static final String ANSWER = """
       "answer":"The maintenance window starts on Sunday at 02:00.",
       "sources":[{"documentId":"doc-1","source":"%shandbook.pdf","chunk":2,
-                  "excerpt":"The quarterly maintenance window starts on Sunday at 02:00."}]
+                  "excerpt":"The quarterly maintenance window starts on Sunday at 02:00.",
+                  "pageNumber":3,"statistics":{"physicalPages":4,"slideCount":3,"detectedPictures":0,"detectedTables":null,
+                    "characters":100,"letters":70,"words":20}}]
       """.formatted(UPLOADS);
 
   private static final String AGENT_TRACE = """

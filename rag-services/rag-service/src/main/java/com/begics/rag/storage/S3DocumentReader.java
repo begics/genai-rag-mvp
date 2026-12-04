@@ -88,6 +88,10 @@ public class S3DocumentReader {
   }
 
   public String read(String key, Consumer<ReadStage> stageUpdater) {
+    return readWithLayout(key, stageUpdater).markdown();
+  }
+
+  public DocumentParser.Result readWithLayout(String key, Consumer<ReadStage> stageUpdater) {
     byte[] content;
     String etag;
     try (ResponseInputStream<GetObjectResponse> object = s3.getObject(GetObjectRequest.builder()
@@ -131,7 +135,7 @@ public class S3DocumentReader {
           throw new ResponseStatusException(
               HttpStatus.PAYLOAD_TOO_LARGE, "Document exceeds the 5,000,000 character extraction limit");
         }
-        return text;
+        return new DocumentParser.Result(text, null);
       });
     }
     if (isDoclingDocument(key, content)) {
@@ -146,12 +150,19 @@ public class S3DocumentReader {
             HttpStatus.SERVICE_UNAVAILABLE, "PDF, image, and Office extraction requires the local Docling service");
       }
       stageUpdater.accept(ReadStage.DOCLING);
+      if (delegated && (etag == null || etag.isBlank())) {
+        throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Cannot pin scanned object for extraction");
+      }
       return tracing.span("document.docling.extraction", span -> {
         span.setAttribute("document.extraction_route", delegated ? "extractor-service" : "docling");
         // The ETag pins the extractor to the exact object version that was scanned above.
-        String text = delegated
-            ? extractor.extract(key, etag)
-            : documentParser.extract(filename, mediaType, content);
+        DocumentParser.Result result = delegated
+            ? extractor.extractWithLayout(key, etag)
+            : documentParser.extractWithLayout(filename, mediaType, content);
+        if (result == null) {
+          throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Document extractor returned no result");
+        }
+        String text = result.markdown();
         if (text == null || text.isBlank()) {
           throw new ResponseStatusException(
               HttpStatus.UNPROCESSABLE_ENTITY, "Docling returned no readable document text");
@@ -161,7 +172,7 @@ public class S3DocumentReader {
               HttpStatus.PAYLOAD_TOO_LARGE, "Document exceeds the 5,000,000 character extraction limit");
         }
         span.setAttribute("document.extracted_character_count", text.length());
-        return text;
+        return result;
       });
     }
 
@@ -175,7 +186,7 @@ public class S3DocumentReader {
         throw new ResponseStatusException(
             HttpStatus.PAYLOAD_TOO_LARGE, "Document exceeds the 5,000,000 character extraction limit");
       }
-      return text;
+      return new DocumentParser.Result(text, null);
     } catch (CharacterCodingException e) {
       throw new ResponseStatusException(
           HttpStatus.BAD_REQUEST, "S3 object must be UTF-8 text or a supported Docling document", e);

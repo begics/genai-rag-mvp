@@ -59,10 +59,10 @@ class OllamaRerankerTest {
     var reranker = new OllamaReranker(builder.build(), "reranker:test", JsonMapper.builder().build());
     List<RetrievedChunk> candidates = List.of(
         new RetrievedChunk("doc-1", "first.txt", 0, "first", 0.1),
-        new RetrievedChunk("doc-2", "second.txt", 0, "second", 0.2));
+        new RetrievedChunk("doc-2", "second.txt", 0, "second", 0.2, 3));
 
     assertThat(reranker.rerank("query", candidates, 1))
-        .containsExactly(new RetrievedChunk("doc-2", "second.txt", 0, "second", 2.0));
+        .containsExactly(new RetrievedChunk("doc-2", "second.txt", 0, "second", 2.0, 3));
     server.verify();
   }
 

@@ -11,6 +11,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import com.begics.rag.domain.DocumentLayout;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -65,6 +66,69 @@ class ExtractorClientTest {
 
     assertThat(client().extract("uploads/w/report.pdf", "\"v1\"")).isEqualTo("# Report");
     server.verify();
+  }
+
+  @Test
+  void readsLayoutWhileKeepingLegacyResponsesUnknown() {
+    server.expect(requestTo(URL)).andRespond(withSuccess("""
+        {"markdown":"scanned","layout":{"physicalPages":3,"detectedPictures":0,"detectedTables":2,
+          "pageSpans":[{"start":0,"end":7,"pageNumber":2}],"pageTextHash":"%s"}}
+        """.formatted(DocumentLayout.textHash("scanned")), MediaType.APPLICATION_JSON));
+    server.expect(requestTo(URL)).andRespond(withSuccess("""
+        {"markdown":"old"}
+        """, MediaType.APPLICATION_JSON));
+    server.expect(requestTo(URL)).andRespond(withSuccess("""
+        {"markdown":"slides","layout":{"slideCount":3,"pageSpans":[]}}
+        """, MediaType.APPLICATION_JSON));
+    ExtractorClient client = client();
+
+    assertThat(client.extractWithLayout("scan.pdf", "\"v1\"").layout())
+        .isEqualTo(new DocumentLayout(3, 0, 2, java.util.List.of(new DocumentLayout.PageSpan(0, 7, 2)),
+            DocumentLayout.textHash("scanned")));
+    assertThat(client.extractWithLayout("old.pdf", "\"v1\"").layout()).isNull();
+    assertThat(client.extractWithLayout("slides.pptx", "\"v1\"").layout())
+        .isEqualTo(new DocumentLayout(null, null, null, java.util.List.of(), null, 3));
+    server.verify();
+  }
+
+  @Test
+  void rejectsPageSpansBeyondExtractedText() {
+    server.expect(requestTo(URL)).andRespond(withSuccess("""
+        {"markdown":"short","layout":{"physicalPages":3,"pageSpans":[{"start":0,"end":9,"pageNumber":2}],
+         "pageTextHash":"%s"}}
+        """.formatted(DocumentLayout.textHash("short")), MediaType.APPLICATION_JSON));
+    assertThatThrownBy(() -> client().extractWithLayout("scan.pdf", "\"v1\""))
+        .isInstanceOf(ResponseStatusException.class).hasMessageContaining("invalid page provenance");
+  }
+
+  @Test
+  void rejectsMismatchedSinglePageTextHashWithoutSpans() {
+    server.expect(requestTo(URL)).andRespond(withSuccess("""
+        {"markdown":"modified","layout":{"physicalPages":1,"pageTextHash":"%s"}}
+        """.formatted(DocumentLayout.textHash("original")), MediaType.APPLICATION_JSON));
+    assertThatThrownBy(() -> client().extractWithLayout("scan.pdf", "\"v1\""))
+        .isInstanceOf(ResponseStatusException.class).hasMessageContaining("invalid page provenance");
+  }
+
+  @Test
+  void rejectsInvalidLayoutCounts() {
+    server.expect(requestTo(URL)).andRespond(withSuccess("""
+        {"markdown":"text","layout":{"physicalPages":-1,"detectedPictures":0,"detectedTables":0}}
+        """, MediaType.APPLICATION_JSON));
+
+    assertThatThrownBy(() -> client().extractWithLayout("scan.pdf", "\"v1\""))
+        .isInstanceOfSatisfying(ResponseStatusException.class,
+            error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY));
+  }
+
+  @Test
+  void rejectsInvalidPresentationSlideCounts() {
+    server.expect(requestTo(URL)).andRespond(withSuccess("""
+        {"markdown":"text","layout":{"slideCount":0}}
+        """, MediaType.APPLICATION_JSON));
+    assertThatThrownBy(() -> client().extractWithLayout("slides.pptx", "\"v1\""))
+        .isInstanceOfSatisfying(ResponseStatusException.class,
+            error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY));
   }
 
   @Test

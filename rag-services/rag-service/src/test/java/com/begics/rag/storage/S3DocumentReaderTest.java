@@ -32,6 +32,9 @@ class S3DocumentReaderTest {
   private final SpeechTranscription transcription = mock(SpeechTranscription.class);
   private final FileMalwareScanner malwareScanner = mock(FileMalwareScanner.class);
   private final DocumentParser documentParser = mock(DocumentParser.class);
+  {
+    org.mockito.Mockito.doCallRealMethod().when(documentParser).extractWithLayout(any(), any(), any());
+  }
   private final S3DocumentReader reader =
       new S3DocumentReader(s3, "rag-documents", transcription, malwareScanner, documentParser);
 
@@ -85,7 +88,8 @@ class S3DocumentReaderTest {
     byte[] pdf = "%PDF-1.7".getBytes(StandardCharsets.US_ASCII);
     ExtractorClient extractor = mock(ExtractorClient.class);
     when(extractor.configured()).thenReturn(true);
-    when(extractor.extract("uploads/w/report.pdf", "\"v1\"")).thenReturn("# Report");
+    when(extractor.extractWithLayout("uploads/w/report.pdf", "\"v1\""))
+        .thenReturn(new DocumentParser.Result("# Report", null));
     when(s3.getObject(any(GetObjectRequest.class))).thenReturn(new ResponseInputStream<>(
         GetObjectResponse.builder().eTag("\"v1\"").build(),
         AbortableInputStream.create(new ByteArrayInputStream(pdf))));
@@ -96,7 +100,7 @@ class S3DocumentReaderTest {
 
     InOrder order = org.mockito.Mockito.inOrder(malwareScanner, extractor);
     order.verify(malwareScanner).scan(pdf);
-    order.verify(extractor).extract("uploads/w/report.pdf", "\"v1\"");
+    order.verify(extractor).extractWithLayout("uploads/w/report.pdf", "\"v1\"");
     org.mockito.Mockito.verifyNoInteractions(documentParser);
   }
 
@@ -112,7 +116,25 @@ class S3DocumentReaderTest {
         new S3DocumentReader(s3, "rag-documents", transcription, malwareScanner, documentParser, extractor);
 
     assertThatThrownBy(() -> delegating.read("uploads/w/report.pdf")).isInstanceOf(ResponseStatusException.class);
-    verify(extractor, org.mockito.Mockito.never()).extract(any(), any());
+    verify(extractor, org.mockito.Mockito.never()).extractWithLayout(any(), any());
+  }
+
+  @Test
+  void rejectsDelegationWhenTheScannedObjectHasNoVersion() {
+    byte[] pdf = "%PDF-1.7".getBytes(StandardCharsets.US_ASCII);
+    ExtractorClient extractor = mock(ExtractorClient.class);
+    when(extractor.configured()).thenReturn(true);
+    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(pdf));
+    S3DocumentReader delegating =
+        new S3DocumentReader(s3, "rag-documents", transcription, malwareScanner, documentParser, extractor);
+
+    assertThatThrownBy(() -> delegating.read("report.pdf"))
+        .isInstanceOfSatisfying(ResponseStatusException.class, error -> {
+          assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
+          assertThat(error.getReason()).contains("pin scanned object");
+        });
+    verify(malwareScanner).scan(pdf);
+    verify(extractor, org.mockito.Mockito.never()).extractWithLayout(any(), any());
   }
 
   @Test

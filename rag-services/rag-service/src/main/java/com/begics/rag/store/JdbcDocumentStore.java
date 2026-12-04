@@ -100,7 +100,8 @@ public class JdbcDocumentStore implements DocumentStore {
       filterArgs.add(filter.documentType().toLowerCase(Locale.ROOT));
     }
     if (filter != null && filter.source() != null && !filter.source().isBlank()) {
-      filterClause.append(" and d.source = ?");
+      filterClause.append(" and (d.source = ? or regexp_replace(d.source, '^.*/', '') = ?)");
+      filterArgs.add(filter.source());
       filterArgs.add(filter.source());
     }
 
@@ -148,7 +149,7 @@ public class JdbcDocumentStore implements DocumentStore {
            order by score desc
            limit ?
         )
-        select d.id::text as doc_id, d.source, c.chunk_no, c.content, f.score
+        select d.id::text as doc_id, d.source, c.chunk_no, c.content, f.score, c.page_number
           from fused f
           join chunks c on c.id = f.chunk_id
           join documents d on d.id = c.document_id
@@ -241,7 +242,7 @@ public class JdbcDocumentStore implements DocumentStore {
 
   private RetrievedChunk mapChunk(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
     return new RetrievedChunk(rs.getString(1), rs.getString(2),
-        rs.getInt(3), rs.getString(4), rs.getDouble(5));
+        rs.getInt(3), rs.getString(4), rs.getDouble(5), rs.getObject(6, Integer.class));
   }
 
   private static String vector(float[] values) {

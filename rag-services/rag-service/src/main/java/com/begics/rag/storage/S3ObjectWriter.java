@@ -140,6 +140,13 @@ public class S3ObjectWriter {
         || artifact.chunks() == null || artifact.chunks().isEmpty()) {
       throw new IllegalArgumentException("Approved chunk artifact must identify a job and contain chunks");
     }
+    var statistics = artifact.textStatistics();
+    if (statistics != null && (statistics.characters() < 0
+        || statistics.characters() > MAX_APPROVED_TEXT_CHARACTERS || statistics.letters() < 0
+        || statistics.words() < 0 || statistics.letters() > statistics.characters()
+        || statistics.words() > statistics.characters())) {
+      throw new IllegalArgumentException("Approved chunk artifact has invalid text statistics");
+    }
     int totalCharacters = 0;
     for (int i = 0; i < artifact.chunks().size(); i++) {
       IndexingChunk chunk = artifact.chunks().get(i);

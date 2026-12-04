@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 
 import com.begics.rag.contract.IndexingTarget.IndexingChunk;
 import com.begics.rag.contract.IndexingTarget.IndexingChunkArtifact;
+import com.begics.rag.domain.TextStatistics;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -41,7 +42,8 @@ class S3ObjectWriterTest {
     UUID workspaceId = UUID.randomUUID();
     UUID jobId = UUID.randomUUID();
     var artifact = new IndexingChunkArtifact(
-        workspaceId, jobId, List.of(new IndexingChunk(0, "chunk one"), new IndexingChunk(1, "chunk two")));
+        workspaceId, jobId, List.of(new IndexingChunk(0, "chunk one"), new IndexingChunk(1, "chunk two")),
+        new TextStatistics(17, 14, 4));
     when(s3.getObject(any(GetObjectRequest.class))).thenAnswer(invocation ->
         stream(mapper.writeValueAsBytes(artifact)));
 
@@ -51,6 +53,34 @@ class S3ObjectWriterTest {
     assertThat(key).isEqualTo(S3ObjectWriter.chunkKey(workspaceId, jobId));
     assertThat(retrieved).isEqualTo(artifact);
     verify(s3).putObject(any(PutObjectRequest.class), any(RequestBody.class));
+  }
+
+  @Test
+  void readsLegacyChunkArtifactsWithoutStatistics() throws Exception {
+    S3Client s3 = org.mockito.Mockito.mock(S3Client.class);
+    UUID workspaceId = UUID.randomUUID();
+    UUID jobId = UUID.randomUUID();
+    String json = """
+        {"workspaceId":"%s","indexingJobId":"%s","chunks":[{"sequence":0,"content":"chunk"}]}
+        """.formatted(workspaceId, jobId);
+    when(s3.getObject(any(GetObjectRequest.class))).thenAnswer(invocation ->
+        stream(json.getBytes(StandardCharsets.UTF_8)));
+
+    var artifact = new S3ObjectWriter(s3, "rag-documents").readApprovedChunks("legacy", workspaceId, jobId);
+
+    assertThat(artifact.textStatistics()).isNull();
+    assertThat(artifact.chunks()).containsExactly(new IndexingChunk(0, "chunk"));
+  }
+
+  @Test
+  void rejectsInvalidChunkArtifactStatistics() {
+    S3Client s3 = org.mockito.Mockito.mock(S3Client.class);
+    var artifact = new IndexingChunkArtifact(UUID.randomUUID(), UUID.randomUUID(),
+        List.of(new IndexingChunk(0, "chunk")), new TextStatistics(1, 2, 1));
+
+    assertThatThrownBy(() -> new S3ObjectWriter(s3, "rag-documents").writeApprovedChunks(artifact))
+        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("statistics");
+    org.mockito.Mockito.verifyNoInteractions(s3);
   }
 
   @Test

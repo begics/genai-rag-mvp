@@ -80,6 +80,7 @@ class DocumentIngestionPipelineTest {
     FileMalwareScanner scanner = mock(FileMalwareScanner.class);
     SpeechTranscription transcription = mock(SpeechTranscription.class);
     DocumentParser documentParser = mock(DocumentParser.class);
+    org.mockito.Mockito.doCallRealMethod().when(documentParser).extractWithLayout(any(), any(), any());
     List<String> pipelineEvents = new ArrayList<>();
     List<Stage> stages = new ArrayList<>();
     doAnswer(invocation -> {

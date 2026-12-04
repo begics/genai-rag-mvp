@@ -1,5 +1,7 @@
 package com.begics.rag.store;
 
+import com.begics.rag.domain.TextStatistics;
+import com.begics.rag.domain.DocumentLayout;
 import com.begics.rag.domain.StorageLimits;
 import java.util.ArrayList;
 import java.util.List;
@@ -27,11 +29,45 @@ public class IndexedChunkStore {
 
   public record EmbeddingUpdate(long chunkId, float[] embedding) {}
 
+  public record StoredChunk(String content, Integer pageNumber) {}
+
   @Transactional
   public String save(UUID workspaceId, String source, List<String> chunks, List<float[]> embeddings,
       String embeddingModel, UUID documentId) {
+    return save(workspaceId, source, chunks, embeddings, embeddingModel, documentId, null);
+  }
+
+  @Transactional
+  public String save(UUID workspaceId, String source, List<String> chunks, List<float[]> embeddings,
+      String embeddingModel, UUID documentId, TextStatistics statistics) {
+    return save(workspaceId, source, chunks, embeddings, embeddingModel, documentId, statistics, null);
+  }
+
+  @Transactional
+  public String save(UUID workspaceId, String source, List<String> chunks, List<float[]> embeddings,
+      String embeddingModel, UUID documentId, TextStatistics statistics, DocumentLayout layout) {
+    List<StoredChunk> located = chunks.stream().map(content -> new StoredChunk(content, null)).toList();
+    return saveChunks(workspaceId, source, located, embeddings, embeddingModel, documentId, statistics, layout);
+  }
+
+  @Transactional
+  public String saveChunks(UUID workspaceId, String source, List<StoredChunk> chunks, List<float[]> embeddings,
+      String embeddingModel, UUID documentId, TextStatistics statistics, DocumentLayout layout) {
     if (chunks.size() != embeddings.size()) {
       throw new IllegalArgumentException("Each chunk must have exactly one embedding");
+    }
+    for (int i = 0; i < chunks.size(); i++) {
+      StoredChunk chunk = chunks.get(i);
+      if (chunk == null || chunk.content() == null || chunk.content().isBlank()
+          || chunk.pageNumber() != null && (chunk.pageNumber() < 1
+              || layout == null || layout.physicalPages() == null || chunk.pageNumber() > layout.physicalPages())) {
+        throw new IllegalArgumentException("Invalid chunk or PDF page location");
+      }
+    }
+    if (statistics != null && (statistics.characters() < 0 || statistics.letters() < 0
+        || statistics.words() < 0 || statistics.letters() > statistics.characters()
+        || statistics.words() > statistics.characters())) {
+      throw new IllegalArgumentException("Document text statistics are invalid");
     }
     String owner = ownerOf(workspaceId);
     if (owner != null) {
@@ -47,14 +83,25 @@ public class IndexedChunkStore {
         on conflict (id) do update set source = excluded.source, workspace_id = excluded.workspace_id,
                                         document_type = excluded.document_type
         """, id, source, workspaceId, documentType(source));
+    jdbc.update("""
+        update documents set extracted_characters = ?, extracted_letters = ?, extracted_words = ?,
+               physical_pages = ?, detected_pictures = ?, detected_tables = ?, slide_count = ?
+         where id = ?::uuid and workspace_id = ?
+        """, statistics == null ? null : statistics.characters(),
+        statistics == null ? null : statistics.letters(), statistics == null ? null : statistics.words(),
+        layout == null ? null : layout.physicalPages(), layout == null ? null : layout.detectedPictures(),
+        layout == null ? null : layout.detectedTables(),
+        layout == null ? null : layout.slideCount(),
+        id, workspaceId);
     jdbc.update("delete from chunks where document_id = ?::uuid", id);
     List<Object[]> chunkRows = new ArrayList<>(chunks.size());
     for (int i = 0; i < chunks.size(); i++) {
-      chunkRows.add(new Object[] {id, i, chunks.get(i), vector(embeddings.get(i)), embeddingModel});
+      chunkRows.add(new Object[] {id, i, chunks.get(i).content(), vector(embeddings.get(i)), embeddingModel,
+          chunks.get(i).pageNumber()});
     }
     jdbc.batchUpdate("""
-        insert into chunks(document_id, chunk_no, content, embedding, embedding_model)
-        values (?::uuid, ?, ?, ?::halfvec, ?)
+        insert into chunks(document_id, chunk_no, content, embedding, embedding_model, page_number)
+        values (?::uuid, ?, ?, ?::halfvec, ?, ?)
         """, chunkRows);
     jdbc.update("""
         update chunks

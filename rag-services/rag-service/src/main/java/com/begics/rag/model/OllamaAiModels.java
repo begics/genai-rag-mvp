@@ -3,6 +3,8 @@ package com.begics.rag.model;
 import com.begics.rag.generation.GroundingVerifier;
 import com.begics.rag.domain.SpeechTranscription;
 import com.begics.rag.domain.TranscriptionFormats;
+import com.begics.rag.observability.TraceOperations;
+import com.begics.rag.observability.ProviderUsageRecorder;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.net.URI;
@@ -124,7 +126,8 @@ class OllamaAiModels {
   @Bean
   @ConditionalOnProperty(name = "rag.ollama.rerank-provider", havingValue = "infomaniak")
   Reranker infomaniakRerankerForOllama(
-      Environment environment, ObjectProvider<MeterRegistry> meterRegistry) {
+      Environment environment, ObjectProvider<MeterRegistry> meterRegistry,
+      ObjectProvider<TraceOperations> tracingProvider, ProviderUsageRecorder recorder) {
     int productId = environment.getProperty("rag.infomaniak.product-id", Integer.class, 0);
     String apiKey = environment.getProperty("rag.infomaniak.api-key", "");
     String model = environment.getProperty("rag.infomaniak.rerank-model", "");
@@ -161,7 +164,8 @@ class OllamaAiModels {
         apiKey,
         model,
         new ProviderTextRedactor(),
-        limiter);
+        limiter,
+        tracingProvider.getIfAvailable(TraceOperations::noop), recorder);
   }
 
   @Bean

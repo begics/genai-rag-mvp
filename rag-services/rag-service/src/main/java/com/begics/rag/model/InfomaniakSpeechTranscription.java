@@ -2,11 +2,14 @@ package com.begics.rag.model;
 
 import com.begics.rag.domain.SpeechTranscription;
 import com.begics.rag.domain.TranscriptionFormats;
+import com.begics.rag.observability.TraceOperations;
+import com.begics.rag.observability.ProviderUsageRecorder;
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpStatus;
@@ -27,6 +30,8 @@ public class InfomaniakSpeechTranscription implements SpeechTranscription {
   private final Duration timeout;
   private final ProviderCallLimiter limiter;
   private final Function<Duration, RestClient> requestClientFactory;
+  private final TraceOperations tracing;
+  private final ProviderUsageRecorder recorder;
 
   @Autowired
   public InfomaniakSpeechTranscription(
@@ -34,8 +39,11 @@ public class InfomaniakSpeechTranscription implements SpeechTranscription {
       @Value("${rag.infomaniak.transcription.poll-interval-ms:2000}") long pollIntervalMs,
       @Value("${rag.infomaniak.transcription.timeout-ms:300000}") long timeoutMs,
       ProviderCallLimiter limiter,
-      InfomaniakRestClientFactory requestClientFactory) {
-    this(properties, pollIntervalMs, timeoutMs, limiter, requestClientFactory::create);
+      InfomaniakRestClientFactory requestClientFactory,
+      ObjectProvider<TraceOperations> tracingProvider,
+      ProviderUsageRecorder recorder) {
+    this(properties, pollIntervalMs, timeoutMs, limiter, requestClientFactory::create,
+        tracingProvider.getIfAvailable(TraceOperations::noop), recorder);
   }
 
   public InfomaniakSpeechTranscription(
@@ -43,8 +51,9 @@ public class InfomaniakSpeechTranscription implements SpeechTranscription {
       InfomaniakAiModels.InfomaniakAiProperties properties,
       long pollIntervalMs,
       long timeoutMs,
-      ProviderCallLimiter limiter) {
-    this(properties, pollIntervalMs, timeoutMs, limiter, ignored -> builder.build());
+      ProviderCallLimiter limiter,
+      ProviderUsageRecorder recorder) {
+    this(properties, pollIntervalMs, timeoutMs, limiter, ignored -> builder.build(), TraceOperations.noop(), recorder);
   }
 
   InfomaniakSpeechTranscription(
@@ -52,7 +61,9 @@ public class InfomaniakSpeechTranscription implements SpeechTranscription {
       long pollIntervalMs,
       long timeoutMs,
       ProviderCallLimiter limiter,
-      Function<Duration, RestClient> requestClientFactory) {
+      Function<Duration, RestClient> requestClientFactory,
+      TraceOperations tracing,
+      ProviderUsageRecorder recorder) {
     if (pollIntervalMs <= 0 || timeoutMs <= 0) {
       throw new IllegalArgumentException("Whisper polling interval and timeout must be positive");
     }
@@ -61,6 +72,8 @@ public class InfomaniakSpeechTranscription implements SpeechTranscription {
     this.timeout = Duration.ofMillis(timeoutMs);
     this.limiter = limiter;
     this.requestClientFactory = requestClientFactory;
+    this.tracing = tracing;
+    this.recorder = recorder;
   }
 
   @Override
@@ -78,14 +91,16 @@ public class InfomaniakSpeechTranscription implements SpeechTranscription {
     if (!supports(filename)) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "This audio/video format is not supported");
     }
-    long deadline = System.nanoTime() + timeout.toNanos();
-    String batchId = submit(filename, content, deadline);
-    awaitCompletion(batchId, deadline);
-    String transcript = download(batchId, deadline);
-    if (transcript == null || transcript.isBlank()) {
-      throw new IllegalStateException("Infomaniak Whisper returned an empty transcript");
-    }
-    return transcript;
+    return ProviderUsageCall.execute(recorder, tracing, "transcription", MODEL, false, call -> {
+      long deadline = System.nanoTime() + timeout.toNanos();
+      String batchId = submit(filename, content, deadline);
+      awaitCompletion(batchId, deadline);
+      String transcript = download(batchId, deadline);
+      if (transcript == null || transcript.isBlank()) {
+        throw new IllegalStateException("Infomaniak Whisper returned an empty transcript");
+      }
+      return transcript;
+    });
   }
 
   private String submit(String filename, byte[] content, long deadline) {

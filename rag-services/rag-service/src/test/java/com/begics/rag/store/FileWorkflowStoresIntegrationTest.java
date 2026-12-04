@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.begics.rag.MigratedDatabase;
+import com.begics.rag.domain.DocumentLayout;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -79,8 +80,13 @@ class FileWorkflowStoresIntegrationTest {
 
     IndexingJobStore.Claim screening = jobs.claim(created.id()).orElseThrow();
     jobs.updateStage(screening, IndexingJobStore.Stage.SCREENING);
-    jobs.saveScreeningText(screening, "Approved extracted text");
+    DocumentLayout layout = new DocumentLayout(4, 2, 0,
+        List.of(new DocumentLayout.PageSpan(0, 8, 1), new DocumentLayout.PageSpan(9, 14, 3)),
+        DocumentLayout.textHash("Approved extracted text"), 6);
+    jobs.saveScreeningText(screening, "Approved extracted text", layout);
     jobs.awaitApproval(screening, "Approved extracted text", "[{\"category\":\"evidence\"}]");
+    assertThat(jobs.documentLayout(created.id(), workspaceId)).contains(layout);
+    assertThat(jobs.documentLayout(created.id(), otherWorkspace)).isEmpty();
     assertThat(jobs.get(created.id()).orElseThrow())
         .satisfies(job -> {
           assertThat(job.status()).isEqualTo("AWAITING_APPROVAL");
@@ -94,6 +100,10 @@ class FileWorkflowStoresIntegrationTest {
     assertThat(jobs.approve(created.id(), workspaceId, "reviewer")).isTrue();
     IndexingJobStore.Claim indexing = jobs.claim(created.id()).orElseThrow();
     assertThat(indexing.attempt()).isEqualTo(2);
+    assertThat(jobs.documentLayout(created.id(), workspaceId)).contains(layout);
+    assertThatThrownBy(() -> jobs.saveScreeningText(screening, "stale", new DocumentLayout(1, 0, 0)))
+        .isInstanceOf(IndexingJobStore.LeaseLostException.class);
+    assertThat(jobs.documentLayout(created.id(), workspaceId)).contains(layout);
     String chunksRef = "approved-chunks/" + workspaceId + "/" + created.id() + ".json";
     jobs.saveChunksReference(indexing, chunksRef);
     assertThat(jobs.get(created.id()).orElseThrow().chunksRef()).isEqualTo(chunksRef);

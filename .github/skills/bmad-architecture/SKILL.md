@@ -22,7 +22,8 @@ store), Retrieval, and Generation.
   (`retrieval` package: `HybridRetriever` = query preparation → embed → hybrid
   search + metadata filter via `ChunkSearch`, concurrent per planned query →
   dedup → rerank) and Generation
-  (`generation` package: `GroundedGenerator` = context → LLM → grounding →
+  (`generation` package: `GroundedGenerator` = workspace-scoped retrieved
+  document statistics + passage context → LLM → grounding →
   answer cache → sources; owns the `ChatModel`/`GroundingVerifier` ports and
   the `AssistantPrompt` bean; `RagService` orchestrates and reports typed
   query outcomes internally for agent steps and traces, not in the API; shared
@@ -40,7 +41,14 @@ store), Retrieval, and Generation.
   it with Docling, optionally writes `extracted/<key>.md`; bearer token
   `EXTRACTOR_API_TOKEN`; no ClamAV scan. When `EXTRACTOR_BASE_URL` is set
   (the `dev_test_2` deploy script and `dev_test` set it), `rag-service` scans the object, then calls it with
-  `store:false` and the scanned ETag instead of calling Docling itself.
+  `store:false` and the scanned ETag instead of calling Docling itself. The
+  response carries Markdown, optional PDF page, PPTX slide, picture and table counts, and
+  conservative PDF page spans bound to the exact text hash. Counts and temporary
+  provenance cross approval via the job; PPTX slide counts remain distinct from
+  PDF pages. The approved artifact contains counts and only unambiguous chunk
+  page numbers. Retrieval and source disclosures
+  preserve optional PDF page numbers. Converter detections are not guaranteed
+  comprehensive graphics counts or independently verified page references.
 - `frontend-service`, `platform-core` (Keycloak, Traefik, ClamAV, Docling,
   reranker, storage), PostgreSQL/pgvector, RustFS, and Redis via Compose.
   On `preprod_test` Keycloak runs in production mode with its own PostgreSQL

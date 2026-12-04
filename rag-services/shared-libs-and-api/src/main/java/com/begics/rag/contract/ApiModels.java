@@ -48,9 +48,19 @@ public final class ApiModels {
       this(question, source, documentType, null);
     }
   }
-  public record SourceReference(String documentId, String source, int chunk, String excerpt) {
+  public record DocumentStatisticsEvidence(Long characters, Long letters, Long words, Integer physicalPages,
+                                           Integer detectedPictures, Integer detectedTables, Integer slideCount) {}
+  public record SourceReference(String documentId, String source, int chunk, String excerpt,
+                                DocumentStatisticsEvidence statistics, Integer pageNumber) {
+    public SourceReference(String documentId, String source, int chunk, String excerpt,
+                           DocumentStatisticsEvidence statistics) {
+      this(documentId, source, chunk, excerpt, statistics, null);
+    }
+    public SourceReference(String documentId, String source, int chunk, String excerpt) {
+      this(documentId, source, chunk, excerpt, null, null);
+    }
     public SourceReference(String documentId, String source, int chunk) {
-      this(documentId, source, chunk, "");
+      this(documentId, source, chunk, "", null, null);
     }
   }
   public record QueryResponse(String answer, List<SourceReference> sources) {}

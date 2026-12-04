@@ -1,6 +1,7 @@
 package com.begics.docling;
 
 import com.begics.rag.domain.DocumentParser;
+import com.begics.rag.domain.DocumentLayout;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.core.JacksonException;
@@ -9,6 +10,8 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.HashMap;
+import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpEntity;
@@ -85,6 +88,11 @@ public class DoclingDocumentParser implements DocumentParser {
 
   @Override
   public String extract(String filename, String mediaType, byte[] content) {
+    return extractWithLayout(filename, mediaType, content).markdown();
+  }
+
+  @Override
+  public Result extractWithLayout(String filename, String mediaType, byte[] content) {
     if (!available()) {
       throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Docling conversion service is unavailable");
     }
@@ -104,6 +112,7 @@ public class DoclingDocumentParser implements DocumentParser {
     MultiValueMap<String, Object> form = new LinkedMultiValueMap<>();
     form.add("files", new HttpEntity<>(file, fileHeaders));
     form.add("to_formats", "md");
+    form.add("to_formats", "json");
     form.add("do_ocr", "true");
     form.add("table_mode", "accurate");
 
@@ -126,7 +135,7 @@ public class DoclingDocumentParser implements DocumentParser {
               throw new ResponseStatusException(
                   HttpStatus.BAD_GATEWAY, "Docling conversion response exceeded the size limit");
             }
-            return extractMarkdown(responseBody);
+            return extractResult(responseBody, mediaType);
           });
     } catch (ResponseStatusException exception) {
       throw exception;
@@ -169,7 +178,7 @@ public class DoclingDocumentParser implements DocumentParser {
     return "conversion service rejected the document";
   }
 
-  private String extractMarkdown(byte[] responseBody) {
+  private Result extractResult(byte[] responseBody, String mediaType) {
     JsonNode root = objectMapper.readTree(responseBody);
     if (root == null || !"success".equalsIgnoreCase(root.path("status").asText())) {
       throw new ResponseStatusException(
@@ -184,7 +193,94 @@ public class DoclingDocumentParser implements DocumentParser {
       throw new ResponseStatusException(
           HttpStatus.PAYLOAD_TOO_LARGE, "Document exceeds the 5,000,000 character extraction limit");
     }
-    return markdown.strip();
+    JsonNode json = root.path("document").path("json_content");
+    Integer pages = null;
+    Integer slides = null;
+    if (("application/pdf".equalsIgnoreCase(mediaType)
+        || "application/vnd.openxmlformats-officedocument.presentationml.presentation".equalsIgnoreCase(mediaType))
+        && json.path("pages").isObject()) {
+      JsonNode pageMap = json.path("pages");
+      int count = pageMap.size();
+      boolean contiguous = count > 0;
+      for (int page = 1; page <= count && contiguous; page++) {
+        contiguous = pageMap.has(Integer.toString(page));
+      }
+      if (contiguous) {
+        if ("application/pdf".equalsIgnoreCase(mediaType)) pages = count;
+        else slides = count;
+      }
+    }
+    Integer pictures = json.path("pictures").isArray() ? json.path("pictures").size() : null;
+    Integer tables = json.path("tables").isArray() ? json.path("tables").size() : null;
+    markdown = markdown.strip();
+    List<DocumentLayout.PageSpan> spans = pageSpans(json, markdown, pages);
+    DocumentLayout layout = pages == null && pictures == null && tables == null && slides == null
+        ? null : new DocumentLayout(pages, pictures, tables, spans,
+            pages == null ? null : DocumentLayout.textHash(markdown), slides);
+    return new Result(markdown, layout);
+  }
+
+  private static List<DocumentLayout.PageSpan> pageSpans(JsonNode json, String markdown, Integer pages) {
+    JsonNode texts = json.path("texts");
+    if (pages == null || !texts.isArray() || texts.size() > 4_000
+        || (long) texts.size() * markdown.length() > 30_000_000L) {
+      return List.of();
+    }
+    Map<String, Integer> occurrences = new HashMap<>();
+    for (JsonNode item : texts) {
+      if (item.path("text").isTextual()) {
+        occurrences.merge(item.path("text").asText(), 1, Integer::sum);
+      }
+    }
+    int[] locations = new int[markdown.length()];
+    long mappedCharacters = 0;
+    long offsetWork = 0;
+    int provenanceCount = 0;
+    for (JsonNode item : texts) {
+      JsonNode itemText = item.path("text");
+      JsonNode provenance = item.path("prov");
+      if (!itemText.isTextual() || !provenance.isArray()) continue;
+      String text = itemText.asText();
+      if (text.isBlank() || occurrences.get(text) != 1) continue;
+      int offset = markdown.indexOf(text);
+      if (offset < 0 || markdown.indexOf(text, offset + 1) >= 0) continue;
+      int codePoints = text.codePointCount(0, text.length());
+      for (JsonNode location : provenance) {
+        if (++provenanceCount > 50_000) return List.of();
+        JsonNode number = location.path("page_no");
+        JsonNode span = location.path("charspan");
+        if (!number.isIntegralNumber() || !number.canConvertToInt()
+            || number.intValue() < 1 || number.intValue() > pages
+            || !span.isArray() || span.size() != 2 || !span.get(0).isIntegralNumber()
+            || !span.get(1).isIntegralNumber() || !span.get(0).canConvertToInt()
+            || !span.get(1).canConvertToInt()) continue;
+        int start = span.get(0).intValue();
+        int end = span.get(1).intValue();
+        if (start < 0 || end <= start || end > codePoints) continue;
+        offsetWork += (long) start + end;
+        if (offsetWork > 30_000_000L) return List.of();
+        int from = offset + text.offsetByCodePoints(0, start);
+        int to = offset + text.offsetByCodePoints(0, end);
+        mappedCharacters += to - from;
+        if (mappedCharacters > 30_000_000L) return List.of();
+        for (int i = from; i < to; i++) {
+          int current = locations[i];
+          locations[i] = current == 0 || current == number.intValue() ? number.intValue() : -1;
+        }
+      }
+    }
+    List<DocumentLayout.PageSpan> result = new ArrayList<>();
+    for (int start = 0; start < locations.length;) {
+      int page = locations[start];
+      int end = start + 1;
+      while (end < locations.length && locations[end] == page) end++;
+      if (page > 0) {
+        result.add(new DocumentLayout.PageSpan(start, end, page));
+        if (result.size() > 50_000) return List.of();
+      }
+      start = end;
+    }
+    return List.copyOf(result);
   }
 
   private static String validateBaseUrl(String configuredBaseUrl) {

@@ -45,6 +45,7 @@ class ExtractionServiceTest {
   void setUp() {
     s3 = mock(S3Client.class);
     parser = mock(DocumentParser.class);
+    org.mockito.Mockito.doCallRealMethod().when(parser).extractWithLayout(any(), any(), any());
     service = new ExtractionService(s3, parser, "rag-documents", "extracted", 2);
   }
 

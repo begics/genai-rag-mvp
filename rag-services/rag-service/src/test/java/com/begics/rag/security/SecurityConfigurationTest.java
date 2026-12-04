@@ -16,6 +16,7 @@ import com.begics.rag.api.AgentController;
 import com.begics.rag.api.FeedbackController;
 import com.begics.rag.api.PipelineInfoController;
 import com.begics.rag.api.RagController;
+import com.begics.rag.api.ProviderUsageController;
 import com.begics.rag.api.SelfImprovementController;
 import com.begics.rag.contract.ApiModels.AgentQueryResponse;
 import com.begics.rag.contract.ApiModels.AgentStepResponse;
@@ -32,6 +33,7 @@ import com.begics.rag.service.PipelineInfoService;
 import com.begics.rag.improvement.PromptVersionService;
 import com.begics.rag.document.RagDocumentAccessService;
 import com.begics.rag.service.RagService;
+import com.begics.rag.service.ProviderUsageReportService;
 import com.begics.rag.improvement.SelfImprovementService;
 import com.begics.rag.service.WorkspaceAccessService;
 
@@ -59,7 +61,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 @WebMvcTest(controllers = {
         RagController.class, AgentController.class, FeedbackController.class,
-        PipelineInfoController.class, SelfImprovementController.class
+        PipelineInfoController.class, SelfImprovementController.class, ProviderUsageController.class
 }, properties = {
         "spring.security.oauth2.client.registration.keycloak.client-id=test-client",
         "spring.security.oauth2.client.provider.keycloak.authorization-uri=http://localhost:8180/realms/rag/protocol/openid-connect/auth",
@@ -80,6 +82,9 @@ class SecurityConfigurationTest {
 
     @MockitoBean
     private RagService ragService;
+
+    @MockitoBean
+    private ProviderUsageReportService usageReports;
 
     @MockitoBean
     private WorkspaceAccessService workspaces;
@@ -123,6 +128,20 @@ class SecurityConfigurationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"question\":\"test\"}"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void restrictsUsageReportsToAdministrators() throws Exception {
+        mvc.perform(get("/api/admin/provider-usage"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/admin/provider-usage")
+                        .with(oidcLogin().authorities(
+                                new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_USER"))))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/provider-usage")
+                        .with(oidcLogin().authorities(
+                                new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN"))))
+                .andExpect(status().isOk());
     }
 
     @Test

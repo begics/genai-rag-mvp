@@ -54,7 +54,8 @@ final class OllamaReranker implements Reranker {
         .map(result -> {
           RetrievedChunk candidate = result.candidate();
           return new RetrievedChunk(
-              candidate.documentId(), candidate.source(), candidate.chunk(), candidate.content(), result.score());
+              candidate.documentId(), candidate.source(), candidate.chunk(), candidate.content(), result.score(),
+              candidate.pageNumber());
         })
         .toList();
   }

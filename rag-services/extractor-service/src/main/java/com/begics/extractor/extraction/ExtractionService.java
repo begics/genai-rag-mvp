@@ -100,7 +100,8 @@ public class ExtractionService {
     } catch (IllegalArgumentException exception) {
       throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported document format", exception);
     }
-    String markdown = parser.extract(filename, mediaType, content);
+    DocumentParser.Result result = parser.extractWithLayout(filename, mediaType, content);
+    String markdown = result.markdown();
     if (outputKey != null) {
       try {
         s3.putObject(
@@ -110,7 +111,7 @@ public class ExtractionService {
         throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Could not store the extracted Markdown", exception);
       }
     }
-    return new ExtractionResult(key, outputKey, markdown.length(), markdown);
+    return new ExtractionResult(key, outputKey, markdown.length(), markdown, result.layout());
   }
 
   private long objectSize(String key) {

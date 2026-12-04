@@ -31,6 +31,9 @@ case "$profile" in
       exit 2
     fi
     shift
+    RAG_USAGE_RUN_ID=${RAG_USAGE_RUN_ID:-$(uuidgen | tr '[:upper:]' '[:lower:]')}
+    RAG_USAGE_REPORT_DIR=${RAG_USAGE_REPORT_DIR:-tests/results/usage}
+    export RAG_USAGE_RUN_ID RAG_USAGE_REPORT_DIR
     case "$suite" in
       rag-live|agent-live|hslu-live|extraction-live|browser-live|test-users|github-login)
         eval_env_file=${RAG_EVAL_ENV_FILE:-.env.dev_test_2}

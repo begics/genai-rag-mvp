@@ -295,11 +295,26 @@
           const disclosure = document.createElement("details");
           disclosure.className = "source-reference";
           const summary = document.createElement("summary");
-          summary.textContent = `${source.source} — passage ${source.chunk + 1}`;
+          summary.textContent = `${source.source} — passage ${source.chunk + 1}`
+            + (Number.isInteger(source.pageNumber) && source.pageNumber > 0
+              ? ` · PDF page ${source.pageNumber}` : "");
           const excerpt = document.createElement("p");
           excerpt.className = "source-excerpt";
           excerpt.textContent = source.excerpt;
           disclosure.append(summary, excerpt);
+          if (source.statistics) {
+            const statistics = source.statistics;
+            const known = value => value == null ? "unknown" : String(value);
+            const metadata = document.createElement("p");
+            metadata.className = "source-statistics";
+            metadata.textContent = `Document statistics: PDF pages reported by converter ${known(statistics.physicalPages)}; `
+              + `presentation slides reported by converter ${known(statistics.slideCount)}; `
+              + `detected pictures ${known(statistics.detectedPictures)}; detected tables ${known(statistics.detectedTables)}; `
+              + `extracted text characters ${known(statistics.characters)}, letters ${known(statistics.letters)}, `
+              + `words ${known(statistics.words)}. Counts are based on extracted text or converter detections, `
+              + "which may be incomplete; citation and quotation counts are unknown.";
+            disclosure.append(metadata);
+          }
           const openSource = document.createElement("button");
           openSource.type = "button";
           openSource.className = "source-open";

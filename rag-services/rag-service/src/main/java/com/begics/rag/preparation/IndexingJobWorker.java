@@ -2,6 +2,8 @@ package com.begics.rag.preparation;
 
 import com.begics.rag.contract.IndexingTarget;
 import com.begics.rag.contract.IndexingTarget.IndexingChunkArtifact;
+import com.begics.rag.domain.DocumentLayout;
+import com.begics.rag.domain.DocumentParser;
 import com.begics.rag.model.DocumentRiskScreening;
 import com.begics.rag.model.ScreeningResponseException;
 import com.begics.rag.observability.TraceOperations;
@@ -111,11 +113,17 @@ public class IndexingJobWorker {
     try {
       java.util.Optional<String> traceContext = jobs.traceparent(id);
       String traceparent = traceContext == null ? null : traceContext.orElse(null);
-      tracing.withParent(traceparent,
-          () -> {
+      tracing.withParent(traceparent, () -> {
+        var usage = jobs.usageContext(id);
+        if (usage != null && usage.isPresent()) {
+          try (var ignored = usage.get().makeCurrent()) {
             tracing.span("indexing.job", span -> processWithinTrace(id, span));
-            return null;
-          });
+          }
+        } else {
+          tracing.span("indexing.job", span -> processWithinTrace(id, span));
+        }
+        return null;
+      });
     } finally {
       dispatchTracker.finished(id);
     }
@@ -157,33 +165,40 @@ public class IndexingJobWorker {
         contentRef = job.contentRef();
         chunksRef = job.chunksRef();
         String text = null;
+        DocumentLayout layout = null;
         if (job.reviewedAt() == null || chunksRef == null) {
           if (contentRef != null && approvedTextObjects != null) {
             text = approvedTextObjects.readApprovedText(contentRef);
           } else if (job.content() != null) {
             text = job.content();
           } else {
-            text = tracing.span("indexing.read_and_extract", readSpan -> {
+            DocumentParser.Result extraction = tracing.span("indexing.read_and_extract", readSpan -> {
                 readSpan.setAttribute("indexing.source_type", sourceType(job.objectKey()));
                 jobs.updateStage(claim, S3DocumentReader.isTranscribable(job.objectKey())
                     ? Stage.TRANSCRIBING : Stage.READING);
-                String extracted = documents.read(job.objectKey(), readStage ->
+                DocumentParser.Result extracted = documents.readWithLayout(job.objectKey(), readStage ->
                     jobs.updateStage(claim, switch (readStage) {
                       case DOCLING -> Stage.READING;
                     }));
-                if (extracted == null || extracted.isBlank()) {
+                if (extracted == null || extracted.markdown() == null || extracted.markdown().isBlank()) {
                   throw new ResponseStatusException(
                       org.springframework.http.HttpStatus.BAD_REQUEST,
                       "S3 document contains no extractable text");
                 }
-                readSpan.setAttribute("indexing.extracted_character_count", extracted.length());
+                readSpan.setAttribute("indexing.extracted_character_count", extracted.markdown().length());
                 return extracted;
               });
+            text = extraction.markdown();
+            layout = extraction.layout();
           }
           if (contentRef == null && (approvedTextObjects != null || job.screenedAt() == null)) {
             contentRef = approvedTextObjects == null
                 ? text : approvedTextObjects.writeApprovedText(job.workspaceId(), id, text);
-            jobs.saveScreeningText(claim, contentRef);
+            if (layout == null) {
+              jobs.saveScreeningText(claim, contentRef);
+            } else {
+              jobs.saveScreeningText(claim, contentRef, layout);
+            }
           }
         }
         if (job.screenedAt() == null) {
@@ -210,14 +225,19 @@ public class IndexingJobWorker {
               throw new IllegalStateException("Approved document text is not available for chunking");
             }
             jobs.updateStage(claim, Stage.CHUNKING);
-            var chunks = chunker.split(text);
+            DocumentLayout approvedLayout = jobs.documentLayout(id, job.workspaceId()).orElse(null);
+            var chunks = chunker.split(text, approvedLayout);
             if (chunks.isEmpty()) {
               throw new ResponseStatusException(
                   org.springframework.http.HttpStatus.BAD_REQUEST, "Document contains no extractable text");
             }
             if (approvedTextObjects != null) {
+              DocumentLayout counts = approvedLayout == null ? null
+                  : new DocumentLayout(approvedLayout.physicalPages(), approvedLayout.detectedPictures(),
+                      approvedLayout.detectedTables(), List.of(), null, approvedLayout.slideCount());
               chunksRef = approvedTextObjects.writeApprovedChunks(
-                  new IndexingChunkArtifact(job.workspaceId(), id, chunks));
+                  new IndexingChunkArtifact(job.workspaceId(), id, chunks, ExtractedTextStatistics.calculate(text),
+                      counts));
               jobs.saveChunksReference(claim, chunksRef);
             }
           } else {

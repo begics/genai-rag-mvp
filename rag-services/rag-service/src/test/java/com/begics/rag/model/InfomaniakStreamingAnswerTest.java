@@ -8,6 +8,9 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.DefaultUsage;
+import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
@@ -52,6 +55,34 @@ class InfomaniakStreamingAnswerTest {
 
     assertThatThrownBy(() -> InfomaniakAiModels.streamAnswer(model, prompt, redactor, piece -> {}))
         .hasMessageContaining("provider failed");
+  }
+
+  @Test
+  void observesUsageFromAChunkWithoutGeneratedText() {
+    List<Usage> observed = new ArrayList<>();
+    Usage usage = new DefaultUsage(11, 7, 18);
+    ChatResponse last = new ChatResponse(List.of(), ChatResponseMetadata.builder().usage(usage).build());
+
+    String answer = InfomaniakAiModels.streamAnswer(
+        streaming(Flux.just(chunk("answer"), last)), prompt, redactor, piece -> {}, observed::add);
+
+    assertThat(answer).isEqualTo("answer");
+    assertThat(observed).containsExactly(usage);
+  }
+
+  @Test
+  void doesNotReportSpringAiSyntheticZeroUsageAsProviderUsage() {
+    List<Usage> observed = new ArrayList<>();
+    Usage syntheticZero = new DefaultUsage(0, 0, 0, new Object());
+    var metadata = ChatResponseMetadata.builder().usage(syntheticZero).build();
+    ChatResponse text = new ChatResponse(List.of(new Generation(new AssistantMessage("answer"))), metadata);
+    ChatResponse last = new ChatResponse(List.of(), metadata);
+
+    String answer = InfomaniakAiModels.streamAnswer(
+        streaming(Flux.just(text, last)), prompt, redactor, piece -> {}, observed::add);
+
+    assertThat(answer).isEqualTo("answer");
+    assertThat(observed).isEmpty();
   }
 
   private static ChatResponse chunk(String text) {

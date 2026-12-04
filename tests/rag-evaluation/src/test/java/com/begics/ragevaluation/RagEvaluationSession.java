@@ -32,6 +32,8 @@ final class RagEvaluationSession implements AutoCloseable {
   private static final Pattern SSH_TARGET = Pattern.compile("^[A-Za-z0-9_.@-]+$");
   private static final Pattern SSH_PORT = Pattern.compile("^\\d{1,5}$");
   private static final Pattern REMOTE_DIRECTORY = Pattern.compile("^/[A-Za-z0-9_./-]+$");
+  private static final String RUN_ID =
+      System.getenv().getOrDefault("RAG_USAGE_RUN_ID", UUID.randomUUID().toString());
   private static final String REQUEST_SCRIPT = """
       async request => {
         const headers = request.workspaceId ? {"X-Workspace-ID": request.workspaceId} : {};
@@ -60,6 +62,9 @@ final class RagEvaluationSession implements AutoCloseable {
   private final Browser browser;
   private final BrowserContext context;
   private final Page page;
+  private final String usageRunId;
+  private final String usageSuite;
+  private final boolean reportUsage;
   private final List<String> uploadedKeys = new ArrayList<>();
   private String workspaceId;
   private boolean closed;
@@ -92,6 +97,13 @@ final class RagEvaluationSession implements AutoCloseable {
       baseUrl = setting("RAG_EVAL_BASE_URL", settings.getOrDefault("RAG_APP_URL", "https://app.localhost"));
     }
     assertLoopbackUrl(baseUrl);
+    usageRunId = RUN_ID;
+    usageSuite = System.getProperty("rag.evaluation.suite", System.getenv("RAG_EVAL_SUITE"));
+    reportUsage = "KEYCLOAK_ADMIN_USERNAME".equals(usernameSetting);
+    if (reportUsage && (!UUID_PATTERN.matcher(usageRunId).matches() || usageSuite == null
+        || !usageSuite.matches("[a-z0-9][a-z0-9-]{0,63}"))) {
+      throw new IllegalArgumentException("Invalid evaluation usage run or suite.");
+    }
 
     playwright = Playwright.create();
     browser = playwright.chromium().launch(new com.microsoft.playwright.BrowserType.LaunchOptions()
@@ -101,6 +113,45 @@ final class RagEvaluationSession implements AutoCloseable {
     rewriteForwardedKeycloakPort(context, baseUrl);
     page = context.newPage();
     login(baseUrl, usernameSetting, passwordSetting);
+    if (reportUsage) {
+      installUsageHeaders(baseUrl);
+    }
+  }
+
+  private void installUsageHeaders(String baseUrl) {
+    String script = usageHeaderScript(baseUrl, usageRunId, usageSuite);
+    context.addInitScript(script);
+    page.evaluate(script);
+  }
+
+  static String usageHeaderScript(String baseUrl, String runId, String suite) {
+    try {
+      java.net.URI uri = java.net.URI.create(baseUrl);
+      String origin = uri.getScheme() + "://" + uri.getHost()
+          + ((uri.getPort() < 0 || ("https".equals(uri.getScheme()) && uri.getPort() == 443)
+              || ("http".equals(uri.getScheme()) && uri.getPort() == 80)) ? "" : ":" + uri.getPort());
+      return """
+          (() => {
+            if (location.origin !== %s || window.__ragUsageHeadersInstalled) return;
+            window.__ragUsageHeadersInstalled = true;
+            const originalFetch = window.fetch;
+            window.fetch = (input, init) => {
+              const url = new URL(input instanceof Request ? input.url : input, location.href);
+              if (url.origin !== location.origin || !url.pathname.startsWith("/api/")) {
+                return originalFetch(input, init);
+              }
+              const request = new Request(input, init);
+              const headers = new Headers(request.headers);
+              headers.set("X-Rag-Usage-Run", %s);
+              headers.set("X-Rag-Usage-Suite", %s);
+              return originalFetch(new Request(request, {headers, redirect: "error"}));
+            };
+          })();
+          """.formatted(JSON.writeValueAsString(origin), JSON.writeValueAsString(runId),
+          JSON.writeValueAsString(suite));
+    } catch (IOException exception) {
+      throw new IllegalStateException("Could not configure evaluation usage context.", exception);
+    }
   }
 
   private static void rewriteForwardedKeycloakPort(BrowserContext target, String baseUrl) {
@@ -394,6 +445,7 @@ final class RagEvaluationSession implements AutoCloseable {
       api("DELETE", "/api/uploads?key=" + java.net.URLEncoder.encode(key, StandardCharsets.UTF_8),
           workspaceId, null, null);
     }
+
     String sql = "BEGIN;\n"
         + "DELETE FROM indexing_jobs WHERE workspace_id = '" + workspaceId + "'::uuid;\n"
         + "DELETE FROM documents WHERE workspace_id = '" + workspaceId + "'::uuid;\n"
@@ -401,6 +453,53 @@ final class RagEvaluationSession implements AutoCloseable {
         + "COMMIT;\n";
     executeCleanup(sql);
     workspaceId = null;
+  }
+
+  private JsonNode readUsageReport(String suite) {
+    int offset = 0;
+    var calls = JSON.createArrayNode();
+    JsonNode first = null;
+    while (true) {
+      String suiteParameter = suite == null ? "" : "&suite=" + suite;
+      JsonNode pageReport = api("GET", "/api/admin/provider-usage?runId=" + usageRunId
+          + suiteParameter + "&limit=1000&offset=" + offset, null, null, null);
+      if (first == null) first = pageReport;
+      pageReport.path("calls").forEach(calls::add);
+      int received = pageReport.path("calls").size();
+      offset += received;
+      if (received < 1000) break;
+    }
+    ((com.fasterxml.jackson.databind.node.ObjectNode) first).set("calls", calls);
+    return first;
+  }
+
+  private JsonNode writeUsageReport() {
+    JsonNode suiteReport = readUsageReport(usageSuite);
+    JsonNode runReport = readUsageReport(null);
+    var result = JSON.createObjectNode();
+    result.set("suite", suiteReport);
+    result.set("run", runReport);
+    String directory = System.getenv().getOrDefault("RAG_USAGE_REPORT_DIR", "tests/results/usage");
+    Path report = repositoryRoot.resolve(directory).resolve(usageRunId + "-" + usageSuite + ".json");
+    try {
+      Files.createDirectories(report.getParent());
+      JSON.writerWithDefaultPrettyPrinter().writeValue(report.toFile(), result);
+    } catch (IOException exception) {
+      throw new IllegalStateException("Could not save evaluation usage report.", exception);
+    }
+    printUsage("suite", suiteReport, report);
+    printUsage("run", runReport, report);
+    return runReport;
+  }
+
+  private void printUsage(String scope, JsonNode result, Path report) {
+    JsonNode totals = result.path("totals");
+    System.out.printf("USAGE run=%s suite=%s scope=%s calls=%d input=%s output=%s known_chf=%s "
+            + "unknown_cost=%d unknown_retries=%d in_flight=%d unfinished_jobs=%d report=%s%n",
+        usageRunId, usageSuite, scope, totals.path("calls").asLong(), totals.path("inputTokens").asText("unknown"),
+        totals.path("outputTokens").asText("unknown"), totals.path("estimatedChf").asText("unknown"),
+        totals.path("unknownCost").asLong(), totals.path("unknownRetries").asLong(),
+        totals.path("inFlight").asLong(), result.path("unfinishedJobs").asLong(), report);
   }
 
   private void executeCleanup(String sql) {
@@ -454,13 +553,50 @@ final class RagEvaluationSession implements AutoCloseable {
   public void close() {
     if (closed) return;
     try {
-      cleanupWorkspace();
+      finishUsageAndWorkspace(
+          () -> { if (reportUsage) writeUsageReport(); },
+          () -> workspaceId == null ? JSON.createArrayNode()
+              : api("GET", "/api/indexing-jobs", workspaceId, null, null),
+          this::cleanupWorkspace, workspaceId);
     } finally {
       context.close();
       browser.close();
       playwright.close();
       closed = true;
     }
+  }
+
+  static void finishUsageAndWorkspace(
+      Runnable report, java.util.function.Supplier<JsonNode> jobs, Runnable cleanup, String workspaceId) {
+    Throwable reportFailure = null;
+    try {
+      report.run();
+    } catch (RuntimeException | AssertionError exception) {
+      reportFailure = exception;
+    }
+    try {
+      if (allJobsTerminal(jobs.get())) {
+        cleanup.run();
+      } else {
+        System.err.println("Evaluation workspace " + workspaceId
+            + " retained: indexing job state is unfinished or incomplete.");
+      }
+    } catch (RuntimeException | AssertionError exception) {
+      if (reportFailure == null) throw exception;
+      reportFailure.addSuppressed(exception);
+    }
+    if (reportFailure instanceof RuntimeException exception) throw exception;
+    if (reportFailure instanceof AssertionError error) throw error;
+  }
+
+  static boolean allJobsTerminal(JsonNode jobs) {
+    if (jobs == null || !jobs.isArray() || jobs.size() >= 20) return false;
+    for (JsonNode job : jobs) {
+      if (!UUID_PATTERN.matcher(job.path("id").asText()).matches()
+          || !List.of("COMPLETED", "FAILED", "DEAD_LETTER", "REJECTED")
+              .contains(job.path("status").asText())) return false;
+    }
+    return true;
   }
 
   record Upload(String filename, String contentType, byte[] content) {

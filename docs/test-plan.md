@@ -39,13 +39,87 @@ answer quality with real models. Those remain Tier 1–3 checks.
   security headers and a stubbed `/api/`, so it needs only a Playwright
   Chromium (`sh scripts/testing/install-playwright-browser.sh`), not a running
   stack. CI runs it in a job parallel to the Maven suite.
+- Metadata and page-location tests exercise PPTX slide counts and structured PDF provenance,
+  Unicode offsets, ambiguous and changed text, approval staging, PostgreSQL
+  retrieval, source responses and narrow-screen disclosures. Before a release,
+  additionally check real PDFs with scanned and blank pages and representative
+  Office and image files: OCR, detected objects, and converter page references
+  can be incomplete. Compare visible values with the originals and treat
+  unknowns as unknown rather than zero.
 - Validate the base and test-environment Compose configurations with
   `docker compose config --quiet`.
 - The isolated JUnit evaluation module also has deterministic offline tests,
   run by the default Maven reactor. Live suites are excluded unless the
   `evaluation` profile is enabled.
+- Evaluation cleanup checks that every job in the temporary workspace is
+  terminal, even when usage reporting fails. Because the job-list API returns
+  only recent jobs, a workspace with 20 or more listed jobs is retained for
+  manual inspection; so is a workspace with an active or unknown job state.
+  Reporting failures still fail the test and are not hidden by cleanup.
 
-### Tier 1: local `dev_test` smoke
+  ### Comparing performance safely
+
+  Start with `./mvnw -B -Pload test`: the query load regression uses 256
+  distinct synthetic questions at concurrency 16 with stubbed adapters. It is
+  a correctness and completion-bound check, not a provider latency benchmark.
+  The checked-in k6 scripts are not an authenticated RAG baseline: they use an
+  obsolete `/api/rag/query` path and do not establish a workspace session.
+
+  For any approved provider-backed comparison, record the application commit,
+  environment, synthetic fixture and model versions, sample count, concurrency,
+  cache conditions, failures, and rates of grounded answers and successful
+  comparisons. Compare the same workload before and after each change. Report
+  median and p95 only with their sample counts and describe small samples as
+  exploratory, not service-level estimates. Record provider charges or tokens
+  only when independently available; call counts are not a bill.
+
+  Authenticated `/actuator/metrics` exposes query outcomes, cache hits and
+  misses, provider call counts/durations/errors/rejections and indexing executor
+  gauges; it is not publicly exposed. These aggregate metrics alone do not
+  provide per-request cost attribution or a complete latency distribution.
+  Langfuse traces and Micrometer metrics are separate: `dev_test_2` disables
+  trace sampling, while preprod tracing must be checked for completeness before
+  calculating stage percentiles. Infomaniak logical-operation spans carry
+  provider-reported token counts when available and mark missing usage as
+  unknown. The PostgreSQL provider-usage ledger also records logical operations
+  independently of trace sampling. It does not record every physical HTTP
+  request or SDK retry, and is not a complete billing report. Because Spring AI
+  synthesizes zero usage for stream chunks without usage, zero-token streaming
+  results are conservatively marked unknown. Whisper billing units are unknown.
+  The evaluation harness does not currently
+  measure time to first streamed draft. Do not copy prompts, answers, document
+  contents, identifiers or credentials into baseline reports.
+
+  ### Infomaniak usage reports
+
+  After an authenticated evaluation session closes, the harness prints suite and
+  cumulative-run summaries and writes a JSON report to `tests/results/usage/`.
+  `RAG_USAGE_REPORT_DIR` changes the output directory. Set `RAG_USAGE_RUN_ID`
+  to the same UUID to group separate suite invocations; the live gate creates
+  and shares one automatically. The reports contain logical operations, model,
+  timestamps, status, provider-reported token counts, price snapshot and
+  estimated CHF, but no prompts or answers. Unfinished indexing jobs prevent
+  workspace cleanup so that their usage is not discarded. An unavailable
+  report fails the evaluation; a login failure or terminated process can prevent
+  a report from being produced.
+
+  An administrator can query `/api/admin/provider-usage` with optional `runId`,
+  `suite`, `limit` and `offset` parameters. Omitting `runId` includes both test
+  and uncorrelated application operations, not just test runs. Pages and totals
+  are not a transactionally consistent snapshot while operations are active.
+  Non-admin evaluation users are not tagged; a suite that makes provider calls
+  through such a session needs additional secure correlation.
+
+  Treat known totals as partial estimates: unknown token usage, unpriced
+  models, SDK retries, interrupted requests and transcription processing may
+  add charges. One transcription operation can involve multiple HTTP requests.
+  Verify totals against Infomaniak billing. The seed rates in migration V23
+  are CHF prices observed on 2026-12-04, not verified historical effective
+  rates. To update rates, add a new uniquely identified row with the model,
+  operation, currency, per-million rates, applicable date and source; never
+  overwrite historical rows. Calls snapshot the rate selected when they start.
+
+  ### Tier 1: local `dev_test` smoke
 
 Start the local `dev_test` stack with its Ollama/llama.cpp configuration, then
 run:
@@ -75,6 +149,12 @@ Select the suite that matches the changed subsystem:
 | Document ingestion, Docling, OCR, screening | `sh scripts/testing/test.sh eval hslu-local` |
 | Retrieval and answer quality with RAGAS | `sh scripts/testing/run-local-hslu-ragas.sh` |
 | Agent planning and document comparison | `sh scripts/testing/test.sh eval agent-local` |
+
+The agent comparison question does not specify a document order, so the
+evaluation accepts either order while checking that removed and added
+paragraphs match that direction. A failure reports a fixed category, not
+filenames or document text. Previously recorded filename assertion failures
+did not capture the response, so their cause remains unknown.
 
 The HSLU corpus uses the checked-in manifest under
 `tests/evaluation-documents/hslu/`. The RAGAS command also includes synthetic

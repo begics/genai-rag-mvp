@@ -55,7 +55,7 @@ final class LlamaCppReranker implements Reranker {
       }
       RetrievedChunk candidate = candidates.get(result.index());
       ranked.add(new RetrievedChunk(candidate.documentId(), candidate.source(),
-          candidate.chunk(), candidate.content(), result.relevanceScore()));
+          candidate.chunk(), candidate.content(), result.relevanceScore(), candidate.pageNumber()));
     }
     return List.copyOf(ranked);
   }

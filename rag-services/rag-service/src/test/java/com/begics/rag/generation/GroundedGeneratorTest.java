@@ -3,6 +3,7 @@ package com.begics.rag.generation;
 import com.begics.rag.domain.RetrievedChunk;
 import com.begics.rag.cache.RagQueryCache;
 import com.begics.rag.store.NoopImprovementStore;
+import com.begics.rag.store.DocumentStatisticsStore;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.opentelemetry.api.OpenTelemetry;
 import org.junit.jupiter.api.Test;
@@ -10,9 +11,12 @@ import org.junit.jupiter.api.Test;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.*;
 
 class GroundedGeneratorTest {
   private static final UUID WORKSPACE = UUID.randomUUID();
@@ -92,5 +96,65 @@ class GroundedGeneratorTest {
     assertThat(first.response().sources()).hasSize(2);
     assertThat(second.outcome()).isEqualTo(GenerationResult.Outcome.UNGROUNDED);
     assertThat(prompts).hasSize(2);
+  }
+
+  @Test
+  void suppliesWorkspaceScopedMetadataAsIdentifiedEvidenceAndInvalidatesChangedCounts() {
+    UUID first = UUID.randomUUID();
+    UUID second = UUID.randomUUID();
+    var store = mock(DocumentStatisticsStore.class);
+    var firstStatistics = new DocumentStatisticsStore.Statistics(100L, 70L, 20L, 4, 0, 1, 3);
+    var changedStatistics = new DocumentStatisticsStore.Statistics(100L, 70L, 20L, 4, 0, 1, 5);
+    var unknown = new DocumentStatisticsStore.Statistics(null, null, null);
+    when(store.findAll(eq(WORKSPACE), anyCollection())).thenReturn(
+        Map.of(first, firstStatistics, second, unknown),
+        Map.of(first, firstStatistics, second, unknown),
+        Map.of(first, changedStatistics, second, unknown));
+    List<RetrievedChunk> chunks = List.of(
+        new RetrievedChunk(first.toString(), "uploads/report.pdf", 0, "First page.", 0.9, 1),
+        new RetrievedChunk(first.toString(), "uploads/report.pdf", 1, "Other page.", 0.8),
+        new RetrievedChunk(second.toString(), "uploads/other.docx", 0, "Office text.", 0.7));
+    var generator = new GroundedGenerator(chat, (q, a, c) -> true, cache, prompt,
+        OpenTelemetry.noop(), store);
+    var request = new GenerationRequest("How many pages?", null, WORKSPACE, chunks);
+
+    GenerationResult firstAnswer = generator.generate(request);
+    GenerationResult cachedAnswer = generator.generate(request);
+    GenerationResult changedAnswer = generator.generate(request);
+
+    assertThat(firstAnswer.outcome()).isEqualTo(GenerationResult.Outcome.ANSWERED);
+    assertThat(cachedAnswer.outcome()).isEqualTo(GenerationResult.Outcome.CACHED);
+    assertThat(changedAnswer.outcome()).isEqualTo(GenerationResult.Outcome.ANSWERED);
+    assertThat(contexts).hasSize(2);
+    assertThat(contexts.getFirst()).startsWith("First page.\n").contains("Document ID: " + first, "Filename: report.pdf",
+        "Passage PDF page reported by converter: 1",
+        "PDF pages reported by converter: 4; presentation slides reported by converter: 3; detected pictures: 0; detected tables: 1",
+        "extracted text characters: 100; extracted text letters: 70; extracted text words: 20",
+        "Document ID: " + second, "PDF pages reported by converter: unknown",
+        "Citation and quotation counts are unknown", "OCR may be incomplete");
+    assertThat(contexts.get(1)).contains("presentation slides reported by converter: 5");
+    assertThat(firstAnswer.response().sources().getFirst().statistics().physicalPages()).isEqualTo(4);
+    assertThat(firstAnswer.response().sources().getFirst().statistics().slideCount()).isEqualTo(3);
+    assertThat(firstAnswer.response().sources().getLast().statistics().physicalPages()).isNull();
+    assertThat(firstAnswer.response().sources().getFirst().excerpt()).isEqualTo("First page.");
+    assertThat(firstAnswer.response().sources().getFirst().pageNumber()).isEqualTo(1);
+    assertThat(firstAnswer.response().sources().get(1).pageNumber()).isNull();
+    verify(store, times(3)).findAll(WORKSPACE, List.of(first, second));
+  }
+
+  @Test
+  void refusesToAttachMetadataForDocumentsOutsideTheResolvedWorkspace() {
+    UUID document = UUID.randomUUID();
+    var store = mock(DocumentStatisticsStore.class);
+    when(store.findAll(eq(WORKSPACE), anyCollection())).thenReturn(Map.of());
+    var generator = new GroundedGenerator(chat, (q, a, c) -> true, cache, prompt,
+        OpenTelemetry.noop(), store);
+    var request = new GenerationRequest("How many pages?", null, WORKSPACE,
+        List.of(new RetrievedChunk(document.toString(), "private.pdf", 0, "text", 1)));
+
+    assertThatThrownBy(() -> generator.generate(request))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("no longer available in the workspace");
+    assertThat(prompts).isEmpty();
   }
 }

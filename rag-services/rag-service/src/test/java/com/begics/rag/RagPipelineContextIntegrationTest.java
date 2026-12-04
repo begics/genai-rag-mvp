@@ -12,6 +12,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.begics.rag.model.DocumentRiskScreening;
+import com.begics.rag.domain.DocumentLayout;
+import com.begics.rag.domain.DocumentParser;
+import com.begics.rag.storage.FileMalwareScanner;
 import com.jayway.jsonpath.JsonPath;
 import com.zaxxer.hikari.HikariDataSource;
 import java.io.ByteArrayInputStream;
@@ -46,6 +49,8 @@ import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectResponse;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectResponse;
@@ -88,6 +93,10 @@ class RagPipelineContextIntegrationTest {
   private S3Client s3;
   @MockitoBean
   private DocumentRiskScreening screening;
+  @MockitoBean
+  private DocumentParser parser;
+  @MockitoBean
+  private FileMalwareScanner malwareScanner;
 
   private final Map<String, byte[]> objects = new ConcurrentHashMap<>();
 
@@ -114,6 +123,11 @@ class RagPipelineContextIntegrationTest {
     when(s3.deleteObject(any(DeleteObjectRequest.class))).thenAnswer(invocation -> {
       objects.remove(invocation.<DeleteObjectRequest>getArgument(0).key());
       return DeleteObjectResponse.builder().build();
+    });
+    when(s3.headObject(any(HeadObjectRequest.class))).thenAnswer(invocation -> {
+      byte[] content = objects.get(invocation.<HeadObjectRequest>getArgument(0).key());
+      if (content == null) throw NoSuchKeyException.builder().message("missing object").build();
+      return HeadObjectResponse.builder().contentLength((long) content.length).build();
     });
     when(screening.evaluate(anyString())).thenReturn(new DocumentRiskScreening.ScreeningResult(List.of()));
   }
@@ -191,9 +205,102 @@ class RagPipelineContextIntegrationTest {
         .andExpect(jsonPath("$.sources").isEmpty());
   }
 
+  @Test
+  void carriesApprovedPdfMetadataToWorkspaceStatisticsAndQuerySources() throws Exception {
+    String workspaceId = JsonPath.read(mvc.perform(asUser(post("/api/workspaces"))
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"name\":\"PDF metadata integration\"}"))
+        .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id");
+    String key = "uploads/" + workspaceId + "/metadata-" + java.util.UUID.randomUUID() + ".pdf";
+    byte[] pdf = "%PDF-synthetic".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+    objects.put(key, pdf);
+    String text = "## Alpine signal amber\n\n## Ocean signal violet";
+    int second = text.indexOf("Ocean");
+    var layout = new DocumentLayout(3, 2, 1, List.of(
+        new DocumentLayout.PageSpan(3, 22, 1),
+        new DocumentLayout.PageSpan(second, text.length(), 3)), DocumentLayout.textHash(text));
+    when(parser.available()).thenReturn(true);
+    when(parser.extractWithLayout(anyString(), anyString(), any(byte[].class)))
+        .thenReturn(new DocumentParser.Result(text, layout));
+
+    String jobId = JsonPath.read(mvc.perform(asUser(post("/api/indexing-jobs/s3"))
+            .header("X-Workspace-ID", workspaceId).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"key\":\"" + key + "\"}"))
+        .andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString(), "$.id");
+    awaitJobStatus(jobId, "AWAITING_APPROVAL", workspaceId);
+    mvc.perform(asUser(post("/api/indexing-jobs/" + jobId + "/approve"))
+            .header("X-Workspace-ID", workspaceId)).andExpect(status().isAccepted());
+    awaitJobStatus(jobId, "COMPLETED", workspaceId);
+    String documentId = JsonPath.read(mvc.perform(asUser(get("/api/indexing-jobs/" + jobId))
+            .header("X-Workspace-ID", workspaceId))
+        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.indexedDocumentId");
+
+    mvc.perform(asUser(get("/api/documents/" + documentId + "/statistics"))
+            .header("X-Workspace-ID", workspaceId))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.characters").value(text.codePointCount(0, text.length())))
+        .andExpect(jsonPath("$.letters").value(text.codePoints().filter(Character::isLetter).count()))
+        .andExpect(jsonPath("$.words").value(6))
+        .andExpect(jsonPath("$.physicalPages").value(3))
+        .andExpect(jsonPath("$.detectedPictures").value(2))
+        .andExpect(jsonPath("$.detectedTables").value(1));
+    mvc.perform(asOtherUser(get("/api/documents/" + documentId + "/statistics")))
+        .andExpect(status().isNotFound());
+
+    String response = mvc.perform(asUser(post("/api/query")).header("X-Workspace-ID", workspaceId)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"question\":\"What is the ocean signal?\",\"source\":\"" + key + "\"}"))
+        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    List<Integer> pages = JsonPath.read(response, "$.sources[*].pageNumber");
+    assertThat(pages).contains(3);
+    List<Integer> pageCounts = JsonPath.read(response, "$.sources[*].statistics.physicalPages");
+    assertThat(pageCounts).isNotEmpty().allMatch(count -> count == 3);
+  }
+
+  @Test
+  void carriesPresentationSlideCountThroughApprovalToStatisticsAndSources() throws Exception {
+    String workspaceId = JsonPath.read(mvc.perform(asUser(post("/api/workspaces"))
+            .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Presentation metadata integration\"}"))
+        .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id");
+    String key = "uploads/" + workspaceId + "/slides-" + java.util.UUID.randomUUID() + ".pptx";
+    objects.put(key, new byte[] {1, 2, 3});
+    String text = "Alpine signal amber\n\nOcean signal violet";
+    when(parser.available()).thenReturn(true);
+    when(parser.extractWithLayout(anyString(), anyString(), any(byte[].class)))
+        .thenReturn(new DocumentParser.Result(text, new DocumentLayout(null, 0, 0, List.of(), null, 3)));
+
+    String jobId = JsonPath.read(mvc.perform(asUser(post("/api/indexing-jobs/s3"))
+            .header("X-Workspace-ID", workspaceId).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"key\":\"" + key + "\"}"))
+        .andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString(), "$.id");
+    awaitJobStatus(jobId, "AWAITING_APPROVAL", workspaceId);
+    mvc.perform(asUser(post("/api/indexing-jobs/" + jobId + "/approve"))
+            .header("X-Workspace-ID", workspaceId)).andExpect(status().isAccepted());
+    awaitJobStatus(jobId, "COMPLETED", workspaceId);
+    String documentId = JsonPath.read(mvc.perform(asUser(get("/api/indexing-jobs/" + jobId))
+            .header("X-Workspace-ID", workspaceId))
+        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.indexedDocumentId");
+
+    mvc.perform(asUser(get("/api/documents/" + documentId + "/statistics"))
+            .header("X-Workspace-ID", workspaceId))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.slideCount").value(3))
+        .andExpect(jsonPath("$.physicalPages").isEmpty());
+    String response = mvc.perform(asUser(post("/api/query")).header("X-Workspace-ID", workspaceId)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"question\":\"What is the ocean signal?\",\"source\":\"" + key + "\"}"))
+        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    List<Integer> slideCounts = JsonPath.read(response, "$.sources[*].statistics.slideCount");
+    assertThat(slideCounts).isNotEmpty().allMatch(count -> count == 3);
+  }
+
   private void awaitJobStatus(String jobId, String expected) {
+    awaitJobStatus(jobId, expected, null);
+  }
+
+  private void awaitJobStatus(String jobId, String expected, String workspaceId) {
     Awaitility.await().atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(200)).untilAsserted(() ->
-        mvc.perform(asUser(get("/api/indexing-jobs/" + jobId)))
+        mvc.perform(asUser(get("/api/indexing-jobs/" + jobId)).headers(
+                headers -> { if (workspaceId != null) headers.set("X-Workspace-ID", workspaceId); }))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value(expected)));
   }

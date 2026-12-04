@@ -6,14 +6,27 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.begics.rag.contract.ApiModels.SourceReference;
+import com.begics.rag.contract.IndexingTarget.IndexingChunk;
+import com.begics.docling.DoclingDocumentParser;
+import com.begics.rag.domain.TextStatistics;
+import com.begics.rag.domain.DocumentLayout;
 import com.begics.rag.domain.RetrievedChunk;
 import com.begics.rag.domain.SpeechTranscription;
+import com.begics.rag.cache.RagQueryCache;
+import com.begics.rag.generation.AssistantPrompt;
+import com.begics.rag.generation.GenerationRequest;
+import com.begics.rag.generation.GroundedGenerator;
+import com.begics.rag.preparation.TextChunker;
 import com.begics.rag.service.WorkspaceAccessService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.time.Duration;
+import java.util.concurrent.atomic.AtomicReference;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.opentelemetry.api.OpenTelemetry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -66,6 +79,63 @@ class JdbcDocumentStoreIntegrationTest {
   }
 
   @Test
+  void storesTextStatisticsPerWorkspaceAndClearsThemWhenReplacedByLegacyData() {
+    UUID firstWorkspace = UUID.randomUUID();
+    UUID secondWorkspace = UUID.randomUUID();
+    JdbcTemplate jdbc = jdbc();
+    jdbc.update("insert into workspaces(id, name) values (?, ?)", firstWorkspace, "First");
+    jdbc.update("insert into workspaces(id, name) values (?, ?)", secondWorkspace, "Second");
+    String id = writer.save(firstWorkspace, "statistics.txt", List.of("text"),
+        List.of(vector(1, 0)), "test-model", null, new TextStatistics(9, 4, 2),
+        new DocumentLayout(3, 0, 2, List.of(), null, 7));
+    var statistics = new DocumentStatisticsStore(jdbc);
+
+    assertThat(statistics.find(firstWorkspace, UUID.fromString(id)))
+        .contains(new DocumentStatisticsStore.Statistics(9L, 4L, 2L, 3, 0, 2, 7));
+    assertThat(statistics.find(secondWorkspace, UUID.fromString(id))).isEmpty();
+    assertThat(statistics.findAll(firstWorkspace, List.of(UUID.fromString(id))))
+        .containsOnlyKeys(UUID.fromString(id))
+        .containsEntry(UUID.fromString(id), new DocumentStatisticsStore.Statistics(9L, 4L, 2L, 3, 0, 2, 7));
+    assertThat(statistics.findAll(secondWorkspace, List.of(UUID.fromString(id)))).isEmpty();
+    assertThat(statistics.findAll(firstWorkspace, List.of())).isEmpty();
+
+    writer.save(firstWorkspace, "statistics.txt", List.of("replacement"),
+        List.of(vector(1, 0)), "test-model", null);
+    assertThat(statistics.find(firstWorkspace, UUID.fromString(id)))
+        .contains(new DocumentStatisticsStore.Statistics(null, null, null));
+  }
+
+  @Test
+  void providesActualIndexedMetadataToTheAnswerAndRefreshesItAfterReplacement() {
+    UUID workspace = UUID.randomUUID();
+    jdbc().update("insert into workspaces(id, name) values (?, ?)", workspace, "Metadata test");
+    String id = writer.save(workspace, "report.pdf", List.of("approved text"),
+        List.of(vector(1, 0)), "test-model", null, new TextStatistics(13, 12, 2),
+        new DocumentLayout(4, 1, 0));
+    AtomicReference<String> context = new AtomicReference<>();
+    var generator = new GroundedGenerator((question, evidence) -> {
+      context.set(evidence);
+      return evidence.contains("PDF pages reported by converter: 4") ? "4 pages" : "5 pages";
+    }, (question, answer, evidence) -> true,
+        new RagQueryCache(10, Duration.ofMinutes(5), new SimpleMeterRegistry()),
+        new AssistantPrompt(new NoopImprovementStore()), OpenTelemetry.noop(),
+        new DocumentStatisticsStore(jdbc()));
+    var request = new GenerationRequest("How many pages?", null, workspace,
+        List.of(new RetrievedChunk(id, "report.pdf", 0, "approved text", 1)));
+
+    var answer = generator.generate(request);
+    assertThat(context.get()).contains("PDF pages reported by converter: 4", "detected pictures: 1");
+    assertThat(answer.response().sources().getFirst().statistics().physicalPages()).isEqualTo(4);
+
+    writer.save(workspace, "report.pdf", List.of("approved text"), List.of(vector(1, 0)),
+        "test-model", null, new TextStatistics(13, 12, 2), new DocumentLayout(5, 1, 0));
+    var replacement = generator.generate(request);
+    assertThat(context.get()).contains("PDF pages reported by converter: 5");
+    assertThat(replacement.response().answer()).isEqualTo("5 pages");
+    assertThat(replacement.response().sources().getFirst().statistics().physicalPages()).isEqualTo(5);
+  }
+
+  @Test
   void persistsAndRanksChunksWithTheirSourceReferences() {
     String firstId = save("notes.txt", List.of("aligned", "orthogonal"),
         List.of(vector(1, 0), vector(0, 1)), "test-model", null);
@@ -81,6 +151,81 @@ class JdbcDocumentStoreIntegrationTest {
             new SourceReference(firstId, "notes.txt", 0),
             new SourceReference(secondId, "other.txt", 0),
             new SourceReference(firstId, "notes.txt", 1));
+  }
+
+  @Test
+  void preservesKnownAndUnknownPageLocationsThroughRetrievalAndReplacement() {
+    String id = writer.saveChunks(LEGACY, "report.pdf",
+        List.of(new IndexedChunkStore.StoredChunk("alpha", 1), new IndexedChunkStore.StoredChunk("beta", null)),
+        List.of(vector(1, 0), vector(0, 1)), "test-model", null, null, new DocumentLayout(3, 0, 0));
+    var results = search("alpha beta", vector(1, 0), "test-model", 2);
+    assertThat(results).filteredOn(chunk -> chunk.chunk() == 0)
+        .singleElement().extracting(RetrievedChunk::pageNumber).isEqualTo(1);
+    assertThat(results).filteredOn(chunk -> chunk.chunk() == 1)
+        .singleElement().extracting(RetrievedChunk::pageNumber).isNull();
+    assertThatThrownBy(() -> writer.saveChunks(LEGACY, "invalid.pdf",
+        List.of(new IndexedChunkStore.StoredChunk("bad", 4)), List.of(vector(1, 0)),
+        "test-model", null, null, new DocumentLayout(3, 0, 0)))
+        .isInstanceOf(IllegalArgumentException.class);
+
+    writer.save(LEGACY, "report.pdf", List.of("replacement"), List.of(vector(1, 0)), "test-model", null);
+    assertThat(store.search(LEGACY, "replacement", vector(1, 0), "test-model", 1))
+        .singleElement().satisfies(chunk -> {
+          assertThat(chunk.documentId()).isEqualTo(id);
+          assertThat(chunk.pageNumber()).isNull();
+        });
+  }
+
+  @Test
+  void carriesStructuredOcrPageLocationsFromConversionToRetrievedAnswer() throws IOException {
+    var server = com.sun.net.httpserver.HttpServer.create(
+        new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext("/health", exchange -> {
+      exchange.sendResponseHeaders(200, -1);
+      exchange.close();
+    });
+    server.createContext("/v1/convert/file", exchange -> {
+      byte[] body = """
+          {"status":"success","document":{"md_content":"## Alpha\\n\\n## Omega",
+            "json_content":{"pages":{"1":{},"2":{},"3":{}},"texts":[
+              {"text":"Alpha","prov":[{"page_no":1,"charspan":[0,5]}]},
+              {"text":"Omega","prov":[{"page_no":3,"charspan":[0,5]}]}
+            ]}}}
+          """.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+      exchange.getResponseHeaders().set("Content-Type", "application/json");
+      exchange.sendResponseHeaders(200, body.length);
+      try (var output = exchange.getResponseBody()) {
+        output.write(body);
+      }
+    });
+    server.start();
+    try {
+      var parser = new DoclingDocumentParser("http://127.0.0.1:" + server.getAddress().getPort(),
+          3000, new tools.jackson.databind.ObjectMapper());
+      var conversion = parser.extractWithLayout("scan.pdf", "application/pdf", new byte[] {1});
+      var chunks = new TextChunker().split(conversion.markdown(), conversion.layout());
+      assertThat(chunks).extracting(IndexingChunk::pageNumber).containsExactly(1, 3);
+      writer.saveChunks(LEGACY, "scan.pdf", chunks.stream()
+              .map(chunk -> new IndexedChunkStore.StoredChunk(chunk.content(), chunk.pageNumber())).toList(),
+          List.of(vector(1, 0), vector(0, 1)),
+          "test-model", null, null, conversion.layout());
+      var retrieved = store.search(LEGACY, "Omega", vector(0, 1), "test-model", 1);
+      assertThat(retrieved).singleElement().satisfies(chunk -> {
+        assertThat(chunk.content()).contains("Omega");
+        assertThat(chunk.pageNumber()).isEqualTo(3);
+      });
+      var generator = new GroundedGenerator((question, context) -> "Page 3",
+          (question, answer, context) -> context.contains("Passage PDF page reported by converter: 3"),
+          new RagQueryCache(10, Duration.ofMinutes(5), new SimpleMeterRegistry()),
+          new AssistantPrompt(new NoopImprovementStore()), OpenTelemetry.noop(),
+          new DocumentStatisticsStore(jdbc()));
+      var response = generator.generate(new GenerationRequest("Where is Omega?", null, LEGACY, retrieved));
+      assertThat(response.response().answer()).isEqualTo("Page 3");
+      assertThat(response.response().sources()).singleElement()
+          .satisfies(source -> assertThat(source.pageNumber()).isEqualTo(3));
+    } finally {
+      server.stop(0);
+    }
   }
 
   @Test
@@ -289,6 +434,29 @@ class JdbcDocumentStoreIntegrationTest {
 
     assertThat(pdfResults).extracting(RetrievedChunk::source).containsExactly("manual.pdf");
     assertThat(sourceResults).extracting(RetrievedChunk::source).containsExactly("manual.pdf");
+  }
+
+  @Test
+  void filtersUploadsByExactFilenameOrFullKeyWithoutCrossingWorkspaces() {
+    UUID firstWorkspace = UUID.randomUUID();
+    UUID secondWorkspace = UUID.randomUUID();
+    jdbc().update("insert into workspaces(id, name) values (?, ?)", firstWorkspace, "First");
+    jdbc().update("insert into workspaces(id, name) values (?, ?)", secondWorkspace, "Second");
+    String first = "uploads/first/one/report.pdf";
+    String sameName = "uploads/first/two/report.pdf";
+    writer.save(firstWorkspace, first, List.of("first report"), List.of(vector(1, 0)), "test-model", null);
+    writer.save(firstWorkspace, sameName, List.of("second report"), List.of(vector(1, 0)), "test-model", null);
+    writer.save(secondWorkspace, "uploads/second/report.pdf", List.of("private report"),
+        List.of(vector(1, 0)), "test-model", null);
+
+    assertThat(store.search(firstWorkspace, "report", vector(1, 0), "test-model", 5,
+        new DocumentStore.DocumentFilter("report.pdf", null)))
+        .extracting(RetrievedChunk::source).containsExactlyInAnyOrder(first, sameName);
+    assertThat(store.search(firstWorkspace, "report", vector(1, 0), "test-model", 5,
+        new DocumentStore.DocumentFilter(first, null)))
+        .extracting(RetrievedChunk::source).containsExactly(first);
+    assertThat(store.search(firstWorkspace, "report", vector(1, 0), "test-model", 5,
+        new DocumentStore.DocumentFilter("report", null))).isEmpty();
   }
 
   @Test

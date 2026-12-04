@@ -188,14 +188,21 @@ public final class RagQueryCache {
 
   public String answerKey(
       String workspaceId, String question, List<ApiModels.SourceReference> sources) {
+    return answerKey(workspaceId, question, sources, "");
+  }
+
+  public String answerKey(
+      String workspaceId, String question, List<ApiModels.SourceReference> sources, String context) {
     List<String> parts = new ArrayList<>(2 + sources.size() * 4);
     parts.add(workspaceId);
     parts.add(question);
+    parts.add(context);
     for (ApiModels.SourceReference source : sources) {
       parts.add(source.documentId());
       parts.add(source.source());
       parts.add(Integer.toString(source.chunk()));
       parts.add(source.excerpt());
+      parts.add(source.pageNumber() == null ? "" : source.pageNumber().toString());
     }
     return fingerprint(parts.toArray(String[]::new));
   }

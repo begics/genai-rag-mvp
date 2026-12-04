@@ -17,6 +17,7 @@ import com.begics.rag.model.EmbeddingModel;
 import com.begics.rag.contract.IndexingTarget.IndexingChunk;
 import com.begics.rag.contract.IndexingTarget.IndexingChunkArtifact;
 import com.begics.rag.contract.IndexingTarget.ReindexRequest;
+import com.begics.rag.domain.TextStatistics;
 import com.begics.rag.observability.TraceOperations;
 import com.begics.rag.storage.S3ObjectWriter;
 import com.begics.rag.store.IndexedChunkStore;
@@ -61,13 +62,48 @@ class LocalDocumentIndexerTest {
     when(objects.readApprovedChunks(CHUNKS_REF, WORKSPACE, JOB))
         .thenReturn(new IndexingChunkArtifact(WORKSPACE, JOB, chunks));
     when(models.embedAll(anyList())).thenAnswer(call -> vectors(call.getArgument(0, List.class).size()));
-    when(store.save(eq(WORKSPACE), eq("a.pdf"), anyList(), anyList(), eq("model-a"), eq(JOB))).thenReturn("doc-1");
+    when(store.saveChunks(eq(WORKSPACE), eq("a.pdf"), anyList(), anyList(), eq("model-a"), eq(JOB), any(), any()))
+        .thenReturn("doc-1");
 
     var result = indexer.indexDocument(new IndexDocumentRequest("a.pdf", WORKSPACE, JOB));
 
     assertThat(result.documentId()).isEqualTo("doc-1");
     assertThat(result.chunks()).isEqualTo(150);
     verify(models, times(2)).embedAll(anyList());
+  }
+
+  @Test
+  void persistsStatisticsAlongsideApprovedChunks() {
+    approvedJob(CHUNKS_REF, Instant.now());
+    TextStatistics stats = new TextStatistics(10, 7, 2);
+    when(objects.readApprovedChunks(CHUNKS_REF, WORKSPACE, JOB)).thenReturn(new IndexingChunkArtifact(
+        WORKSPACE, JOB, List.of(new IndexingChunk(0, "test")), stats));
+    when(models.embedAll(anyList())).thenReturn(vectors(1));
+    when(store.saveChunks(eq(WORKSPACE), eq("a.pdf"), anyList(), anyList(), eq("model-a"), eq(JOB), eq(stats), any()))
+        .thenReturn("doc-1");
+
+    assertThat(indexer.indexDocument(new IndexDocumentRequest("a.pdf", WORKSPACE, JOB)).documentId())
+        .isEqualTo("doc-1");
+    verify(store).saveChunks(eq(WORKSPACE), eq("a.pdf"), anyList(), anyList(), eq("model-a"), eq(JOB), eq(stats), any());
+  }
+
+  @Test
+  void preservesApprovedPageNumbersWhenPersistingChunks() {
+    approvedJob(CHUNKS_REF, Instant.now());
+    var layout = new com.begics.rag.domain.DocumentLayout(3, 0, 0);
+    List<IndexingChunk> chunks = List.of(
+        new IndexingChunk(0, "page one", 1, null, null), new IndexingChunk(1, "page three", 3, null, null));
+    var stored = List.of(new IndexedChunkStore.StoredChunk("page one", 1),
+        new IndexedChunkStore.StoredChunk("page three", 3));
+    when(objects.readApprovedChunks(CHUNKS_REF, WORKSPACE, JOB))
+        .thenReturn(new IndexingChunkArtifact(WORKSPACE, JOB, chunks, null, layout));
+    when(models.embedAll(anyList())).thenReturn(vectors(2));
+    when(store.saveChunks(eq(WORKSPACE), eq("a.pdf"), eq(stored), anyList(), eq("model-a"), eq(JOB),
+        any(), eq(layout))).thenReturn("doc-1");
+
+    assertThat(indexer.indexDocument(new IndexDocumentRequest("a.pdf", WORKSPACE, JOB)).chunks()).isEqualTo(2);
+    verify(store).saveChunks(eq(WORKSPACE), eq("a.pdf"), eq(stored), anyList(), eq("model-a"), eq(JOB),
+        any(), eq(layout));
   }
 
   @Test
@@ -119,7 +155,7 @@ class LocalDocumentIndexerTest {
 
     assertThatThrownBy(() -> indexer.indexDocument(new IndexDocumentRequest("a.pdf", WORKSPACE, JOB)))
         .isInstanceOf(IllegalStateException.class);
-    verify(store, never()).save(any(), any(), anyList(), anyList(), any(), any());
+    verify(store, never()).saveChunks(any(), any(), anyList(), anyList(), any(), any(), any(), any());
   }
 
   @Test
@@ -134,7 +170,7 @@ class LocalDocumentIndexerTest {
     assertThatThrownBy(() -> indexer.indexDocument(new IndexDocumentRequest("a.pdf", WORKSPACE, JOB)))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("model changed");
-    verify(store, never()).save(any(), any(), anyList(), anyList(), any(), any());
+    verify(store, never()).saveChunks(any(), any(), anyList(), anyList(), any(), any(), any(), any());
   }
 
   @Test

@@ -6,6 +6,14 @@ This file is a working handoff, not the canonical setup guide. Some entries
 record earlier verification; use `README.md` and `docs/` for current operating
 instructions.
 
+- **Document metadata work in progress:** New indexing can stage text statistics
+  and optional Docling-reported PDF page, PPTX slide, picture and table counts across review
+  and expose them through a workspace-scoped statistics endpoint and Files UI.
+  Generation receives the statistics for retrieved documents, and source
+  disclosures show the same values; model-generated answers remain fallible.
+  New PDFs may also carry conservative, converter-derived page references for
+  unambiguous passages. This is not deployed to preprod; comprehensive graphics
+  and citation or quotation counts remain unimplemented.
 - **Current preprod status (2026-12-02):** The designated preprod stack was
   deployed and passed the authenticated Infomaniak provider smoke. The smoke's
   temporary Keycloak callback allow-list entry was removed after the run.

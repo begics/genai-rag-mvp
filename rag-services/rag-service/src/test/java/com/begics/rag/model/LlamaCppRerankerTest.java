@@ -42,10 +42,10 @@ class LlamaCppRerankerTest {
         builder.build(), "paulalesius/Qwen3-Reranker-0.6B-GGUF:Q6_K");
     List<RetrievedChunk> candidates = List.of(
         new RetrievedChunk("doc-1", "first.txt", 0, "first passage", 0.1),
-        new RetrievedChunk("doc-2", "second.txt", 0, "second passage", 0.2));
+        new RetrievedChunk("doc-2", "second.txt", 0, "second passage", 0.2, 3));
 
     assertThat(reranker.rerank("question", candidates, 1))
-        .containsExactly(new RetrievedChunk("doc-2", "second.txt", 0, "second passage", 0.95));
+        .containsExactly(new RetrievedChunk("doc-2", "second.txt", 0, "second passage", 0.95, 3));
     server.verify();
   }
 
