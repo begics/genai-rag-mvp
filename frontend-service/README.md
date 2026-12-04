@@ -14,6 +14,26 @@ stack. The Nginx proxy passes the original host and forwarded scheme to Spring
 so OIDC callbacks retain the HTTPS origin. Large uploads are streamed to
 Spring with a 550 MiB proxy request limit, above the API's 500 MiB batch limit.
 
+## Frontend coding-agent sessions
+
+[`FRONTEND_AGENT.md`](FRONTEND_AGENT.md) is a portable instruction profile for
+frontend-only coding sessions. It is not automatically discovered and does
+not register an OpenCode agent. Explicitly load or attach the file in your
+preferred coding tool, then start with this prompt:
+
+```text
+Read `frontend-service/FRONTEND_AGENT.md`, summarize your edit boundary, then work on: <UI task>.
+```
+
+If the tool cannot read repository paths, attach `FRONTEND_AGENT.md` (or paste
+its complete contents into the session) before sending the prompt. When the
+tool supports writable-path restrictions, limit writes to
+`frontend-service/public/`. The profile itself is outside that boundary. If
+write restrictions are unavailable, compare the session's complete changed
+paths—including newly created and untracked files—with the starting state
+before accepting the result. This review can detect scope drift, but cannot
+prevent it.
+
 ## Progressive Web App
 
 The Assistant and Files pages are installable as a Progressive Web App
