@@ -51,13 +51,19 @@ jobs:
       - name: Run Maven test suite
         run: ./mvnw -B -Pall verify
 
-      - name: Upload coverage report
+      # The repository only allows a short list of actions, so the coverage totals are printed
+      # here instead of uploading the report as an artifact.
+      - name: Print coverage summary
         if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: jacoco-report
-          path: rag-services/rag-service/target/site/jacoco
-          if-no-files-found: ignore
+        run: |
+          report=rag-services/rag-service/target/site/jacoco/jacoco.csv
+          if [ -f "$report" ]; then
+            awk -F, 'NR > 1 { lm += $8; lc += $9; bm += $6; bc += $7 }
+              END { printf "rag-service line coverage %.1f%%, branch coverage %.1f%%\n",
+                    100 * lc / (lm + lc), 100 * bc / (bm + bc) }' "$report"
+          else
+            echo "No coverage report was produced."
+          fi
 
   frontend:
     name: frontend smoke
@@ -74,13 +80,6 @@ jobs:
           java-version: "27"
           cache: maven
 
-      - name: Cache Playwright browsers
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('tests/rag-evaluation/pom.xml') }}
-
-      # Still runs on a cache hit to install the browser's system libraries; the download is skipped.
       - name: Install Playwright Chromium
         run: sh scripts/testing/install-playwright-browser.sh --with-deps
 
@@ -115,20 +114,9 @@ jobs:
         run: |
           cp .env.example .env
 
-      - name: Set up Docker Buildx
-        if: steps.changes.outputs.build == 'true'
-        uses: docker/setup-buildx-action@v4
-
       - name: Build application images
         if: steps.changes.outputs.build == 'true'
-        uses: docker/bake-action@v7
-        with:
-          source: .
-          files: compose.yaml
-          targets: rag-service,frontend,extractor-service
-          set: |
-            *.cache-from=type=gha
-            *.cache-to=type=gha,mode=max
+        run: docker compose --profile docling build rag-service frontend extractor-service
 
   # Required by the main ruleset; aggregates the parallel jobs so all of them gate merges.
   verify:
