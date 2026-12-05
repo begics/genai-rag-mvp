@@ -4,6 +4,8 @@ The test runner is Maven/JUnit 5. The default `./mvnw -B test` run stays
 deterministic and excludes live application evaluations. Browser and provider
 evaluations require a running local or designated pre-production application
 and are opt-in. The manual pre-push gate is not installed as a Git hook.
+Historical results are in [test-results-history.md](test-results-history.md);
+current deployment status is recorded in [HANDOFF.md](../HANDOFF.md).
 
 ## Test layers
 
@@ -119,14 +121,10 @@ failed tests, change checksum policy, or apply to Docker image builds.
   report fails the evaluation; a login failure or terminated process can prevent
   a report from being produced.
 
-  **Attribution verification:** In an earlier `dev_test_2` live retest,
-  provider calls were recorded without their run or suite even though the
-  browser sent correlation headers. A local integration regression now
-  exercises authenticated synchronous and streamed queries plus asynchronous
-  indexing against PostgreSQL, including an untagged follow-up request.
-  Evaluation API calls now send the run and suite headers explicitly in addition
-  to the browser fetch wrapper. The fix has not yet been verified against a real provider. Do not treat
-  the old run's zero per-suite totals as evidence that no calls occurred.
+  Attribution regressions exercise authenticated synchronous and streamed
+  queries plus asynchronous indexing, including an untagged follow-up request.
+  Evaluation API calls send correlation headers explicitly in addition to the
+  browser fetch wrapper. Do not treat missing attribution as zero usage.
 
   Live evaluation HTTP calls retry only requests that cannot have taken effect:
   a 429 for any method (honoring `Retry-After` up to 65 seconds) and a
@@ -266,10 +264,8 @@ requests are cases x models x two passes. The `preprod-model-comparison` and
 enabled model. The Ministral price entry (Flyway V26) stays so past usage
 remains priced.
 
-Long golden suites can exceed the provider's rate limit: an unpaced 100-case
-run issued 102 provider calls in one minute, Infomaniak answered with a rate
-limit error, the stream failed and the run stopped at 23 of 200 queries with
-one call of unknown cost. Set `RAG_EVAL_QUERY_INTERVAL_MILLIS` (0 to 60000,
+Long golden suites can exceed the provider's rate limit. Set
+`RAG_EVAL_QUERY_INTERVAL_MILLIS` (0 to 60000,
 default 0) to pause before each query; the value is recorded in the report.
 The application does not retry provider rate limits itself, so a user would
 see the same failed answer.
@@ -280,11 +276,6 @@ requires the job to stay `CANCELLED` and its content never to appear in an
 answer. The suite prints its measured provider cost. Evaluation workspaces
 are removed when every job is finished, including stopped jobs and corpora
 with more than 20 files; previously those two cases left the workspace behind.
-
-Gemma-only live smoke on 2026-12-05 with that exclusion: 8 of 8 queries
-correct (4 positives, 4 refusals), strict gate **passed**, 36 provider calls,
-all attributed to Gemma or the retrieval models, estimated CHF 0.002433,
-accounting known. This is one four-case subset, not the 100-case HSLU suite.
 
 ### Answer diagnostics and metrics
 
@@ -327,10 +318,6 @@ Langfuse has not been verified by these offline tests.
 Metrics are available through authenticated Actuator endpoints. OTLP metrics
 export is currently disabled; traces are a separate export. In-process counters
 reset on restart and do not establish long-term history or alerts.
-
-The diagnostic and metrics changes passed 83 targeted backend checks and 25
-stubbed-browser checks on the preprod VM. These verify candidate source code,
-not the active deployment; V28 and the new endpoints/metrics are not deployed.
 
 Recommended next observability expansion: a private historical metrics collector
 and dashboards; p50/p95/p99 latency and error-budget alerts; provider retry,
@@ -381,11 +368,6 @@ billable p99 runs, deploy, or configure branch/environment promotion rules.
 Actual live p99 performance remains unmeasured until the operator supplies limits
 and authorizes the paid run.
 
-Verification on the preprod VM: full offline `-Pall verify` passed 894 JUnit
-checks with existing coverage floors intact; 27 browser checks passed, including
-stream timing/timeouts and error messages. CI-summary tests also pass, including
-exclusion of stale reports. No paid inference run or deployment was performed.
-
 ### API failure handling
 
 MVC errors now return safe RFC Problem Details with an actionable `detail`,
@@ -415,8 +397,9 @@ unit preservation, temporal scope, policy-versus-execution, unavailable visual
 evidence, and multi-document answers. Every case has an ID, category, expected
 values or abstention, supporting document IDs, and an explanatory rationale.
 Five fictional source documents provide the evidence; gold values are not
-appended to model questions. It runs both enabled answer models in reversed
-order over two randomized passes: 800 maximum queries.
+appended to model questions. It runs one or two enabled answer models over
+two randomized passes, reversing model order when two are enabled: 800
+maximum queries.
 The additional laboratory ledger exercises signed/decimal measurements, aliases,
 unknown-versus-zero counts, inclusive rule boundaries, ticket history,
 batch-specific approvals, unavailable attachments, and scoped arithmetic.
@@ -459,15 +442,11 @@ RAG_EVAL_TARGET=preprod_test sh scripts/testing/test.sh eval preprod-abstention
 
 Deterministic checks validate unique IDs, source references, bounded fixtures,
 all 200 golden answer verdicts, arithmetic gold values, and rejection of
-refusal-plus-invention. The 200-case expansion passed 300 targeted checks on the
-preprod VM (214 golden/grading checks and 86 evaluation-support checks), without
-paid provider calls. Before the expansion, 207 targeted checks passed on the preprod VM
-(114 golden/grading checks, 86 evaluation-support checks, 7 generator tests).
-A generator regression exercises 8 unsupported
+refusal-plus-invention. A generator regression exercises 8 unsupported
 drafts with two model test doubles and two repeated requests. It proves that a
 negative verifier result returns the canonical fallback without caching the
 unsupported answer; it does not prove that a real verifier always detects
-hallucinations. The expanded paid comparison has **not been executed**.
+hallucinations.
 
 Unhelpful answer feedback now automatically creates a workspace-scoped
 `GOLDEN_CANDIDATE_CAPTURED` improvement event in the same database statement
@@ -478,9 +457,6 @@ events expose these candidates to authorized workspace users; feedback remains
 in its original private database record. Workspace deletion removes both.
 This captures **reported answer failures**, not every undiscovered hallucination
 or infrastructure error, and does not export production data or run providers.
-The capture implementation passed 25 targeted preprod-VM checks, including
-real PostgreSQL persistence, helpful-feedback exclusion, workspace isolation
-and deletion, plus existing architecture checks. It is not deployed yet.
 
 Production failures do **not** automatically become trusted cases in this
 checked-in dataset. Each confirmed
@@ -518,8 +494,8 @@ It does not calculate identifiers
 from filenames or assume sequential numbering.
 
 `DojPdfGoldenCorpusTest` checks all 200 answer-grading contracts offline. The
-opt-in `preprod-pdf-abstention` suite uses the existing paired model runner:
-two models, two passes, 800 queries, strict 100% refusal correctness and positive
+opt-in `preprod-pdf-abstention` suite uses the existing golden model runner:
+one or two models, two passes, up to 800 queries, strict 100% refusal correctness and positive
 controls, model/source provenance, and existing explicit known-cost budget
 guards. It uploads only the bounded identifier excerpts, not PDFs or body text.
 Run only with `RAG_EVAL_TARGET=preprod_test` and an authorized provider budget,
@@ -562,7 +538,7 @@ swift scripts/testing/generate_hslu_cas_golden.swift \
 
 Offline CI runs `HsluCasGoldenCorpusTest`, including each of the 100 grading
 contracts and integrity checks. The preprod-only `preprod-hslu-cas` suite uses
-the existing paired model runner (two models, two passes, 400 queries), with
+the existing golden model runner (one or two models, two passes, up to 400 queries), with
 100% negative and positive correctness gates, citation/model provenance, and
 provider-usage budget guards. It uploads only curated paraphrases. Raw PDFs,
 notebooks and extracted slide text are not included in the committed resources.
@@ -624,15 +600,6 @@ An error is raised rather than silently skipping a failed source. The
 requested categories are collected into a staging directory and published
 together; if any category fails, nothing is left at the output path.
 
-On preprod, all four categories were actually collected successfully into
-`/home/ubuntu/preprod-public-sources-20261205-verified`: eight sources and **32 additional
-review-required candidates** (16 positive, 16 negative). Twelve offline scraper
-contracts passed. These are not yet approved golden cases, do not replace the
-existing synthetic/PDF goldens and have not been uploaded to a RAG workspace.
-OpenAlex single-record lookups are documented as free; actual source API billing
-is marked unmeasured, not guessed from missing usage data. No Infomaniak calls
-occurred; host/network costs are unmeasured.
-
 ### Promoting reviewed candidates
 
 Candidates only become runnable golden cases after a named person reviews
@@ -658,23 +625,16 @@ review time, rejected ids and the hashes of the candidate reports. The
 documents no longer match their source hashes, or that exceed 8,000
 characters per document (scraped pages are longer than the 2,000-character
 synthetic fixtures, so each query sends more input tokens). It applies the
-same strict gates, two models, two passes and cost accounting as the other
+same strict gates, one or two models, two passes and cost accounting as the other
 golden suites. Larger documents and up to 128 queries can exceed the default
-CHF 0.05 guard; raise `RAG_GOLDEN_MAX_CHF` deliberately. As of 2026-12-05 no
-candidate has been reviewed, so this suite has not been run against preprod.
+CHF 0.05 guard; raise `RAG_GOLDEN_MAX_CHF` deliberately. Candidates must be
+reviewed before this suite can run.
 
 For golden enhancement, independently review factual answers against the
 recorded source hashes and keep all negatives scoped to their evidence. Add
 separate reviewed cases for guidance-versus-law, product-claim-versus-measurement,
 metadata-versus-paper-findings, and stale-version conflicts. Run the existing
 strict answer/source/model and cost gates on preprod only after promotion.
-
-The first real snapshot is private on preprod at
-`/home/ubuntu/preprod-documentation-postgres-17-20261205`, with three source
-pages and 12 candidates. Existing golden sets are unchanged. Scraping incurred
-no provider API calls (CHF 0); host/network costs are not measured. The next
-golden enhancement should promote independently reviewed candidates with
-source/hash citations, then test retrieval and model answers on preprod.
 
 ### Local SLM supplied-evidence benchmark
 
@@ -685,20 +645,11 @@ It retains model digests/details, dataset hash, answers, token counts, elapsed
 time and incomplete reports on failures. It makes no Infomaniak calls; local
 compute cost is explicitly unmeasured.
 
-On preprod CPU, `gemma4:e4b-it-qat` passed 8/8 strict checks (four positives,
-four refusals); `gemma4:e2b-it-qat` passed 2/8. This tiny supplied-evidence test
-does not exercise retrieval, screening, the application grounding checker or
-agent planning, and is not a full golden pass or promotion authorization.
-The isolated test container is stopped; downloaded models remain in its
-dedicated volume. Private report: `/home/ubuntu/preprod-slm-hslu-20261205.json`.
-Ollama reports total parameter sizes of 7.5B (e4b) and 4.6B (e2b); tag labels
-must not be presented as measured total parameter counts.
-
-Earlier Infomaniak smoke failures were reviewed: five were format/extra-text
-violations of the exact-answer contract, and one was grounding over-abstention.
-They do not establish factual hallucination rates. Retain strict grading,
-but classify format, retrieval and grounding failures separately when deciding
-whether to change a model.
+This supplied-evidence test does not exercise retrieval, screening, the
+application grounding checker or agent planning, and is not a full golden pass
+or promotion authorization. Model tag labels must not be presented as measured
+total parameter counts. Classify format, retrieval and grounding failures
+separately when deciding whether to change a model.
 
 ### DevOps, MLOps and LLMOps operational integration
 
@@ -709,16 +660,7 @@ and the boundaries: no training/retraining pipeline, no live status dashboard,
 no deployment implied by CI, and no quality pass implied by offline tests.
 The guide is static, works without JavaScript, stacks on mobile and never
 fetches private evaluation or usage reports. The demo makes no provider calls.
-`FrontendSmokeTest` checks both pages, disclosure interaction and mobile layout.
-Preprod verification passed 30 browser checks and 625 deterministic evaluation
-checks; these are separate from the failed live quality run below.
-
-The first bounded live HSLU smoke on preprod made 60 attributed provider calls
-(28,359 input and 410 output tokens), with known estimated cost
-**CHF 0.00497807**, no unknown cost/usage and no unfinished jobs. It completed
-16 application queries but failed six answer-quality checks: this is **not**
-a passing model-quality gate. Private report:
-`abstention-e1fda48a-ab8c-4b8c-a84d-8ad7c4dd1501.json`.
+Frontend smoke tests check both pages, disclosure interaction and mobile layout.
 
 For a bounded real-provider check, run the opt-in `preprod-hslu-live-smoke`
 suite on preprod. It reuses one hash-verified HSLU teaching note with two
@@ -754,15 +696,6 @@ plus how many were classified automatically and how many need a manual look),
 `failureLog` (one entry per failed case: case, category, pass, what broke,
 what was expected, how to fix). The log holds no answer text; the full answer
 stays in `records`. These figures describe one run; there is no trend history.
-
-Re-run on 2026-12-05 with that instruction (16 queries, 60 provider calls,
-estimated CHF 0.004989, accounting known, no cache hits): Gemma 31B passed
-4/4 positives and 4/4 negatives; Ministral 14B passed 2/4 positives and 4/4
-negatives. Both Ministral failures answered a yes/no question with a correct
-sentence ("embeddings are not mandatory...") instead of the literal `no`. The
-suite still fails its strict gate. This is one run of four cases per model,
-so the improvement over the earlier 6 failures is an indication, not a
-measured effect.
 
 | Practice | Existing integration strengthened here | Boundary |
 |---|---|---|
@@ -806,45 +739,19 @@ These negatives do not assert that the full PDF lacks evidence; they apply only
 to the explicitly limited text supplied in each case. Dataset 1 and 2 OCR cases
 remain `VISUAL_REVIEW_REQUIRED`; no OCR/visual accuracy pass is claimed.
 
-Local PDFKit analysis checked 233 PDFs / 1,622 pages and verified every manifest
-hash and size without mismatches. 629 pages had at least 80 non-whitespace
-extracted characters; 993 fell below that heuristic threshold. This is a text
-availability measure, not an OCR correctness score. Datasets 6–9 provide better
-text availability in the downloaded sample, not a representative sample of
-all DOJ disclosures. Native extraction reported a CoreGraphics warning, so
-visual review remains necessary even for parseable files.
-
 The seed test validates descriptor integrity only, not end-to-end retrieval.
-Together with the synthetic golden and evaluation-support checks, 301 tests
-passed on the preprod VM without provider calls.
-PDFs and full extracted private/sensitive text remain local and ignored; no
-provider upload has been performed. Substantive future gold answers must say
-what the document reports, distinguish allegations from adjudicated findings,
-and preserve attribution, redactions, uncertainty and exact page provenance.
-
-### Latest optimization verification (2026-12-05)
-
-Commit `4bb190e` passed 655 tests via `-Pall verify` on the preprod VM,
-including PostgreSQL migration regressions and the existing coverage floors.
-The candidate frontend and stream-profiler checks passed 20 Chromium tests
-twice on that VM. Two bounded provider planner runs passed all three Gemma
-semantic cases; Ministral did not pass the complete matrix.
-
-The later paid `preprod-model-comparison` application run failed its correctness
-gate after 24 provider calls; it is not a passed model-quality benchmark.
-Preprod now runs the `c371f0a-logout` candidate (committed `c371f0a` plus the
-uncommitted logout fix), with V26 and execution metadata. The expanded golden
-comparison above remains opt-in and unexecuted. All `dev_test_2` containers
-are stopped with their volumes preserved. No hosted CI was triggered.
+Visual review remains necessary even for parseable files. PDFs and full
+extracted private/sensitive text remain local and ignored. Substantive future
+gold answers must say what the document reports, distinguish allegations from
+adjudicated findings, and preserve attribution, redactions, uncertainty and
+exact page provenance.
 
 ### Files batch workflow
 The Files batch workflow is covered by preprod Chromium checks: visible-only
 selection under filters, eligible screening with workspace/CSRF headers,
 explicit review acknowledgement and cancellation, partial approval failure
-reporting, and exclusion of unreadable screening results. The complete browser
-suite passed 23 checks twice for this change. These use a stubbed backend on
-the preprod VM; they do not upload documents or make paid provider calls.
-The batch GUI changes have not been deployed.
+reporting, and exclusion of unreadable screening results. These use a stubbed
+backend; they do not upload documents or make paid provider calls.
 
 ## LangSmith tracing
 

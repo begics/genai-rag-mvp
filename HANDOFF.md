@@ -1,8 +1,34 @@
 # GenAI RAG MVP Handoff
 
+## Preprod containers removed (2026-12-05)
+
+At the user's request, all 13 preprod Docker containers were stopped where
+necessary and removed. The host had no remaining containers after removal;
+preprod services are unavailable. Project volumes, images, and the fresh RAG
+backup were retained. No database or object-store data was intentionally
+deleted. The deployment inventory below describes the preceding state, not
+currently running services. Restoring service requires a deliberate deployment.
+
+## Latest recorded candidate and rollout state (2026-12-05)
+
+Local commits `37474a9` (OIDC proxy) and `058f136` (Ops workflow and advisory
+user budgets) have not been pushed. The exact `058f136` checkout passed
+`./mvnw -Pall verify` and 47 frontend tests on preprod. Candidate images were
+built but not deployed: rag-service
+`sha256:d8b11739eb4afad9d5101f186cb352f31a269c726144b93c383e1cb923bc7d75`,
+frontend `sha256:e5f6746d196fa66d6b0b5e735c920d85ea64669756be6f2a6562993d2048ea37`.
+They include V33, which is not applied on the deployment described below.
+On 2026-12-05, a fresh approved RAG database archive was written to
+`/home/ubuntu/backups/budget-v33-20261205-1855/rag.dump` (mode 600). Its
+archive listing succeeded, but it has not been restore-tested or coordinated
+with RustFS. The V33 rollout remains blocked: the release checklist requires
+a tested rollback path, and an isolated restore of real data requires
+separate approval. The earlier backup predates current data and was not
+restore-tested either. Recheck the live state before acting.
+
 ## Preprod operations GUI rollout
 
-The uncommitted `feature/ops-gui-how-it-works` candidate was deployed to
+The then-uncommitted `feature/ops-gui-how-it-works` candidate was deployed to
 private preprod on 2026-12-05. Its rag-service image is
 `sha256:b61c2faaa8620e87ecd3b36a8acf794143480eb3f7a36ab273b01a3d7cb72c9c`
 and its frontend image is

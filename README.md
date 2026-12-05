@@ -6,11 +6,9 @@ and document indexes are unaffected. See
 [request-scoped model selection](docs/architecture.md#request-scoped-model-selection)
 for configuration, compatibility checks, and fixed pipeline roles.
 
-**Preprod deployment (2026-12-05):** the uncommitted operations GUI candidate
-is running on private preprod, with Flyway V29–V32 applied and a synthetic
-Gemma agent trace verified live. See the [handoff](HANDOFF.md#preprod-operations-gui-rollout)
-for pinned image IDs, backup and cost-accounting limitations. Testing remains
-preprod-only.
+**Deployment and verification:** see the [handoff](HANDOFF.md) for the latest
+recorded preprod state, pending rollout and cost-accounting limitations.
+Testing remains preprod-only.
 
 This repository builds one Spring Boot 4.2 application, `rag-service`, from a Maven reactor with shared libraries and a standalone JUnit evaluation module, plus a separate Nginx frontend. `rag-service` follows the three RAG stages in one process: Data Preparation (`preparation` package: uploads, malware scanning, extraction/transcription, screening, review, indexing-job orchestration, chunking, embedding, and writing chunks/vectors to pgvector), Retrieval (query preparation, embedding, hybrid search with metadata filters, dedup, rerank), and Generation (context augmentation, answer, grounding, sources), plus agent planning and the Flyway-owned schema. The former `file-service` was merged into it (Phase 4A), so there is no service-to-service token or internal API. The `shared-libs-and-api` module contains shared API DTOs, service ports, and pure domain types; `shared-spring-common` contains common Spring HTTP, security, observability, and workspace components; `shared-docling-client` contains the shared, auto-configured Docling client used by rag-service and extractor-service. Traefik routes browser traffic to the frontend, which serves the Assistant and Files pages and proxies same-origin API/OIDC requests to rag-service, the authentication and workspace-authorization edge. RAG has no published host port. Compose host ports remain loopback-bound.
 
