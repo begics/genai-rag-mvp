@@ -74,4 +74,42 @@ class OpsMetricsStoreIntegrationTest {
     assertThat(store.deleteExpired()).isEqualTo(1);
     assertThat(jdbc.queryForObject("select count(*) from ops_query_measurements", Long.class)).isEqualTo(1);
   }
+
+  @Test
+  void reportsCostPerQueryAndCountsQueriesWithUnpricedCallsSeparately() {
+    JdbcTemplate jdbc = new JdbcTemplate(MigratedDatabase.reset(POSTGRES, 3));
+    UUID workspace = UUID.randomUUID();
+    UUID other = UUID.randomUUID();
+    jdbc.update("insert into workspaces(id, name) values (?, 'costs'), (?, 'other')", workspace, other);
+    var store = new OpsMetricsStore(jdbc);
+    UUID priced = UUID.randomUUID();
+    UUID cached = UUID.randomUUID();
+    UUID partly = UUID.randomUUID();
+    UUID foreign = UUID.randomUUID();
+    store.record(workspace, 10, true, null, null, null, priced);
+    store.record(workspace, 10, true, null, null, null, cached);
+    store.record(workspace, 10, false, null, null, null, partly);
+    store.record(workspace, 10, true, null, null, null, null);
+    store.record(other, 10, true, null, null, null, foreign);
+    String call = """
+        insert into provider_usage_calls(id, query_id, operation, model, outcome, estimated_cost,
+                                         retry_visibility, http_client_invocations)
+        values (?, ?, 'chat', 'm', ?, ?, 'unknown', ?)
+        """;
+    jdbc.update(call, UUID.randomUUID(), priced, "success", new java.math.BigDecimal("0.0004"), 1L);
+    jdbc.update(call, UUID.randomUUID(), priced, "success", new java.math.BigDecimal("0.0001"), 1L);
+    jdbc.update(call, UUID.randomUUID(), partly, "success", new java.math.BigDecimal("0.0002"), 1L);
+    jdbc.update(call, UUID.randomUUID(), partly, "success", new java.math.BigDecimal("0.0003"), 2L);
+    jdbc.update(call, UUID.randomUUID(), foreign, "success", new java.math.BigDecimal("9"), 1L);
+
+    var costs = store.costs(workspace, Instant.now().minusSeconds(60), Instant.now().plusSeconds(60));
+
+    assertThat(costs.queries()).isEqualTo(3);
+    assertThat(costs.pricedQueries()).isEqualTo(2);
+    assertThat(costs.calls()).isEqualTo(4);
+    assertThat(costs.unpricedCalls()).isEqualTo(1);
+    assertThat(costs.medianChf()).isEqualByComparingTo("0.00025");
+    assertThat(costs.meanChf()).isEqualByComparingTo("0.00025");
+    assertThat(costs.knownTotalChf()).isEqualByComparingTo("0.0010");
+  }
 }

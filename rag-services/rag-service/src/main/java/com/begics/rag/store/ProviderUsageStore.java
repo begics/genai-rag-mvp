@@ -4,6 +4,7 @@ import com.begics.rag.observability.ProviderUsageRecorder;
 import com.begics.rag.observability.ProviderUsageReport;
 import com.begics.rag.observability.UsageContext;
 import com.begics.rag.observability.BudgetUserContext;
+import com.begics.rag.observability.QueryDiagnosticContext;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -26,9 +27,9 @@ public class ProviderUsageStore implements ProviderUsageRecorder {
     UsageContext context = UsageContext.current();
     jdbc.update("""
         insert into provider_usage_calls
-          (id, run_id, suite, user_subject, operation, model, outcome, price_id, input_per_million,
+          (id, run_id, suite, user_subject, query_id, operation, model, outcome, price_id, input_per_million,
            output_per_million, currency, retry_visibility)
-        select ?, ?, ?, ?, ?, ?, 'started', p.id, p.input_per_million, p.output_per_million,
+        select ?, ?, ?, ?, ?, ?, ?, 'started', p.id, p.input_per_million, p.output_per_million,
                p.currency, ?
           from (select 1) seed
           left join lateral (
@@ -37,7 +38,7 @@ public class ProviderUsageStore implements ProviderUsageRecorder {
              order by effective_from desc limit 1
           ) p on true
         """, id, context == null ? null : context.runId(), context == null ? null : context.suite(),
-        BudgetUserContext.current(), operation, model, retriesVisible ? "single" : "unknown", operation, model);
+        BudgetUserContext.current(), QueryDiagnosticContext.currentQueryId(), operation, model, retriesVisible ? "single" : "unknown", operation, model);
     return id;
   }
 

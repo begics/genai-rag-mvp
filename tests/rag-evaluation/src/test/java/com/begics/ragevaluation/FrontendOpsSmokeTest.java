@@ -160,12 +160,14 @@ class FrontendOpsSmokeTest extends FrontendSmokeSupport {
   }
 
   @Test
-  void operationsShowsWorkspaceFeedbackAndHonestUnavailableStates() {
+  void operationsShowsWorkspaceFeedbackCostAndHonestStates() {
     page.setViewportSize(375, 812);
     page.navigate(baseUrl + "/ops");
     assertThat(page.locator("#ops-feedback")).hasText("75.0%");
     assertThat(page.locator("#ops-feedback-note")).hasText("3 helpful of 4 ratings.");
-    assertThat(page.locator("#ops-tiles")).containsText("not attributed");
+    assertThat(page.locator("#ops-cost")).hasText("CHF 0.00025");
+    assertThat(page.locator("#ops-cost-note")).containsText("3 fully priced of 4 queries");
+    assertThat(page.locator("#ops-cost-note")).containsText("1 calls without a known price, so the true cost is higher");
     assertThat(page.locator("#ops-speed")).hasText("0.20 s");
     assertThat(page.locator("#ops-answered")).hasText("75.0%");
     assertThat(page.locator("#ops-feedback")).not().hasClass(java.util.regex.Pattern.compile(".*not-measured.*"));
@@ -193,7 +195,7 @@ class FrontendOpsSmokeTest extends FrontendSmokeSupport {
             .setBody("""
                 {"from":"2026-01-01T00:00:00Z","until":"2026-01-08T00:00:00Z",
                  "feedback":{"helpfulPercent":null,"helpful":0,"sampleSize":0},
-                 "cost":{"reason":"Cost not attributed to queries."},
+                 "cost":{"medianChf":null,"meanChf":null,"knownTotalChf":0,"pricedQueries":0,"sampleSize":0,"calls":0,"unpricedCalls":0},
                  "speed":{"medianMs":null,"p95Ms":null,"sampleSize":0},
                  "answered":{"completedPercent":null,"completed":0,"sampleSize":0}}
                 """)));
@@ -205,6 +207,8 @@ class FrontendOpsSmokeTest extends FrontendSmokeSupport {
     assertEquals("tabular-nums", page.locator("#ops-feedback").evaluate(
         "node => getComputedStyle(node).fontVariantNumeric"));
     assertThat(page.locator("#ops-answered-note")).hasText("0 completed of 0 recorded attempts.");
+    assertThat(page.locator("#ops-cost")).hasText("Not measured");
+    assertThat(page.locator("#ops-cost-note")).hasText("No queries with recorded provider calls yet.");
   }
 
   @Test

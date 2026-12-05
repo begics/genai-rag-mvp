@@ -35,7 +35,8 @@ public class OpsQueryRecorder {
         long elapsedMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
         try {
           store.record(workspace, elapsedMs, succeeded, diagnostic.diagnosticId(),
-              diagnostic.failureStage(queryFailure), diagnostic.failureStageDurationMs(queryFailure));
+              diagnostic.failureStage(queryFailure), diagnostic.failureStageDurationMs(queryFailure),
+              diagnostic.queryId());
         } catch (DataAccessException failure) {
           log.error("Could not record an Ops query measurement; reported metrics will be incomplete", failure);
         }

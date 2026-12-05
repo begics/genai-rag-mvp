@@ -83,7 +83,14 @@
       setMetric("ops-feedback", data.feedback.helpfulPercent, value => `${value.toFixed(1)}%`);
       document.getElementById("ops-feedback-note").textContent =
         `${data.feedback.helpful} helpful of ${data.feedback.sampleSize} ratings.`;
-      document.getElementById("ops-cost-note").textContent = data.cost.reason;
+      const cost = data.cost;
+      setMetric("ops-cost", cost.medianChf, value => `CHF ${Number(value).toFixed(5)}`);
+      document.getElementById("ops-cost-note").textContent = cost.sampleSize === 0
+        ? "No queries with recorded provider calls yet."
+        : `Median of ${cost.pricedQueries} fully priced of ${cost.sampleSize} queries`
+          + (cost.meanChf === null ? "." : `; mean CHF ${Number(cost.meanChf).toFixed(5)}.`)
+          + ` Known total CHF ${Number(cost.knownTotalChf).toFixed(4)} from ${cost.calls} provider calls`
+          + (cost.unpricedCalls > 0 ? `; ${cost.unpricedCalls} calls without a known price, so the true cost is higher.` : ".");
       setMetric("ops-speed", data.speed.medianMs, value => `${(value / 1000).toFixed(2)} s`);
       document.getElementById("ops-speed-note").textContent = data.speed.p95Ms === null
         ? "No recorded completed queries." : `Median; p95 ${(data.speed.p95Ms / 1000).toFixed(2)} s. ${data.speed.sampleSize} completed queries.`;

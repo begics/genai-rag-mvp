@@ -217,7 +217,7 @@ abstract class FrontendSmokeSupport {
       case "GET /api/ops/metrics" -> json(exchange, 200, """
           {"from":"2026-01-01T00:00:00Z","until":"2026-01-08T00:00:00Z",
            "feedback":{"helpfulPercent":75.0,"helpful":3,"sampleSize":4},
-           "cost":{"reason":"Cost not attributed to queries."},
+           "cost":{"medianChf":0.00025,"meanChf":0.0003,"knownTotalChf":0.0012,"pricedQueries":3,"sampleSize":4,"calls":9,"unpricedCalls":1},
            "speed":{"medianMs":200.0,"p95Ms":290.0,"sampleSize":3},
            "answered":{"completedPercent":75.0,"completed":3,"sampleSize":4}}
           """);

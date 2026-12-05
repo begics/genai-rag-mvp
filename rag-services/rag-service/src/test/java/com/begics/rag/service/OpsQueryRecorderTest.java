@@ -24,23 +24,23 @@ class OpsQueryRecorderTest {
   @Test
   void recordsSuccessfulExecution() {
     assertThat(recorder.measure(workspace, () -> "answer")).isEqualTo("answer");
-    verify(store).record(eq(workspace), anyLong(), eq(true), isNull(), isNull(), isNull());
+    verify(store).record(eq(workspace), anyLong(), eq(true), isNull(), isNull(), isNull(), any(java.util.UUID.class));
   }
 
   @Test
   void recordsFailureAndPropagatesOriginalExceptionEvenIfRecordingFails() {
     var original = new IllegalStateException("query failed");
     doThrow(new DataAccessResourceFailureException("database unavailable"))
-        .when(store).record(eq(workspace), anyLong(), eq(false), isNull(), isNull(), isNull());
+        .when(store).record(eq(workspace), anyLong(), eq(false), isNull(), isNull(), isNull(), any(java.util.UUID.class));
     assertThatThrownBy(() -> recorder.measure(workspace, () -> { throw original; }))
         .isSameAs(original);
-    verify(store).record(eq(workspace), anyLong(), eq(false), isNull(), isNull(), isNull());
+    verify(store).record(eq(workspace), anyLong(), eq(false), isNull(), isNull(), isNull(), any(java.util.UUID.class));
   }
 
   @Test
   void preservesSuccessfulResultWhenRecordingFails() {
     doThrow(new DataAccessResourceFailureException("database unavailable"))
-        .when(store).record(eq(workspace), anyLong(), eq(true), isNull(), isNull(), isNull());
+        .when(store).record(eq(workspace), anyLong(), eq(true), isNull(), isNull(), isNull(), any(java.util.UUID.class));
     assertThat(recorder.measure(workspace, () -> "answer")).isEqualTo("answer");
   }
 
@@ -51,9 +51,9 @@ class OpsQueryRecorderTest {
       QueryDiagnosticContext.recorded(diagnostic);
       throw new IllegalStateException("failure");
     })).isInstanceOf(IllegalStateException.class);
-    verify(store).record(eq(workspace), anyLong(), eq(false), eq(diagnostic), isNull(), isNull());
+    verify(store).record(eq(workspace), anyLong(), eq(false), eq(diagnostic), isNull(), isNull(), any(java.util.UUID.class));
     recorder.measure(workspace, () -> "next");
-    verify(store).record(eq(workspace), anyLong(), eq(true), isNull(), isNull(), isNull());
+    verify(store).record(eq(workspace), anyLong(), eq(true), isNull(), isNull(), isNull(), any(java.util.UUID.class));
   }
 
   @Test
@@ -68,8 +68,8 @@ class OpsQueryRecorderTest {
       });
       return "outer";
     });
-    verify(store).record(eq(workspace), anyLong(), eq(true), eq(inner), isNull(), isNull());
-    verify(store).record(eq(workspace), anyLong(), eq(true), eq(outer), isNull(), isNull());
+    verify(store).record(eq(workspace), anyLong(), eq(true), eq(inner), isNull(), isNull(), any(java.util.UUID.class));
+    verify(store).record(eq(workspace), anyLong(), eq(true), eq(outer), isNull(), isNull(), any(java.util.UUID.class));
   }
 
   @Test
@@ -79,9 +79,9 @@ class OpsQueryRecorderTest {
         QueryDiagnosticContext.stage("search", () ->
             QueryDiagnosticContext.stage("rerank", () -> { throw failure; }))))
         .isSameAs(failure);
-    verify(store).record(eq(workspace), anyLong(), eq(false), isNull(), eq("rerank"), any(Long.class));
+    verify(store).record(eq(workspace), anyLong(), eq(false), isNull(), eq("rerank"), any(Long.class), any(java.util.UUID.class));
     recorder.measure(workspace, () -> "next");
-    verify(store).record(eq(workspace), anyLong(), eq(true), isNull(), isNull(), isNull());
+    verify(store).record(eq(workspace), anyLong(), eq(true), isNull(), isNull(), isNull(), any(java.util.UUID.class));
   }
 
   @Test
@@ -94,7 +94,7 @@ class OpsQueryRecorderTest {
       }
       return "unexpected";
     });
-    verify(store).record(eq(workspace), anyLong(), eq(true), isNull(), isNull(), isNull());
+    verify(store).record(eq(workspace), anyLong(), eq(true), isNull(), isNull(), isNull(), any(java.util.UUID.class));
   }
 
   @Test
@@ -107,7 +107,7 @@ class OpsQueryRecorderTest {
       }
       return "unexpected";
     })).isInstanceOf(IllegalArgumentException.class);
-    verify(store).record(eq(workspace), anyLong(), eq(false), isNull(), isNull(), isNull());
+    verify(store).record(eq(workspace), anyLong(), eq(false), isNull(), isNull(), isNull(), any(java.util.UUID.class));
   }
 
   @Test
@@ -123,7 +123,7 @@ class OpsQueryRecorderTest {
       }
       return "unexpected";
     })).isSameAs(first);
-    verify(store).record(eq(workspace), anyLong(), eq(false), isNull(), isNull(), isNull());
+    verify(store).record(eq(workspace), anyLong(), eq(false), isNull(), isNull(), isNull(), any(java.util.UUID.class));
   }
 
   @Test

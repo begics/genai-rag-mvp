@@ -82,6 +82,21 @@ class ProviderUsageStoreIntegrationTest {
   }
 
   @Test
+  void attributesCallsToTheCurrentQueryOnly() {
+    UUID queryId;
+    UUID inQuery;
+    try (var query = com.begics.rag.observability.QueryDiagnosticContext.open()) {
+      queryId = query.queryId();
+      inQuery = store.start("chat", "google/gemma-4-31B-it", false);
+    }
+    UUID outside = store.start("chat", "google/gemma-4-31B-it", false);
+    assertThat(jdbc.queryForObject("select query_id from provider_usage_calls where id = ?", UUID.class, inQuery))
+        .isEqualTo(queryId);
+    assertThat(jdbc.queryForObject("select query_id from provider_usage_calls where id = ?", UUID.class, outside))
+        .isNull();
+  }
+
+  @Test
   void leavesAbsentUsageAndUnknownPricesUncosted() {
     UUID unknownModel = store.start("chat", "unknown-model", true);
     store.finish(unknownModel, true, 10L, 20L, null);

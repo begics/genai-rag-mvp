@@ -33,18 +33,26 @@ public class OpsMetricsService {
     Instant from = until.minus(days, ChronoUnit.DAYS);
     var counts = store.feedback(workspaceId, from, until);
     var queries = store.queries(workspaceId, from, until);
+    var costs = store.costs(workspaceId, from, until);
     Double helpfulPercent = counts.total() == 0 ? null : 100.0 * counts.helpful() / counts.total();
     return new Metrics(from, until, new Feedback(helpfulPercent, counts.helpful(), counts.total()),
-        new Unavailable("Per-query provider costs are not attributed to workspaces or queries."),
+        new Cost(costs.medianChf(), costs.meanChf(), costs.knownTotalChf(), costs.pricedQueries(),
+            costs.queries(), costs.calls(), costs.unpricedCalls()),
         new Speed(queries.medianMs(), queries.p95Ms(), queries.completed()),
         new Answered(queries.total() == 0 ? null : 100.0 * queries.completed() / queries.total(),
             queries.completed(), queries.total()));
   }
 
   public record Feedback(Double helpfulPercent, long helpful, long sampleSize) {}
-  public record Unavailable(String reason) {}
+  /**
+   * Estimated CHF per query from the provider price table, not an invoice. Median and mean cover only
+   * fully priced queries; the known total also includes the priced calls of partially priced queries.
+   */
+  public record Cost(java.math.BigDecimal medianChf, java.math.BigDecimal meanChf,
+                     java.math.BigDecimal knownTotalChf, long pricedQueries, long sampleSize,
+                     long calls, long unpricedCalls) {}
   public record Speed(Double medianMs, Double p95Ms, long sampleSize) {}
   public record Answered(Double completedPercent, long completed, long sampleSize) {}
-  public record Metrics(Instant from, Instant until, Feedback feedback, Unavailable cost,
+  public record Metrics(Instant from, Instant until, Feedback feedback, Cost cost,
                         Speed speed, Answered answered) {}
 }
