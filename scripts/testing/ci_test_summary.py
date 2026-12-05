@@ -16,7 +16,10 @@ def summarize(root, since=0):
             totals[key] += value
         # File names are controlled by checked-in test classes, not server response bodies.
         name = path.name.removeprefix("TEST-").removesuffix(".xml")
-        if counts["errors"] or counts["failures"] or "P99EvaluationTest" in name or "AbstentionEvaluationTest" in name:
+        gate = any(test in name for test in (
+            "P99EvaluationTest", "AbstentionEvaluationTest", "DojPdfGoldenCorpusTest",
+            "HsluCasGoldenCorpusTest", "GoldenOperationsTest", "ReviewedSourceCorpusTest"))
+        if counts["errors"] or counts["failures"] or gate:
             suites.append((name, counts))
     lines = ["## Test results", "",
              f"Tests: {totals['tests']} · failures: {totals['failures']} · "

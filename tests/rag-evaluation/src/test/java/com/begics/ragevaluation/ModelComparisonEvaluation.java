@@ -117,6 +117,13 @@ final class ModelComparisonEvaluation {
   }
 
   static void requireKnownBudget(JsonNode report) {
+    requireKnownBudget(report, MAX_COST);
+  }
+
+  static void requireKnownBudget(JsonNode report, BigDecimal maxCost) {
+    if (maxCost == null || maxCost.signum() <= 0) {
+      throw new IllegalArgumentException("Evaluation cost ceiling must be positive");
+    }
     JsonNode totals = report.path("totals");
     for (String field : List.of("calls", "unknownUsage", "unknownCost", "inFlight")) {
       if (!totals.path(field).isIntegralNumber() || totals.path(field).asLong() < 0) {
@@ -131,7 +138,7 @@ final class ModelComparisonEvaluation {
     JsonNode cost = totals.path("estimatedChf");
     if ((!cost.isNumber() && totals.path("calls").asLong(-1) != 0)
         || (cost.isNumber() && (cost.decimalValue().signum() < 0
-            || cost.decimalValue().compareTo(MAX_COST) >= 0))) {
+            || cost.decimalValue().compareTo(maxCost) >= 0))) {
       throw new IllegalStateException("Model comparison estimated-cost ceiling reached or unknown");
     }
   }

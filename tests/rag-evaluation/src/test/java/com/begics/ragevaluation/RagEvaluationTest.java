@@ -35,7 +35,8 @@ class RagEvaluationTest {
   private static final Set<String> SUITES = Set.of(
       "rag", "rag-local", "rag-live", "agent", "agent-local", "agent-live",
       "hslu", "hslu-local", "hslu-live", "ragas", "ragas-local", "preprod-smoke", "preprod-models",
-      "preprod-model-comparison", "preprod-abstention", "preprod-p99",
+      "preprod-model-comparison", "preprod-abstention", "preprod-pdf-abstention", "preprod-hslu-cas",
+      "preprod-hslu-live-smoke", "preprod-reviewed-sources", "preprod-p99",
       "local-model-browser", "ollama-context", "extraction-local", "extraction-live", "browser-live",
       "test-users", "github-login");
 
@@ -48,7 +49,23 @@ class RagEvaluationTest {
             + "hslu-live, ragas-local, preprod-smoke, local-model-browser, ollama-context, "
             + "extraction-local, extraction-live, browser-live, test-users, or github-login.");
     assertTrue(SUITES.contains(suite), "Unsupported evaluation suite: " + suite);
+    if (Set.of("preprod-abstention", "preprod-pdf-abstention", "preprod-hslu-cas",
+        "preprod-hslu-live-smoke", "preprod-reviewed-sources").contains(suite)) {
+      AbstentionEvaluation.goldenBudget(System.getenv());
+    }
+    if ("preprod-hslu-live-smoke".equals(suite)) {
+      assertEquals("preprod_test", System.getenv("RAG_EVAL_TARGET"),
+          "Live HSLU smoke requires explicit preprod_test target before authentication.");
+    }
     P99Evaluation.Config p99 = "preprod-p99".equals(suite) ? P99Evaluation.config(System.getenv()) : null;
+    var pdfCorpus = "preprod-pdf-abstention".equals(suite)
+        ? DojPdfGoldenCorpus.corpus(DojPdfGoldenCorpus.load()) : null;
+    var hsluCorpus = "preprod-hslu-cas".equals(suite)
+        ? HsluCasGoldenCorpus.corpus(HsluCasGoldenCorpus.load()) : null;
+    var liveSmokeCorpus = "preprod-hslu-live-smoke".equals(suite)
+        ? HsluCasGoldenCorpus.liveSmokeCorpus(HsluCasGoldenCorpus.load()) : null;
+    var reviewedCorpus = "preprod-reviewed-sources".equals(suite)
+        ? ReviewedSourceCorpus.load(System.getenv("RAG_REVIEWED_GOLDEN_FILE")) : null;
     try (RagEvaluationSession session = RagEvaluationSession.open()) {
       JsonNode pipeline = session.pipeline();
       assertProvider(suite, pipeline);
@@ -85,6 +102,11 @@ class RagEvaluationTest {
         case "preprod-models" -> runPreproductionModelSelection(session);
         case "preprod-model-comparison" -> new ModelComparisonEvaluation(session).run();
         case "preprod-abstention" -> new AbstentionEvaluation().run(session);
+        case "preprod-pdf-abstention" -> new AbstentionEvaluation().run(session, pdfCorpus);
+        case "preprod-hslu-cas" -> new AbstentionEvaluation().run(session, hsluCorpus);
+        case "preprod-hslu-live-smoke" -> new AbstentionEvaluation().run(session, liveSmokeCorpus, true);
+        case "preprod-reviewed-sources" ->
+            new AbstentionEvaluation(ReviewedSourceCorpus.MAX_FIXTURE_CHARS).run(session, reviewedCorpus);
         case "preprod-p99" -> P99Evaluation.run(session, p99);
         default -> throw new IllegalArgumentException("Unsupported evaluation suite: " + suite);
       }

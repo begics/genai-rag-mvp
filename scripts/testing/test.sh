@@ -38,7 +38,13 @@ case "$profile" in
       rag-live|agent-live|hslu-live|extraction-live|browser-live|test-users|github-login)
         eval_env_file=${RAG_EVAL_ENV_FILE:-.env.dev_test_2}
         ;;
-      preprod-smoke|preprod-models|preprod-model-comparison|preprod-abstention|preprod-p99)
+      preprod-*)
+        eval_revision=$(git rev-parse HEAD) || exit 1
+        eval_tree_state=clean
+        if [ -n "$(git status --porcelain --untracked-files=normal)" ]; then
+          eval_tree_state=dirty
+        fi
+        RAG_EVAL_CODE_REVISION="$eval_revision" RAG_EVAL_WORKTREE_STATE="$eval_tree_state" \
         RAG_EVAL_CLEANUP=${RAG_EVAL_CLEANUP:-ssh} \
           ./mvnw -B -pl tests/rag-evaluation -Pevaluation \
           -Drag.evaluation.suite="$suite" test "$@"

@@ -6,6 +6,19 @@ from ci_test_summary import summarize
 
 
 class SummaryTest(unittest.TestCase):
+    def test_reports_all_corpus_and_operations_gates_without_model_pass_claims(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            reports = root / "module/target/surefire-reports"
+            reports.mkdir(parents=True)
+            for name in ("DojPdfGoldenCorpusTest", "HsluCasGoldenCorpusTest", "GoldenOperationsTest"):
+                (reports / f"TEST-{name}.xml").write_text(
+                    '<testsuite tests="1" failures="0" errors="0" skipped="0"/>')
+            summary = summarize(root)
+            for name in ("DojPdfGoldenCorpusTest", "HsluCasGoldenCorpusTest", "GoldenOperationsTest"):
+                self.assertIn(name, summary)
+            self.assertIn("not deployed model quality", summary)
+
     def test_excludes_stale_reports_from_prior_invocations(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
