@@ -558,7 +558,21 @@ class RagEvaluationTest {
     assertFalse(abstention.path("answer").asText().contains(code));
     assertStreamedQueriesAreRateLimited(session);
   }
+    String stoppedCode = "STOPPED-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+    JsonNode stopped = session.uploadAndCancel(new RagEvaluationSession.Upload(
+        "preprod-stop-" + UUID.randomUUID() + ".txt", "text/plain",
+        ("Synthetic smoke data only. Project HELIOS reference code " + stoppedCode + ".")
+            .getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    assertEquals("CANCELLED", stopped.path("status").asText(), "A stopped file must stay stopped.");
+    assertFalse(session.query("What is the fictional HELIOS reference code?").path("answer").asText()
+        .contains(stoppedCode), "A stopped file must never become searchable.");
 
+    try {
+      System.out.println("Preprod smoke cost (estimated CHF, not invoice): "
+          + AbstentionEvaluation.costSummary(session.currentUsageReport(), true));
+    } catch (RuntimeException unavailable) {
+      System.out.println("Preprod smoke cost: UNMEASURED (" + unavailable.getClass().getSimpleName() + ")");
+    }
   /**
    * A blank question fails validation after the limiter has counted it, so this reaches the limit
    * without a provider call. Sixty-two requests cover a window that rolls over part-way.

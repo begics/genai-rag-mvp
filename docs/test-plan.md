@@ -266,6 +266,21 @@ requests are cases x models x two passes. The `preprod-model-comparison` and
 enabled model. The Ministral price entry (Flyway V26) stays so past usage
 remains priced.
 
+Long golden suites can exceed the provider's rate limit: an unpaced 100-case
+run issued 102 provider calls in one minute, Infomaniak answered with a rate
+limit error, the stream failed and the run stopped at 23 of 200 queries with
+one call of unknown cost. Set `RAG_EVAL_QUERY_INTERVAL_MILLIS` (0 to 60000,
+default 0) to pause before each query; the value is recorded in the report.
+The application does not retry provider rate limits itself, so a user would
+see the same failed answer.
+
+The `preprod-smoke` suite also checks Stop on the deployed application: it
+uploads a synthetic file, stops its job at once, stops it again, waits, and
+requires the job to stay `CANCELLED` and its content never to appear in an
+answer. The suite prints its measured provider cost. Evaluation workspaces
+are removed when every job is finished, including stopped jobs and corpora
+with more than 20 files; previously those two cases left the workspace behind.
+
 Gemma-only live smoke on 2026-12-05 with that exclusion: 8 of 8 queries
 correct (4 positives, 4 refusals), strict gate **passed**, 36 provider calls,
 all attributed to Gemma or the retrieval models, estimated CHF 0.002433,

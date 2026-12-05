@@ -79,7 +79,7 @@ class RagEvaluationSupportTest {
   @Test
   void checksAllJobStatesBeforeAllowingEvaluationCleanup() throws IOException {
     String id = UUID.randomUUID().toString();
-    for (String status : List.of("COMPLETED", "FAILED", "DEAD_LETTER", "REJECTED")) {
+    for (String status : List.of("COMPLETED", "FAILED", "DEAD_LETTER", "REJECTED", "CANCELLED")) {
       assertTrue(RagEvaluationSession.allJobsTerminal(JSON.readTree(
           "[{\"id\":\"" + id + "\",\"status\":\"" + status + "\"}]")));
     }
@@ -91,7 +91,22 @@ class RagEvaluationSupportTest {
     assertFalse(RagEvaluationSession.allJobsTerminal(JSON.readTree("{}")));
     var jobs = JSON.createArrayNode();
     for (int i = 0; i < 20; i++) jobs.addObject().put("id", id).put("status", "COMPLETED");
-    assertFalse(RagEvaluationSession.allJobsTerminal(jobs));
+    // A full page may hide older jobs: without a record of created jobs the state is unknown.
+    assertFalse(RagEvaluationSession.allJobsTerminal(
+        RagEvaluationSession.jobsForCleanup(jobs, List.of(id), ignored -> jobs.get(0))));
+    var created = new java.util.ArrayList<String>();
+    for (int i = 0; i < 25; i++) created.add(UUID.randomUUID().toString());
+    java.util.function.Function<String, com.fasterxml.jackson.databind.JsonNode> completed =
+        job -> JSON.createObjectNode().put("id", job).put("status", "COMPLETED");
+    var checked = RagEvaluationSession.jobsForCleanup(jobs, created, completed);
+    assertEquals(25, checked.size());
+    assertTrue(RagEvaluationSession.allJobsTerminal(checked));
+    assertFalse(RagEvaluationSession.allJobsTerminal(RagEvaluationSession.jobsForCleanup(jobs, created,
+        job -> JSON.createObjectNode().put("id", job)
+            .put("status", job.equals(created.getFirst()) ? "PROCESSING" : "COMPLETED"))));
+    var few = JSON.createArrayNode();
+    few.addObject().put("id", id).put("status", "COMPLETED");
+    assertTrue(few == RagEvaluationSession.jobsForCleanup(few, List.of(), completed));
   }
 
   @Test

@@ -210,4 +210,14 @@ class GoldenOperationsTest {
     assertThrows(IllegalStateException.class,
         () -> AbstentionEvaluation.answerModels(List.of("a", "b", "c"), null));
   }
+
+  @Test
+  void queryIntervalIsOptionalAndBounded() {
+    assertEquals(0, AbstentionEvaluation.queryIntervalMillis(null));
+    assertEquals(0, AbstentionEvaluation.queryIntervalMillis(" "));
+    assertEquals(6000, AbstentionEvaluation.queryIntervalMillis(" 6000 "));
+    for (String invalid : List.of("-1", "60001", "fast", "1.5")) {
+      assertThrows(IllegalArgumentException.class, () -> AbstentionEvaluation.queryIntervalMillis(invalid));
+    }
+  }
 }

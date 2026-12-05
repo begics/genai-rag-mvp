@@ -97,6 +97,7 @@ final class RagEvaluationSession implements AutoCloseable {
   // Stays false until login confirms the admin role; the server rejects usage headers from anyone else.
   private boolean reportUsage;
   private final List<String> uploadedKeys = new ArrayList<>();
+  private final List<String> createdJobs = new ArrayList<>();
   private String workspaceId;
   private boolean closed;
 
@@ -402,11 +403,13 @@ final class RagEvaluationSession implements AutoCloseable {
   void indexText(String source, String text) {
     JsonNode job = api("POST", "/api/indexing-jobs", workspaceId,
         json(Map.of("source", source, "text", text)), null);
+    createdJobs.add(job.path("id").asText());
     waitForIndexing(job.path("id").asText(), source, Duration.ofMinutes(15));
   }
 
   void indexUploadedKey(String key, String source) {
     JsonNode job = api("POST", "/api/indexing-jobs/s3", workspaceId, json(Map.of("key", key)), null);
+    createdJobs.add(job.path("id").asText());
     waitForIndexing(job.path("id").asText(), source, Duration.ofMinutes(15));
   }
 
@@ -416,7 +419,28 @@ final class RagEvaluationSession implements AutoCloseable {
     Assertions.assertFalse(key.isBlank(), "Upload API returned no object key.");
     uploadedKeys.add(key);
     JsonNode job = api("POST", "/api/indexing-jobs/s3", workspaceId, json(Map.of("key", key)), null);
+    createdJobs.add(job.path("id").asText());
     waitForIndexing(job.path("id").asText(), upload.filename(), Duration.ofMinutes(15));
+  }
+
+  /** Uploads a file, stops its job at once and returns the job as the server reports it afterwards. */
+  JsonNode uploadAndCancel(Upload upload) {
+    JsonNode response = api("POST", "/api/uploads", workspaceId, null, upload);
+    String key = response.path("key").asText();
+    Assertions.assertFalse(key.isBlank(), "Upload API returned no object key.");
+    uploadedKeys.add(key);
+    String jobId = api("POST", "/api/indexing-jobs/s3", workspaceId, json(Map.of("key", key)), null)
+        .path("id").asText();
+    createdJobs.add(jobId);
+    String cancel = "/api/indexing-jobs/" + jobId + "/cancel";
+    Assertions.assertEquals("CANCELLED",
+        api("POST", cancel, workspaceId, json(Map.of()), null).path("status").asText());
+    Assertions.assertEquals("CANCELLED",
+        api("POST", cancel, workspaceId, json(Map.of()), null).path("status").asText(),
+        "Stopping an already stopped job must stay stopped.");
+    // Long enough for a worker that ignored the stop to move the job on.
+    page.waitForTimeout(8_000);
+    return api("GET", "/api/indexing-jobs/" + jobId, workspaceId, null, null);
   }
 
   private void waitForIndexing(String jobId, String source, Duration timeout) {
@@ -669,7 +693,8 @@ final class RagEvaluationSession implements AutoCloseable {
       finishUsageAndWorkspace(
           () -> { if (reportUsage) writeUsageReport(); },
           () -> workspaceId == null ? JSON.createArrayNode()
-              : api("GET", "/api/indexing-jobs", workspaceId, null, null),
+              : jobsForCleanup(api("GET", "/api/indexing-jobs", workspaceId, null, null), createdJobs,
+                  id -> api("GET", "/api/indexing-jobs/" + id, workspaceId, null, null)),
           this::cleanupWorkspace, workspaceId);
     } finally {
       context.close();
@@ -702,11 +727,24 @@ final class RagEvaluationSession implements AutoCloseable {
     if (reportFailure instanceof AssertionError error) throw error;
   }
 
+  /**
+   * The job list shows at most 20 entries. A full list may hide older jobs, so each job this
+   * session created is then read on its own; without that record the state stays unknown.
+   */
+  static JsonNode jobsForCleanup(JsonNode listed, List<String> created,
+      java.util.function.Function<String, JsonNode> fetch) {
+    if (listed == null || !listed.isArray() || listed.size() < 20) return listed;
+    if (created.size() < listed.size()) return JSON.createObjectNode();
+    var jobs = JSON.createArrayNode();
+    created.forEach(id -> jobs.add(fetch.apply(id)));
+    return jobs;
+  }
+
   static boolean allJobsTerminal(JsonNode jobs) {
-    if (jobs == null || !jobs.isArray() || jobs.size() >= 20) return false;
+    if (jobs == null || !jobs.isArray()) return false;
     for (JsonNode job : jobs) {
       if (!UUID_PATTERN.matcher(job.path("id").asText()).matches()
-          || !List.of("COMPLETED", "FAILED", "DEAD_LETTER", "REJECTED")
+          || !List.of("COMPLETED", "FAILED", "DEAD_LETTER", "REJECTED", "CANCELLED")
               .contains(job.path("status").asText())) return false;
     }
     return true;
