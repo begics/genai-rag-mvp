@@ -20,7 +20,7 @@ current deployment status is recorded in [HANDOFF.md](../HANDOFF.md).
 | Frontend smoke | `Frontend*SmokeTest` (one class per page area, shared base `FrontendSmokeSupport`), tag `frontend` | `test.sh frontend`, CI | Pages render under the deployed CSP and send CSRF and workspace headers; the PWA manifest, icons, and offline shell work without caching API responses; backend is stubbed |
 | Frontend image permissions | `scripts/testing/test-frontend-image-permissions.sh` | local Docker, CI image job | An unprivileged Nginx can read its configuration and serve shell assets even when the source archive uses restrictive file modes |
 | Load regression | `RagServiceLoadTest`, tag `load` | `-Pload` / `-Pall`, CI | Concurrent queries with stubbed adapters |
-| Live evaluations | `RagEvaluationTest`, tag `external-evaluation` | `test.sh eval <suite>`, manual | Real models, browser login, RAGAS; Tier 1–3 below |
+| Live evaluations | `RagEvaluationTest` (suite dispatcher; suites in `GroundedAnswerEvaluation`, `AccountEvaluation`, `PreprodSmokeEvaluation`, `BrowserEvaluation` and the golden-set classes), tag `external-evaluation` | `test.sh eval <suite>`, manual | Real models, browser login, RAGAS; Tier 1–3 below |
 
 Not covered automatically: the real Nginx proxy rules, live OIDC login, and
 answer quality with real models. Those remain Tier 1–3 checks.
