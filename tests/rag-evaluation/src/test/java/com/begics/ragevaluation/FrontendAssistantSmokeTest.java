@@ -89,6 +89,23 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
   }
 
   @Test
+  void externalAnswerModelIsDisclosedNextToTheModelChoice() {
+    page.route("**/api/models", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions()
+            .setContentType("application/json")
+            .setBody("""
+                {"chatModels":["external/strong-model","answer-alternative"],
+                 "defaultChatModel":"external/strong-model",
+                 "plannerModels":["planner-default"],"defaultPlannerModel":"planner-default"}
+                """)));
+    page.navigate(baseUrl + "/");
+    page.locator("details.advanced-settings summary").click();
+    assertThat(page.locator("#chat-model option").first()).hasText("Server default · external/strong-model");
+    assertThat(page.locator("#model-selection-status"))
+        .containsText("send your question and the retrieved passages to an operator-configured endpoint");
+  }
+
+  @Test
   void invalidModelCatalogDisablesBothSelectorsAndReportsTheFailure() {
     page.route("**/api/models", route -> route.fulfill(
         new com.microsoft.playwright.Route.FulfillOptions()

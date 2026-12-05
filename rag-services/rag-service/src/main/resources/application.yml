@@ -148,6 +148,11 @@ rag:
   guardrails:
     denied-topics: ${RAG_GUARDRAILS_DENIED_TOPICS:}
     max-completion-tokens: ${RAG_GUARDRAILS_MAX_COMPLETION_TOKENS:512}
+  # Optional stronger answer model on any OpenAI-compatible endpoint; off unless all three are set.
+  external-answer:
+    base-url: ${RAG_EXTERNAL_ANSWER_BASE_URL:}
+    api-key: ${RAG_EXTERNAL_ANSWER_API_KEY:}
+    model: ${RAG_EXTERNAL_ANSWER_MODEL:}
   infomaniak:
     product-id: ${INFOMANIAK_AI_PRODUCT_ID:}
     api-key: ${INFOMANIAK_AI_API_KEY:}

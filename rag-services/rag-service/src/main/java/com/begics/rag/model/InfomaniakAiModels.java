@@ -108,10 +108,22 @@ public class InfomaniakAiModels {
       InfomaniakAiProperties properties, ProviderTextRedactor redactor, ProviderCallLimiter limiter,
       ObjectProvider<TraceOperations> tracingProvider, ProviderUsageRecorder recorder,
       InfomaniakSdkTransport sdkTransport, org.springframework.core.env.Environment environment) {
-    return new SelectableChatModel(properties.chatModel(),
-        environment.getProperty("rag.infomaniak.chat-models", ""),
-        model -> structuredChatModel(properties, model, redactor, limiter,
-            tracingProvider.getIfAvailable(TraceOperations::noop), recorder, sdkTransport));
+    TraceOperations tracing = tracingProvider.getIfAvailable(TraceOperations::noop);
+    String infomaniakModels = environment.getProperty("rag.infomaniak.chat-models", "");
+    ExternalAnswerModel external = ExternalAnswerModel.from(environment);
+    if (external == null) {
+      return new SelectableChatModel(properties.chatModel(), infomaniakModels,
+          model -> structuredChatModel(properties, model, redactor, limiter, tracing, recorder, sdkTransport));
+    }
+    // The external endpoint answers by default; the Infomaniak answer models stay selectable per request.
+    InfomaniakSdkTransport externalTransport = new InfomaniakSdkTransport(
+        external.baseUrl(), external.apiKey(), properties.requestTimeout(), properties.maxRetries());
+    return new SelectableChatModel(external.id(), properties.chatModel() + "," + infomaniakModels,
+        model -> external.id().equals(model)
+            ? structuredChatModel(properties, external.model(), external.id(),
+                () -> externalChatOptions(properties, external.model()), redactor, limiter, tracing,
+                recorder, externalTransport)
+            : structuredChatModel(properties, model, redactor, limiter, tracing, recorder, sdkTransport));
   }
 
   @Bean
@@ -146,10 +158,23 @@ public class InfomaniakAiModels {
       InfomaniakAiProperties properties, String modelName, ProviderTextRedactor redactor,
       ProviderCallLimiter limiter, TraceOperations tracing, ProviderUsageRecorder recorder,
       InfomaniakSdkTransport sdkTransport) {
+    return structuredChatModel(properties, modelName, modelName, () -> chatOptions(properties, modelName),
+        redactor, limiter, tracing, recorder, sdkTransport);
+  }
+
+  /**
+   * An OpenAI-compatible chat model reached through {@code sdkTransport}, which fixes the endpoint and key.
+   * {@code modelId} is the ID users select; {@code modelName} is sent to the endpoint and recorded for usage.
+   */
+  static StructuredChatModel structuredChatModel(
+      InfomaniakAiProperties properties, String modelName, String modelId,
+      java.util.function.Supplier<OpenAiChatOptions> options, ProviderTextRedactor redactor,
+      ProviderCallLimiter limiter, TraceOperations tracing, ProviderUsageRecorder recorder,
+      InfomaniakSdkTransport sdkTransport) {
     return new StructuredChatModel() {
       @Override
       public String modelId() {
-        return modelName;
+        return modelId;
       }
 
       @Override
@@ -158,7 +183,7 @@ public class InfomaniakAiModels {
             () -> ProviderUsageCall.execute(recorder, tracing, "chat", modelName,
                 false, call -> {
               call.trackHttpClientInvocations();
-              var model = sdkTransport.chat(chatOptions(properties, modelName), call);
+              var model = sdkTransport.chat(options.get(), call);
               ChatResponse response = model.call(groundedAnswerPrompt(
                   redactor.redact(question), redactor.redact(context)));
               call.chat(response.getMetadata().getUsage());
@@ -175,7 +200,7 @@ public class InfomaniakAiModels {
                 false, call -> {
               call.trackHttpClientInvocations();
               try {
-                var model = sdkTransport.chat(chatOptions(properties, modelName), call);
+                var model = sdkTransport.chat(options.get(), call);
                 return streamAnswer(model, prompt, redactor, onText, call::chat);
               } catch (RuntimeException | Error failure) {
                 call.unknownHttpClientInvocations();
@@ -194,7 +219,7 @@ public class InfomaniakAiModels {
             () -> ProviderUsageCall.execute(recorder, tracing, "chat", modelName,
                 false, call -> {
               call.trackHttpClientInvocations();
-              var model = sdkTransport.chat(chatOptions(properties, modelName), call);
+              var model = sdkTransport.chat(options.get(), call);
               ChatResponse response = model.call(prompt);
               call.chat(response.getMetadata().getUsage());
               return response.getResult().getOutput().getText();
@@ -298,6 +323,16 @@ public class InfomaniakAiModels {
         .maxCompletionTokens(properties.maxCompletionTokens())
         .baseUrl(properties.baseUrl())
         .apiKey(properties.apiKey())
+        .timeout(properties.requestTimeout())
+        .maxRetries(properties.maxRetries())
+        .build();
+  }
+
+  /** Endpoint and key come from the external transport, so the Infomaniak key is never in these options. */
+  static OpenAiChatOptions externalChatOptions(InfomaniakAiProperties properties, String modelName) {
+    return OpenAiChatOptions.builder()
+        .model(modelName)
+        .maxCompletionTokens(properties.maxCompletionTokens())
         .timeout(properties.requestTimeout())
         .maxRetries(properties.maxRetries())
         .build();

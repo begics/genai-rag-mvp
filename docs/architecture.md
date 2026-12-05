@@ -38,6 +38,17 @@ Verify both protocols on preprod with synthetic inputs before enabling a model
 for the corresponding role. Model availability and pricing remain provider
 dependent.
 
+An optional stronger answer model can run on any OpenAI-compatible https endpoint
+through the same Spring AI client: set `RAG_EXTERNAL_ANSWER_BASE_URL`,
+`RAG_EXTERNAL_ANSWER_API_KEY` and `RAG_EXTERNAL_ANSWER_MODEL` together (preprod:
+the `PREPROD_` variants). It becomes the default answer model as
+`external/<model>`; Infomaniak answer models stay selectable per request. It only
+answers: embeddings, reranking, planning, screening and grounding checks stay on
+Infomaniak. Questions and retrieved passages are sent there after the same
+limited masking, and its calls have no CHF price, so they count as unpriced in
+cost-per-query reports. GitHub Copilot offers no supported endpoint for this:
+GitHub Models' inference API was retired on 30 July 2026.
+
 ## Current state: two Spring services, six Maven modules
 
 The Maven reactor contains five application/shared modules and one standalone

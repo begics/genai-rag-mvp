@@ -326,7 +326,9 @@
           select.disabled = ids.length === 0;
         }
         planner.disabled = planner.disabled || !document.getElementById("agentic-enabled").checked;
-        status.textContent = "Applies to your next question only; does not change other users. Only operator-enabled models are listed. Availability is not live-checked. Embedding, reranking and grounding stay fixed.";
+        const external = catalog.chatModels.some(id => id.startsWith("external/"));
+        status.textContent = "Applies to your next question only; does not change other users. Only operator-enabled models are listed. Availability is not live-checked. Embedding, reranking and grounding stay fixed."
+          + (external ? " Models starting with external/ send your question and the retrieved passages to an operator-configured endpoint outside Infomaniak, after the same limited masking; their cost is not priced." : "");
         status.classList.remove("error");
       } catch (error) {
         chat.disabled = true;
