@@ -262,10 +262,10 @@
     form.querySelector('button[type="submit"]').disabled = true;
     saveStatus.textContent = "Saving…";
     try {
-      const csrf = await json("/api/csrf");
+      const csrfToken = await RagApi.getCsrfToken();
       await json(id ? `/api/ops/incidents/${encodeURIComponent(id)}` : "/api/ops/incidents", {
         method: id ? "PUT" : "POST",
-        headers: { "Content-Type": "application/json", "X-XSRF-TOKEN": csrf.token, "X-Workspace-ID": selected },
+        headers: { "Content-Type": "application/json", "X-XSRF-TOKEN": csrfToken, "X-Workspace-ID": selected },
         body: JSON.stringify(note)
       });
       if (revision !== formRevision || workspace.value !== selected) return;

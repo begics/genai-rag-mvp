@@ -9,7 +9,10 @@ const CACHE = `rag-shell-${VERSION}`;
 const PAGES = ['/', '/index.html', '/files', '/files.html', '/how-it-works', '/how-it-works.html', '/ops', '/ops.html'];
 const SHELL = [
   ...PAGES, '/offline.html',
-  '/assistant.css', '/assistant.js', '/files.css', '/files.js', '/rag-flow.css', '/ops-guide.css', '/ops-metrics.css', '/data-display.css', '/offline.css', '/pwa.js',
+  '/assistant.css', '/assistant.js', '/assistant-answers.js', '/assistant-files.js', '/assistant-pipeline.js',
+  '/files.css', '/files.js', '/files-library.js', '/files-detail.js', '/files-bulk.js', '/files-compare.js',
+  '/files-upload.js', '/files-budget.js',
+  '/rag-flow.css', '/ops-guide.css', '/ops-metrics.css', '/data-display.css', '/offline.css', '/pwa.js', '/api-client.js',
   '/how-map.css', '/how-map.js', '/how-it-works.js', '/ops.js', '/ops-incidents.js',
   '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png',
   '/icons/icon-maskable-512.png', '/icons/apple-touch-icon.png'
