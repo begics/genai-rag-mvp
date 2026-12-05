@@ -5,6 +5,37 @@ complete restore has been tested. Deployment, downtime, backup scheduling,
 copying real data to a new destination, retention changes, and restoring over
 live data require separate approval.
 
+## Current deployment inventory (2026-12-05)
+
+| Target | Application revision | Access | Latest checks |
+| --- | --- | --- | --- |
+| Local `dev_test_2` | `4bb190e`, Flyway V26 applied | `https://app.localhost:4443/`, then Sign in | Compose startup/readiness, app and identity HTTP 200; no local test suites |
+| Private preprod | `41fd5b5`, optimization V26 not rolled out | `https://app.localhost/` through SSH loopback forwarding to remote 443 | Running app/frontend health confirmed; candidate-source tests ran separately on the VM |
+
+The local deployment used the existing deploy script and preserved persistent
+volumes. The optimization commit is not pushed. Preprod configuration and images
+were left unchanged; its RAG image ID is
+`sha256:86c37c92d8f20762e4dd71411b7bb1de6f5f8dfcada2c56166b6e8c4f8765bfa`
+and frontend image ID is
+`sha256:6a08c714b431d47111c27f0da27fdc2c748d626455a08e53e898ee1893c7630a`.
+Reinspect these before rollout; this inventory is not a permanent health claim.
+
+For preprod browser access, keep the following tunnel running, provided local
+port 443 is free and your SSH account can bind it:
+
+```sh
+ssh -N -L 127.0.0.1:443:127.0.0.1:443 infomaniak
+```
+
+Do not substitute a different callback port without configuring Keycloak's
+exact redirect URI. The automated preprod runner handles its temporary callback
+entry separately. Do not expose the VM's app publicly to avoid using a tunnel.
+
+The next preprod optimization rollout and paid paired application gate require
+separate authorization. V26 adds observed future-call pricing and does not
+backfill historical usage. Candidate test results do not replace deployment
+smoke or recovery verification.
+
 ## Release inventory and rollout
 
 1. Identify the target Compose project, active release directory, overlays,

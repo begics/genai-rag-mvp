@@ -220,7 +220,8 @@ VM's services. Provider usage is bounded but billable.
 
 Additional opt-in JUnit suites are selected with
 `sh scripts/testing/test.sh eval <suite>`: `rag-live`, `agent-live`,
-`hslu-live`, `preprod-smoke`, and `preprod-models`. Review their target environment and possible
+`hslu-live`, `preprod-smoke`, `preprod-models`, and `preprod-model-comparison`.
+Review their target environment and possible
 provider cost before running.
 
 For model selection, run **only on preprod**. `preprod-models` requires one
@@ -253,6 +254,30 @@ Valid JSON alone does not qualify a planner: require repeated workspace-only
 search, exact comparison IDs, and missing-file null-field cases. Ministral
 remains an answer option only in the recommended operator configuration until
 those semantic checks pass.
+
+### Latest optimization verification (2026-12-05)
+
+Commit `4bb190e` passed 655 tests via `-Pall verify` on the preprod VM,
+including PostgreSQL migration regressions and the existing coverage floors.
+The candidate frontend and stream-profiler checks passed 20 Chromium tests
+twice on that VM. Two bounded provider planner runs passed all three Gemma
+semantic cases; Ministral did not pass the complete matrix.
+
+The paid `preprod-model-comparison` application suite remains unexecuted.
+The active preprod app is still `41fd5b5`, without V26 or execution metadata,
+so it cannot verify the candidate's price/provenance behavior. Authorize a
+candidate rollout before running that gate. Local `dev_test_2` now runs
+`4bb190e` with V26; only deployment readiness/HTTP checks were performed there,
+not test suites or paid evaluations. No hosted CI was triggered for this commit.
+
+### Files batch workflow
+The Files batch workflow is covered by preprod Chromium checks: visible-only
+selection under filters, eligible screening with workspace/CSRF headers,
+explicit review acknowledgement and cancellation, partial approval failure
+reporting, and exclusion of unreadable screening results. The complete browser
+suite passed 23 checks twice for this change. These use a stubbed backend on
+the preprod VM; they do not upload documents or make paid provider calls.
+The batch GUI changes have not been deployed.
 
 ## LangSmith tracing
 

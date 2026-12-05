@@ -11,7 +11,41 @@ overrides, and `docs/test-plan.md` for the `preprod-models` test/retest gate.
 Provider inventory alone is not compatibility evidence. No web-search fallback
 or real-record ingestion is enabled by this feature.
 
-## Project snapshot (updated 2026-12-02)
+## Current state (2026-12-05)
+
+This section supersedes the historical deployment and unpublished-commit claims
+below. Recheck running containers before another rollout.
+
+- **Latest commit:** `4bb190e`, model provenance, planner safeguards, dated
+  Ministral pricing (Flyway V26), and bounded paired streaming evaluation.
+  It is committed locally but not pushed; `origin/main` remains `41fd5b5`.
+- **Local deployment:** `dev_test_2` was rebuilt from `4bb190e` using
+  `scripts/local-development/deploy-dev-test-2.sh`. The application,
+  identity provider, extractor and supporting services are running; health
+  checks passed and Flyway V26 is applied. Open `https://app.localhost:4443/`
+  and click **Sign in**; no SSH tunnel is needed. Persistent volumes were
+  preserved. No local test suites or paid evaluations were run.
+- **Preprod:** remains the healthy `41fd5b5` release. The optimization commit
+  and V26 have not been deployed there. Its app is private at
+  `https://app.localhost/` through an SSH loopback tunnel to remote port 443.
+- **Verification:** the optimization source passed 655 tests on preprod with
+  existing full coverage floors, plus 20 Chromium checks twice. These are
+  candidate-source tests, not proof that the active preprod app runs the
+  optimization commit.
+- **Planner recommendation:** the revised prompt passed all three provider
+  semantic cases with Gemma in both preprod runs. Ministral still failed
+  cases; keep Gemma as default and recommend Ministral for optional answers
+  only. The deployed preprod planner allowlist has not been changed.
+- **Remaining release gate:** the 44-request `preprod-model-comparison`
+  application evaluation is implemented but not run. It requires an approved
+  preprod candidate rollout with V26 and response provenance. No new hosted CI
+  run was triggered for `4bb190e`; testing remains preprod-only.
+- **Document fixtures:** `tests/evaluation-documents/synthetic-epstein/`
+  contains two explicitly fictional PDFs, not real Epstein records. This
+  directory is untracked, excluded from the commit and Docker build, and has
+  not been uploaded or indexed. Web-search fallback remains unimplemented.
+
+## Historical project snapshot (through 2026-12-04)
 
 This file is a working handoff, not the canonical setup guide. Some entries
 record earlier verification; use `README.md` and `docs/` for current operating

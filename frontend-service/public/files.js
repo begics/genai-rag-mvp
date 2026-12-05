@@ -57,6 +57,13 @@ let selectedChunk = 0;
 let previewText;
 let invoiceResult;
 let activeLibraryView = "all";
+let bulkInProgress = false;
+let pendingBulkApproval;
+
+function approvableJob(file) {
+  const job = reviewJobForFile(file);
+  return job?.screenedAt && parsedFindings(job) !== null ? job : null;
+}
 
 function extensionOf(name) {
   const dot = name.lastIndexOf(".");
@@ -153,6 +160,7 @@ function showAuthenticationRequired() {
   currentJobs = [];
   currentDocuments = [];
   selectedKeys.clear();
+  bulkToolbar.hidden = true;
   selectedFileKey = undefined;
   invoiceResult = undefined;
   previewText = undefined;
@@ -276,18 +284,21 @@ function makeButton(label, className, action, disabled = false, title = "") {
 
 function updateSelectedControls(visibleFiles) {
   const selected = currentStorage?.files.filter(file => selectedKeys.has(file.key)) || [];
-  bulkToolbar.hidden = !selected.length;
+  bulkToolbar.hidden = !isAuthenticated || !currentStorage?.files.length;
   document.getElementById("selected-count").textContent =
     `${selected.length} selected`;
   const visibleSelected = visibleFiles.filter(file => selectedKeys.has(file.key)).length;
   const selectAll = document.getElementById("select-all");
   selectAll.checked = visibleFiles.length > 0 && visibleSelected === visibleFiles.length;
   selectAll.indeterminate = visibleSelected > 0 && visibleSelected < visibleFiles.length;
+  selectAll.disabled = bulkInProgress;
   document.getElementById("bulk-index-button").disabled =
-    !selected.some(file => canSubmitForScreening(file)
+    bulkInProgress || !selected.some(file => canSubmitForScreening(file)
       && !activeStatuses.has(statusOf(file)) && statusOf(file) !== "AWAITING_APPROVAL");
+  document.getElementById("bulk-approve-button").disabled =
+    bulkInProgress || !selected.some(file => approvableJob(file));
   document.getElementById("bulk-delete-button").disabled =
-    !selected.some(file => !activeStatuses.has(statusOf(file)) && statusOf(file) !== "AWAITING_APPROVAL");
+    bulkInProgress || !selected.some(file => !activeStatuses.has(statusOf(file)) && statusOf(file) !== "AWAITING_APPROVAL");
 }
 
 function filteredFiles() {
@@ -778,6 +789,7 @@ async function submitForScreening(file) {
 }
 
 async function reviewJobAction(job, action) {
+  if (bulkInProgress) return;
   const isReject = action === "reject";
   if (isReject && !window.confirm("Reject this file? Its extracted text will be discarded and not indexed.")) return;
   try {
@@ -984,6 +996,7 @@ async function uploadSelectedFiles() {
 }
 
 async function bulkSubmit() {
+  if (bulkInProgress) return;
   const files = currentStorage?.files.filter(file => selectedKeys.has(file.key)
     && canSubmitForScreening(file)
     && !activeStatuses.has(statusOf(file)) && statusOf(file) !== "AWAITING_APPROVAL") || [];
@@ -991,7 +1004,12 @@ async function bulkSubmit() {
   if (!window.confirm(`Submit ${files.length} selected file${files.length === 1 ? "" : "s"} for screening? Each will need your approval before indexing.`)) return;
   const failures = [];
   let submitted = 0;
+  bulkInProgress = true;
+  workspaceSelect.disabled = true;
+  updateSelectedControls(filteredFiles());
+  try {
   for (const file of files) {
+    showNotice(`Submitting ${submitted + failures.length + 1} of ${files.length} for screening…`);
     try {
       await apiRequest("/api/indexing-jobs/s3", {
         method: "POST",
@@ -1001,15 +1019,82 @@ async function bulkSubmit() {
       submitted++;
     } catch (error) {
       failures.push(`${file.filename}: ${error.message}`);
+      if (error.status === 401) { showAuthenticationRequired(); break; }
     }
   }
+  await refreshData();
   showNotice(failures.length
     ? `${submitted} submitted; ${failures.length} failed. ${failures.slice(0, 3).join(" · ")}`
-    : `${submitted} file${submitted === 1 ? "" : "s"} submitted for screening.`);
-  await refreshData();
+    : `${submitted} file${submitted === 1 ? "" : "s"} submitted for screening.`, failures.length > 0);
+  } finally {
+    bulkInProgress = false;
+    workspaceSelect.disabled = !isAuthenticated;
+    updateSelectedControls(filteredFiles());
+  }
+}
+
+function reviewBulkApproval() {
+  if (bulkInProgress) return;
+  const files = currentStorage?.files.filter(file => selectedKeys.has(file.key)) || [];
+  const eligible = files.filter(file => approvableJob(file));
+  if (!eligible.length) return;
+  pendingBulkApproval = { workspaceId: activeWorkspaceId,
+    jobs: eligible.map(file => ({ file, job: approvableJob(file) })) };
+  const results = document.getElementById("bulk-review-results");
+  results.replaceChildren();
+  const summary = document.createElement("p");
+  summary.textContent = `${eligible.length} ready for approval; ${files.length - eligible.length} selected files skipped (not ready or screening unreadable).`;
+  results.append(summary);
+  for (const { file, job } of pendingBulkApproval.jobs) {
+    const article = document.createElement("article");
+    const heading = document.createElement("h3");
+    heading.textContent = file.filename;
+    article.append(heading, renderScreening(job));
+    results.append(article);
+  }
+  document.getElementById("bulk-review-confirmation").checked = false;
+  document.getElementById("bulk-review-submit").disabled = true;
+  document.getElementById("bulk-review-dialog").showModal();
+}
+
+async function approveBulkReviewed() {
+  if (bulkInProgress || !pendingBulkApproval
+      || !document.getElementById("bulk-review-confirmation").checked) return;
+  const batch = pendingBulkApproval;
+  pendingBulkApproval = undefined;
+  document.getElementById("bulk-review-dialog").close();
+  if (batch.workspaceId !== activeWorkspaceId) {
+    showNotice("Workspace changed. Select and review the files again.", true);
+    return;
+  }
+  bulkInProgress = true;
+  workspaceSelect.disabled = true;
+  updateSelectedControls(filteredFiles());
+  let approved = 0;
+  const failures = [];
+  try {
+    for (const { file, job } of batch.jobs) {
+      showNotice(`Approving ${approved + failures.length + 1} of ${batch.jobs.length}…`);
+      try {
+        await apiRequest(`/api/indexing-jobs/${encodeURIComponent(job.id)}/approve`, { method: "POST" });
+        selectedKeys.delete(file.key);
+        approved++;
+      } catch (error) {
+        failures.push(`${file.filename}: ${error.message}`);
+        if (error.status === 401) { showAuthenticationRequired(); break; }
+      }
+    }
+    await refreshData();
+    showNotice(`${approved} approved for indexing; ${failures.length} failed. ${failures.slice(0, 3).join(" · ")}`, failures.length > 0);
+  } finally {
+    bulkInProgress = false;
+    workspaceSelect.disabled = !isAuthenticated;
+    updateSelectedControls(filteredFiles());
+  }
 }
 
 async function bulkDelete() {
+  if (bulkInProgress) return;
   const files = currentStorage?.files.filter(file => selectedKeys.has(file.key)
     && !activeStatuses.has(statusOf(file)) && statusOf(file) !== "AWAITING_APPROVAL") || [];
   if (!files.length) return;
@@ -1193,6 +1278,15 @@ document.getElementById("select-all").addEventListener("change", event => {
   renderFiles();
 });
 document.getElementById("bulk-index-button").addEventListener("click", bulkSubmit);
+document.getElementById("bulk-approve-button").addEventListener("click", reviewBulkApproval);
+document.getElementById("bulk-review-confirmation").addEventListener("change", event => {
+  document.getElementById("bulk-review-submit").disabled = !event.target.checked;
+});
+document.getElementById("bulk-review-cancel").addEventListener("click", () => {
+  pendingBulkApproval = undefined;
+  document.getElementById("bulk-review-dialog").close();
+});
+document.getElementById("bulk-review-submit").addEventListener("click", () => approveBulkReviewed().catch(handleActionError));
 document.getElementById("bulk-delete-button").addEventListener("click", bulkDelete);
 document.getElementById("compare-button").addEventListener("click", compareDocuments);
 document.getElementById("compare-first").addEventListener("change", () => {

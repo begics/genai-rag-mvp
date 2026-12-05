@@ -71,6 +71,71 @@ class FrontendSmokeTest {
 
   private record ApiCall(String method, String path, Map<String, String> headers, String body) {}
 
+  @Test
+  void selectsVisibleFilesAndScreensOnlyEligibleSelections() {
+    page.navigate(baseUrl + "/files");
+    assertThat(page.locator("#select-all")).isVisible();
+    page.locator("#search-input").fill("notes");
+    page.locator("#select-all").check();
+    assertThat(page.locator("#selected-count")).hasText("1 selected");
+    page.onDialog(dialog -> dialog.accept());
+    page.locator("#bulk-index-button").click();
+    assertThat(page.locator("#page-status")).containsText("1 file submitted for screening");
+    List<ApiCall> submissions = apiCalls.stream()
+        .filter(call -> call.path().equals("/api/indexing-jobs/s3") && call.method().equals("POST")).toList();
+    assertEquals(1, submissions.size());
+    assertTrue(submissions.getFirst().body().contains("notes.txt"));
+    assertEquals(WORKSPACE_ID, submissions.getFirst().headers().get("x-workspace-id"));
+    assertEquals(CSRF_TOKEN, submissions.getFirst().headers().get("x-xsrf-token"));
+  }
+
+  @Test
+  void bulkApprovalRequiresReviewAndReportsPartialFailures() {
+    String first = "aaaaaaaa-0000-0000-0000-000000000001";
+    String second = "aaaaaaaa-0000-0000-0000-000000000003";
+    List<String> approvals = new CopyOnWriteArrayList<>();
+    page.route("**/api/indexing-jobs", route -> route.fulfill(new com.microsoft.playwright.Route.FulfillOptions()
+        .setContentType("application/json").setBody("[" + REVIEW_JOB + ","
+            + REVIEW_JOB.replace(first, second).replace("contract.docx", "notes.txt") + "]")));
+    page.route("**/api/indexing-jobs/*/approve", route -> {
+      approvals.add(route.request().url());
+      assertEquals(WORKSPACE_ID, route.request().headers().get("x-workspace-id"));
+      assertEquals(CSRF_TOKEN, route.request().headers().get("x-xsrf-token"));
+      boolean fail = route.request().url().contains(second);
+      route.fulfill(new com.microsoft.playwright.Route.FulfillOptions().setStatus(fail ? 409 : 200)
+          .setContentType("application/json").setBody(fail ? "{\"detail\":\"Already reviewed\"}" : "{}"));
+    });
+    page.navigate(baseUrl + "/files");
+    page.locator("#select-all").check();
+    page.locator("#bulk-approve-button").click();
+    assertThat(page.locator("#bulk-review-results")).containsText("2 ready for approval; 1 selected files skipped");
+    assertThat(page.locator("#bulk-review-submit")).isDisabled();
+    page.locator("#bulk-review-cancel").click();
+    assertTrue(approvals.isEmpty());
+    page.locator("#bulk-approve-button").click();
+    page.locator("#bulk-review-confirmation").check();
+    page.locator("#bulk-review-submit").click();
+    assertThat(page.locator("#page-status")).containsText("1 approved for indexing; 1 failed");
+    assertThat(page.locator("#page-status")).containsText("Already reviewed");
+    assertThat(page.locator("#page-status")).hasClass("page-status error");
+    assertThat(page.locator("#selected-count")).hasText("2 selected");
+    assertThat(page.locator("#workspace-select")).isEnabled();
+    assertEquals(2, approvals.size());
+    assertTrue(browserErrors.stream().anyMatch(error -> error.contains("409")));
+    browserErrors.removeIf(error -> error.equals("HTTP 409: " + baseUrl
+        + "/api/indexing-jobs/" + second + "/approve")
+        || error.equals("console error: Failed to load resource: the server responded with a status of 409 (Conflict)"));
+  }
+
+  @Test
+  void unreadableScreeningCannotBeBulkApproved() {
+    page.route("**/api/indexing-jobs", route -> route.fulfill(new com.microsoft.playwright.Route.FulfillOptions()
+        .setContentType("application/json").setBody("[" + REVIEW_JOB.replace("\"[]\"", "\"invalid-json\"") + "]")));
+    page.navigate(baseUrl + "/files");
+    page.locator("#select-all").check();
+    assertThat(page.locator("#bulk-approve-button")).isDisabled();
+  }
+
   @BeforeAll
   static void serveFrontendAndStartBrowser() throws IOException {
     Path frontend = RagEvaluationSession.findRepositoryRoot(Path.of(System.getProperty("user.dir")))

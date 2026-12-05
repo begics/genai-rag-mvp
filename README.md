@@ -6,6 +6,15 @@ and document indexes are unaffected. See
 [request-scoped model selection](docs/architecture.md#request-scoped-model-selection)
 for configuration, compatibility checks, and fixed pipeline roles.
 
+**Current deployment (2026-12-05):** local `dev_test_2` runs commit `4bb190e`
+at **https://app.localhost:4443/** (click **Sign in**, no SSH tunnel).
+It includes effective answer/planner/grounding model disclosure, answer-cache
+status, planner safeguards, and Flyway V26 pricing. Preprod still runs
+`41fd5b5`; the new commit is not pushed or deployed there.
+See [current handoff](HANDOFF.md#current-state-2026-12-05) for verification
+evidence and the remaining preprod live gate. Testing for this work remains
+preprod-only; local deployment health checks are not a local test-suite run.
+
 This repository builds one Spring Boot 4.2 application, `rag-service`, from a Maven reactor with shared libraries and a standalone JUnit evaluation module, plus a separate Nginx frontend. `rag-service` follows the three RAG stages in one process: Data Preparation (`preparation` package: uploads, malware scanning, extraction/transcription, screening, review, indexing-job orchestration, chunking, embedding, and writing chunks/vectors to pgvector), Retrieval (query preparation, embedding, hybrid search with metadata filters, dedup, rerank), and Generation (context augmentation, answer, grounding, sources), plus agent planning and the Flyway-owned schema. The former `file-service` was merged into it (Phase 4A), so there is no service-to-service token or internal API. The `shared-libs-and-api` module contains shared API DTOs, service ports, and pure domain types; `shared-spring-common` contains common Spring HTTP, security, observability, and workspace components; `shared-docling-client` contains the shared, auto-configured Docling client used by rag-service and extractor-service. Traefik routes browser traffic to the frontend, which serves the Assistant and Files pages and proxies same-origin API/OIDC requests to rag-service, the authentication and workspace-authorization edge. RAG has no published host port. Compose host ports remain loopback-bound.
 
 ## Repository layout
@@ -41,6 +50,8 @@ tests/
 For a source-citation demo without real case records, use the standalone
 [synthetic Epstein-files demo corpus](tests/evaluation-documents/synthetic-epstein/README.md).
 Its clearly labeled fictional PDFs are not part of the standard evaluation suites.
+The directory is currently untracked and is not included in application images
+or automatically uploaded/indexed. These are not actual Epstein records.
 
 Live RAG and browser evaluations use JUnit through
 `sh scripts/testing/test.sh eval <suite>`; see the test-environment section
@@ -61,6 +72,13 @@ For release inventory and recovery checklists, see
 backup automation and end-to-end restore verification remain outstanding.
 
 The system ingests text, PDF, DOCX/XLSX/PPTX, PNG/JPEG, and supported audio/video files from RustFS, retrieves stored chunks with hybrid PostgreSQL full-text and pgvector search, and returns answers with source passages. Docling locally parses PDF, Office, and image uploads; Infomaniak AI Services provides chat, embeddings, reranking, and Whisper transcription through its APIs, while local Ollama mode (`dev_test`) uses the containerized faster-whisper service for transcription.
+
+The Files library supports individual checkboxes and **Select all visible**
+(respecting search/status/type filters), including folder-uploaded files.
+**Screen selected** submits eligible files without automatically approving them.
+**Review and approve selected** shows completed screening results together and
+requires explicit acknowledgement before starting indexing. Unready/unreadable
+items are skipped; partial failures are reported and failed files stay selected.
 
 The Files page can show word, letter and character counts for newly indexed documents. Counts are calculated from the complete approved extracted text before chunking, including Markdown syntax where present. Characters are Unicode code points, letters use Unicode letter categories, and words are Unicode word segments containing letters or digits. For PDF conversion it also shows the page count, and for PowerPoint PPTX the slide count, reported by Docling when its respective map is contiguous. These are converter-reported counts; slide numbers are not PDF page numbers. For supported Docling formats it shows detected pictures and tables when supplied. These are converter detections, not guaranteed counts of every graphic or table. OCR and transcription may miss or misrecognize content, so text counts are not guaranteed counts of the original. Non-PDF page counts, comprehensive graphic counts and citation or quotation counts are not available. Existing indexed documents are not backfilled and show unknown counts.
 
