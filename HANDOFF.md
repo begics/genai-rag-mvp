@@ -34,8 +34,10 @@ below. Recheck running containers before another rollout.
   optimization commit.
 - **Planner recommendation:** the revised prompt passed all three provider
   semantic cases with Gemma in both preprod runs. Ministral still failed
-  cases; keep Gemma as default and recommend Ministral for optional answers
-  only. The deployed preprod planner allowlist has not been changed.
+  cases and later failed 2 of 4 live HSLU positives; Ministral is no longer
+  used (2026-12-05). Keep Gemma as the only answer and planner model. The
+  deployed preprod overlay still lists Ministral as an optional answer model
+  until the next release removes it.
 - **Remaining release gate:** the 44-request `preprod-model-comparison`
   application evaluation is implemented but not run. It requires an approved
   preprod candidate rollout with V26 and response provenance. No new hosted CI

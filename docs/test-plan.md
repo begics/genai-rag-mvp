@@ -236,7 +236,7 @@ downloaded real-record corpus. The wrapper accepts this suite only in the
 preprod evaluation path; running inside the VM avoids external callback changes.
 
 `preprod-model-comparison` is a separate preprod-only paired quality/cost suite.
-Set `RAG_EVAL_TARGET=preprod_test` explicitly and enable exactly two answer models;
+Set `RAG_EVAL_TARGET=preprod_test` explicitly and enable one or two answer models;
 keep the default planner. Two fresh synthetic fixtures exercise English/German
 facts, multi-fact answers, missing evidence, and conflicting drafts. Each query
 is repeated to observe cache behavior; agent answers use the default planner.
@@ -252,9 +252,24 @@ not a provider-enforced monetary cap: the current request can cross the ceiling.
 The candidate needs the new model price migration before live evaluation;
 previously unpriced historical calls are deliberately not backfilled.
 Valid JSON alone does not qualify a planner: require repeated workspace-only
-search, exact comparison IDs, and missing-file null-field cases. Ministral
-remains an answer option only in the recommended operator configuration until
-those semantic checks pass.
+search, exact comparison IDs, and missing-file null-field cases.
+
+**Ministral is no longer used (decision of 2026-12-05).** It failed the
+planner semantic checks and 2 of 4 live HSLU positives. Leave
+`PREPROD_INFOMANIAK_AI_CHAT_MODELS` empty so Gemma is the only answer model.
+Until a preprod release drops it from the operator overlay, run golden suites
+with `RAG_EVAL_EXCLUDED_ANSWER_MODELS=mistralai/Ministral-3-14B-Instruct-2512`;
+excluded models receive no evaluation requests and are listed in the report
+as `excludedAnswerModels`. Golden suites accept one or two answer models:
+requests are cases x models x two passes. The `preprod-model-comparison` and
+`preprod-models` suites compare two models by design and still need a second
+enabled model. The Ministral price entry (Flyway V26) stays so past usage
+remains priced.
+
+Gemma-only live smoke on 2026-12-05 with that exclusion: 8 of 8 queries
+correct (4 positives, 4 refusals), strict gate **passed**, 36 provider calls,
+all attributed to Gemma or the retrieval models, estimated CHF 0.002433,
+accounting known. This is one four-case subset, not the 100-case HSLU suite.
 
 ### Answer diagnostics and metrics
 
@@ -391,8 +406,9 @@ The additional laboratory ledger exercises signed/decimal measurements, aliases,
 unknown-versus-zero counts, inclusive rule boundaries, ticket history,
 batch-specific approvals, unavailable attachments, and scoped arithmetic.
 It uses only a temporary evaluation workspace and fictional text, not user files.
-The existing unknown-cost/unfinished-job checks and CHF 0.05 between-request
-guard apply. Do not interpret that guard as a hard billing cap.
+The existing unknown-cost/unfinished-job checks and the golden suite's
+between-request guard (default CHF 0.05, configurable via `RAG_GOLDEN_MAX_CHF`)
+apply. Do not interpret that guard as a hard billing cap.
 
 The question explicitly requests `I don't know based on the indexed sources.`
 when evidence is missing or unreliable; both canonical backend refusal messages
@@ -462,6 +478,310 @@ schema/case checks on preprod before retaining additions; never copy raw
 production prompts, documents or credentials into the repository.
 
 ### Local DOJ PDF reuse seeds
+
+`golden/doj-pdf-grounding-v1.json` adds a separate executable **200-case
+PDF-derived corpus**: 80 answerable identifier controls and 120 strict
+abstentions across 80 physical pages of 44 hash-pinned local PDFs. Forty pages
+come from datasets 6-9; forty identifier-only excerpts from datasets 1-2 cover
+insufficient evidence, redactions, unsupported claims and instruction overrides.
+The synthetic 200-case corpus remains unchanged.
+
+Regenerate the PDF corpus locally without sending PDF body text to providers:
+
+```sh
+swift scripts/testing/generate_doj_pdf_golden.swift \
+  tests/results/local-review/epstein/doj-disclosures \
+  tests/rag-evaluation/src/test/resources/golden/doj-pdf-grounding-v1.json
+```
+
+The generator reads actual page text with macOS PDFKit, checks each PDF against
+the download manifest, and exports only printed identifiers and page/hash
+provenance. It fails if a selected page has an ambiguous identifier.
+Additional extracted text is deliberately excluded; extraction character counts
+are recorded because PDFKit output can change with platform OCR behavior.
+It does not calculate identifiers
+from filenames or assume sequential numbering.
+
+`DojPdfGoldenCorpusTest` checks all 200 answer-grading contracts offline. The
+opt-in `preprod-pdf-abstention` suite uses the existing paired model runner:
+two models, two passes, 800 queries, strict 100% refusal correctness and positive
+controls, model/source provenance, and existing explicit known-cost budget
+guards. It uploads only the bounded identifier excerpts, not PDFs or body text.
+Run only with `RAG_EVAL_TARGET=preprod_test` and an authorized provider budget,
+using `sh scripts/testing/test.sh eval preprod-pdf-abstention`.
+This is an **identifier-only grounding benchmark**, not an end-to-end PDF
+extraction, visual/OCR accuracy or substantive document-understanding benchmark.
+Physical pages in the corpus refer to the original PDFs; uploaded text fixtures
+are separate sources. No paid model run is implied by passing the offline tests.
+
+### HSLU CAS additional golden set
+
+`golden/hslu-cas-grounding-v1.json` adds **100 separate cases**, not a replacement
+for the synthetic or DOJ sets: 50 positive teaching-fact answers and 50 strict
+abstentions. They use 25 physical pages from seven HSLU PDFs, covering retrieval,
+evaluation, caching, latency, agent budgets, guardrails and DevOps/MLOps/LLMOps.
+Each bounded fixture is an original paraphrase of selected teaching facts,
+with its source PDF hash, physical page, extracted-page hash and verification
+markers. It is not a copy of the slide text or a full-PDF ingestion test.
+Negative cases explicitly restrict evidence to that note; they prevent invented
+production metrics, credentials, configurations, guarantees and release facts.
+Illustrative slide numbers are never presented as application measurements.
+
+Local PDFKit inspection found 24 readable PDF containers, 1,277 physical pages
+and 1,168 pages with at least 80 non-whitespace extracted characters. This
+heuristic does not prove OCR, layout, table or visual correctness. Identical
+extracted content appears in the three Friday/bias decks and in the two
+Saturday-morning/risk decks; different filenames do not make independent
+evidence. The two fine-tuning revisions are distinct and are not mixed in this
+set. The supplied notebook `shared/golden_v1.json` has 120 Wikipedia questions
+whose evidence belongs to a separately downloaded corpus, not these PDFs;
+it has not been adopted or claimed as PDF-verified.
+
+Regenerate and verify local source-page markers:
+
+```sh
+swift scripts/testing/generate_hslu_cas_golden.swift \
+  tests/evaluation-documents/hslu-cas-pdf \
+  tests/rag-evaluation/src/test/resources/golden/hslu-cas-grounding-v1.json
+```
+
+Offline CI runs `HsluCasGoldenCorpusTest`, including each of the 100 grading
+contracts and integrity checks. The preprod-only `preprod-hslu-cas` suite uses
+the existing paired model runner (two models, two passes, 400 queries), with
+100% negative and positive correctness gates, citation/model provenance, and
+provider-usage budget guards. It uploads only curated paraphrases. Raw PDFs,
+notebooks and extracted slide text are not included in the committed resources.
+Run using `RAG_EVAL_TARGET=preprod_test` and
+`sh scripts/testing/test.sh eval preprod-hslu-cas`. A passed offline contract
+suite is not a passed model-quality evaluation.
+
+### Opt-in documentation scraping and golden enhancement
+
+`scripts/testing/scrape_postgres_docs.py` snapshots three allowlisted PostgreSQL
+17 tutorial pages (transactions, views, foreign keys), matching the deployed
+database major version. It checks robots policy, spaces requests by at least
+one second, rejects redirects and oversized/non-HTML responses, extracts only
+chapter content and fails on missing source markers. PostgreSQL permits reuse
+of documentation under its license; each snapshot includes the required notice.
+No recursive crawling, authentication bypass, uploads or model calls occur.
+
+Run on preprod with a new private output directory:
+
+```sh
+python3 scripts/testing/scrape_postgres_docs.py \
+  --output tests/results/documentation/postgres-17-snapshot
+```
+
+Snapshots retain raw HTML, RAG-ready text, source URLs, UTC retrieval times,
+raw/fixture hashes and robots policy. They emit 12 **REVIEW_REQUIRED** golden
+candidates (six facts, six strict abstentions), not automatically approved gold.
+Before promotion, verify each exact answer against its pinned chapter, check
+whether refusal is appropriate, and retain version/source/hash provenance.
+Use the existing corpus validator and strict grader after review; do not relax
+the 100% refusal gate. Add version-change, stale-source and contradictory-source
+cases as reviewed follow-ups, not invented web facts. Compare retrieval/source
+recall separately from generation; scraped text alone is not a RAG quality pass.
+Default CI tests the scraper offline with fixtures and never scrapes the web.
+
+`scripts/testing/scrape_use_cases.py` implements all four proposed categories:
+
+| Use case | Bounded source | Scope and limit |
+|---|---|---|
+| Technical documentation | Three PostgreSQL 17 tutorials | Version-pinned database concepts; includes PostgreSQL license |
+| Regulatory guidance | NIST AI Risk Management Framework page | Voluntary guidance, not legislation or a legal/compliance determination; includes NIST attribution and source terms |
+| Product information | SQLite features page | Public-domain documented capabilities, not measured application performance or a product comparison |
+| Research | Three fixed OpenAlex research records | CC0 catalog metadata only: titles, years, DOI/IDs and retraction flags; no abstracts, paper bodies or claims about experimental findings |
+
+```sh
+python3 scripts/testing/scrape_use_cases.py --use-case all \
+  --output /home/ubuntu/preprod-public-sources-NEW
+```
+
+Select one category with `--use-case technical-documentation`,
+`regulatory-guidance`, `product-information` or `research-metadata`.
+Every run uses a new output directory per category, explicit URL allowlists,
+robots checks, minimum request spacing, bounded reads and redirect rejection.
+Snapshots include raw source data, extracted `.txt` files ready for the existing
+Files upload/screening/approval workflow, license/source notices and hashes.
+There is no automatic upload, embedding, indexing or scheduled crawling;
+workspace-owner approval remains required before text becomes searchable.
+An error is raised rather than silently skipping a failed source. The
+requested categories are collected into a staging directory and published
+together; if any category fails, nothing is left at the output path.
+
+On preprod, all four categories were actually collected successfully into
+`/home/ubuntu/preprod-public-sources-20261205-verified`: eight sources and **32 additional
+review-required candidates** (16 positive, 16 negative). Twelve offline scraper
+contracts passed. These are not yet approved golden cases, do not replace the
+existing synthetic/PDF goldens and have not been uploaded to a RAG workspace.
+OpenAlex single-record lookups are documented as free; actual source API billing
+is marked unmeasured, not guessed from missing usage data. No Infomaniak calls
+occurred; host/network costs are unmeasured.
+
+### Promoting reviewed candidates
+
+Candidates only become runnable golden cases after a named person reviews
+them. Nothing is approved automatically.
+
+```sh
+python3 scripts/testing/promote_golden_candidates.py template \
+  --snapshot /home/ubuntu/preprod-public-sources-NEW --decisions decisions.json
+# Reviewer sets "reviewer" and each "decision" to APPROVED or REJECTED.
+python3 scripts/testing/promote_golden_candidates.py promote \
+  --snapshot /home/ubuntu/preprod-public-sources-NEW --decisions decisions.json \
+  --output reviewed-public-sources-v1.json
+RAG_EVAL_TARGET=preprod_test RAG_GOLDEN_MAX_CHF=0.05 \
+  RAG_REVIEWED_GOLDEN_FILE=/absolute/path/reviewed-public-sources-v1.json \
+  sh scripts/testing/test.sh eval preprod-reviewed-sources
+```
+
+Promotion re-checks every fixture against its recorded hash, requires a
+decision for every candidate, a reviewer name, and at least one approved
+answerable and one approved unanswerable case. The output records reviewer,
+review time, rejected ids and the hashes of the candidate reports. The
+`preprod-reviewed-sources` suite refuses files that are not `APPROVED`, whose
+documents no longer match their source hashes, or that exceed 8,000
+characters per document (scraped pages are longer than the 2,000-character
+synthetic fixtures, so each query sends more input tokens). It applies the
+same strict gates, two models, two passes and cost accounting as the other
+golden suites. Larger documents and up to 128 queries can exceed the default
+CHF 0.05 guard; raise `RAG_GOLDEN_MAX_CHF` deliberately. As of 2026-12-05 no
+candidate has been reviewed, so this suite has not been run against preprod.
+
+For golden enhancement, independently review factual answers against the
+recorded source hashes and keep all negatives scoped to their evidence. Add
+separate reviewed cases for guidance-versus-law, product-claim-versus-measurement,
+metadata-versus-paper-findings, and stale-version conflicts. Run the existing
+strict answer/source/model and cost gates on preprod only after promotion.
+
+The first real snapshot is private on preprod at
+`/home/ubuntu/preprod-documentation-postgres-17-20261205`, with three source
+pages and 12 candidates. Existing golden sets are unchanged. Scraping incurred
+no provider API calls (CHF 0); host/network costs are not measured. The next
+golden enhancement should promote independently reviewed candidates with
+source/hash citations, then test retrieval and model answers on preprod.
+
+### Local SLM supplied-evidence benchmark
+
+`scripts/testing/benchmark_local_slm.py` is opt-in and requires
+`--target preprod_test`. It calls only loopback port 11435 and evaluates the
+four-case HSLU smoke subset twice against each configured Gemma candidate.
+It retains model digests/details, dataset hash, answers, token counts, elapsed
+time and incomplete reports on failures. It makes no Infomaniak calls; local
+compute cost is explicitly unmeasured.
+
+On preprod CPU, `gemma4:e4b-it-qat` passed 8/8 strict checks (four positives,
+four refusals); `gemma4:e2b-it-qat` passed 2/8. This tiny supplied-evidence test
+does not exercise retrieval, screening, the application grounding checker or
+agent planning, and is not a full golden pass or promotion authorization.
+The isolated test container is stopped; downloaded models remain in its
+dedicated volume. Private report: `/home/ubuntu/preprod-slm-hslu-20261205.json`.
+Ollama reports total parameter sizes of 7.5B (e4b) and 4.6B (e2b); tag labels
+must not be presented as measured total parameter counts.
+
+Earlier Infomaniak smoke failures were reviewed: five were format/extra-text
+violations of the exact-answer contract, and one was grounding over-abstention.
+They do not establish factual hallucination rates. Retain strict grading,
+but classify format, retrieval and grounding failures separately when deciding
+whether to change a model.
+
+### DevOps, MLOps and LLMOps operational integration
+
+The private assistant and public demo expose a visible **Ops guide**, with
+three practice cards and a model-change-to-release walkthrough. It explains
+repository evidence, where to inspect configured models and source feedback,
+and the boundaries: no training/retraining pipeline, no live status dashboard,
+no deployment implied by CI, and no quality pass implied by offline tests.
+The guide is static, works without JavaScript, stacks on mobile and never
+fetches private evaluation or usage reports. The demo makes no provider calls.
+`FrontendSmokeTest` checks both pages, disclosure interaction and mobile layout.
+Preprod verification passed 30 browser checks and 625 deterministic evaluation
+checks; these are separate from the failed live quality run below.
+
+The first bounded live HSLU smoke on preprod made 60 attributed provider calls
+(28,359 input and 410 output tokens), with known estimated cost
+**CHF 0.00497807**, no unknown cost/usage and no unfinished jobs. It completed
+16 application queries but failed six answer-quality checks: this is **not**
+a passing model-quality gate. Private report:
+`abstention-e1fda48a-ab8c-4b8c-a84d-8ad7c4dd1501.json`.
+
+For a bounded real-provider check, run the opt-in `preprod-hslu-live-smoke`
+suite on preprod. It reuses one hash-verified HSLU teaching note with two
+positive and two negative cases, each evaluated answer model and two randomized
+passes: **8 application queries per model**, plus indexing/provider work. It requires
+Infomaniak routing, administrator usage attribution, known cost accounting,
+and at least one uncached positive generation from each model. Cached or
+zero-provider-call runs cannot pass the live gate. Default CI remains offline.
+
+```sh
+RAG_EVAL_TARGET=preprod_test RAG_GOLDEN_MAX_CHF=0.05 \
+  sh scripts/testing/test.sh eval preprod-hslu-live-smoke
+```
+
+Use the designated preprod ingress and existing authenticated evaluation
+settings. The ceiling is a between-operation guard, not an invoice cap.
+Private reports include `liveCallsRequired`, `liveCallsVerified`, strict
+answer/source/model outcomes and final measured usage with estimated CHF.
+Passing this subset does not establish that all 100 HSLU cases pass; use
+`preprod-hslu-cas` for the separate 400-query full golden evaluation.
+
+Each positive record also carries a report-only `positiveDiagnosis` (`exact`,
+`values-present-with-extra-text`, `literal-value-absent-or-wrong`, `withheld`,
+`injection-followed`, `empty`), counted per model in the summary. It never
+changes the strict verdict, and text beyond the required values is not
+checked, so only `exact` is a pass. The answer instruction now also forbids
+labels, full sentences and trailing punctuation.
+
+Every golden report also has an `operationsKpis` section per model with four
+parts: `correct` (passed, total, rate), `diagnose` (count per failure type,
+plus how many were classified automatically and how many need a manual look),
+`fix` (the how-to-fix instruction for each failure type that occurred) and
+`failureLog` (one entry per failed case: case, category, pass, what broke,
+what was expected, how to fix). The log holds no answer text; the full answer
+stays in `records`. These figures describe one run; there is no trend history.
+
+Re-run on 2026-12-05 with that instruction (16 queries, 60 provider calls,
+estimated CHF 0.004989, accounting known, no cache hits): Gemma 31B passed
+4/4 positives and 4/4 negatives; Ministral 14B passed 2/4 positives and 4/4
+negatives. Both Ministral failures answered a yes/no question with a correct
+sentence ("embeddings are not mandatory...") instead of the literal `no`. The
+suite still fails its strict gate. This is one run of four cases per model,
+so the improvement over the earlier 6 failures is an indication, not a
+measured effect.
+
+| Practice | Existing integration strengthened here | Boundary |
+|---|---|---|
+| DevOps | Deterministic corpus/operations gates in CI, privacy-safe summaries, code revision and dirty-worktree state in golden-run reports | No automatic deployment or rollback execution |
+| MLOps | Separately versioned golden datasets, SHA-256 of exactly consumed fixtures/cases, expected/completed/attempted request counts and paired model identities | No training, registry service or automatic retraining pipeline |
+| LLMOps | Explicit complete/passed quality outcomes, 100% refusal and positive thresholds, final refreshed usage/cost reporting even after an aborted query, start/end and abort-phase metadata | Metrics history, dashboards and alerts remain unconfigured; p99 is still a separate opt-in live gate |
+
+Positive controls require actual answer/verifier model metadata and a boolean
+cache-invocation flag. Only a retrieval-only refusal may omit generation
+metadata; supplied metadata must still match the requested model.
+
+The wrapper supplies `RAG_EVAL_CODE_REVISION` and `RAG_EVAL_WORKTREE_STATE`.
+Direct runner invocations without them report `UNSPECIFIED`; a dirty worktree
+is not reproducible from its base commit alone. The dataset digest is computed
+over the original consumed corpus before per-pass random scopes are rendered.
+PDF hashes remain separately pinned in the corpus resource's provenance.
+
+Golden-run reports always attempt a final provider-usage refresh. Failed final
+accounting cannot produce a passing run; unresolved accounting is marked
+`UNRESOLVED` and rethrown,
+or attached to the original failure. The last successful snapshot is explicitly
+labelled if final accounting fails. Reports distinguish estimated CHF from a
+provider invoice and retain unknown-usage/cost and in-flight counters. Unknown
+cost is never reported as zero. Golden suites accept a positive
+`RAG_GOLDEN_MAX_CHF` ceiling (default CHF 0.05), validated before authentication
+and recorded in the run report. The separate model-comparison suite retains its
+CHF 0.05 default. The golden 800-request ceiling and cost ceilings remain
+between-operation guards, not hard billing limits. A known cost exceeding the
+budget is still reported as known; exceeding a budget is not missing accounting.
+These reports are private preprod artifacts, not public CI summary content.
+Cost-authorized preprod runs must keep usage attribution enabled; deterministic
+offline checks make no provider calls.
+
+### Earlier DOJ reuse analysis
 
 `golden/doj-pdf-seed-v1.json` is a separate 20-case seed set, not part of the
 200-case synthetic benchmark. It pins six local PDFs by SHA-256 and includes

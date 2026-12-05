@@ -50,14 +50,15 @@ jobs:
           docker compose --env-file .env --env-file .env.preprod_test.example $profiles \
             -f compose.yaml -f compose.preprod_test.yaml config --quiet
 
-      - name: Check deterministic quality and latency gate contracts
+      - name: Check operations summary, scraper and SLM benchmark contracts offline
+        run: python3 -m unittest discover -s scripts/testing -p "test_*.py"
+
+      # The golden, abstention and p99 gate contracts in tests/rag-evaluation run as part of this
+      # reactor build; the summary step lists them separately.
+      - name: Run Maven test suite
         run: |
           echo "CI_TEST_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-          ./mvnw -B -ntp -pl tests/rag-evaluation \
-            -Dtest=AbstentionEvaluationTest,DojPdfGoldenSeedTest,P99EvaluationTest test
-
-      - name: Run Maven test suite
-        run: ./mvnw -B -Pall verify
+          ./mvnw -B -Pall verify
 
       - name: Publish test and gate summary
         if: always()
