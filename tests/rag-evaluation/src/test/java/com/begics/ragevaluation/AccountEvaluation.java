@@ -100,8 +100,10 @@ final class AccountEvaluation {
       RagEvaluationSession settings, String usernameKey, String passwordKey, boolean administrator) {
     try (var context = settings.newAnonymousContext()) {
       Page page = context.newPage();
+      // The access proxy sends anonymous visitors to Keycloak before any application page loads.
       page.navigate(settings.baseUrl() + "/");
-      assertEquals(401, page.evaluate("async () => (await fetch('/api/me')).status"),
+      page.locator("input[name='username']").waitFor();
+      assertEquals(401, context.request().get(settings.baseUrl() + "/api/me").status(),
           "Anonymous browser must not access the account API");
       page.navigate(settings.baseUrl() + "/oauth2/authorization/keycloak");
       page.locator("input[name='username']").fill(settings.setting(usernameKey, ""));

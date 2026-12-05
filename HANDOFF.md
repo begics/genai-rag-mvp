@@ -1,30 +1,34 @@
 # GenAI RAG MVP Handoff
 
-## Preprod containers removed (2026-12-05)
+## Fresh preprod deployment (2026-12-05)
 
-At the user's request, all 13 preprod Docker containers were stopped where
-necessary and removed. The host had no remaining containers after removal;
-preprod services are unavailable. Project volumes, images, and the fresh RAG
-backup were retained. No database or object-store data was intentionally
-deleted. The deployment inventory below describes the preceding state, not
-currently running services. Restoring service requires a deliberate deployment.
+At the user's request, preprod was rebuilt from scratch: all old containers,
+project volumes (RAG database, RustFS objects, Keycloak database, Langfuse),
+images and old release directories were deleted, and the local SLM benchmark
+model volume was removed. The archived RAG dump in
+`/home/ubuntu/backups/budget-v33-20261205-1855/` was kept; it is not restore-tested.
 
-## Latest recorded candidate and rollout state (2026-12-05)
-
-Local commits `37474a9` (OIDC proxy) and `058f136` (Ops workflow and advisory
-user budgets) have not been pushed. The exact `058f136` checkout passed
-`./mvnw -Pall verify` and 47 frontend tests on preprod. Candidate images were
-built but not deployed: rag-service
-`sha256:d8b11739eb4afad9d5101f186cb352f31a269c726144b93c383e1cb923bc7d75`,
-frontend `sha256:e5f6746d196fa66d6b0b5e735c920d85ea64669756be6f2a6562993d2048ea37`.
-They include V33, which is not applied on the deployment described below.
-On 2026-12-05, a fresh approved RAG database archive was written to
-`/home/ubuntu/backups/budget-v33-20261205-1855/rag.dump` (mode 600). Its
-archive listing succeeded, but it has not been restore-tested or coordinated
-with RustFS. The V33 rollout remains blocked: the release checklist requires
-a tested rollback path, and an isolated restore of real data requires
-separate approval. The earlier backup predates current data and was not
-restore-tested either. Recheck the live state before acting.
+- **Release:** `/home/ubuntu/releases/9bf93a7ac14bacc50e15aac07a243238428f3cc7/genai-rag-mvp`, a `git archive` of
+  commit `9bf93a7`, Compose project `genai-rag-mvp`, files `compose.yaml` and
+  `compose.preprod_test.yaml`, profile `docling`. Images were built on the VM from
+  that tree. The env files were copied from the previous release;
+  `KEYCLOAK_PROXY_CLIENT_SECRET` and `OAUTH2_PROXY_COOKIE_SECRET` were generated
+  on the VM. The local mkcert certificate and CA were copied to
+  `platform-core/certs` for `app.localhost` and `auth.localhost`.
+- **Models:** Infomaniak only (`RAG_PROVIDER=infomaniak`); no Ollama, llama.cpp
+  or MLX services or volumes. The optional external answer model is not
+  configured: no officially supported GitHub Copilot endpoint exists for a
+  plain Spring AI call (GitHub Models' inference API was retired on 30 July
+  2026). Set the three `PREPROD_RAG_EXTERNAL_ANSWER_*` variables to enable an
+  OpenAI-compatible endpoint.
+- **State:** all services healthy; Flyway V34 (advisory budgets V33 and
+  cost-per-query attribution V34) on an empty database. Browsers are redirected
+  to Keycloak by the access proxy, API calls without a session get 401.
+- **Verified on preprod:** `./mvnw -Pall verify` and 48 frontend tests on the
+  source tree, and the live `test-users` suite (administrator and two test
+  users sign in through the proxy, roles and workspace isolation). No paid
+  model call was made; answer quality on the new stack is not yet checked.
+- Access: `https://app.localhost/` through SSH loopback forwarding to remote 443.
 
 ## Preprod operations GUI rollout
 
