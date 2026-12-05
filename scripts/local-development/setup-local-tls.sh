@@ -11,6 +11,8 @@ mkcert \
   -cert-file platform-core/certs/local.pem \
   -key-file platform-core/certs/local-key.pem \
   app.localhost auth.localhost
+cp "$(mkcert -CAROOT)/rootCA.pem" platform-core/certs/local-ca.pem
+chmod 644 platform-core/certs/local-ca.pem
 chmod 600 platform-core/certs/local-key.pem
 mkcert -install
 

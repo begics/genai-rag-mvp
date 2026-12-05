@@ -9,8 +9,8 @@ until /opt/keycloak/bin/kcadm.sh config credentials \
   attempts=$((attempts + 1))
   if [ "$attempts" -ge 60 ]; then
     if [ -n "$(wget -qO- http://keycloak:8080/realms/rag/.well-known/openid-configuration 2>/dev/null || true)" ]; then
-      echo "Keycloak realm already initialized; skipping bootstrap updates because master credentials differ." >&2
-      exit 0
+      echo "Keycloak realm exists but bootstrap credentials differ; cannot verify the rag-proxy client." >&2
+      exit 1
     fi
     echo "Unable to authenticate to Keycloak and the rag realm is unavailable." >&2
     exit 1
@@ -51,6 +51,42 @@ fi
   -s 'redirectUris=["http://localhost:8080/login/oauth2/code/keycloak","https://app.localhost/login/oauth2/code/keycloak","https://app.localhost:4443/login/oauth2/code/keycloak","https://ai-rag.begic.ch/login/oauth2/code/keycloak"]' \
   -s 'webOrigins=["http://localhost:8080","https://app.localhost","https://app.localhost:4443","https://ai-rag.begic.ch"]' \
   -s 'attributes={"pkce.code.challenge.method":"S256","post.logout.redirect.uris":"http://localhost:8080/*##https://app.localhost/*##https://app.localhost:4443/*##https://ai-rag.begic.ch/*"}'
+
+proxy_redirect_uri="${RAG_APP_URL%/}/proxy-auth/callback"
+proxy_client_id=$(/opt/keycloak/bin/kcadm.sh get clients -r rag -q clientId=rag-proxy \
+  | sed -n 's/.*"id" : "\([^"]*\)".*/\1/p' | head -n 1)
+if [ -z "$proxy_client_id" ]; then
+  /opt/keycloak/bin/kcadm.sh create clients -r rag \
+    -s clientId=rag-proxy -s name="RAG Proxy Authentication" \
+    -s enabled=true -s protocol=openid-connect -s publicClient=false \
+    -s standardFlowEnabled=true -s implicitFlowEnabled=false \
+    -s directAccessGrantsEnabled=false -s serviceAccountsEnabled=false \
+    -s "secret=$KEYCLOAK_PROXY_CLIENT_SECRET" \
+    -s "redirectUris=[\"$proxy_redirect_uri\"]" \
+    -s "webOrigins=[\"${RAG_APP_URL%/}\"]" >/dev/null
+  proxy_client_id=$(/opt/keycloak/bin/kcadm.sh get clients -r rag -q clientId=rag-proxy \
+    | sed -n 's/.*"id" : "\([^"]*\)".*/\1/p' | head -n 1)
+fi
+if [ -z "$proxy_client_id" ]; then
+  echo "Unable to create or find the rag-proxy OIDC client." >&2
+  exit 1
+fi
+/opt/keycloak/bin/kcadm.sh update "clients/$proxy_client_id" -r rag \
+  -s enabled=true -s protocol=openid-connect -s publicClient=false \
+  -s standardFlowEnabled=true -s implicitFlowEnabled=false \
+  -s directAccessGrantsEnabled=false -s serviceAccountsEnabled=false \
+  -s "secret=$KEYCLOAK_PROXY_CLIENT_SECRET" \
+  -s "redirectUris=[\"$proxy_redirect_uri\"]" \
+  -s "webOrigins=[\"${RAG_APP_URL%/}\"]" >/dev/null
+if ! /opt/keycloak/bin/kcadm.sh get "clients/$proxy_client_id/protocol-mappers/models" -r rag \
+  | grep -Fq '"name" : "rag-proxy-audience"'; then
+  /opt/keycloak/bin/kcadm.sh create "clients/$proxy_client_id/protocol-mappers/models" -r rag \
+    -s name=rag-proxy-audience -s protocol=openid-connect \
+    -s protocolMapper=oidc-audience-mapper -s consentRequired=false \
+    -s 'config.included.client.audience=rag-proxy' \
+    -s 'config.id.token.claim=true' -s 'config.access.token.claim=true' \
+    -s 'config.userinfo.token.claim=false' >/dev/null
+fi
 
 # Optional non-admin accounts for manual and automated testing. Each is created when its username
 # and password are both set, keeps only the default USER role, and gets the configured password.

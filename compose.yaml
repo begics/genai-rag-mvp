@@ -10,6 +10,8 @@ services:
       - --entrypoints.web.http.redirections.entrypoint.to=:${RAG_HTTPS_PORT:-443}
       - --entrypoints.web.http.redirections.entrypoint.scheme=https
       - --entrypoints.websecure.address=:443
+      # Keycloak's local public URL uses :4443; this listener is reachable only on rag-network.
+      - --entrypoints.websecure-internal.address=:4443
       - --api.dashboard=false
     ports:
       # preprod_test keeps 80/443; dev_test and dev_test_2 publish other ports (see their env files),
@@ -20,7 +22,9 @@ services:
       - "./platform-core/proxy/traefik/config/dynamic.yml:/etc/traefik/dynamic/dynamic.yml:ro"
       - "./platform-core/certs:/etc/traefik/certs:ro"
     networks:
-      - rag-network
+      rag-network:
+        aliases:
+          - auth.localhost
   keycloak:
     image: quay.io/keycloak/keycloak:26.8@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
     restart: unless-stopped
@@ -60,6 +64,8 @@ services:
       KEYCLOAK_ADMIN_EMAIL: ${KEYCLOAK_ADMIN_EMAIL:-admin@localhost}
       KEYCLOAK_ADMIN_FIRST_NAME: ${KEYCLOAK_ADMIN_FIRST_NAME:-RAG}
       KEYCLOAK_ADMIN_LAST_NAME: ${KEYCLOAK_ADMIN_LAST_NAME:-Administrator}
+      KEYCLOAK_PROXY_CLIENT_SECRET: ${KEYCLOAK_PROXY_CLIENT_SECRET:?set KEYCLOAK_PROXY_CLIENT_SECRET}
+      RAG_APP_URL: ${RAG_APP_URL:-https://app.localhost}
       # Optional non-admin test accounts; each is created only when its username and password are set.
       KEYCLOAK_TEST_USER_1_USERNAME: ${KEYCLOAK_TEST_USER_1_USERNAME:-}
       KEYCLOAK_TEST_USER_1_PASSWORD: ${KEYCLOAK_TEST_USER_1_PASSWORD:-}
@@ -68,6 +74,42 @@ services:
       # Optional GitHub sign-in; both values come from a GitHub OAuth app.
       KEYCLOAK_GITHUB_CLIENT_ID: ${KEYCLOAK_GITHUB_CLIENT_ID:-}
       KEYCLOAK_GITHUB_CLIENT_SECRET: ${KEYCLOAK_GITHUB_CLIENT_SECRET:-}
+    networks:
+      - rag-network
+  oauth2-proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.12.0@sha256:786bed0f000c0f8a7b31619244ebab02406a8856a4faf3f5fb1df61fbd6c30ed
+    restart: unless-stopped
+    mem_limit: 128m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    depends_on:
+      keycloak-admin-init:
+        condition: service_completed_successfully
+    environment:
+      OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
+      OAUTH2_PROXY_PROVIDER: keycloak-oidc
+      OAUTH2_PROXY_OIDC_ISSUER_URL: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag
+      OAUTH2_PROXY_CLIENT_ID: rag-proxy
+      OAUTH2_PROXY_CLIENT_SECRET: ${KEYCLOAK_PROXY_CLIENT_SECRET:?set KEYCLOAK_PROXY_CLIENT_SECRET}
+      OAUTH2_PROXY_COOKIE_SECRET: ${OAUTH2_PROXY_COOKIE_SECRET:?set OAUTH2_PROXY_COOKIE_SECRET}
+      OAUTH2_PROXY_REDIRECT_URL: ${RAG_APP_URL:-https://app.localhost}/proxy-auth/callback
+      OAUTH2_PROXY_PROXY_PREFIX: /proxy-auth
+      OAUTH2_PROXY_UPSTREAMS: static://200
+      OAUTH2_PROXY_EMAIL_DOMAINS: "*"
+      OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"
+      OAUTH2_PROXY_CODE_CHALLENGE_METHOD: S256
+      OAUTH2_PROXY_REVERSE_PROXY: "true"
+      OAUTH2_PROXY_COOKIE_SECURE: "true"
+      OAUTH2_PROXY_COOKIE_HTTPONLY: "true"
+      OAUTH2_PROXY_COOKIE_SAMESITE: lax
+      OAUTH2_PROXY_COOKIE_PATH: /
+      OAUTH2_PROXY_COOKIE_NAME: _rag_proxy
+      OAUTH2_PROXY_USE_SYSTEM_TRUST_STORE: "true"
     networks:
       - rag-network
   postgres:

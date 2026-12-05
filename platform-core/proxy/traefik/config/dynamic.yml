@@ -1,17 +1,39 @@
 http:
   routers:
     app:
-      rule: Host(`app.localhost`) && !PathPrefix(`/internal/`)
+      rule: Host(`app.localhost`) && !PathPrefix(`/internal/`) && !PathPrefix(`/proxy-auth/`)
       entryPoints:
         - websecure
       service: frontend
+      middlewares:
+        - proxy-auth-errors
+        - proxy-auth
+      tls: {}
+    proxy-auth:
+      rule: Host(`app.localhost`) && PathPrefix(`/proxy-auth/`)
+      entryPoints:
+        - websecure
+      priority: 100
+      service: oauth2-proxy
       tls: {}
     keycloak:
       rule: Host(`auth.localhost`)
       entryPoints:
         - websecure
+        - websecure-internal
       service: keycloak
       tls: {}
+  middlewares:
+    proxy-auth:
+      forwardAuth:
+        address: http://oauth2-proxy:4180/proxy-auth/auth
+        trustForwardHeader: false
+    proxy-auth-errors:
+      errors:
+        status:
+          - "401-403"
+        service: oauth2-proxy
+        query: /proxy-auth/sign_in?rd={url}
   services:
     frontend:
       loadBalancer:
@@ -21,6 +43,10 @@ http:
       loadBalancer:
         servers:
           - url: http://keycloak:8080
+    oauth2-proxy:
+      loadBalancer:
+        servers:
+          - url: http://oauth2-proxy:4180
 tls:
   certificates:
     - certFile: /etc/traefik/certs/local.pem
