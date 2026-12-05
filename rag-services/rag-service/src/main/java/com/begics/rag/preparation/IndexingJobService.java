@@ -174,6 +174,29 @@ public class IndexingJobService {
     return jobs.recent(workspaceId).stream().map(IndexingJobService::toResponse).toList();
   }
 
+  public ApiModels.IndexingJobResponse cancel(UUID id, UUID workspaceId) {
+    IndexingJob job = jobs.get(id, workspaceId)
+        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Indexing job not found"));
+    if ("CANCELLED".equals(job.status())) return toResponse(job);
+    if (!jobs.cancel(id, workspaceId)) {
+      throw new ResponseStatusException(HttpStatus.CONFLICT,
+          "This job cannot be stopped: it has finished or is already saving to the index.");
+    }
+    logger.info("File processing stopped for job {} in workspace {}", id, workspaceId);
+    if (approvedTextObjects != null) {
+      for (String reference : new String[] {job.contentRef(), job.chunksRef()}) {
+        if (reference != null) {
+          try {
+            approvedTextObjects.delete(reference);
+          } catch (RuntimeException exception) {
+            logger.warn("Cancelled content cleanup for job {} failed ({})", id, exception.getClass().getSimpleName());
+          }
+        }
+      }
+    }
+    return get(id, workspaceId);
+  }
+
   public void recoverPendingJobs() {
     jobs.recoverExpiredLeases();
     recoveryComplete = true;

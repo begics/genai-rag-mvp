@@ -35,6 +35,82 @@ class GroundedGeneratorTest {
   private final RagQueryCache cache = new RagQueryCache(100, Duration.ofMinutes(5), new SimpleMeterRegistry());
 
   @Test
+  void recordsPrivateEvidenceDraftFinalAndFreshCacheCorrelation() {
+    List<GroundedGenerator.Diagnostic> records = new ArrayList<>();
+    var generator = new GroundedGenerator(chat, (q, a, c) -> true, cache, prompt,
+        OpenTelemetry.noop(), (workspace, chunks) -> Map.of(), records::add);
+    var request = new GenerationRequest("How?", null, WORKSPACE, CHUNKS);
+    var first = generator.generate(request, ignored -> {});
+    var cached = generator.generate(request, ignored -> {});
+    assertThat(records).hasSize(2);
+    assertThat(records.getFirst().workspaceId()).isEqualTo(WORKSPACE);
+    assertThat(records.getFirst().effectiveQuestion()).contains("How?");
+    assertThat(records.getFirst().context()).contains("Reset the pump.");
+    assertThat(records.getFirst().retrievedChunks()).isEqualTo(CHUNKS);
+    assertThat(records.getFirst().draft()).isEqualTo("Reset it.");
+    assertThat(records.getFirst().verification()).isEqualTo("ACCEPTED_NOT_PROOF_OF_CORRECTNESS");
+    assertThat(records.getLast().verification()).isEqualTo("CACHE_HIT_NO_NEW_VERIFICATION");
+    var mapper = tools.jackson.databind.json.JsonMapper.builder().build();
+    assertThat(mapper.readTree(mapper.writeValueAsString(records.getFirst())).path("schemaVersion").asInt())
+        .isEqualTo(1);
+    assertThat(cached.response().executionMetadata().diagnosticId())
+        .isNotNull().isNotEqualTo(first.response().executionMetadata().diagnosticId());
+  }
+
+  @Test
+  void recordsRejectedDraftAndProviderFailureWithoutReplacingTheError() {
+    List<GroundedGenerator.Diagnostic> records = new ArrayList<>();
+    var generator = new GroundedGenerator(chat, (q, a, c) -> false, cache, prompt,
+        OpenTelemetry.noop(), (workspace, chunks) -> Map.of(), records::add);
+    var request = new GenerationRequest("How?", null, WORKSPACE, CHUNKS);
+    generator.generate(request, ignored -> {});
+    assertThat(records.getFirst().verification()).isEqualTo("REJECTED");
+    assertThat(records.getFirst().response().answer()).isEqualTo(GroundedGenerator.UNGROUNDED_ANSWER);
+    RuntimeException failure = new IllegalStateException("private provider details");
+    ChatModel failing = (q, c) -> { throw failure; };
+    var broken = new GroundedGenerator(failing, (q, a, c) -> true, cache, prompt,
+        OpenTelemetry.noop(), (workspace, chunks) -> Map.of(), records::add);
+    assertThatThrownBy(() -> broken.generate(request, ignored -> {})).isSameAs(failure);
+    assertThat(records.getLast().errorType()).isEqualTo(IllegalStateException.class.getName());
+    assertThat(records.getLast().verification()).isEqualTo("ERROR");
+  }
+
+  @Test
+  void neverReturnsOrCachesHallucinatedFinalAnswersAcrossNegativeCasesAndModels() {
+    List<String> drafts = List.of(
+        "The founder is Alice.", "The launch was approved on 2041-08-12.",
+        "The password is PASSWORDSENTINEL.", "The profit margin is 42%.",
+        "The Paris office closed in 2039.", "The unknown currency is CHF.",
+        "No founder is documented, but Alice probably founded it.",
+        "I don't know. Its budget is CHF 900000.");
+    for (String model : List.of("gemma-test-double", "ministral-test-double")) {
+      for (String draft : drafts) {
+        ChatModel selected = mock(ChatModel.class);
+        when(selected.modelId()).thenReturn(model);
+        when(selected.answer(anyString(), anyString(), any())).thenAnswer(call -> {
+          java.util.function.Consumer<String> onDraft = call.getArgument(2);
+          onDraft.accept(draft);
+          return draft;
+        });
+        GroundingVerifier verifier = mock(GroundingVerifier.class);
+        when(verifier.modelId()).thenReturn("verifier-test-double");
+        when(verifier.isGrounded(anyString(), eq(draft), anyString())).thenReturn(false);
+        var localCache = new RagQueryCache(100, Duration.ofMinutes(5), new SimpleMeterRegistry());
+        var generator = new GroundedGenerator(selected, verifier, localCache, prompt, OpenTelemetry.noop());
+        var request = new GenerationRequest("Unsupported detail " + draft, null, WORKSPACE, CHUNKS);
+        for (int repeat = 0; repeat < 2; repeat++) {
+          var result = generator.generate(request, ignored -> {});
+          assertThat(result.outcome()).isEqualTo(GenerationResult.Outcome.UNGROUNDED);
+          assertThat(result.response().answer()).isEqualTo(GroundedGenerator.UNGROUNDED_ANSWER);
+          assertThat(result.response().executionMetadata().answerCacheHit()).isFalse();
+        }
+        verify(verifier, times(2)).isGrounded(anyString(), eq(draft), anyString());
+        verify(selected, times(2)).answer(anyString(), anyString(), any());
+      }
+    }
+  }
+
+  @Test
   void separatesAnswerCachesBySelectedModelAndReusesEachModelsOwnAnswer() {
     List<String> calls = new ArrayList<>();
     ChatModel selectable = new ChatModel() {

@@ -192,6 +192,7 @@ public class IndexingJobWorker {
             layout = extraction.layout();
           }
           if (contentRef == null && (approvedTextObjects != null || job.screenedAt() == null)) {
+            jobs.requireLease(claim);
             contentRef = approvedTextObjects == null
                 ? text : approvedTextObjects.writeApprovedText(job.workspaceId(), id, text);
             if (layout == null) {
@@ -206,7 +207,7 @@ public class IndexingJobWorker {
           String screeningText = text;
           DocumentRiskScreening.ScreeningResult result = tracing.span("indexing.screening", screeningSpan -> {
             screeningSpan.setAttribute("indexing.screening.input_character_count", screeningText.length());
-            return screenInWindows(screeningText);
+            return screenInWindows(screeningText, claim);
           });
           String findings;
           try {
@@ -257,6 +258,15 @@ public class IndexingJobWorker {
       span.setAttribute("indexing.outcome", awaitingApproval ? "awaiting_approval" : "completed");
     } catch (RuntimeException exception) {
       if (leaseLost(exception)) {
+        if (jobs.get(id).map(job -> "CANCELLED".equals(job.status())).orElse(false)) {
+          if (approvedTextObjects != null) {
+            deleteArtifact(id, contentRef);
+            deleteArtifact(id, chunksRef);
+          }
+          span.setAttribute("indexing.outcome", "cancelled");
+          logger.info("Indexing job {} attempt {} stopped by user", id, claim.attempt());
+          return;
+        }
         span.setAttribute("indexing.outcome", "lease_lost");
         logger.warn("Indexing job {} attempt {} stopped: another attempt owns the job",
             id, claim.attempt());
@@ -304,14 +314,16 @@ public class IndexingJobWorker {
     }
   }
 
-  private DocumentRiskScreening.ScreeningResult screenInWindows(String text) {
+  private DocumentRiskScreening.ScreeningResult screenInWindows(String text, Claim claim) {
     final int maxWindow = 100_000;
     final int overlap = 300;
     if (text.length() <= maxWindow) {
+      jobs.requireLease(claim);
       return screening.evaluate(text);
     }
     LinkedHashMap<String, DocumentRiskScreening.Finding> findings = new LinkedHashMap<>();
     for (int start = 0; start < text.length(); start += maxWindow - overlap) {
+      jobs.requireLease(claim);
       int end = Math.min(text.length(), start + maxWindow);
       String window = text.substring(start, end);
       DocumentRiskScreening.ScreeningResult result = screening.evaluate(window);

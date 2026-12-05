@@ -1,11 +1,13 @@
 package com.begics.rag.generation;
 
+import com.begics.rag.cache.RagQueryCache;
 import com.begics.rag.contract.ApiModels;
 import com.begics.rag.domain.RetrievedChunk;
 import com.begics.rag.observability.TraceOperations;
-import com.begics.rag.cache.RagQueryCache;
 import com.begics.rag.store.DocumentStatisticsStore;
+import com.begics.rag.store.QueryDiagnosticsStore;
 import io.opentelemetry.api.OpenTelemetry;
+import io.opentelemetry.api.trace.Span;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -18,7 +20,9 @@ import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
-/** Builds the mode/workspace instruction and context prompt, calls the chat model, verifies grounding and caches verified answers. */
+/**
+* Builds the mode/workspace instruction and context prompt, calls the chat model, verifies grounding and caches verified answers.
+*/
 @Component
 public class GroundedGenerator implements Generator {
   static final String UNGROUNDED_ANSWER =
@@ -30,16 +34,35 @@ public class GroundedGenerator implements Generator {
   private final AssistantPrompt assistantPrompt;
   private final TraceOperations tracing;
   private final BiFunction<UUID, List<RetrievedChunk>, Map<String, ApiModels.DocumentStatisticsEvidence>> metadata;
+  private final Consumer<Diagnostic> diagnostics;
+
+  record Diagnostic(int schemaVersion, UUID id, String traceId, UUID workspaceId, String question,
+           String effectiveQuestion, String context, List<RetrievedChunk> retrievedChunks,
+           String draft, ApiModels.QueryResponse response, String verification, String errorType,
+           String answerModelId, String groundingModelId) {
+  }
 
   @Autowired
   public GroundedGenerator(
       ChatModel chat, GroundingVerifier groundingVerifier, RagQueryCache queryCache,
-      AssistantPrompt assistantPrompt, OpenTelemetry openTelemetry, DocumentStatisticsStore statistics) {
+      AssistantPrompt assistantPrompt, OpenTelemetry openTelemetry, DocumentStatisticsStore statistics,
+      QueryDiagnosticsStore diagnostics, tools.jackson.databind.ObjectMapper mapper) {
     this(chat, groundingVerifier, queryCache, assistantPrompt, openTelemetry,
-        (workspace, chunks) -> loadStatistics(statistics, workspace, chunks));
+        (workspace, chunks) -> loadStatistics(statistics, workspace, chunks),
+        record -> diagnostics.save(record.id(), record.workspaceId(), record.traceId(),
+            mapper.writeValueAsString(record)));
   }
 
-  /** Constructs a generator without persisted metadata for isolated callers. */
+  public GroundedGenerator(
+      ChatModel chat, GroundingVerifier groundingVerifier, RagQueryCache queryCache,
+      AssistantPrompt assistantPrompt, OpenTelemetry openTelemetry, DocumentStatisticsStore statistics) {
+    this(chat, groundingVerifier, queryCache, assistantPrompt, openTelemetry,
+        (workspace, chunks) -> loadStatistics(statistics, workspace, chunks), null);
+  }
+
+  /**
+  * Constructs a generator without persisted metadata for isolated callers.
+  */
   public GroundedGenerator(
       ChatModel chat, GroundingVerifier groundingVerifier, RagQueryCache queryCache,
       AssistantPrompt assistantPrompt, OpenTelemetry openTelemetry) {
@@ -50,12 +73,21 @@ public class GroundedGenerator implements Generator {
       ChatModel chat, GroundingVerifier groundingVerifier, RagQueryCache queryCache,
       AssistantPrompt assistantPrompt, OpenTelemetry openTelemetry,
       BiFunction<UUID, List<RetrievedChunk>, Map<String, ApiModels.DocumentStatisticsEvidence>> metadata) {
+    this(chat, groundingVerifier, queryCache, assistantPrompt, openTelemetry, metadata, null);
+  }
+
+  GroundedGenerator(
+      ChatModel chat, GroundingVerifier groundingVerifier, RagQueryCache queryCache,
+      AssistantPrompt assistantPrompt, OpenTelemetry openTelemetry,
+      BiFunction<UUID, List<RetrievedChunk>, Map<String, ApiModels.DocumentStatisticsEvidence>> metadata,
+      Consumer<Diagnostic> diagnostics) {
     this.chat = chat;
     this.assistantPrompt = assistantPrompt;
     this.groundingVerifier = groundingVerifier;
     this.queryCache = queryCache;
     this.tracing = new TraceOperations(openTelemetry);
     this.metadata = metadata;
+    this.diagnostics = diagnostics;
   }
 
   @Override
@@ -77,6 +109,10 @@ public class GroundedGenerator implements Generator {
         .toList();
     String instruction = assistantPrompt.instruction(request.assistantMode(), request.workspaceId());
     String effectiveQuestion = instruction + request.question();
+    String traceId = Span.current().getSpanContext().isValid()
+        ? Span.current().getSpanContext().getTraceId() : null;
+    UUID diagnosticId = diagnostics == null ? null : UUID.randomUUID();
+    if (diagnosticId != null) Span.current().setAttribute("rag.diagnostic.id", diagnosticId.toString());
     String modelKey = request.chatModel() == null || request.chatModel().isBlank()
         ? chat.modelId() : request.chatModel();
     String answerCacheKey = queryCache.answerKey(request.workspaceId().toString(),
@@ -86,36 +122,73 @@ public class GroundedGenerator implements Generator {
       ApiModels.QueryResponse cached = cachedAnswer.get();
       ApiModels.ExecutionMetadata cachedMetadata = cached.executionMetadata();
       ApiModels.ExecutionMetadata cacheHitMetadata = cachedMetadata == null
-          ? new ApiModels.ExecutionMetadata(null, null, null, true)
+          ? new ApiModels.ExecutionMetadata(null, null, null, true, diagnosticId, traceId)
           : new ApiModels.ExecutionMetadata(cachedMetadata.answerModelId(), cachedMetadata.plannerModelId(),
-              cachedMetadata.groundingModelId(), true);
+          cachedMetadata.groundingModelId(), true, diagnosticId, traceId);
+      ApiModels.QueryResponse response =
+          new ApiModels.QueryResponse(cached.answer(), cached.sources(), cacheHitMetadata);
+      recordDiagnostic(diagnosticId, traceId, request, effectiveQuestion, context,
+          null, response, "CACHE_HIT_NO_NEW_VERIFICATION", null, selected);
       return new GenerationResult(
-          new ApiModels.QueryResponse(cached.answer(), cached.sources(), cacheHitMetadata),
+          response,
           GenerationResult.Outcome.CACHED);
     }
-    String answer = tracing.span("rag.answer", span -> {
-      span.setAttribute("rag.model_role", "answer");
-      span.setAttribute("rag.answer.source_count", sources.size());
-      return selected.answer(effectiveQuestion, context, onDraft);
-    });
-    boolean grounded = tracing.span("rag.grounding", span -> {
-      span.setAttribute("rag.grounding.source_count", sources.size());
-      return groundingVerifier.isGrounded(request.question(), answer, context);
-    });
-    if (!grounded) {
-      return new GenerationResult(
-          new ApiModels.QueryResponse(UNGROUNDED_ANSWER, sources, executionMetadata(selected, false)),
-          GenerationResult.Outcome.UNGROUNDED);
+    String draft = null;
+    try {
+      String answer = tracing.span("rag.answer", span -> {
+        span.setAttribute("rag.model_role", "answer");
+        span.setAttribute("rag.answer.model", selected.modelId());
+        span.setAttribute("rag.answer.source_count", sources.size());
+        return selected.answer(effectiveQuestion, context, onDraft);
+      });
+      draft = answer;
+      boolean grounded = tracing.span("rag.grounding", span -> {
+        span.setAttribute("rag.grounding.source_count", sources.size());
+        span.setAttribute("rag.grounding.model", groundingVerifier.modelId());
+        boolean verdict = groundingVerifier.isGrounded(request.question(), answer, context);
+        span.setAttribute("rag.grounding.accepted", verdict);
+        return verdict;
+      });
+      if (!grounded) {
+        ApiModels.QueryResponse response = new ApiModels.QueryResponse(
+            UNGROUNDED_ANSWER, sources, executionMetadata(selected, false, diagnosticId, traceId));
+        recordDiagnostic(diagnosticId, traceId, request, effectiveQuestion, context,
+            answer, response, "REJECTED", null, selected);
+        return new GenerationResult(
+            response,
+            GenerationResult.Outcome.UNGROUNDED);
+      }
+      ApiModels.QueryResponse response =
+          new ApiModels.QueryResponse(answer, sources, executionMetadata(selected, false, diagnosticId, traceId));
+      recordDiagnostic(diagnosticId, traceId, request, effectiveQuestion, context,
+          answer, response, "ACCEPTED_NOT_PROOF_OF_CORRECTNESS", null, selected);
+      queryCache.cacheAnswer(answerCacheKey, response);
+      return new GenerationResult(response, GenerationResult.Outcome.ANSWERED);
+    } catch (RuntimeException | Error failure) {
+      try {
+        recordDiagnostic(diagnosticId, traceId, request, effectiveQuestion, context,
+            draft, null, "ERROR", failure.getClass().getName(), selected);
+      } catch (RuntimeException recordingFailure) {
+        failure.addSuppressed(recordingFailure);
+      }
+      throw failure;
     }
-    ApiModels.QueryResponse response =
-        new ApiModels.QueryResponse(answer, sources, executionMetadata(selected, false));
-    queryCache.cacheAnswer(answerCacheKey, response);
-    return new GenerationResult(response, GenerationResult.Outcome.ANSWERED);
   }
 
-  private ApiModels.ExecutionMetadata executionMetadata(ChatModel selected, boolean cacheHit) {
+  private void recordDiagnostic(UUID id, String traceId, GenerationRequest request,
+                 String effectiveQuestion, String context, String draft, ApiModels.QueryResponse response,
+                 String verification, String errorType, ChatModel selected) {
+    if (diagnostics != null) {
+      diagnostics.accept(new Diagnostic(1, id, traceId, request.workspaceId(), request.question(),
+          effectiveQuestion, context, request.chunks(), draft, response, verification, errorType,
+          modelId(selected.modelId()), modelId(groundingVerifier.modelId())));
+    }
+  }
+
+  private ApiModels.ExecutionMetadata executionMetadata(
+      ChatModel selected, boolean cacheHit, UUID diagnosticId, String traceId) {
     return new ApiModels.ExecutionMetadata(modelId(selected.modelId()), null,
-        modelId(groundingVerifier.modelId()), cacheHit);
+        modelId(groundingVerifier.modelId()), cacheHit, diagnosticId, traceId);
   }
 
   private static String modelId(String value) {

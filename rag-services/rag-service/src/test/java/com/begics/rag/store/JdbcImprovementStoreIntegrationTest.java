@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.begics.rag.domain.FailureMode;
 import com.begics.rag.domain.RetrievalConfig;
+import com.begics.rag.contract.ApiModels;
+import com.begics.rag.improvement.AnswerFeedbackService;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -57,6 +59,67 @@ class JdbcImprovementStoreIntegrationTest {
         insert into answer_feedback(workspace_id, subject, question, answer, helpful, comment)
         values (?, 'test', ?, ?, false, ?) returning id
         """, Long.class, workspaceId, question, answer, comment);
+  }
+
+  @Test
+  void correlatesDiagnosticsWithFeedbackAndEnforcesIsolationExpiryAndDeletion() {
+    var diagnostics = new QueryDiagnosticsStore(jdbc);
+    UUID id = UUID.randomUUID();
+    String trace = "0123456789abcdef0123456789abcdef";
+    diagnostics.save(id, workspaceId, trace,
+        "{\"question\":\"Q\",\"response\":{\"answer\":\"A\"},\"draft\":\"private draft\"}");
+    assertThat(diagnostics.find(workspaceId, id)).isPresent();
+    UUID otherWorkspace = UUID.randomUUID();
+    jdbc.update("insert into workspaces(id, name) values (?, 'Other')", otherWorkspace);
+    assertThat(diagnostics.find(otherWorkspace, id)).isEmpty();
+    var feedback = new AnswerFeedbackService(jdbc);
+    var request = new ApiModels.AnswerFeedbackRequest("Q", "A", false, null, List.of(), id);
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> feedback.save(request, otherWorkspace, "other"))
+        .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> feedback.save(
+        new ApiModels.AnswerFeedbackRequest("Q", "tampered", false, null, List.of(), id), workspaceId, "user"))
+        .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+    feedback.save(request, workspaceId, "user");
+    assertThat(store.improvementEvents(workspaceId, 10).getFirst().detail())
+        .contains(id.toString(), trace).doesNotContain("private draft");
+    jdbc.update("update query_diagnostics set created_at = now() - interval '8 days' where id = ?", id);
+    assertThat(diagnostics.find(workspaceId, id)).isEmpty();
+    assertThat(diagnostics.deleteExpired()).isEqualTo(1);
+    assertThat(jdbc.queryForObject("select diagnostic_id from answer_feedback where workspace_id = ?",
+        UUID.class, workspaceId)).isNull();
+    diagnostics.save(UUID.randomUUID(), workspaceId, trace, "{}");
+    jdbc.update("delete from workspaces where id = ?", workspaceId);
+    assertThat(jdbc.queryForObject("select count(*) from query_diagnostics", Long.class)).isZero();
+  }
+
+  @Test
+  void automaticallyCapturesUnhelpfulFeedbackAsPrivateWorkspaceGoldenCandidates() {
+    var feedback = new AnswerFeedbackService(jdbc);
+    var unhelpful = new ApiModels.AnswerFeedbackRequest(
+        "Private question", "Unsupported answer", false, "Incorrect", List.of("source-id"));
+    feedback.save(unhelpful, workspaceId, "subject");
+
+    var events = store.improvementEvents(workspaceId, 10);
+    assertThat(events).hasSize(1);
+    assertThat(events.getFirst().eventType()).isEqualTo("GOLDEN_CANDIDATE_CAPTURED");
+    assertThat(events.getFirst().detail())
+        .contains("feedbackId", "REVIEW_REQUIRED", "UNHELPFUL_FEEDBACK")
+        .doesNotContain("Private question", "Unsupported answer", "subject", "source-id");
+    Long feedbackId = jdbc.queryForObject(
+        "select (detail->>'feedbackId')::bigint from improvement_events where workspace_id = ?",
+        Long.class, workspaceId);
+    assertThat(jdbc.queryForObject(
+        "select question from answer_feedback where id = ? and workspace_id = ?",
+        String.class, feedbackId, workspaceId)).isEqualTo("Private question");
+    assertThat(store.improvementEvents(UUID.randomUUID(), 10)).isEmpty();
+
+    feedback.save(new ApiModels.AnswerFeedbackRequest(
+        "Good question", "Good answer", true, null, List.of()), workspaceId, "subject");
+    assertThat(store.improvementEvents(workspaceId, 10)).hasSize(1);
+    assertThat(feedback.summary(workspaceId).totalResponses()).isEqualTo(2);
+    jdbc.update("delete from workspaces where id = ?", workspaceId);
+    assertThat(jdbc.queryForObject("select count(*) from improvement_events", Long.class)).isZero();
+    assertThat(jdbc.queryForObject("select count(*) from answer_feedback", Long.class)).isZero();
   }
 
   @Test

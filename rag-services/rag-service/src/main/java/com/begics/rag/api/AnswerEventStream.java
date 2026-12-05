@@ -41,14 +41,9 @@ final class AnswerEventStream implements AnswerProgress {
       if (!started) {
         throw exception;
       }
-      log.warn("Query failed after streaming started: {}", exception.getClass().getName());
-      boolean described = exception instanceof ResponseStatusException status && status.getReason() != null;
       try {
-        send("error", Map.of(
-            "status", exception instanceof ResponseStatusException status ? status.getStatusCode().value() : 500,
-            "message", described
-                ? ((ResponseStatusException) exception).getReason()
-                : "The answer could not be completed. Try again."));
+        send("error", ApiFailures.describe(exception,
+            exception instanceof ResponseStatusException status ? status.getStatusCode().value() : 500));
       } catch (ClientDisconnectedException ignored) {
         // Nobody is left to tell.
       }

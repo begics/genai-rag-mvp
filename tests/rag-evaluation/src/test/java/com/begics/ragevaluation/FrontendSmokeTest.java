@@ -72,6 +72,151 @@ class FrontendSmokeTest {
   private record ApiCall(String method, String path, Map<String, String> headers, String body) {}
 
   @Test
+  void profiledRequestMeasuresFinalResponseAndHonorsExplicitTimeout() throws IOException {
+    page.navigate(baseUrl + "/");
+    String response = (String) page.evaluate(RagEvaluationSession.REQUEST_SCRIPT,
+        Map.of("method", "POST", "path", "/api/query/stream", "workspaceId", WORKSPACE_ID,
+            "payload", Map.of("question", "Fixture question"), "profileStream", true, "timeoutMillis", 1000));
+    var profile = new ObjectMapper().readTree(response);
+    assertEquals(200, profile.path("status").asInt());
+    assertTrue(profile.path("elapsedMillis").asDouble() >= 0);
+    assertEquals("The maintenance window starts on Sunday at 02:00.",
+        ModelComparisonEvaluation.streamResult(profile.path("text").asText()).path("answer").asText());
+    page.evaluate("""
+        () => {
+          const original = window.fetch;
+          window.fetch = (url, options) => url === '/api/stall'
+            ? new Promise((resolve, reject) => options.signal.addEventListener('abort',
+                () => reject(options.signal.reason), {once:true}))
+            : original(url, options);
+        }
+        """);
+    org.junit.jupiter.api.Assertions.assertThrows(com.microsoft.playwright.PlaywrightException.class, () ->
+        page.evaluate(RagEvaluationSession.REQUEST_SCRIPT,
+            Map.of("method", "POST", "path", "/api/stall", "payload", Map.of(),
+                "profileStream", true, "timeoutMillis", 50)));
+  }
+
+  @Test
+  void displaysSafeErrorReferenceAndDoesNotConfirmMalformedSuccessfulResponses() {
+    page.route("**/api/models", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setStatus(503)
+            .setContentType("application/problem+json")
+            .setBody("{\"detail\":\"A required service is unavailable.\",\"errorId\":\"error-123\"}")));
+    page.navigate(baseUrl + "/");
+    assertThat(page.locator("#model-selection-status")).containsText("Error reference: error-123");
+    page.unroute("**/api/models");
+    page.route("**/api/models", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setStatus(200).setBody("not-json")));
+    page.reload();
+    assertThat(page.locator("#model-selection-status")).containsText("invalid response");
+    browserErrors.removeIf(error -> error.equals("HTTP 503: " + baseUrl + "/api/models")
+        || error.equals("console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)"));
+  }
+
+  @Test
+  void stopsStalledScreeningBatchAndCancelsOnlyAttemptedFiles() {
+    page.route("**/api/indexing-jobs", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("[" + QUEUED_JOB + "]")));
+    List<String> cancelled = new CopyOnWriteArrayList<>();
+    page.route("**/api/indexing-jobs/*/cancel", route -> {
+      cancelled.add(route.request().url());
+      assertEquals(WORKSPACE_ID, route.request().headers().get("x-workspace-id"));
+      assertEquals(CSRF_TOKEN, route.request().headers().get("x-xsrf-token"));
+      route.fulfill(new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+          .setBody(QUEUED_JOB.replace("\"QUEUED\"", "\"CANCELLED\"")));
+    });
+    page.navigate(baseUrl + "/files");
+    page.locator("#search-input").fill("notes");
+    page.locator("#select-all").check();
+    // The first enqueue is still awaiting a response, but the server has created its job.
+    page.evaluate("""
+        () => {
+          const original = window.fetch;
+          window.fetch = (url, options) => url === '/api/indexing-jobs/s3'
+            ? new Promise((resolve, reject) => options.signal.addEventListener('abort',
+                () => reject(new DOMException('Stopped', 'AbortError')), {once:true}))
+            : original(url, options);
+        }
+        """);
+    page.onDialog(dialog -> dialog.accept());
+    page.locator("#bulk-index-button").click();
+    page.locator("#bulk-stop-button").click();
+    assertThat(page.locator("#page-status")).containsText("1 jobs cancelled");
+    assertEquals(1, cancelled.size());
+    assertThat(page.locator("#workspace-select")).isEnabled();
+    assertThat(page.locator("#selected-count")).hasText("1 selected");
+    assertThat(page.locator("#file-rows")).containsText("Stopped");
+  }
+
+  @Test
+  void stopsApprovalBatchWithoutCancellingUnattemptedReview() {
+    String first = "aaaaaaaa-0000-0000-0000-000000000001";
+    String second = "aaaaaaaa-0000-0000-0000-000000000003";
+    page.route("**/api/indexing-jobs", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("[" + REVIEW_JOB + ","
+                + REVIEW_JOB.replace(first, second).replace("contract.docx", "notes.txt") + "]")));
+    List<String> cancelled = new CopyOnWriteArrayList<>();
+    page.route("**/api/indexing-jobs/*/cancel", route -> {
+      cancelled.add(route.request().url());
+      route.fulfill(new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+          .setBody(REVIEW_JOB.replace("\"AWAITING_APPROVAL\"", "\"CANCELLED\"")
+              .replace("\"REVIEW_PENDING\"", "\"CANCELLED\"")));
+    });
+    page.navigate(baseUrl + "/files");
+    page.locator("#select-all").check();
+    page.locator("#bulk-approve-button").click();
+    page.locator("#bulk-review-confirmation").check();
+    page.evaluate("""
+        () => {
+          const original = window.fetch;
+          window.fetch = (url, options) => url.endsWith('/approve')
+            ? new Promise((resolve, reject) => options.signal.addEventListener('abort',
+                () => reject(new DOMException('Stopped', 'AbortError')), {once:true}))
+            : original(url, options);
+        }
+        """);
+    page.locator("#bulk-review-submit").click();
+    page.locator("#bulk-stop-button").click();
+    assertThat(page.locator("#page-status")).containsText("1 jobs cancelled");
+    assertEquals(1, cancelled.size());
+    assertTrue(cancelled.getFirst().contains(first));
+    assertThat(page.locator("#workspace-select")).isEnabled();
+    assertThat(page.locator("#selected-count")).hasText("3 selected");
+  }
+
+  @Test
+  void logoutNavigatesToIdentityProviderWithCsrfProtectedPost() {
+    page.route("**/logout", route -> {
+      assertEquals("POST", route.request().method());
+      assertEquals(CSRF_TOKEN, route.request().headers().get("x-xsrf-token"));
+      assertEquals("application/json", route.request().headers().get("accept"));
+      route.fulfill(new com.microsoft.playwright.Route.FulfillOptions().setStatus(204)
+          .setHeaders(Map.of("X-Logout-Location", "https://identity.example/signed-out")));
+    });
+    page.route("https://identity.example/signed-out", route -> {
+      assertTrue(route.request().isNavigationRequest());
+      route.fulfill(new com.microsoft.playwright.Route.FulfillOptions()
+          .setContentType("text/html").setBody("<html><body>Signed out</body></html>"));
+    });
+    page.navigate(baseUrl + "/");
+    page.locator("#logout-button").click();
+    page.waitForURL("https://identity.example/signed-out");
+  }
+
+  @Test
+  void logoutMissingDestinationReportsFailureInsteadOfClaimingSuccess() {
+    page.route("**/logout", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setStatus(204)));
+    page.navigate(baseUrl + "/");
+    page.locator("#logout-button").click();
+    assertThat(page.locator("#chat-status")).containsText("Logout failed:");
+    assertEquals(baseUrl + "/", page.url());
+  }
+
+  @Test
   void selectsVisibleFilesAndScreensOnlyEligibleSelections() {
     page.navigate(baseUrl + "/files");
     assertThat(page.locator("#select-all")).isVisible();
@@ -468,7 +613,7 @@ class FrontendSmokeTest {
   }
 
   @Test
-  void assistantAnswersADirectQuestionWithItsSourcesWhenTheAgentIsSwitchedOff() {
+  void assistantAnswersADirectQuestionWithItsSourcesWhenTheAgentIsSwitchedOff() throws IOException {
     page.navigate(baseUrl + "/");
     assertThat(page.locator("#account-name")).hasText("smoke-user");
 
@@ -488,12 +633,23 @@ class FrontendSmokeTest {
     assertThat(provenance).containsText("Answer model: <img src=x onerror=alert(1)>");
     assertThat(provenance).containsText("Grounding model: grounding-effective");
     assertThat(provenance).containsText("Answer cache: hit");
+    assertThat(provenance).containsText("Diagnostics: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+    assertThat(provenance).containsText("Trace: 0123456789abcdef0123456789abcdef");
     assertEquals(0, provenance.locator("img").count());
     page.locator("#chat-model").selectOption("chat-alternative");
     assertThat(provenance).containsText("Answer model: <img src=x onerror=alert(1)>");
     assertThat(page.locator("#chat-log")).not().containsText("Unverified draft text");
     singleCall("POST", "/api/query/stream");
     assertFalse(apiCalls.stream().anyMatch(call -> call.path().startsWith("/api/agent/query")));
+    page.route("**/api/feedback", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setStatus(200)
+            .setContentType("application/json").setBody("{}")));
+    page.locator("#chat-log .message.assistant .feedback-details summary").click();
+    var feedbackRequest = page.waitForRequest("**/api/feedback", () ->
+        page.getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+            new Page.GetByRoleOptions().setName("Not helpful").setExact(true)).click());
+    assertEquals("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        new ObjectMapper().readTree(feedbackRequest.postData()).path("diagnosticId").asText());
   }
 
   @Test
@@ -772,7 +928,9 @@ class FrontendSmokeTest {
                   "pageNumber":3,"statistics":{"physicalPages":4,"slideCount":3,"detectedPictures":0,"detectedTables":null,
                     "characters":100,"letters":70,"words":20}}],
       "executionMetadata":{"answerModelId":"<img src=x onerror=alert(1)>","plannerModelId":null,
-                           "groundingModelId":"grounding-effective","answerCacheHit":true}
+                           "groundingModelId":"grounding-effective","answerCacheHit":true,
+                           "diagnosticId":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                           "traceId":"0123456789abcdef0123456789abcdef"}
       """.formatted(UPLOADS);
 
   private static final String AGENT_TRACE = """

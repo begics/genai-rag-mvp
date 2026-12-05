@@ -68,7 +68,13 @@ public final class ApiModels {
     }
   }
   public record ExecutionMetadata(
-      String answerModelId, String plannerModelId, String groundingModelId, Boolean answerCacheHit) {}
+      String answerModelId, String plannerModelId, String groundingModelId, Boolean answerCacheHit,
+      UUID diagnosticId, String traceId) {
+    public ExecutionMetadata(
+        String answerModelId, String plannerModelId, String groundingModelId, Boolean answerCacheHit) {
+      this(answerModelId, plannerModelId, groundingModelId, answerCacheHit, null, null);
+    }
+  }
   public record QueryResponse(
       String answer, List<SourceReference> sources, ExecutionMetadata executionMetadata) {
     public QueryResponse(String answer, List<SourceReference> sources) {
@@ -121,7 +127,13 @@ public final class ApiModels {
       @NotBlank @Size(max = 50_000) String answer,
       boolean helpful,
       @Size(max = 2_000) String comment,
-      @Size(max = 50) List<@Size(max = 500) String> sourceIds) {}
+      @Size(max = 50) List<@Size(max = 500) String> sourceIds,
+      UUID diagnosticId) {
+    public AnswerFeedbackRequest(String question, String answer, boolean helpful,
+        String comment, List<String> sourceIds) {
+      this(question, answer, helpful, comment, sourceIds, null);
+    }
+  }
   public record AnswerFeedbackSummaryResponse(
       long totalResponses, long helpfulResponses, long unhelpfulResponses, double helpfulRatePercent) {}
   public record InvoiceExtractionRequest(@NotBlank @Size(max = 500) String key) {}

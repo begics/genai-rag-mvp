@@ -85,6 +85,7 @@
       REINDEXING: "Refreshing embeddings",
       RETRY_WAIT: "Waiting for an automatic retry",
       REJECTED: "Rejected; content was not indexed",
+      CANCELLED: "Stopped by user",
       COMPLETED: "Indexing complete",
       FAILED: "Indexing failed",
       DEAD_LETTER: "Automatic retries exhausted"
@@ -155,9 +156,13 @@
     async function responseJson(response) {
       const body = await response.text();
       let payload;
-      try { payload = body ? JSON.parse(body) : {}; } catch { payload = {}; }
+      try { payload = body ? JSON.parse(body) : {}; } catch {
+        if (response.ok) throw new Error("The server returned an invalid response. No result was confirmed.");
+        payload = {};
+      }
       if (!response.ok) {
-        const error = new Error(payload.detail || payload.message || payload.error || `Request failed (${response.status})`);
+        const reference = payload.errorId ? ` Error reference: ${payload.errorId}.` : "";
+        const error = new Error((payload.detail || payload.message || payload.error || `Request failed (${response.status})`) + reference);
         error.status = response.status;
         throw error;
       }
@@ -193,7 +198,8 @@
         else if (event === "draft") onDraft(value.text);
         else if (event === "result") result = value;
         else if (event === "error") {
-          const error = new Error(value.message || "The answer could not be completed.");
+          const reference = value.errorId ? ` Error reference: ${value.errorId}.` : "";
+          const error = new Error((value.message || "The answer could not be completed.") + reference);
           error.status = value.status;
           throw error;
         }
@@ -233,6 +239,8 @@
         if (executionMetadata.answerModelId) details.push(`Answer model: ${executionMetadata.answerModelId}`);
         if (executionMetadata.plannerModelId) details.push(`Planner model: ${executionMetadata.plannerModelId}`);
         if (executionMetadata.groundingModelId) details.push(`Grounding model: ${executionMetadata.groundingModelId}`);
+        if (executionMetadata.traceId) details.push(`Trace: ${executionMetadata.traceId}`);
+        if (executionMetadata.diagnosticId) details.push(`Diagnostics: ${executionMetadata.diagnosticId}`);
         if (executionMetadata.answerCacheHit !== null && executionMetadata.answerCacheHit !== undefined) {
           details.push(`Answer cache: ${executionMetadata.answerCacheHit ? "hit" : "miss"}`);
         }
@@ -401,7 +409,8 @@
                   answer: text,
                   helpful: isHelpful,
                   comment: comment.value.trim() || null,
-                  sourceIds: (sources || []).map(source => source.documentId)
+                  sourceIds: (sources || []).map(source => source.documentId),
+                  diagnosticId: executionMetadata?.diagnosticId || null
                 })
               }));
               helpful.classList.toggle("selected", isHelpful);
@@ -920,9 +929,14 @@
 
     document.getElementById("logout-button").addEventListener("click", async () => {
       try {
-        await apiFetch("/logout", { method: "POST" });
-      } finally {
-        window.location.assign("/");
+        const response = await apiFetch("/logout", { method: "POST", headers: { Accept: "application/json" } });
+        if (!response.ok) await responseJson(response);
+        const location = response.headers.get("X-Logout-Location");
+        if (!location) throw new Error("Logout response did not include the identity-provider destination.");
+        window.location.assign(location);
+      } catch (error) {
+        chatStatus.textContent = `Logout failed: ${error.message}`;
+        chatStatus.classList.add("error");
       }
     });
 

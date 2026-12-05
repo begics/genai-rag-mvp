@@ -50,8 +50,18 @@ jobs:
           docker compose --env-file .env --env-file .env.preprod_test.example $profiles \
             -f compose.yaml -f compose.preprod_test.yaml config --quiet
 
+      - name: Check deterministic quality and latency gate contracts
+        run: |
+          echo "CI_TEST_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
+          ./mvnw -B -ntp -pl tests/rag-evaluation \
+            -Dtest=AbstentionEvaluationTest,DojPdfGoldenSeedTest,P99EvaluationTest test
+
       - name: Run Maven test suite
         run: ./mvnw -B -Pall verify
+
+      - name: Publish test and gate summary
+        if: always()
+        run: python3 scripts/testing/ci_test_summary.py >> "$GITHUB_STEP_SUMMARY"
 
       # The repository only allows a short list of actions, so the coverage totals are printed
       # here instead of uploading the report as an artifact.
@@ -62,7 +72,8 @@ jobs:
           if [ -f "$report" ]; then
             awk -F, 'NR > 1 { lm += $8; lc += $9; bm += $6; bc += $7 }
               END { printf "rag-service line coverage %.1f%%, branch coverage %.1f%%\n",
-                    100 * lc / (lm + lc), 100 * bc / (bm + bc) }' "$report"
+                    (lm + lc ? 100 * lc / (lm + lc) : 0),
+                    (bm + bc ? 100 * bc / (bm + bc) : 0) }' "$report"
           else
             echo "No coverage report was produced."
           fi
@@ -88,7 +99,13 @@ jobs:
         run: sh scripts/testing/install-playwright-browser.sh --with-deps
 
       - name: Run frontend smoke test
-        run: sh scripts/testing/test.sh frontend
+        run: |
+          echo "CI_TEST_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
+          sh scripts/testing/test.sh frontend
+
+      - name: Publish frontend test summary
+        if: always()
+        run: python3 scripts/testing/ci_test_summary.py >> "$GITHUB_STEP_SUMMARY"
 
   images:
     name: build images

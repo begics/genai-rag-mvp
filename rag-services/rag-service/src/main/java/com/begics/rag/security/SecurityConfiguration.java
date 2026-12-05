@@ -59,6 +59,14 @@ public class SecurityConfiguration {
     OidcClientInitiatedLogoutSuccessHandler logoutSuccessHandler =
         new OidcClientInitiatedLogoutSuccessHandler(registrations);
     logoutSuccessHandler.setPostLogoutRedirectUri("{baseUrl}/");
+    logoutSuccessHandler.setRedirectStrategy((request, response, url) -> {
+      if ("application/json".equals(request.getHeader("Accept"))) {
+        response.setHeader("X-Logout-Location", url);
+        response.setStatus(HttpStatus.NO_CONTENT.value());
+      } else {
+        new org.springframework.security.web.DefaultRedirectStrategy().sendRedirect(request, response, url);
+      }
+    });
     AuthenticationSuccessHandler loginSuccessHandler = new WorkspaceFilesAuthenticationSuccessHandler();
     return http
         .csrf(csrf -> csrf

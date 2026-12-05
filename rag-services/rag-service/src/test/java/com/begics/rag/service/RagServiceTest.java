@@ -75,6 +75,24 @@ class RagServiceTest {
     assertThat(meters.get("rag.query.outcomes").tag("outcome", "ungrounded").counter().count()).isEqualTo(1);
     assertThat(meters.get("rag.query.outcomes").tag("outcome", "answered").counter().count()).isZero();
     assertThat(meters.get("rag.query.outcomes").tag("outcome", "cached").counter().count()).isZero();
+    assertThat(meters.get("rag.query.duration").tag("outcome", "no_evidence").timer().count()).isEqualTo(1);
+    assertThat(meters.get("rag.query.duration").tag("outcome", "ungrounded").timer().count()).isEqualTo(1);
+    assertThat(meters.get("rag.retrieval.returned.chunks").summary().count()).isEqualTo(2);
+    assertThat(meters.get("rag.retrieval.returned.chunks").summary().totalAmount()).isEqualTo(1);
+    assertThat(meters.get("rag.query.errors").counter().count()).isZero();
+  }
+
+  @Test
+  void recordsQueryErrorsWithoutCallingThemAnswerQualityFailures() {
+    var meters = new SimpleMeterRegistry();
+    var counted = new RagService(request -> { throw new IllegalStateException("retrieval failed"); },
+        (request, onDraft) -> { throw new AssertionError("must not generate"); },
+        new RequestGuardrails(""), OpenTelemetry.noop(), meters);
+    org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+        counted.query(new ApiModels.QueryRequest("question"), WORKSPACE))
+        .isInstanceOf(IllegalStateException.class);
+    assertThat(meters.get("rag.query.errors").counter().count()).isEqualTo(1);
+    assertThat(meters.get("rag.query.duration").tag("outcome", "error").timer().count()).isEqualTo(1);
   }
 
   @Test

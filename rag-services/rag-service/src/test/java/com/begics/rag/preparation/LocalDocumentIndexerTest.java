@@ -56,6 +56,35 @@ class LocalDocumentIndexerTest {
   }
 
   @Test
+  void cancellationBeforeSavingPreventsPersistingEmbeddings() {
+    approvedJob(CHUNKS_REF, Instant.now());
+    when(objects.readApprovedChunks(CHUNKS_REF, WORKSPACE, JOB)).thenReturn(
+        new IndexingChunkArtifact(WORKSPACE, JOB, List.of(new IndexingChunk(0, "text"))));
+    when(models.embedAll(anyList())).thenReturn(vectors(1));
+    org.mockito.Mockito.doThrow(new IndexingJobStore.LeaseLostException(new IndexingJobStore.Claim(JOB, 0)))
+        .when(jobs).updateStage(any(), eq(Stage.SAVING));
+    assertThatThrownBy(() -> indexer.indexDocument(new IndexDocumentRequest("a.pdf", WORKSPACE, JOB)))
+        .isInstanceOf(IndexingJobStore.LeaseLostException.class);
+    org.mockito.Mockito.verifyNoInteractions(store);
+  }
+
+  @Test
+  void cancellationStopsBetweenEmbeddingBatches() {
+    approvedJob(CHUNKS_REF, Instant.now());
+    when(objects.readApprovedChunks(CHUNKS_REF, WORKSPACE, JOB)).thenReturn(
+        new IndexingChunkArtifact(WORKSPACE, JOB,
+            IntStream.range(0, 150).mapToObj(i -> new IndexingChunk(i, "chunk " + i)).toList()));
+    when(models.embedAll(anyList())).thenAnswer(call -> vectors(call.getArgument(0, List.class).size()));
+    org.mockito.Mockito.doNothing().doThrow(
+        new IndexingJobStore.LeaseLostException(new IndexingJobStore.Claim(JOB, 0)))
+        .when(jobs).updateStage(any(), eq(Stage.EMBEDDING));
+    assertThatThrownBy(() -> indexer.indexDocument(new IndexDocumentRequest("a.pdf", WORKSPACE, JOB)))
+        .isInstanceOf(IndexingJobStore.LeaseLostException.class);
+    verify(models, times(1)).embedAll(anyList());
+    org.mockito.Mockito.verifyNoInteractions(store);
+  }
+
+  @Test
   void embedsApprovedChunksInBatchesAndStoresThem() {
     approvedJob(CHUNKS_REF, Instant.now());
     List<IndexingChunk> chunks = IntStream.range(0, 150).mapToObj(i -> new IndexingChunk(i, "chunk " + i)).toList();

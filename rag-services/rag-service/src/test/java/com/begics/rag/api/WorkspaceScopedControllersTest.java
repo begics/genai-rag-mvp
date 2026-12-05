@@ -65,17 +65,31 @@ class WorkspaceScopedControllersTest {
   private final SelfImprovementService selfImprovement = mock(SelfImprovementService.class);
   private final PromptVersionService promptVersions = mock(PromptVersionService.class);
   private final AgentService agent = mock(AgentService.class);
+  private final com.begics.rag.service.QueryDiagnosticsService diagnostics =
+      mock(com.begics.rag.service.QueryDiagnosticsService.class);
   private final MockMvc mvc = MockMvcBuilders.standaloneSetup(
       new DocumentController(content, comparison, workspaces),
       new WorkspaceController(workspaces, documents, storage),
       new FeedbackController(feedback, workspaces),
       new SelfImprovementController(selfImprovement, promptVersions, workspaces),
       new AgentController(agent, workspaces, tools.jackson.databind.json.JsonMapper.builder().build()),
+      new QueryDiagnosticsController(diagnostics, workspaces),
       new HomeController()).build();
 
   @BeforeEach
   void resolveTheRequestedWorkspace() {
     when(workspaces.resolve(USER, WORKSPACE_HEADER)).thenReturn(WORKSPACE_ID);
+  }
+
+  @Test
+  void readsDiagnosticsOnlyThroughTheResolvedWorkspace() throws Exception {
+    UUID id = UUID.randomUUID();
+    when(diagnostics.find(WORKSPACE_ID, id))
+        .thenReturn(tools.jackson.databind.json.JsonMapper.builder().build().readTree("{\"verification\":\"REJECTED\"}"));
+    mvc.perform(get("/api/query-diagnostics/" + id).principal(USER)
+        .header("X-Workspace-ID", WORKSPACE_HEADER))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.verification").value("REJECTED"));
+    verify(diagnostics).find(WORKSPACE_ID, id);
   }
 
   @Test

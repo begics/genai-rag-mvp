@@ -162,6 +162,7 @@
               <option value="FAILED">Failed</option>
               <option value="DEAD_LETTER">Retries exhausted</option>
               <option value="REJECTED">Rejected</option>
+              <option value="CANCELLED">Stopped</option>
             </select>
           </label>
           <label class="filter-field">
@@ -182,6 +183,8 @@
             <button id="bulk-index-button" class="button secondary" type="button">Screen selected</button>
             <button id="bulk-approve-button" class="button primary" type="button">Review and approve selected</button>
             <button id="bulk-delete-button" class="button danger-quiet" type="button">Delete selected</button>
+            <button id="bulk-stop-button" class="button danger-quiet" type="button" disabled
+              title="Stop remaining submissions and cancel selected jobs. In-flight provider calls may finish; completed indexing is unchanged.">Stop selected</button>
           </div>
         </div>
         <p class="privacy-note">Select all applies to the current filters. Screening and approval are separate; only completed, readable screening results can be approved.</p>

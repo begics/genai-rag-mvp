@@ -31,6 +31,18 @@ class IndexingControllerTest {
       .setControllerAdvice(new ValidationAdvice()).build();
 
   @Test
+  void cancelsWithinTheResolvedWorkspace() throws Exception {
+    UUID workspace = UUID.randomUUID();
+    UUID job = UUID.randomUUID();
+    when(workspaces.resolve(Mockito.any(), Mockito.any())).thenReturn(workspace);
+    when(indexingJobs.cancel(job, workspace)).thenReturn(
+        new IndexingJobResponse(job, "stop.txt", "CANCELLED", "CANCELLED", 0, null, "INDEX"));
+    mvc.perform(post("/api/indexing-jobs/" + job + "/cancel").header("X-Workspace-ID", workspace))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"));
+    verify(indexingJobs).cancel(job, workspace);
+  }
+
+  @Test
   void rejectsBlankIngestRequests() throws Exception {
     mvc.perform(post("/api/indexing-jobs").contentType(MediaType.APPLICATION_JSON)
         .content("{\"source\":\"x\",\"text\":\" \"}")).andExpect(status().isBadRequest());

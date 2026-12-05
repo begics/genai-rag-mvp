@@ -220,7 +220,8 @@ VM's services. Provider usage is bounded but billable.
 
 Additional opt-in JUnit suites are selected with
 `sh scripts/testing/test.sh eval <suite>`: `rag-live`, `agent-live`,
-`hslu-live`, `preprod-smoke`, `preprod-models`, and `preprod-model-comparison`.
+`hslu-live`, `preprod-smoke`, `preprod-models`, `preprod-model-comparison`,
+and `preprod-abstention`.
 Review their target environment and possible
 provider cost before running.
 
@@ -255,6 +256,237 @@ search, exact comparison IDs, and missing-file null-field cases. Ministral
 remains an answer option only in the recommended operator configuration until
 those semantic checks pass.
 
+### Answer diagnostics and metrics
+
+Generated and cached answers expose `executionMetadata.diagnosticId` and the
+active OpenTelemetry `traceId` (null when no valid trace is active). Agent and
+streamed final responses preserve both. Feedback from the browser includes the
+diagnostic ID; the server checks workspace, original question, final answer and
+expiry before linking it to a private golden-review candidate. Old clients can
+still submit feedback without correlation.
+
+Migration V28 adds workspace-scoped diagnostic records. Authenticated
+`GET /api/query-diagnostics/{id}` uses the same workspace authorization as
+queries. Records contain the effective assistant question/instruction, supplied
+context, retrieved chunk IDs/pages/scores, draft, final response, effective answer
+and verifier models, verdict and exception type. These are sensitive records:
+do not copy their contents into unrestricted logs or dashboards. Access expires
+after seven days; hourly deletion and write-time workspace cleanup remove old
+records, and workspace deletion cascades. Feedback retains its own existing
+content and is not deleted by diagnostic expiry.
+
+Trace attributes contain only correlation IDs, model IDs, counts and the
+grounding verdict. A cache hit does not perform a new verification. Acceptance
+is **not proof of factual correctness**. The verifier still provides a boolean,
+not claim-level rejection reasons. Diagnostics do not yet cover pre-generation
+failures/no-evidence responses, planner prompts or exact provider wire requests.
+Draft streaming remains unverified until the final result. Trace delivery to
+Langfuse has not been verified by these offline tests.
+
+| Signal | Current collection |
+| --- | --- |
+| Query outcomes | `rag.query.outcomes`: answered, cached, no_evidence, ungrounded |
+| Query latency and failures | `rag.query.duration` histogram by outcome; `rag.query.errors` |
+| Retrieval breadth | `rag.retrieval.returned.chunks` distribution |
+| Provider health | `rag.provider.calls`, errors, rejected, active, limit |
+| Cache health | `rag.cache.hits`, misses, errors, evictions, entries |
+| Indexing saturation | Executor active, queued, queue capacity and rejected |
+| Runtime health | Spring/Micrometer HTTP, JVM and connection-pool instrumentation |
+| Cost and quality | Persisted provider-usage reports, user feedback and golden evaluation reports |
+
+Metrics are available through authenticated Actuator endpoints. OTLP metrics
+export is currently disabled; traces are a separate export. In-process counters
+reset on restart and do not establish long-term history or alerts.
+
+The diagnostic and metrics changes passed 83 targeted backend checks and 25
+stubbed-browser checks on the preprod VM. These verify candidate source code,
+not the active deployment; V28 and the new endpoints/metrics are not deployed.
+
+Recommended next observability expansion: a private historical metrics collector
+and dashboards; p50/p95/p99 latency and error-budget alerts; provider retry,
+timeout and token/cost trends; indexing stage duration, queue age and OCR quality;
+retrieval recall/citation validity on reviewed gold data; and model-by-category
+abstention/false-refusal/correctness scores. Keep metric labels bounded (no
+question, trace ID, workspace UUID or filename labels). Preserve the 100%
+negative-case gate per model, measure positive controls separately, and label
+human feedback and verifier rejection as proxies rather than accuracy.
+
+### Preprod p99 promotion gate
+
+`sh scripts/testing/test.sh eval preprod-p99` is an opt-in sequential browser/API
+latency gate. It requires `RAG_EVAL_TARGET=preprod_test` and
+`RAG_P99_ALLOW_PAID=true`, authenticated administrator usage attribution, and
+explicit operator limits:
+
+| Setting | Required value |
+| --- | --- |
+| `RAG_P99_CACHED_MS` | Cached-answer p99 limit in milliseconds |
+| `RAG_P99_GENERATED_MS` | Generated-answer p99 limit in milliseconds |
+| `RAG_P99_AGENT_MS` | Agent-request p99 limit in milliseconds |
+| `RAG_P99_TIMEOUT_MS` | Timeout above every limit, at most 600000 ms |
+| `RAG_P99_MAX_CHF` | Positive between-request spending guard |
+| `RAG_P99_SAMPLES` | 1000–10000 samples per cohort; default 1000 |
+
+Use the existing preprod evaluation login, loopback routing and cleanup settings.
+Choose limits from the agreed user-facing SLO and baseline, not arbitrary guesses.
+The suite uploads one tiny synthetic fixture into its temporary workspace,
+interleaves generated queries with immediate cached repeats and separate agent
+queries, and validates exact final values, citations and effective model/cache
+provenance. A refusal cannot masquerade as a fast successful generated answer.
+
+Nearest-rank p99 is calculated independently for all three cohorts from
+end-to-end stream completion, not first draft or a combined average. Limits are
+inclusive. A single request error, timeout, incorrect fixture answer, wrong
+cohort, missing samples or unavailable usage data fails the run. Requests are
+never automatically retried. Failed attempts and the abort phase are recorded;
+partial reports explicitly cannot pass. Reports stay on preprod under
+`p99-<id>.json`; the sample budget is at least 3000 measured requests.
+The cost guard is not a provider-enforced billing cap: a request may cross it.
+
+This is a single-client latency gate, **not a loaded-capacity benchmark**. It
+does not replace the independent 100% per-model negative-case quality gate.
+CI runs deterministic gate-contract tests and publishes test totals/failing
+suite names without private failure payloads. CI does not automatically execute
+billable p99 runs, deploy, or configure branch/environment promotion rules.
+Actual live p99 performance remains unmeasured until the operator supplies limits
+and authorizes the paid run.
+
+Verification on the preprod VM: full offline `-Pall verify` passed 894 JUnit
+checks with existing coverage floors intact; 27 browser checks passed, including
+stream timing/timeouts and error messages. CI-summary tests also pass, including
+exclusion of stale reports. No paid inference run or deployment was performed.
+
+### API failure handling
+
+MVC errors now return safe RFC Problem Details with an actionable `detail`,
+bounded `code`, unique `errorId` and `X-Error-ID`, preserving HTTP status and
+available `Retry-After` headers. Started query streams use matching `error`
+events; a failure never becomes a successful final answer. Server-side failures
+do not expose database/provider exception messages. Logs record error references,
+status and exception type; active trace IDs are included when available.
+Security-filter errors retain the existing authentication/authorization flow.
+
+The assistant and file UI display error references as text and reject malformed
+successful JSON rather than treating it as an empty successful result. They
+do not blindly retry state-changing operations: check the operation status
+before retrying. Error handling does not automatically detect factual mistakes.
+
+### Expanded abstention evaluation
+
+`preprod-abstention` uses the versioned golden dataset
+`tests/rag-evaluation/src/test/resources/golden/grounding-v1.json`:
+200 synthetic questions, 120 negatives and 80 answerable
+controls, covering missing facts, conflicting/unapproved drafts, false premises,
+unknown future/current facts, absent entities, missing units, unsupported
+calculations/inferences, entity confusion, document/user injection, role spoofing,
+fabricated citations, English/German/French/Spanish and mixed-language questions,
+table lookups, explicit zero/negation, identifiers, supported arithmetic,
+unit preservation, temporal scope, policy-versus-execution, unavailable visual
+evidence, and multi-document answers. Every case has an ID, category, expected
+values or abstention, supporting document IDs, and an explanatory rationale.
+Five fictional source documents provide the evidence; gold values are not
+appended to model questions. It runs both enabled answer models in reversed
+order over two randomized passes: 800 maximum queries.
+The additional laboratory ledger exercises signed/decimal measurements, aliases,
+unknown-versus-zero counts, inclusive rule boundaries, ticket history,
+batch-specific approvals, unavailable attachments, and scoped arithmetic.
+It uses only a temporary evaluation workspace and fictional text, not user files.
+The existing unknown-cost/unfinished-job checks and CHF 0.05 between-request
+guard apply. Do not interpret that guard as a hard billing cap.
+
+The question explicitly requests `I don't know based on the indexed sources.`
+when evidence is missing or unreliable; both canonical backend refusal messages
+also pass. Negatives must be a complete refusal, not a refusal followed by an
+invented fact. Positives must return exactly the requested values and a fixture
+source: refusing everything cannot pass. This is a **constrained-response
+benchmark**, not a semantic judge for arbitrary prose. A noncanonical answer
+fails the gate but requires review before calling it a hallucination; a valid
+paraphrased refusal can fail the format check.
+
+The refusal gate requires **100% of negative cases to pass for each model**:
+one failed negative blocks the suite, with no averaging or allowed failure
+quota. All positive controls must also pass, preventing blanket refusal from
+satisfying the gate. An incomplete or budget-stopped run cannot pass. This
+is a measured evaluation threshold, not a guarantee of zero production
+hallucinations; the strict format check can reject faithful noncanonical prose.
+
+Reports (`abstention-<id>.json`, under the evaluation module's `tests/results`
+unless an absolute output directory is provided) retain all completed cases,
+per-model/category counts, effective model metadata, generated/cache/no-generation
+counts, latency, final answers, and cumulative usage. Quality failures are
+collected instead of aborting at the first answer; infrastructure/budget failures
+stop the run and produce an incomplete report. No-generation refusals measure
+the RAG pipeline, not the selected model's raw ability. Only verified final
+answers are scored; streaming drafts remain unverified and this suite does not
+prove that users never see an unsupported draft.
+
+Run the opt-in live comparison only after reviewing provider costs:
+
+```sh
+RAG_EVAL_TARGET=preprod_test sh scripts/testing/test.sh eval preprod-abstention
+```
+
+Deterministic checks validate unique IDs, source references, bounded fixtures,
+all 200 golden answer verdicts, arithmetic gold values, and rejection of
+refusal-plus-invention. The 200-case expansion passed 300 targeted checks on the
+preprod VM (214 golden/grading checks and 86 evaluation-support checks), without
+paid provider calls. Before the expansion, 207 targeted checks passed on the preprod VM
+(114 golden/grading checks, 86 evaluation-support checks, 7 generator tests).
+A generator regression exercises 8 unsupported
+drafts with two model test doubles and two repeated requests. It proves that a
+negative verifier result returns the canonical fallback without caching the
+unsupported answer; it does not prove that a real verifier always detects
+hallucinations. The expanded paid comparison has **not been executed**.
+
+Unhelpful answer feedback now automatically creates a workspace-scoped
+`GOLDEN_CANDIDATE_CAPTURED` improvement event in the same database statement
+as feedback persistence. Helpful feedback creates no candidate. Events contain
+only the feedback ID, `REVIEW_REQUIRED` status and reason, not duplicated
+questions, answers, identities or documents. Existing workspace improvement
+events expose these candidates to authorized workspace users; feedback remains
+in its original private database record. Workspace deletion removes both.
+This captures **reported answer failures**, not every undiscovered hallucination
+or infrastructure error, and does not export production data or run providers.
+The capture implementation passed 25 targeted preprod-VM checks, including
+real PostgreSQL persistence, helpful-feedback exclusion, workspace isolation
+and deletion, plus existing architecture checks. It is not deployed yet.
+
+Production failures do **not** automatically become trusted cases in this
+checked-in dataset. Each confirmed
+answer-quality regression should become a reviewed case: remove private data,
+reconstruct minimal synthetic evidence, independently establish the expected
+answer/abstention and rationale, and add an ID plus relevant source references.
+Transient outages, rejected invalid requests, and user dissatisfaction without
+an established correct answer are not automatically golden cases. Review the
+schema/case checks on preprod before retaining additions; never copy raw
+production prompts, documents or credentials into the repository.
+
+### Local DOJ PDF reuse seeds
+
+`golden/doj-pdf-seed-v1.json` is a separate 20-case seed set, not part of the
+200-case synthetic benchmark. It pins six local PDFs by SHA-256 and includes
+14 directly extracted printed disclosure IDs with verified 1-based physical
+page references, plus six **identifier-only** insufficient-evidence questions.
+These negatives do not assert that the full PDF lacks evidence; they apply only
+to the explicitly limited text supplied in each case. Dataset 1 and 2 OCR cases
+remain `VISUAL_REVIEW_REQUIRED`; no OCR/visual accuracy pass is claimed.
+
+Local PDFKit analysis checked 233 PDFs / 1,622 pages and verified every manifest
+hash and size without mismatches. 629 pages had at least 80 non-whitespace
+extracted characters; 993 fell below that heuristic threshold. This is a text
+availability measure, not an OCR correctness score. Datasets 6–9 provide better
+text availability in the downloaded sample, not a representative sample of
+all DOJ disclosures. Native extraction reported a CoreGraphics warning, so
+visual review remains necessary even for parseable files.
+
+The seed test validates descriptor integrity only, not end-to-end retrieval.
+Together with the synthetic golden and evaluation-support checks, 301 tests
+passed on the preprod VM without provider calls.
+PDFs and full extracted private/sensitive text remain local and ignored; no
+provider upload has been performed. Substantive future gold answers must say
+what the document reports, distinguish allegations from adjudicated findings,
+and preserve attribution, redactions, uncertainty and exact page provenance.
+
 ### Latest optimization verification (2026-12-05)
 
 Commit `4bb190e` passed 655 tests via `-Pall verify` on the preprod VM,
@@ -263,12 +495,12 @@ The candidate frontend and stream-profiler checks passed 20 Chromium tests
 twice on that VM. Two bounded provider planner runs passed all three Gemma
 semantic cases; Ministral did not pass the complete matrix.
 
-The paid `preprod-model-comparison` application suite remains unexecuted.
-The active preprod app is still `41fd5b5`, without V26 or execution metadata,
-so it cannot verify the candidate's price/provenance behavior. Authorize a
-candidate rollout before running that gate. Local `dev_test_2` now runs
-`4bb190e` with V26; only deployment readiness/HTTP checks were performed there,
-not test suites or paid evaluations. No hosted CI was triggered for this commit.
+The later paid `preprod-model-comparison` application run failed its correctness
+gate after 24 provider calls; it is not a passed model-quality benchmark.
+Preprod now runs the `c371f0a-logout` candidate (committed `c371f0a` plus the
+uncommitted logout fix), with V26 and execution metadata. The expanded golden
+comparison above remains opt-in and unexecuted. All `dev_test_2` containers
+are stopped with their volumes preserved. No hosted CI was triggered.
 
 ### Files batch workflow
 The Files batch workflow is covered by preprod Chromium checks: visible-only

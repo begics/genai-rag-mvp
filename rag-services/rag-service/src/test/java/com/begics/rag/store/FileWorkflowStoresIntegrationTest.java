@@ -37,6 +37,58 @@ class FileWorkflowStoresIntegrationTest {
   }
 
   @Test
+  void cancelsJobsDurablyAndFencesEveryLaterWorkerWrite() {
+    UUID workspace = createWorkspace("Cancel");
+    UUID other = createWorkspace("Other");
+    var job = jobs.create(workspace, "cancel.txt", null, "text");
+    var claim = jobs.claim(job.id()).orElseThrow();
+    jobs.updateStage(claim, IndexingJobStore.Stage.SCREENING);
+    assertThat(jobs.cancel(job.id(), other)).isFalse();
+    assertThat(jobs.cancel(job.id(), workspace)).isTrue();
+    assertThat(jobs.get(job.id(), workspace).orElseThrow()).satisfies(stopped -> {
+      assertThat(stopped.status()).isEqualTo("CANCELLED");
+      assertThat(stopped.stage()).isEqualTo(IndexingJobStore.Stage.CANCELLED);
+      assertThat(stopped.content()).isNull();
+      assertThat(stopped.contentRef()).isNull();
+      assertThat(stopped.nextAttemptAt()).isNull();
+    });
+    assertThat(jobs.claim(job.id())).isEmpty();
+    assertThat(jobs.renewLease(claim)).isFalse();
+    assertThat(jobs.recoverExpiredLeases()).isZero();
+    assertThatThrownBy(() -> jobs.requireLease(claim)).isInstanceOf(IndexingJobStore.LeaseLostException.class);
+    assertThatThrownBy(() -> jobs.awaitApproval(claim, "text", "[]"))
+        .isInstanceOf(IndexingJobStore.LeaseLostException.class);
+    assertThat(jobs.handleFailure(claim, "late provider failure", true)).isFalse();
+    assertThat(jobs.approve(job.id(), workspace, "owner")).isFalse();
+    assertThat(jobs.cancel(job.id(), workspace)).isFalse();
+  }
+
+  @Test
+  void cancelsQueuedRetryingAndReviewPendingJobsButNotSavingOrCompletedJobs() {
+    UUID workspace = createWorkspace("Cancel states");
+    var queued = jobs.create(workspace, "queued.txt", null, "text");
+    assertThat(jobs.cancel(queued.id(), workspace)).isTrue();
+    var retry = jobs.create(workspace, "retry.txt", null, "text");
+    var retryClaim = jobs.claim(retry.id()).orElseThrow();
+    assertThat(jobs.handleFailure(retryClaim, "retry", true)).isTrue();
+    assertThat(jobs.cancel(retry.id(), workspace)).isTrue();
+    var review = jobs.create(workspace, "review.txt", null, "text");
+    var reviewClaim = jobs.claim(review.id()).orElseThrow();
+    jobs.awaitApproval(reviewClaim, "text", "[]");
+    assertThat(jobs.cancel(review.id(), workspace)).isTrue();
+    var saving = jobs.create(workspace, "saving.txt", null, "text");
+    var screen = jobs.claim(saving.id()).orElseThrow();
+    jobs.awaitApproval(screen, "text", "[]");
+    assertThat(jobs.approve(saving.id(), workspace, "owner")).isTrue();
+    var save = jobs.claim(saving.id()).orElseThrow();
+    jobs.updateStage(save, IndexingJobStore.Stage.SAVING);
+    assertThat(jobs.cancel(saving.id(), workspace)).isFalse();
+    jobs.complete(save, 2);
+    assertThat(jobs.cancel(saving.id(), workspace)).isFalse();
+    assertThat(jobs.get(saving.id()).orElseThrow().status()).isEqualTo("COMPLETED");
+  }
+
+  @Test
   void persistsUploadsAndScopesIdempotencyToWorkspaceAndOwner() {
     UUID firstWorkspace = createWorkspace("First");
     UUID secondWorkspace = createWorkspace("Second");

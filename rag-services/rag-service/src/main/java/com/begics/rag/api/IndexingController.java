@@ -77,6 +77,12 @@ public class IndexingController {
     return jobs.reject(id, workspaces.resolve(authentication, workspace), authentication.getName());
   }
 
+  @PostMapping("/indexing-jobs/{id}/cancel")
+  public ApiModels.IndexingJobResponse cancel(Authentication authentication,
+      @RequestHeader(name = "X-Workspace-ID", required = false) String workspace, @PathVariable UUID id) {
+    return jobs.cancel(id, workspaces.resolve(authentication, workspace));
+  }
+
   @PostMapping("/documents/reindex-embeddings")
   @ResponseStatus(HttpStatus.ACCEPTED)
   public ApiModels.IndexingJobResponse reindex(Authentication authentication,

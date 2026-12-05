@@ -36,6 +36,37 @@ class IndexingJobServiceTest {
   private final IndexingJobService service = new IndexingJobService(jobs, worker, documents);
 
   @Test
+  void cancelsOnlyWorkspaceJobsAndDoesNotDispatchThemAgain() {
+    UUID id = UUID.randomUUID();
+    var stopped = new IndexingJob(id, "stop.txt", null, null, "CANCELLED", Stage.CANCELLED,
+        0, null, "INDEX", workspaceId);
+    when(jobs.get(id, workspaceId)).thenReturn(Optional.of(stopped));
+    assertThat(service.cancel(id, workspaceId).status()).isEqualTo("CANCELLED");
+    verifyNoInteractions(worker);
+    org.mockito.Mockito.verify(jobs, org.mockito.Mockito.never()).cancel(id, workspaceId);
+    when(jobs.get(id, workspaceId)).thenReturn(Optional.of(
+        new IndexingJob(id, "stop.txt", null, "text", "QUEUED", Stage.QUEUED,
+            0, null, "INDEX", workspaceId)), Optional.of(stopped));
+    when(jobs.cancel(id, workspaceId)).thenReturn(true);
+    assertThat(service.cancel(id, workspaceId).status()).isEqualTo("CANCELLED");
+    verify(jobs).cancel(id, workspaceId);
+    verifyNoInteractions(worker);
+    assertThatThrownBy(() -> service.cancel(id, UUID.randomUUID()))
+        .isInstanceOf(ResponseStatusException.class).hasMessageContaining("404");
+  }
+
+  @Test
+  void reportsConflictWhenCancellationLosesToSaving() {
+    UUID id = UUID.randomUUID();
+    when(jobs.get(id, workspaceId)).thenReturn(Optional.of(
+        new IndexingJob(id, "stop.txt", null, "text", "PROCESSING", Stage.SAVING,
+            0, null, "INDEX", workspaceId)));
+    assertThatThrownBy(() -> service.cancel(id, workspaceId))
+        .isInstanceOf(ResponseStatusException.class).hasMessageContaining("409");
+    verifyNoInteractions(worker);
+  }
+
+  @Test
   void rejectsOversizedObjectsBeforeCreatingOrStartingAnIndexingJob() {
     UUID workspaceId = UUID.randomUUID();
     String key = "uploads/" + workspaceId + "/large.txt";

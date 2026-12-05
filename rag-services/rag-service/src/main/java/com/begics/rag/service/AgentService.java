@@ -138,7 +138,9 @@ public class AgentService {
         answerMetadata == null ? null : answerMetadata.answerModelId(),
         modelId(selectedPlanner.modelId()),
         answerMetadata == null ? null : answerMetadata.groundingModelId(),
-        answerMetadata == null ? null : answerMetadata.answerCacheHit());
+        answerMetadata == null ? null : answerMetadata.answerCacheHit(),
+        answerMetadata == null ? null : answerMetadata.diagnosticId(),
+        answerMetadata == null ? null : answerMetadata.traceId());
     return new ApiModels.AgentQueryResponse(answer.answer(), answer.sources(), List.copyOf(steps),
         compareResult, MAX_PLAN_STEPS, executionMetadata);
   }

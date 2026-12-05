@@ -61,7 +61,10 @@ public class LocalDocumentIndexer implements IndexingTarget {
         objects.readApprovedChunks(job.chunksRef(), request.workspaceId(), request.indexingJobId());
     List<String> chunks = validatedContents(artifact, request);
     return tracing.span("indexing.index_document", span -> {
-      Embedded embedded = embedInBatches(chunks);
+      var claim = new IndexingJobStore.Claim(job.id(), job.attemptCount());
+      Embedded embedded = embedInBatches(chunks, claim);
+      // The atomic stage transition prevents cancellation from racing a committed index save.
+      jobs.updateStage(claim, IndexingJobStore.Stage.SAVING);
       String documentId = tracing.span("indexing.persist", ignored ->
           store.saveChunks(request.workspaceId(), request.source(), artifact.chunks().stream()
                   .map(chunk -> new IndexedChunkStore.StoredChunk(chunk.content(), chunk.pageNumber())).toList(),
@@ -126,11 +129,12 @@ public class LocalDocumentIndexer implements IndexingTarget {
     return artifact.chunks().stream().map(IndexingChunk::content).toList();
   }
 
-  private Embedded embedInBatches(List<String> chunks) {
+  private Embedded embedInBatches(List<String> chunks, IndexingJobStore.Claim claim) {
     List<float[]> vectors = new ArrayList<>(chunks.size());
     String modelId = null;
     int batchSize = MAX_EMBED_BATCH_SIZE;
     for (int start = 0; start < chunks.size(); start += batchSize) {
+      jobs.updateStage(claim, IndexingJobStore.Stage.EMBEDDING);
       List<String> batch = chunks.subList(start, Math.min(start + batchSize, chunks.size()));
       EmbedResponse response = embed(batch);
       if (modelId == null) {

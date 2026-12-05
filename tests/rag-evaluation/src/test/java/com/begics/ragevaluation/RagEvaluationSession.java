@@ -36,14 +36,16 @@ final class RagEvaluationSession implements AutoCloseable {
       System.getenv().getOrDefault("RAG_USAGE_RUN_ID", UUID.randomUUID().toString());
   static final String REQUEST_SCRIPT = """
       async request => {
+        const signal = request.timeoutMillis ? AbortSignal.timeout(request.timeoutMillis) : undefined;
         const headers = request.workspaceId ? {"X-Workspace-ID": request.workspaceId} : {};
     if (request.usageRunId) headers["X-Rag-Usage-Run"] = request.usageRunId;
     if (request.usageSuite) headers["X-Rag-Usage-Suite"] = request.usageSuite;
     if (request.method !== "GET") {
-      const csrfResponse = await fetch("/api/csrf");
+      const csrfResponse = await fetch("/api/csrf", {signal});
           if (!csrfResponse.ok) return JSON.stringify({status: csrfResponse.status});
           headers["X-XSRF-TOKEN"] = (await csrfResponse.json()).token;
         }
+
         let body;
         if (request.file) {
           body = new FormData();
@@ -54,7 +56,7 @@ final class RagEvaluationSession implements AutoCloseable {
           body = JSON.stringify(request.payload);
         }
         const started = performance.now();
-        const response = await fetch(request.path, {method: request.method, headers, body});
+        const response = await fetch(request.path, {method: request.method, headers, body, signal});
         if (request.profileStream && response.ok) {
           const reader = response.body.getReader();
           const decoder = new TextDecoder();
@@ -280,13 +282,19 @@ final class RagEvaluationSession implements AutoCloseable {
     Map<String, Object> request = Map.of("method", "POST", "path", path,
         "workspaceId", currentWorkspaceId(), "payload", JSON.convertValue(payload, Object.class),
         "usageRunId", usageRunId, "usageSuite", usageSuite, "profileStream", true);
-    try {
-      JsonNode response = JSON.readTree((String) page.evaluate(REQUEST_SCRIPT, request));
-      Assertions.assertEquals(200, response.path("status").asInt(), "Profiled stream HTTP error");
-      return response;
-    } catch (IOException exception) {
-      throw new IllegalStateException("Could not read the profiled stream", exception);
-    }
+    JsonNode response = executeRequest(request, "POST", 3);
+    Assertions.assertEquals(200, response.path("status").asInt(), "Profiled stream HTTP error");
+    return response;
+  }
+
+  JsonNode profiledStreamOnce(String path, JsonNode payload, long timeoutMillis) {
+    if (!reportUsage) throw new IllegalStateException("p99 requires administrator usage attribution");
+    JsonNode response = executeRequest(Map.of("method", "POST", "path", path,
+        "workspaceId", currentWorkspaceId(), "payload", JSON.convertValue(payload, Object.class),
+        "usageRunId", usageRunId, "usageSuite", usageSuite, "profileStream", true,
+        "timeoutMillis", timeoutMillis), "POST", 1);
+    Assertions.assertEquals(200, response.path("status").asInt(), "p99 stream HTTP error; no retry");
+    return response;
   }
 
   private JsonNode apiResponse(String method, String path, String targetWorkspaceId, JsonNode payload, Upload upload) {
@@ -311,6 +319,10 @@ final class RagEvaluationSession implements AutoCloseable {
           "contentType", upload.contentType(),
           "base64", Base64.getEncoder().encodeToString(upload.content())));
     }
+    return executeRequest(request, method, attempts);
+  }
+
+  private JsonNode executeRequest(Map<String, Object> request, String method, int attempts) {
     try {
       for (int attempt = 1; attempt <= attempts; attempt++) {
         String responseText = (String) page.evaluate(REQUEST_SCRIPT, request);

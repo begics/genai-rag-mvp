@@ -45,6 +45,6 @@ class AnswerFeedbackServiceTest {
 
     verify(jdbc).update(org.mockito.ArgumentMatchers.anyString(),
         eq(workspaceId), eq("keycloak-subject"), eq("Which value is correct?"),
-        eq("The value is 17."), eq(true), eq("Clear answer"), eq("[\"document-id\"]"));
+        eq("The value is 17."), eq(true), eq("Clear answer"), eq("[\"document-id\"]"), eq(null));
   }
 }

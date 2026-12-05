@@ -46,6 +46,33 @@ class IndexingJobWorkerTest {
   }
 
   @Test
+  void cancellationDuringScreeningStopsRemainingWindowsAndCleansArtifacts() {
+    UUID id = UUID.randomUUID();
+    UUID workspace = UUID.randomUUID();
+    var claim = claim(id);
+    S3ObjectWriter objects = Mockito.mock(S3ObjectWriter.class);
+    var screening = Mockito.mock(DocumentRiskScreening.class);
+    var running = new IndexingJob(id, "large.txt", null, "x".repeat(110_000),
+        "PROCESSING", Stage.READING, 0, null, "INDEX", workspace);
+    var stopped = new IndexingJob(id, "large.txt", null, null,
+        "CANCELLED", Stage.CANCELLED, 0, null, "INDEX", workspace);
+    when(jobs.claim(id)).thenReturn(Optional.of(claim));
+    when(jobs.get(id)).thenReturn(Optional.of(running), Optional.of(stopped));
+    when(objects.writeApprovedText(eq(workspace), eq(id), any())).thenReturn("text-ref");
+    when(screening.evaluate(any())).thenReturn(new DocumentRiskScreening.ScreeningResult(List.of()));
+    Mockito.doNothing().doNothing().doThrow(new IndexingJobStore.LeaseLostException(claim))
+        .when(jobs).requireLease(claim);
+    var cancellable = new IndexingJobWorker(jobs, indexingTarget, documents, objects, screening,
+        new ObjectMapper(), new IndexingJobDispatchTracker());
+    cancellable.process(id);
+    verify(screening, Mockito.times(1)).evaluate(any());
+    verify(objects).delete("text-ref");
+    Mockito.verify(jobs, Mockito.never()).awaitApproval(any(), any(), any());
+    Mockito.verify(jobs, Mockito.never()).handleFailure(any(), any(), Mockito.anyBoolean());
+    Mockito.verifyNoInteractions(indexingTarget);
+  }
+
+  @Test
   void runsReembeddingJobsAndPersistsTheEmbeddedChunkCount() {
     UUID id = UUID.randomUUID();
     when(jobs.claim(id)).thenReturn(Optional.of(claim(id)));

@@ -16,6 +16,17 @@ public class AnswerFeedbackService {
 
   @Transactional
   public void save(ApiModels.AnswerFeedbackRequest request, UUID workspaceId, String subject) {
+    if (request.diagnosticId() != null) {
+      Long matches = jdbc.queryForObject("""
+          select count(*) from query_diagnostics
+           where id = ? and workspace_id = ? and created_at >= now() - interval '7 days'
+             and detail->>'question' = ? and detail->'response'->>'answer' = ?
+          """, Long.class, request.diagnosticId(), workspaceId, request.question(), request.answer());
+      if (matches == null || matches != 1) {
+        throw new org.springframework.web.server.ResponseStatusException(
+            org.springframework.http.HttpStatus.BAD_REQUEST, "Answer diagnostics do not match this workspace and feedback");
+      }
+    }
     String sourceIds = request.sourceIds() == null || request.sourceIds().isEmpty()
         ? "[]"
         : "[\"" + request.sourceIds().stream()
@@ -24,11 +35,22 @@ public class AnswerFeedbackService {
             .orElse("")
             + "\"]";
     jdbc.update("""
-        insert into answer_feedback(
-          workspace_id, subject, question, answer, helpful, comment, source_ids)
-        values (?, ?, ?, ?, ?, ?, ?::jsonb)
+        with saved_feedback as (
+          insert into answer_feedback(
+            workspace_id, subject, question, answer, helpful, comment, source_ids, diagnostic_id)
+          values (?, ?, ?, ?, ?, ?, ?::jsonb, ?)
+          returning id, workspace_id, helpful, diagnostic_id
+        )
+        insert into improvement_events(workspace_id, event_type, detail)
+        select workspace_id, 'GOLDEN_CANDIDATE_CAPTURED',
+               jsonb_strip_nulls(jsonb_build_object('feedbackId', id, 'status', 'REVIEW_REQUIRED',
+                                  'reason', 'UNHELPFUL_FEEDBACK', 'diagnosticId', diagnostic_id,
+                                  'traceId', (select trace_id from query_diagnostics
+                                              where id = diagnostic_id)))
+          from saved_feedback
+         where not helpful
         """, workspaceId, subject, request.question(), request.answer(), request.helpful(),
-        request.comment(), sourceIds);
+        request.comment(), sourceIds, request.diagnosticId());
   }
 
   public ApiModels.AnswerFeedbackSummaryResponse summary(UUID workspaceId) {

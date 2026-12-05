@@ -1,18 +1,12 @@
 package com.begics.rag.service;
 
+import com.begics.rag.cache.RagQueryCache;
 import com.begics.rag.contract.ApiModels;
-import com.begics.rag.generation.AssistantPrompt;
-import com.begics.rag.generation.GenerationRequest;
-import com.begics.rag.generation.GenerationResult;
-import com.begics.rag.generation.Generator;
-import com.begics.rag.generation.GroundedGenerator;
-import com.begics.rag.generation.ChatModel;
+import com.begics.rag.generation.*;
 import com.begics.rag.model.EmbeddingModel;
-import com.begics.rag.generation.GroundingVerifier;
 import com.begics.rag.model.Reranker;
 import com.begics.rag.observability.TraceOperations;
 import com.begics.rag.retrieval.HybridRetriever;
-import com.begics.rag.cache.RagQueryCache;
 import com.begics.rag.retrieval.RetrievalRequest;
 import com.begics.rag.retrieval.RetrievalResult;
 import com.begics.rag.retrieval.Retriever;
@@ -20,7 +14,9 @@ import com.begics.rag.store.DocumentStore;
 import com.begics.rag.store.ImprovementStore;
 import com.begics.rag.store.NoopImprovementStore;
 import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.DistributionSummary;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.trace.Span;
@@ -40,6 +36,9 @@ public class RagService {
   private final Generator generator;
   private final RequestGuardrails requestGuardrails;
   private final TraceOperations tracing;
+  private final MeterRegistry meters;
+  private final Counter queryErrors;
+  private final DistributionSummary returnedChunks;
   private final EnumMap<QueryExecutionResult.Outcome, Counter> outcomeCounters =
       new EnumMap<>(QueryExecutionResult.Outcome.class);
 
@@ -51,6 +50,12 @@ public class RagService {
     this.generator = generator;
     this.requestGuardrails = requestGuardrails;
     this.tracing = new TraceOperations(openTelemetry);
+    this.meters = meters;
+    this.queryErrors = Counter.builder("rag.query.errors")
+        .description("Failed query executions, not answer correctness failures").register(meters);
+    this.returnedChunks = DistributionSummary.builder("rag.retrieval.returned.chunks")
+        .description("Chunks supplied to generation per retrieval")
+        .serviceLevelObjectives(1, 3, 5, 10, 20).register(meters);
     for (QueryExecutionResult.Outcome outcome : QueryExecutionResult.Outcome.values()) {
       outcomeCounters.put(outcome, Counter.builder("rag.query.outcomes")
           .description("Completed RAG queries by outcome; ungrounded and cached rates guide generation cost work")
@@ -93,15 +98,15 @@ public class RagService {
   }
 
   public RagService(DocumentStore store, EmbeddingModel embeddings, ChatModel chat,
-      Reranker reranker,
-      RequestGuardrails requestGuardrails, GroundingVerifier groundingVerifier) {
+           Reranker reranker,
+           RequestGuardrails requestGuardrails, GroundingVerifier groundingVerifier) {
     this(store, embeddings, chat, reranker, requestGuardrails, groundingVerifier,
         new RagQueryCache(1_000, Duration.ofMinutes(5), new SimpleMeterRegistry()),
         OpenTelemetry.noop(), new NoopImprovementStore());
   }
 
   public RagService(DocumentStore store, EmbeddingModel embeddings, ChatModel chat,
-      Reranker reranker) {
+           Reranker reranker) {
     this(store, embeddings, chat, reranker,
         new RequestGuardrails(""), (question, answer, context) -> true,
         new RagQueryCache(1_000, Duration.ofMinutes(5), new SimpleMeterRegistry()),
@@ -147,15 +152,31 @@ public class RagService {
       String question, List<String> searchQueries, UUID workspaceId,
       DocumentStore.DocumentFilter filter, String assistantMode, AnswerProgress progress, String chatModel) {
     validateModel(chatModel);
-    return tracing.span("rag.query", span -> {
-      span.setAttribute("rag.search_query_count", searchQueries.size());
-      span.setAttribute("rag.assistant_mode", AssistantPrompt.modeLabel(assistantMode));
-      QueryExecutionResult result =
-          executeQuery(question, searchQueries, workspaceId, filter, assistantMode, span, progress, chatModel);
-      span.setAttribute("rag.outcome", result.outcome().label());
-      outcomeCounters.get(result.outcome()).increment();
-      return result;
-    });
+    Timer.Sample sample = Timer.start(meters);
+    String[] outcomeLabel = {"error"};
+    try {
+      return tracing.span("rag.query", span -> {
+        span.setAttribute("rag.search_query_count", searchQueries.size());
+        span.setAttribute("rag.assistant_mode", AssistantPrompt.modeLabel(assistantMode));
+        QueryExecutionResult result =
+            executeQuery(question, searchQueries, workspaceId, filter, assistantMode, span, progress, chatModel);
+        span.setAttribute("rag.outcome", result.outcome().label());
+        outcomeCounters.get(result.outcome()).increment();
+        outcomeLabel[0] = result.outcome().label();
+        return result;
+      });
+    } catch (RuntimeException | Error failure) {
+      queryErrors.increment();
+      throw failure;
+    } finally {
+      sample.stop(Timer.builder("rag.query.duration")
+          .description("End-to-end RAG query duration by bounded execution outcome")
+          .tag("outcome", outcomeLabel[0])
+          .publishPercentileHistogram()
+          .serviceLevelObjectives(Duration.ofSeconds(1), Duration.ofSeconds(5),
+              Duration.ofSeconds(15), Duration.ofSeconds(30), Duration.ofSeconds(60))
+          .register(meters));
+    }
   }
 
   private QueryExecutionResult executeQuery(
@@ -167,6 +188,7 @@ public class RagService {
     RetrievalResult retrieval = retriever.retrieve(
         new RetrievalRequest(question, searchQueries, workspaceId, filter));
     querySpan.setAttribute("rag.retrieval.unique_candidate_count", retrieval.uniqueCandidateCount());
+    returnedChunks.record(retrieval.chunks().size());
     if (retrieval.chunks().isEmpty()) {
       return new QueryExecutionResult(new ApiModels.QueryResponse(NO_EVIDENCE_ANSWER, List.of()),
           QueryExecutionResult.Outcome.NO_EVIDENCE);

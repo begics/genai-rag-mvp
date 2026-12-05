@@ -275,7 +275,7 @@ public class IndexingJobStore {
   public void updateStage(Claim claim, Stage stage) {
     if (stage == Stage.QUEUED || stage == Stage.RETRY_WAIT || stage == Stage.REVIEW_PENDING
         || stage == Stage.REJECTED || stage == Stage.COMPLETED || stage == Stage.FAILED
-        || stage == Stage.DEAD_LETTER) {
+        || stage == Stage.DEAD_LETTER || stage == Stage.CANCELLED) {
       throw new IllegalArgumentException("Stage is not an active processing stage: " + stage);
     }
     int updated = jdbc.update("""
@@ -375,6 +375,18 @@ public class IndexingJobStore {
         """, reviewer, id, workspaceId) == 1;
   }
 
+  public boolean cancel(UUID id, UUID workspaceId) {
+    return jdbc.update("""
+        update indexing_jobs
+           set status = 'CANCELLED', stage = 'CANCELLED', content = null, content_ref = null,
+               chunks_ref = null, object_key = null, next_attempt_at = null,
+               lease_expires_at = null, error_message = 'Stopped by user.', updated_at = now()
+         where id = ? and workspace_id = ? and job_type = 'INDEX'
+           and status in ('QUEUED', 'PROCESSING', 'RETRY_WAIT', 'AWAITING_APPROVAL')
+           and stage <> 'SAVING'
+        """, id, workspaceId) == 1;
+  }
+
   public void complete(Claim claim, String documentId, int chunks) {
     int updated = jdbc.update("""
         update indexing_jobs
@@ -445,7 +457,7 @@ public class IndexingJobStore {
         """, safeMessage(message), id) == 1;
   }
 
-  private void requireLease(Claim claim) {
+  public void requireLease(Claim claim) {
     Boolean held = jdbc.queryForObject("""
         select exists (select 1 from indexing_jobs
                         where id = ? and status = 'PROCESSING' and attempt_count = ?)
@@ -554,6 +566,6 @@ public class IndexingJobStore {
 
   public enum Stage {
     QUEUED, READING, TRANSCRIBING, OCR, VISUAL_ANALYSIS, ORIGINAL_REVIEW, SCREENING, REVIEW_PENDING,
-    CHUNKING, EMBEDDING, SAVING, REINDEXING, RETRY_WAIT, COMPLETED, FAILED, DEAD_LETTER, REJECTED
+    CHUNKING, EMBEDDING, SAVING, REINDEXING, RETRY_WAIT, COMPLETED, FAILED, DEAD_LETTER, REJECTED, CANCELLED
   }
 }

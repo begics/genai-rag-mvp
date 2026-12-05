@@ -260,6 +260,18 @@ class SecurityConfigurationTest {
                         org.hamcrest.Matchers.containsString("post_logout_redirect_uri")));
     }
 
+    @Test
+    void browserFetchLogoutReturnsNavigationInsteadOfCrossOriginRedirect() throws Exception {
+        mvc.perform(withCsrf(post("/logout").header("Accept", "application/json").with(oidcLogin()
+                        .clientRegistration(clientRegistrations.findByRegistrationId("keycloak")))))
+                .andExpect(status().isNoContent())
+                .andExpect(header().doesNotExist("Location"))
+                .andExpect(header().string("X-Logout-Location",
+                        org.hamcrest.Matchers.containsString("/protocol/openid-connect/logout")))
+                .andExpect(header().string("X-Logout-Location",
+                        org.hamcrest.Matchers.containsString("post_logout_redirect_uri")));
+    }
+
     private static MockHttpServletRequestBuilder withCsrf(MockHttpServletRequestBuilder request) {
         return request.with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf());
     }

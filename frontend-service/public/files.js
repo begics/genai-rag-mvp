@@ -35,7 +35,8 @@ const stageLabels = {
   COMPLETED: "Indexing complete",
   FAILED: "Indexing failed",
   DEAD_LETTER: "Automatic retries exhausted",
-  REJECTED: "Not indexed"
+  REJECTED: "Not indexed",
+  CANCELLED: "Stopped by user"
 };
 const documentExtensions = new Set(["txt", "md", "csv", "pdf", "docx", "pptx", "xlsx"]);
 const imageExtensions = new Set(["png", "jpg", "jpeg"]);
@@ -59,6 +60,104 @@ let invoiceResult;
 let activeLibraryView = "all";
 let bulkInProgress = false;
 let pendingBulkApproval;
+let bulkController;
+let bulkStopping = false;
+let bulkJobs = new Map();
+let bulkAttempted = new Set();
+
+function stoppableJob(job) {
+  return job && (activeStatuses.has(job.status) || job.status === "AWAITING_APPROVAL");
+}
+
+function beginBulk() {
+  bulkInProgress = true;
+  bulkStopping = false;
+  bulkController = new AbortController();
+  bulkJobs = new Map();
+  bulkAttempted = new Set();
+  workspaceSelect.disabled = true;
+  updateSelectedControls(filteredFiles());
+}
+
+async function finishBulk(files) {
+  try {
+    if (bulkController.signal.aborted && isAuthenticated) {
+      await cancelFiles(files.filter(file => bulkAttempted.has(file.key)), true);
+    }
+  } catch (error) {
+    if (error.status === 401) handleActionError(error);
+    else showNotice(`Stop could not be confirmed: ${error.message}. Refresh to check job statuses.`, true);
+  } finally {
+    bulkInProgress = false;
+    bulkStopping = false;
+    bulkController = undefined;
+    bulkJobs.clear();
+    bulkAttempted.clear();
+    workspaceSelect.disabled = !isAuthenticated;
+    updateSelectedControls(filteredFiles());
+  }
+}
+
+async function cancelFiles(files, interrupted = false) {
+  const jobs = await apiRequest("/api/indexing-jobs", { signal: AbortSignal.timeout(15_000) });
+  currentJobs = jobs;
+  for (const file of files) {
+    const latest = jobs.find(job => job.source === file.key);
+    if (latest) bulkJobs.set(file.key, latest);
+  }
+  let cancelled = 0;
+  const failures = [];
+  for (const file of files) {
+    const job = bulkJobs.get(file.key);
+    if (!job && interrupted) {
+      failures.push(`${file.filename}: submission outcome unknown; refresh and stop it if processing appears`);
+      continue;
+    }
+    if (!stoppableJob(job)) continue;
+    try {
+      const stopped = await apiRequest(`/api/indexing-jobs/${encodeURIComponent(job.id)}/cancel`,
+        { method: "POST", signal: AbortSignal.timeout(15_000) });
+      currentJobs = currentJobs.map(existing => existing.id === job.id ? stopped : existing);
+      if (currentStorage) currentStorage.files = currentStorage.files.map(existing =>
+        existing.key === file.key ? { ...existing, status: "CANCELLED", stage: "CANCELLED" } : existing);
+      selectedKeys.add(file.key);
+      cancelled++;
+    } catch (error) {
+      failures.push(`${file.filename}: ${error.message}`);
+      if (error.status === 401) { showAuthenticationRequired(); break; }
+    }
+  }
+  renderFiles();
+  if (isAuthenticated) showNotice(
+    `Stopped batch submissions; ${cancelled} jobs cancelled; ${failures.length} could not be stopped. `
+    + "In-flight provider calls may finish. Completed indexing and original files are unchanged. "
+    + failures.slice(0, 3).join(" · "), failures.length > 0);
+}
+
+async function stopSelected() {
+  if (bulkInProgress) {
+    if (bulkStopping) return;
+    bulkStopping = true;
+    bulkController.abort();
+    showNotice("Stopping submissions and cancelling jobs…");
+    updateSelectedControls(filteredFiles());
+    return;
+  }
+  const files = currentStorage?.files.filter(file => selectedKeys.has(file.key)) || [];
+  if (!files.some(file => stoppableJob(jobForFile(file)))) return;
+  beginBulk();
+  bulkStopping = true;
+  updateSelectedControls(filteredFiles());
+  showNotice("Cancelling selected jobs…");
+  try {
+    await cancelFiles(files);
+  } catch (error) {
+    if (error.status === 401) handleActionError(error);
+    else showNotice(`Stop could not be confirmed: ${error.message}. Refresh to check job statuses.`, true);
+  } finally {
+    await finishBulk([]);
+  }
+}
 
 function approvableJob(file) {
   const job = reviewJobForFile(file);
@@ -107,19 +206,21 @@ async function responseJson(response) {
   try {
     payload = body ? JSON.parse(body) : {};
   } catch {
+    if (response.ok) throw new Error("The server returned an invalid response. No result was confirmed.");
     payload = {};
   }
   if (!response.ok) {
-    const error = new Error(payload.detail || payload.message || payload.error || `Request failed (${response.status})`);
+    const reference = payload.errorId ? ` Error reference: ${payload.errorId}.` : "";
+    const error = new Error((payload.detail || payload.message || payload.error || `Request failed (${response.status})`) + reference);
     error.status = response.status;
     throw error;
   }
   return payload;
 }
 
-async function getCsrfToken() {
+async function getCsrfToken(signal) {
   if (!csrfToken) {
-    const response = await fetch("/api/csrf", { credentials: "same-origin" });
+    const response = await fetch("/api/csrf", { credentials: "same-origin", signal });
     csrfToken = (await responseJson(response)).token;
   }
   return csrfToken;
@@ -130,8 +231,9 @@ async function apiRequest(path, options = {}) {
   const headers = new Headers(options.headers || {});
   if (activeWorkspaceId) headers.set("X-Workspace-ID", activeWorkspaceId);
   if (!["GET", "HEAD", "OPTIONS", "TRACE"].includes(method)) {
-    headers.set("X-XSRF-TOKEN", await getCsrfToken());
+    headers.set("X-XSRF-TOKEN", await getCsrfToken(options.signal));
   }
+  options.signal?.throwIfAborted();
   const response = await fetch(path, {
     ...options,
     method,
@@ -208,6 +310,7 @@ function statusLabel(status, indexed) {
   if (status === "COMPLETED" && indexed) return "Searchable";
   if (status === "AWAITING_APPROVAL") return "Needs review";
   if (status === "RETRY_WAIT") return "Retry scheduled";
+  if (status === "CANCELLED") return "Stopped";
   if (status === "DEAD_LETTER") return "Retries exhausted";
   if (status === "PROCESSING") return "Processing";
   if (status === "UPLOADED") return "Uploaded";
@@ -299,6 +402,9 @@ function updateSelectedControls(visibleFiles) {
     bulkInProgress || !selected.some(file => approvableJob(file));
   document.getElementById("bulk-delete-button").disabled =
     bulkInProgress || !selected.some(file => !activeStatuses.has(statusOf(file)) && statusOf(file) !== "AWAITING_APPROVAL");
+  const stop = document.getElementById("bulk-stop-button");
+  stop.textContent = bulkStopping ? "Stopping…" : bulkInProgress ? "Stop batch" : "Stop selected";
+  stop.disabled = bulkStopping || (!bulkInProgress && !selected.some(file => stoppableJob(jobForFile(file))));
 }
 
 function filteredFiles() {
@@ -439,10 +545,10 @@ function renderFiles() {
     actions.append(makeButton("Details", "row-action", () => selectFile(file.key)));
     if (canSubmitForScreening(file)) {
       const busy = activeStatuses.has(status) || status === "AWAITING_APPROVAL";
-      const indexLabel = status === "FAILED" || status === "DEAD_LETTER"
+      const indexLabel = status === "FAILED" || status === "DEAD_LETTER" || status === "CANCELLED"
         ? "Try again" : file.indexed ? "Re-screen" : "Screen";
       actions.append(makeButton(indexLabel, "row-action primary-action",
-        () => submitForScreening(file), busy, busy ? "Wait for the current review or job to finish" : ""));
+        () => submitForScreening(file), busy || bulkInProgress, busy ? "Wait for the current review or job to finish" : ""));
     }
     actionsCell.append(actions);
     row.append(actionsCell);
@@ -774,6 +880,7 @@ function selectFile(key) {
 }
 
 async function submitForScreening(file) {
+  if (bulkInProgress) return;
   try {
     showNotice(`Submitting ${file.filename} for screening…`);
     await apiRequest("/api/indexing-jobs/s3", {
@@ -1004,32 +1111,35 @@ async function bulkSubmit() {
   if (!window.confirm(`Submit ${files.length} selected file${files.length === 1 ? "" : "s"} for screening? Each will need your approval before indexing.`)) return;
   const failures = [];
   let submitted = 0;
-  bulkInProgress = true;
-  workspaceSelect.disabled = true;
-  updateSelectedControls(filteredFiles());
+  beginBulk();
   try {
   for (const file of files) {
+    if (bulkController.signal.aborted) break;
     showNotice(`Submitting ${submitted + failures.length + 1} of ${files.length} for screening…`);
     try {
-      await apiRequest("/api/indexing-jobs/s3", {
+      bulkAttempted.add(file.key);
+      const job = await apiRequest("/api/indexing-jobs/s3", {
         method: "POST",
+        signal: bulkController.signal,
         headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
         body: JSON.stringify({ key: file.key })
       });
+      bulkJobs.set(file.key, job);
       submitted++;
     } catch (error) {
+      if (bulkController.signal.aborted) break;
       failures.push(`${file.filename}: ${error.message}`);
       if (error.status === 401) { showAuthenticationRequired(); break; }
     }
   }
+  if (!bulkController.signal.aborted) {
   await refreshData();
-  showNotice(failures.length
+  if (isAuthenticated) showNotice(failures.length
     ? `${submitted} submitted; ${failures.length} failed. ${failures.slice(0, 3).join(" · ")}`
     : `${submitted} file${submitted === 1 ? "" : "s"} submitted for screening.`, failures.length > 0);
+  }
   } finally {
-    bulkInProgress = false;
-    workspaceSelect.disabled = !isAuthenticated;
-    updateSelectedControls(filteredFiles());
+    await finishBulk(files);
   }
 }
 
@@ -1067,29 +1177,33 @@ async function approveBulkReviewed() {
     showNotice("Workspace changed. Select and review the files again.", true);
     return;
   }
-  bulkInProgress = true;
-  workspaceSelect.disabled = true;
-  updateSelectedControls(filteredFiles());
+  beginBulk();
+  for (const { file, job } of batch.jobs) bulkJobs.set(file.key, job);
   let approved = 0;
   const failures = [];
   try {
     for (const { file, job } of batch.jobs) {
+      if (bulkController.signal.aborted) break;
       showNotice(`Approving ${approved + failures.length + 1} of ${batch.jobs.length}…`);
       try {
-        await apiRequest(`/api/indexing-jobs/${encodeURIComponent(job.id)}/approve`, { method: "POST" });
+        bulkAttempted.add(file.key);
+        const updated = await apiRequest(`/api/indexing-jobs/${encodeURIComponent(job.id)}/approve`,
+          { method: "POST", signal: bulkController.signal });
+        bulkJobs.set(file.key, updated || job);
         selectedKeys.delete(file.key);
         approved++;
       } catch (error) {
+        if (bulkController.signal.aborted) break;
         failures.push(`${file.filename}: ${error.message}`);
         if (error.status === 401) { showAuthenticationRequired(); break; }
       }
     }
-    await refreshData();
-    showNotice(`${approved} approved for indexing; ${failures.length} failed. ${failures.slice(0, 3).join(" · ")}`, failures.length > 0);
+    if (!bulkController.signal.aborted) {
+      await refreshData();
+      if (isAuthenticated) showNotice(`${approved} approved for indexing; ${failures.length} failed. ${failures.slice(0, 3).join(" · ")}`, failures.length > 0);
+    }
   } finally {
-    bulkInProgress = false;
-    workspaceSelect.disabled = !isAuthenticated;
-    updateSelectedControls(filteredFiles());
+    await finishBulk(batch.jobs.map(item => item.file));
   }
 }
 
@@ -1278,6 +1392,7 @@ document.getElementById("select-all").addEventListener("change", event => {
   renderFiles();
 });
 document.getElementById("bulk-index-button").addEventListener("click", bulkSubmit);
+document.getElementById("bulk-stop-button").addEventListener("click", () => stopSelected().catch(handleActionError));
 document.getElementById("bulk-approve-button").addEventListener("click", reviewBulkApproval);
 document.getElementById("bulk-review-confirmation").addEventListener("change", event => {
   document.getElementById("bulk-review-submit").disabled = !event.target.checked;

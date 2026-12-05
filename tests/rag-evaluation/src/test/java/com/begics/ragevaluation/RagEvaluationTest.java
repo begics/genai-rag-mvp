@@ -20,6 +20,7 @@ import java.util.UUID;
 import java.time.Duration;
 import java.time.Instant;
 import com.microsoft.playwright.Locator;
+import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Response;
 import com.microsoft.playwright.options.FilePayload;
 import org.junit.jupiter.api.Tag;
@@ -34,7 +35,7 @@ class RagEvaluationTest {
   private static final Set<String> SUITES = Set.of(
       "rag", "rag-local", "rag-live", "agent", "agent-local", "agent-live",
       "hslu", "hslu-local", "hslu-live", "ragas", "ragas-local", "preprod-smoke", "preprod-models",
-      "preprod-model-comparison",
+      "preprod-model-comparison", "preprod-abstention", "preprod-p99",
       "local-model-browser", "ollama-context", "extraction-local", "extraction-live", "browser-live",
       "test-users", "github-login");
 
@@ -47,6 +48,7 @@ class RagEvaluationTest {
             + "hslu-live, ragas-local, preprod-smoke, local-model-browser, ollama-context, "
             + "extraction-local, extraction-live, browser-live, test-users, or github-login.");
     assertTrue(SUITES.contains(suite), "Unsupported evaluation suite: " + suite);
+    P99Evaluation.Config p99 = "preprod-p99".equals(suite) ? P99Evaluation.config(System.getenv()) : null;
     try (RagEvaluationSession session = RagEvaluationSession.open()) {
       JsonNode pipeline = session.pipeline();
       assertProvider(suite, pipeline);
@@ -82,6 +84,8 @@ class RagEvaluationTest {
         case "preprod-smoke" -> runPreproductionSmoke(session, pipeline);
         case "preprod-models" -> runPreproductionModelSelection(session);
         case "preprod-model-comparison" -> new ModelComparisonEvaluation(session).run();
+        case "preprod-abstention" -> new AbstentionEvaluation().run(session);
+        case "preprod-p99" -> P99Evaluation.run(session, p99);
         default -> throw new IllegalArgumentException("Unsupported evaluation suite: " + suite);
       }
       assertNotNull(workspace);
@@ -144,8 +148,10 @@ class RagEvaluationTest {
    */
   private static void runTestUsersEvaluation(RagEvaluationSession admin) {
     assertTrue(authorities(admin).contains("ROLE_ADMIN"), "The administrator must hold the ADMIN role.");
+    assertBrowserLoginLifecycle(admin, "KEYCLOAK_ADMIN_USERNAME", "KEYCLOAK_ADMIN_PASSWORD", true);
     assertTrue(admin.hasAccount("KEYCLOAK_TEST_USER_1_USERNAME", "KEYCLOAK_TEST_USER_1_PASSWORD"),
         "Set KEYCLOAK_TEST_USER_1_USERNAME and KEYCLOAK_TEST_USER_1_PASSWORD and redeploy.");
+    assertBrowserLoginLifecycle(admin, "KEYCLOAK_TEST_USER_1_USERNAME", "KEYCLOAK_TEST_USER_1_PASSWORD", false);
     String adminWorkspace = admin.createWorkspace("JUnit admin-only " + UUID.randomUUID());
 
     try (RagEvaluationSession first = RagEvaluationSession.openAs(
@@ -162,6 +168,7 @@ class RagEvaluationTest {
       }
       try (RagEvaluationSession second = RagEvaluationSession.openAs(
           "KEYCLOAK_TEST_USER_2_USERNAME", "KEYCLOAK_TEST_USER_2_PASSWORD")) {
+        assertBrowserLoginLifecycle(admin, "KEYCLOAK_TEST_USER_2_USERNAME", "KEYCLOAK_TEST_USER_2_PASSWORD", false);
         String secondSubject = assertOrdinaryUser(second, admin);
         assertFalse(firstSubject.equals(secondSubject), "The two test users must be different accounts.");
         assertEquals(403, second.apiStatus("GET", "/api/documents", firstWorkspace, null),
@@ -171,6 +178,46 @@ class RagEvaluationTest {
               "The first test user's workspace must not be listed for the second.");
         }
       }
+    }
+  }
+
+  private static void assertBrowserLoginLifecycle(
+      RagEvaluationSession settings, String usernameKey, String passwordKey, boolean administrator) {
+    try (var context = settings.newAnonymousContext()) {
+      Page page = context.newPage();
+      page.navigate(settings.baseUrl() + "/");
+      assertEquals(401, page.evaluate("async () => (await fetch('/api/me')).status"),
+          "Anonymous browser must not access the account API");
+      page.navigate(settings.baseUrl() + "/oauth2/authorization/keycloak");
+      page.locator("input[name='username']").fill(settings.setting(usernameKey, ""));
+      page.locator("input[name='password']").fill("invalid-synthetic-password-" + UUID.randomUUID());
+      page.locator("button[type='submit'], input[type='submit']").first().click();
+      page.getByText("Invalid username or password.").first().waitFor();
+      page.locator("input[name='password']").fill(settings.setting(passwordKey, ""));
+      page.locator("button[type='submit'], input[type='submit']").first().click();
+      page.waitForURL(url -> java.net.URI.create(url).getHost().equalsIgnoreCase(
+          java.net.URI.create(settings.baseUrl()).getHost()));
+      @SuppressWarnings("unchecked")
+      Map<String, Object> me = (Map<String, Object>) page.evaluate("async () => (await fetch('/api/me')).json()");
+      assertTrue(((List<?>) me.get("authorities")).contains(administrator ? "ROLE_ADMIN" : "ROLE_USER"));
+      if (!administrator) assertFalse(((List<?>) me.get("authorities")).contains("ROLE_ADMIN"));
+      assertEquals(403, page.evaluate("""
+          async () => (await fetch('/api/workspaces', {method:'POST',
+            headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'csrf must reject'})})).status
+          """), "A signed-in browser still requires CSRF for mutations");
+      page.navigate(settings.baseUrl() + "/files");
+      page.locator("#workspace-select:not([disabled])").waitFor();
+      page.reload();
+      page.locator("#workspace-select:not([disabled])").waitFor();
+      page.navigate(settings.baseUrl() + "/");
+      page.locator("#logout-button").waitFor();
+      page.locator("#logout-button").click();
+      page.locator("#login-link").waitFor();
+      assertEquals(401, page.evaluate("async () => (await fetch('/api/me')).status"),
+          "Logout must invalidate the application session");
+      page.navigate(settings.baseUrl() + "/oauth2/authorization/keycloak");
+      page.locator("input[name='username']").waitFor(
+          new Locator.WaitForOptions().setTimeout(15_000));
     }
   }
 
