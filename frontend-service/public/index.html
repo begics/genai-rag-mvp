@@ -15,6 +15,7 @@
   <script src="/pwa.js" defer></script>
   <link rel="stylesheet" href="/rag-flow.css">
   <link rel="stylesheet" href="/assistant.css">
+  <link rel="stylesheet" href="/ops-guide.css">
 </head>
 <body>
   <header class="topbar">
@@ -31,6 +32,7 @@
         <a class="account-link" href="/files">Files</a>
       </nav>
       <a class="account-link" href="/demo.html">Public demo</a>
+      <a class="account-link" href="#ops-guide">Ops guide</a>
       <span class="account-name" id="account-name"></span>
       <a class="account-link" id="login-link" href="/oauth2/authorization/keycloak">Sign in</a>
       <button class="account-button" id="logout-button" type="button" hidden>Sign out</button>
@@ -76,7 +78,43 @@
         </section>
       </div>
     </details>
-    <details class="pipeline-disclosure">
+    <section class="ops-guide" id="ops-guide" aria-labelledby="ops-guide-title">
+      <p class="ops-guide-label">Repository implementation guide · not a live status dashboard</p>
+      <h2 id="ops-guide-title">DevOps, MLOps &amp; LLMOps in this app</h2>
+      <p>DevOps ships reliable software. MLOps manages model and data changes. LLMOps checks how an AI application retrieves evidence, answers, and spends its budget. Here they work together, but a configured safeguard is not proof that a live evaluation passed.</p>
+      <div class="ops-guide-grid">
+        <article class="ops-guide-card" aria-labelledby="ops-devops">
+          <h3 id="ops-devops">DevOps · ship and operate</h3>
+          <p><strong>Implemented here:</strong> GitHub Actions builds and tests the Java services, enforces coverage and architecture checks, and runs browser checks. Docker Compose defines the services; Flyway versions database changes.</p>
+          <p><strong>Evidence:</strong> <code>.github/workflows/ci.yml</code>, <code>compose.yaml</code> and database migrations. Evaluation reports identify the code revision and dirty worktree.</p>
+          <p><strong>Boundary:</strong> passing CI does not deploy or prove preprod health. Releases and rollback require separate operational verification.</p>
+        </article>
+        <article class="ops-guide-card" aria-labelledby="ops-mlops">
+          <h3 id="ops-mlops">MLOps · manage model quality</h3>
+          <p><strong>Implemented here:</strong> configured answer, embedding and reranking models; embedding-model IDs on stored chunks; versioned synthetic, DOJ and HSLU golden sets; paired model evaluations with dataset fingerprints.</p>
+          <p><strong>Inspect:</strong> <a href="#current-models">Models in use</a> shows configured routing, not availability. Compare model and dataset identities in private preprod evaluation reports before changing models.</p>
+          <p><strong>Boundary:</strong> this app uses pretrained models. It has no training pipeline, model registry service or automatic drift-triggered retraining.</p>
+        </article>
+        <article class="ops-guide-card" aria-labelledby="ops-llmops">
+          <h3 id="ops-llmops">LLMOps · check every AI workflow</h3>
+          <p><strong>Implemented here:</strong> workspace-scoped retrieval, source excerpts, grounding checks, bounded agent tools, answer feedback and review-required golden candidates. OpenTelemetry spans support stage-level diagnosis.</p>
+          <p><strong>Evaluation:</strong> opt-in preprod suites check answers, refusals, model/source provenance, latency including p99, and attributed provider usage with estimated CHF. Unknown cost blocks a passing cost gate.</p>
+          <p><strong>Boundary:</strong> traces and citations do not prove correctness. Optional Langfuse needs configuration; historical dashboards and alerts are not provided by this guide.</p>
+        </article>
+      </div>
+      <details>
+        <summary>Walk through the three practices with one model change</summary>
+        <ol>
+          <li><strong>MLOps:</strong> choose a candidate model and a versioned golden set. If the embedding model changes, check dimensions and re-embed affected chunks.</li>
+          <li><strong>DevOps:</strong> review the code/configuration change and run deterministic CI checks. Record the revision; do not treat a dirty worktree as a reproducible release.</li>
+          <li><strong>LLMOps:</strong> run the opt-in real Infomaniak evaluation on preprod. Inspect answer/source failures, model provenance, latency and final costs, including aborted runs.</li>
+          <li><strong>Release decision:</strong> a failed quality or cost gate means investigate, not promote. Review feedback candidates before adding them as trusted golden cases.</li>
+        </ol>
+      </details>
+      <p><strong>Public-source ingestion use cases:</strong> the opt-in scraper collects PostgreSQL 17 documentation, NIST voluntary AI risk guidance, SQLite product features and OpenAlex research metadata. Snapshots keep source URLs, retrieval dates, hashes and reuse notices; generated golden candidates require review. Upload extracted text through Files and approve screening before indexing. Scraping is an operator-run tool, not a button or scheduled job in this GUI; this guide does not claim these sources are already indexed.</p>
+      <p class="ops-guide-boundary"><strong>See it in this workspace:</strong> inspect configured models above, expand <a href="#system-details">System details</a>, then check sources and submit feedback on an answer. Full evaluation reports and administrative usage data remain private; this guide does not fetch them or run paid calls.</p>
+    </section>
+    <details class="pipeline-disclosure" id="system-details">
       <summary>System details <span class="pipeline-summary-status" id="pipeline-summary-status">Sign in to see indexing activity.</span></summary>
     <section class="pipeline-panel" aria-labelledby="pipeline-title">
       <div class="pipeline-header">

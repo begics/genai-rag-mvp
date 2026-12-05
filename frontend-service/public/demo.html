@@ -8,6 +8,7 @@
   <title>AI Knowledge Assistant · Demo</title>
   <link rel="stylesheet" href="/demo.css">
   <link rel="stylesheet" href="/rag-flow.css">
+  <link rel="stylesheet" href="/ops-guide.css">
 </head>
 <body>
   <header class="topbar">
@@ -17,6 +18,7 @@
     </a>
     <div class="top-actions">
       <span class="safe-label"><span class="safe-dot"></span>Sample data · no uploads</span>
+      <a class="button button-outline" href="#ops-guide">Ops guide</a>
       <a class="button button-outline" href="https://ai-rag.begic.ch/">Private workspace</a>
     </div>
   </header>
@@ -140,9 +142,45 @@
           <p class="source-caveat">These links are further reading, not verified evidence for every claim above. Course notes are learning companions, not a substitute for official materials; some course assets are adapted from third-party sources.</p>
         </div>
       </details>
-      <p class="implementation-note"><strong>What this demo implements:</strong> this public page uses fictional samples and prepared answers only. The private app has authenticated workspaces, queued indexing, hybrid search, and source excerpts. Tool execution, MCP, and model-based extraction are concepts explained here, not features currently exposed by this app.</p>
+      <p class="implementation-note"><strong>What this demo implements:</strong> this public page uses fictional samples and prepared answers only. The private app has authenticated workspaces, queued indexing, hybrid search, source excerpts, bounded read-only agent tools and optional invoice extraction. MCP is explained as a concept, not exposed as an integration by this app.</p>
     </section>
 
+    <section class="ops-guide" id="ops-guide" aria-labelledby="ops-guide-title">
+      <p class="ops-guide-label">Repository implementation guide · not a live status dashboard</p>
+      <h2 id="ops-guide-title">DevOps, MLOps &amp; LLMOps in this app</h2>
+      <p>DevOps ships reliable software. MLOps manages model and data changes. LLMOps checks evidence, answers, latency and AI costs. The private RAG app connects all three; this public demo explains the implementation without running it.</p>
+      <div class="ops-guide-grid">
+        <article class="ops-guide-card" aria-labelledby="ops-devops">
+          <h3 id="ops-devops">DevOps · ship and operate</h3>
+          <p><strong>Implemented here:</strong> GitHub Actions builds and tests the Java services, checks coverage and architecture, and exercises the browser UI. Docker Compose defines deployment services; Flyway versions database changes.</p>
+          <p><strong>Evidence:</strong> <code>.github/workflows/ci.yml</code>, <code>compose.yaml</code> and database migrations. Evaluation reports record the code revision and dirty worktree.</p>
+          <p><strong>Boundary:</strong> green CI is not a deployment or a live service-health check. Release and rollback verification are separate.</p>
+        </article>
+        <article class="ops-guide-card" aria-labelledby="ops-mlops">
+          <h3 id="ops-mlops">MLOps · manage model quality</h3>
+          <p><strong>Implemented here:</strong> model routing, embedding-model IDs on stored chunks, versioned synthetic, DOJ and HSLU golden sets, and paired model evaluations with dataset fingerprints.</p>
+          <p><strong>In the private GUI:</strong> Models in use shows configured models. Private preprod reports compare candidates against known answers and required refusals.</p>
+          <p><strong>Boundary:</strong> offline golden tests validate contracts, not live model quality. There is no training pipeline, model registry service or automatic drift-triggered retraining.</p>
+        </article>
+        <article class="ops-guide-card" aria-labelledby="ops-llmops">
+          <h3 id="ops-llmops">LLMOps · check every AI workflow</h3>
+          <p><strong>Implemented here:</strong> scoped retrieval, sources, grounding, bounded agent tools, feedback and review-required golden candidates. OpenTelemetry connects stages for diagnosis; Langfuse is optional.</p>
+          <p><strong>Evaluation:</strong> opt-in preprod tests check answers, refusals, model/source provenance, latency including p99, and attributed provider usage with estimated CHF. Unknown cost cannot pass the cost gate.</p>
+          <p><strong>Boundary:</strong> traces and citations are not proof of correctness. This page has no live metrics, private reports, historical dashboards or alerts.</p>
+        </article>
+      </div>
+      <details>
+        <summary>Demo walkthrough: from a model change to a release decision</summary>
+        <ol>
+          <li><strong>MLOps:</strong> choose a candidate model and a versioned golden set. An embedding change also requires dimension compatibility and re-embedding.</li>
+          <li><strong>DevOps:</strong> review the change, build it and run deterministic CI gates. Record the exact code revision and worktree state.</li>
+          <li><strong>LLMOps:</strong> evaluate on preprod with real Infomaniak calls and cost attribution. The bounded HSLU smoke uses 16 application queries; the full HSLU suite uses 400. Provider-call counts include additional indexing and retrieval work.</li>
+          <li><strong>Release decision:</strong> inspect failures and final costs before promotion. Do not turn feedback into trusted golden answers without review, or claim a live pass from offline tests.</li>
+        </ol>
+      </details>
+      <p class="ops-scraping-guide"><strong>Four implemented scraping use cases:</strong> PostgreSQL 17 technical documentation; NIST voluntary AI risk guidance (not law); SQLite product features (not measured performance); OpenAlex research metadata (not paper findings). The operator-run scraper creates source snapshots with URLs, dates, hashes and reuse notices; generated golden candidates require review. The private app's existing Files screening and approval workflow can ingest extracted text; no automatic scraping or indexing runs from this public page.</p>
+      <p class="ops-guide-boundary"><strong>Demo boundary:</strong> the sample below uses prepared answers only. Opening this guide makes no backend or provider calls and exposes no private traces, prompts, credentials or cost reports. <a href="#architecture-overview">Explore the RAG architecture</a> to connect these practices to the pipeline.</p>
+    </section>
     <section class="demo-grid" id="try-it">
       <article class="panel source-panel">
         <div class="section-heading">
@@ -197,7 +235,7 @@
       </article>
     </section>
 
-    <details class="architecture-disclosure">
+    <details class="architecture-disclosure" id="architecture-overview">
       <summary>Explore how a live RAG system works <span>Architecture overview</span></summary>
       <section class="architecture panel" aria-labelledby="architecture-title">
       <div class="section-heading">

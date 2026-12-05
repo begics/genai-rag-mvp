@@ -364,6 +364,48 @@ class FrontendSmokeTest {
   }
 
   @Test
+  void opsGuideExplainsActualPracticesAndBoundariesOnBothPagesWithoutJavascript() {
+    try (BrowserContext staticContext = browser.newContext(
+        new Browser.NewContextOptions().setJavaScriptEnabled(false))) {
+      Page staticPage = staticContext.newPage();
+      for (String path : List.of("/", "/demo.html")) {
+        staticPage.navigate(baseUrl + path);
+        var guide = staticPage.locator("#ops-guide");
+        assertThat(guide).isVisible();
+        assertThat(guide.locator("h2")).hasText("DevOps, MLOps & LLMOps in this app");
+        assertThat(guide.locator(".ops-guide-card")).hasCount(3);
+        assertThat(guide).containsText("not a live status dashboard");
+        assertThat(guide).containsText("GitHub Actions");
+        assertThat(guide).containsText("Flyway");
+        assertThat(guide).containsText("golden sets");
+        assertThat(guide).containsText("estimated CHF");
+        assertThat(guide).containsText("no training pipeline");
+        assertThat(guide).containsText("Unknown cost");
+        for (String source : List.of("PostgreSQL 17", "NIST", "SQLite", "OpenAlex")) {
+          assertThat(guide).containsText(source);
+        }
+        assertThat(guide).containsText("require review");
+        guide.locator("summary").click();
+        assertThat(guide.locator("ol li")).hasCount(4);
+        assertThat(guide.locator("ol")).isVisible();
+        staticPage.setViewportSize(375, 812);
+        assertEquals(1, ((Number) staticPage.evaluate("""
+            () => {
+              const cards = [...document.querySelectorAll('.ops-guide-card')];
+              return new Set(cards.map(card => Math.round(card.getBoundingClientRect().x))).size;
+            }
+            """)).intValue(), "Ops cards must stack on mobile");
+        assertTrue((Boolean) staticPage.evaluate("""
+            () => [...document.querySelectorAll('#ops-guide, #ops-guide *')].every(element =>
+              element.getBoundingClientRect().right <= innerWidth)
+            """), "Ops guide must not overflow a mobile viewport");
+        staticPage.setViewportSize(1280, 720);
+      }
+      assertEquals(List.of(), apiCalls, "Static Ops explanations must not call the backend");
+    }
+  }
+
+  @Test
   void demoShowsTheThreeRagStagesAndAnswersFromPreparedSamplesOnly() {
     page.navigate(baseUrl + "/demo.html");
 
@@ -529,7 +571,7 @@ class FrontendSmokeTest {
           }
           return urls;
         }""");
-    assertTrue(cached.containsAll(List.of("/", "/files", "/offline.html", "/files.js")), cached.toString());
+    assertTrue(cached.containsAll(List.of("/", "/files", "/offline.html", "/files.js", "/ops-guide.css")), cached.toString());
     assertTrue(cached.stream().noneMatch(path -> path.startsWith("/api/")), cached.toString());
 
     context.setOffline(true);

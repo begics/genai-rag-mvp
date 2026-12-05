@@ -9,7 +9,7 @@ const CACHE = `rag-shell-${VERSION}`;
 const PAGES = ['/', '/index.html', '/files', '/files.html'];
 const SHELL = [
   ...PAGES, '/offline.html',
-  '/assistant.css', '/assistant.js', '/files.css', '/files.js', '/rag-flow.css', '/offline.css', '/pwa.js',
+  '/assistant.css', '/assistant.js', '/files.css', '/files.js', '/rag-flow.css', '/ops-guide.css', '/offline.css', '/pwa.js',
   '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png',
   '/icons/icon-maskable-512.png', '/icons/apple-touch-icon.png'
 ];

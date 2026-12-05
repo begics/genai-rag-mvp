@@ -27,9 +27,10 @@ button { cursor: pointer; }
 main { display: flex; flex-direction: column; max-width: 1180px; margin: auto; padding: 50px 24px 34px; }
 .hero { order: 1; }
 .learning-section { order: 2; margin-bottom: 18px; padding: 23px; scroll-margin-top: 18px; }
-.demo-grid { order: 3; }
-.architecture-disclosure { order: 4; }
-.closing { order: 5; }
+.ops-guide { order: 3; }
+.demo-grid { order: 4; }
+.architecture-disclosure { order: 5; }
+.closing { order: 6; }
 .hero { max-width: 680px; padding: 26px 0 40px; }
 .eyebrow { margin: 0 0 9px; color: var(--blue); font-size: .68rem; font-weight: 760; letter-spacing: .13em; text-transform: uppercase; }
 h1 { margin: 0; font-size: clamp(2.6rem, 6vw, 4.7rem); line-height: 1.02; letter-spacing: -.065em; }
