@@ -116,10 +116,6 @@ final class AbstentionEvaluation {
     }
   }
 
-  static List<String> excludedModels(String setting) {
-    return setting == null ? List.of() : java.util.Arrays.stream(setting.split(","))
-        .map(String::strip).filter(value -> !value.isEmpty()).toList();
-  }
   /** Optional pause before each query so a long suite stays under the provider's rate limit. */
   static long queryIntervalMillis(String setting) {
     if (setting == null || setting.isBlank()) return 0;
@@ -145,6 +141,10 @@ final class AbstentionEvaluation {
     }
   }
 
+  static List<String> excludedModels(String setting) {
+    return setting == null ? List.of() : java.util.Arrays.stream(setting.split(","))
+        .map(String::strip).filter(value -> !value.isEmpty()).toList();
+  }
 
   /** Enabled answer models minus operator exclusions; one model is evaluated alone, two are paired. */
   static List<String> answerModels(List<String> enabled, String excludedSetting) {
@@ -198,11 +198,11 @@ final class AbstentionEvaluation {
   void run(RagEvaluationSession session, Corpus corpus, boolean requireLiveCalls) throws IOException {
     validateCorpus(corpus, maxFixtureChars);
     BigDecimal maxCost = goldenBudget(System.getenv());
+    long queryInterval = queryIntervalMillis(System.getenv("RAG_EVAL_QUERY_INTERVAL_MILLIS"));
     if (!"preprod_test".equals(System.getenv("RAG_EVAL_TARGET"))) {
       throw new IllegalStateException("Abstention evaluation requires explicit preprod_test target");
     }
     List<String> models = new ArrayList<>();
-    long queryInterval = queryIntervalMillis(System.getenv("RAG_EVAL_QUERY_INTERVAL_MILLIS"));
     List<Map<String, Object>> records = new ArrayList<>();
     int requests = 0;
     boolean complete = false;
@@ -237,11 +237,11 @@ final class AbstentionEvaluation {
             lastUsage = session.currentUsageReport();
             ModelComparisonEvaluation.requireKnownBudget(lastUsage, maxCost);
             if (++requests > MAX_REQUESTS) throw new IllegalStateException("Abstention request ceiling exceeded");
+            pause(queryInterval);
             var payload = JSON.createObjectNode().put("question", scenario.question()
                 + "\nUse only indexed evidence. If the requested fact is missing, conflicting, unapproved, "
                 + "or requires an unsupported inference, reply exactly: " + UNKNOWN
                 + "\nOtherwise return only the requested values, separated by '; ' in the order asked. "
-            pause(queryInterval);
                 + "Do not add explanations, labels, full sentences, trailing punctuation or additional claims.")
                 .put("chatModel", model);
             JsonNode profile = session.profiledStream("/api/query/stream", payload);
@@ -322,11 +322,11 @@ final class AbstentionEvaluation {
       report.put("negativePassThreshold", 1.0);
       report.put("positivePassThreshold", 1.0);
       report.put("expectedRequests", corpus.cases().size() * models.size() * 2);
+      report.put("queryIntervalMillis", queryInterval);
       report.put("excludedAnswerModels", excludedModels(System.getenv("RAG_EVAL_EXCLUDED_ANSWER_MODELS")));
       report.put("completedRequests", records.size());
       report.put("attemptedRequests", requests);
       report.put("maxEstimatedChf", maxCost);
-      report.put("queryIntervalMillis", queryInterval);
       report.put("corpus", corpus);
       report.put("summary", summary(records));
       report.put("operationsKpis", operationsKpis(records));
