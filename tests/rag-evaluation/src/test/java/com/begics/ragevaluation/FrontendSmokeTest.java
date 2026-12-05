@@ -388,6 +388,8 @@ class FrontendSmokeTest {
         .containsText("The maintenance window starts on Sunday at 02:00.");
     assertThat(page.locator("#chat-log .message.assistant .agent-trace summary"))
         .hasText("How this answer was found · 2 completed steps");
+    assertThat(page.locator("#chat-log .message.assistant .model-provenance"))
+        .containsText("Planner model: planner-effective");
     assertThat(page.locator("#chat-log .message.assistant .sources li")).containsText(
         new String[] {"handbook.pdf"});
     assertThat(page.locator("#chat-status")).containsText("Agent completed 2 trace steps");
@@ -417,6 +419,13 @@ class FrontendSmokeTest {
     assertThat(page.locator("#chat-log .message.assistant .agent-trace")).hasCount(0);
     assertThat(page.locator("#chat-log .message.assistant .sources li")).containsText(
         new String[] {"handbook.pdf"});
+    var provenance = page.locator("#chat-log .message.assistant .model-provenance");
+    assertThat(provenance).containsText("Answer model: <img src=x onerror=alert(1)>");
+    assertThat(provenance).containsText("Grounding model: grounding-effective");
+    assertThat(provenance).containsText("Answer cache: hit");
+    assertEquals(0, provenance.locator("img").count());
+    page.locator("#chat-model").selectOption("chat-alternative");
+    assertThat(provenance).containsText("Answer model: <img src=x onerror=alert(1)>");
     assertThat(page.locator("#chat-log")).not().containsText("Unverified draft text");
     singleCall("POST", "/api/query/stream");
     assertFalse(apiCalls.stream().anyMatch(call -> call.path().startsWith("/api/agent/query")));
@@ -625,7 +634,9 @@ class FrontendSmokeTest {
           "{\"totalResponses\":4,\"helpfulResponses\":3,\"unhelpfulResponses\":1,\"helpfulRatePercent\":75.0}");
       case "POST /api/indexing-jobs/s3" -> json(exchange, 202, QUEUED_JOB);
       case "POST /api/query" -> json(exchange, 200, "{" + ANSWER + "}");
-      case "POST /api/agent/query" -> json(exchange, 200, "{" + ANSWER + "," + AGENT_TRACE + "}");
+      case "POST /api/agent/query" -> json(exchange, 200,
+          "{" + ANSWER.replace("\"plannerModelId\":null", "\"plannerModelId\":\"planner-effective\"")
+              + "," + AGENT_TRACE + "}");
       // The draft differs from the result, as it does when grounding replaces an unverified draft.
       case "POST /api/query/stream" -> respond(exchange, 200, "text/event-stream;charset=UTF-8",
           "event: draft\ndata: {\"text\":\"Unverified \"}\n\n"
@@ -635,7 +646,9 @@ class FrontendSmokeTest {
           "event: step\ndata: {\"tool\":\"planner\",\"status\":\"completed\",\"title\":\"Plan the task\","
               + "\"detail\":\"Selected 1 workspace search query.\",\"durationMillis\":3}\n\n"
               + "event: draft\ndata: {\"text\":\"Unverified draft text\"}\n\n"
-              + "event: result\ndata: " + oneLine("{" + ANSWER + "," + AGENT_TRACE + "}") + "\n\n");
+              + "event: result\ndata: " + oneLine("{"
+                  + ANSWER.replace("\"plannerModelId\":null", "\"plannerModelId\":\"planner-effective\"")
+                  + "," + AGENT_TRACE + "}") + "\n\n");
       case "POST /api/query/stream-failure" -> respond(exchange, 200, "text/event-stream;charset=UTF-8",
           "event: draft\ndata: {\"text\":\"Unverified draft text\"}\n\n"
               + "event: error\ndata: {\"status\":503,\"message\":\"The model stopped responding.\"}\n\n");
@@ -692,7 +705,9 @@ class FrontendSmokeTest {
       "sources":[{"documentId":"doc-1","source":"%shandbook.pdf","chunk":2,
                   "excerpt":"The quarterly maintenance window starts on Sunday at 02:00.",
                   "pageNumber":3,"statistics":{"physicalPages":4,"slideCount":3,"detectedPictures":0,"detectedTables":null,
-                    "characters":100,"letters":70,"words":20}}]
+                    "characters":100,"letters":70,"words":20}}],
+      "executionMetadata":{"answerModelId":"<img src=x onerror=alert(1)>","plannerModelId":null,
+                           "groundingModelId":"grounding-effective","answerCacheHit":true}
       """.formatted(UPLOADS);
 
   private static final String AGENT_TRACE = """

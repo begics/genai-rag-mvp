@@ -81,7 +81,7 @@ class RagControllerTest {
         data: {"text":"it.\\nTwice."}
 
         event: result
-        data: {"answer":"I could not verify that.","sources":[]}
+        data: {"answer":"I could not verify that.","sources":[],"executionMetadata":null}
 
         """);
   }

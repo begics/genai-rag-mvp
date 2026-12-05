@@ -34,7 +34,7 @@ final class RagEvaluationSession implements AutoCloseable {
   private static final Pattern REMOTE_DIRECTORY = Pattern.compile("^/[A-Za-z0-9_./-]+$");
   private static final String RUN_ID =
       System.getenv().getOrDefault("RAG_USAGE_RUN_ID", UUID.randomUUID().toString());
-  private static final String REQUEST_SCRIPT = """
+  static final String REQUEST_SCRIPT = """
       async request => {
         const headers = request.workspaceId ? {"X-Workspace-ID": request.workspaceId} : {};
     if (request.usageRunId) headers["X-Rag-Usage-Run"] = request.usageRunId;
@@ -53,7 +53,29 @@ final class RagEvaluationSession implements AutoCloseable {
           headers["Content-Type"] = "application/json";
           body = JSON.stringify(request.payload);
         }
+        const started = performance.now();
         const response = await fetch(request.path, {method: request.method, headers, body});
+        if (request.profileStream && response.ok) {
+          const reader = response.body.getReader();
+          const decoder = new TextDecoder();
+          let text = "";
+          let firstDraftMillis = null;
+          try {
+            while (true) {
+              const chunk = await reader.read();
+              if (chunk.done) break;
+              text += decoder.decode(chunk.value, {stream: true});
+              if (firstDraftMillis === null && text.includes("event: draft")) {
+                firstDraftMillis = performance.now() - started;
+              }
+            }
+            text += decoder.decode();
+          } finally {
+            reader.releaseLock();
+          }
+          return JSON.stringify({status: response.status, text, firstDraftMillis,
+            elapsedMillis: performance.now() - started});
+        }
         return JSON.stringify({
           status: response.status,
           text: await response.text(),
@@ -251,6 +273,20 @@ final class RagEvaluationSession implements AutoCloseable {
   /** The status of a single attempt, for checks that expect a 429. */
   int apiStatusOnce(String method, String path, String targetWorkspaceId, JsonNode payload) {
     return apiResponse(method, path, targetWorkspaceId, payload, null, 1).path("status").asInt();
+  }
+
+  JsonNode profiledStream(String path, JsonNode payload) {
+    if (!reportUsage) throw new IllegalStateException("Profiled streams require usage attribution");
+    Map<String, Object> request = Map.of("method", "POST", "path", path,
+        "workspaceId", currentWorkspaceId(), "payload", JSON.convertValue(payload, Object.class),
+        "usageRunId", usageRunId, "usageSuite", usageSuite, "profileStream", true);
+    try {
+      JsonNode response = JSON.readTree((String) page.evaluate(REQUEST_SCRIPT, request));
+      Assertions.assertEquals(200, response.path("status").asInt(), "Profiled stream HTTP error");
+      return response;
+    } catch (IOException exception) {
+      throw new IllegalStateException("Could not read the profiled stream", exception);
+    }
   }
 
   private JsonNode apiResponse(String method, String path, String targetWorkspaceId, JsonNode payload, Upload upload) {
@@ -510,6 +546,11 @@ final class RagEvaluationSession implements AutoCloseable {
         + "COMMIT;\n";
     executeCleanup(sql);
     workspaceId = null;
+  }
+
+  JsonNode currentUsageReport() {
+    if (!reportUsage) throw new IllegalStateException("Paired evaluation requires administrator usage attribution");
+    return readUsageReport(usageSuite);
   }
 
   private JsonNode readUsageReport(String suite) {

@@ -30,6 +30,11 @@ final class OllamaGroundingVerifier implements GroundingVerifier {
   }
 
   @Override
+  public String modelId() {
+    return chat.modelId();
+  }
+
+  @Override
   public boolean isGrounded(String question, String answer, String context) {
     try {
       String input = objectMapper.writeValueAsString(new VerificationInput(question, answer, context));

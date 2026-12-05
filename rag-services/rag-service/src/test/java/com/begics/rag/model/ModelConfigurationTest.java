@@ -50,7 +50,9 @@ class ModelConfigurationTest {
             "rag.offline-agent-planner.ollama.model=gemma4:test")
         .run(context -> {
           assertThat(context).hasNotFailed();
-          assertThat(context.getBean(AgentPlanner.class)).isInstanceOf(StructuredAgentPlanner.class);
+          AgentPlanner planner = context.getBean(AgentPlanner.class);
+          assertThat(planner.modelId()).isEqualTo("gemma4:test");
+          assertThat(planner.select("gemma4:test").modelId()).isEqualTo("gemma4:test");
           assertThat(context.getBean(EmbeddingModel.class)).isNotNull();
           assertThat(context.getBean(ChatModel.class)).isNotNull();
           assertThat(context).doesNotHaveBean(StructuredChatModel.class);
@@ -225,7 +227,7 @@ class ModelConfigurationTest {
           assertThat(chat.availableModels()).containsExactly("test-chat", "test-alternative");
           assertThat(planner.availableModels()).containsExactly("google/gemma-4-31B-it", "test-planner");
           assertThat(chat.select("test-alternative")).isNotNull();
-          assertThat(planner.select("test-planner")).isInstanceOf(StructuredAgentPlanner.class);
+          assertThat(planner.select("test-planner").modelId()).isEqualTo("test-planner");
           org.assertj.core.api.Assertions.assertThatThrownBy(() -> chat.select("test-embedding"))
               .isInstanceOf(IllegalArgumentException.class);
         });

@@ -88,6 +88,7 @@
     .chat-auth-link:hover { border-color: #cf8c88; background: #fffafa; }
     .chat-auth-link:focus-visible { outline: 3px solid #9db5ff; outline-offset: 2px; }
     .source-empty { margin: 10px 0 0; color: #78869a; font-size: .78rem; }
+    .model-provenance { margin: 12px 0 0; padding-top: 8px; border-top: 1px solid #e9edf4; color: #78869a; font-size: .72rem; line-height: 1.45; }
     .sources { margin: 2px 0 0; padding: 12px 0 0 18px; border-top: 1px solid #e9edf4; color: #607087; font-size: .78rem; }
     .sources li + li { margin-top: 5px; }
     .source-reference summary { cursor: pointer; }

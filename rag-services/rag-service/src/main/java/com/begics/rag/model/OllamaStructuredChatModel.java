@@ -60,6 +60,11 @@ final class OllamaStructuredChatModel implements StructuredChatModel {
   }
 
   @Override
+  public String modelId() {
+    return model;
+  }
+
+  @Override
   public String answer(String question, String context) {
     return call(List.of(
         Map.of("role", "system", "content", ANSWER_INSTRUCTIONS),

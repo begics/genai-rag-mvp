@@ -5,6 +5,13 @@ import java.util.List;
 public interface AgentPlanner {
   AgentPlan plan(String question, List<AgentDocument> documents);
 
+  static boolean isUsableSearchQuery(String query) {
+    if (query == null || query.isBlank() || query.length() > 500) return false;
+    String normalized = query.strip().toLowerCase(java.util.Locale.ROOT);
+    return !java.util.Set.of("null", "none", "n/a").contains(normalized)
+        && query.codePoints().anyMatch(Character::isLetterOrDigit);
+  }
+
   default String modelId() { return ""; }
 
   default List<String> availableModels() { return List.of(); }

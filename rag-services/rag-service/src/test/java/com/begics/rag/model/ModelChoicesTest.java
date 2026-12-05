@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 class ModelChoicesTest {
   private static StructuredChatModel chat(String id) {
     return new StructuredChatModel() {
+      public String modelId() { return id; }
       public String answer(String question, String context) { return id; }
       public String answerWithSchema(String instructions, String context, String schema) { return id; }
     };
@@ -21,6 +22,7 @@ class ModelChoicesTest {
     assertThat(chat.modelId()).isEqualTo("default");
     var pieces = new ArrayList<String>();
     assertThat(chat.select("alternative").answer("q", "c", pieces::add)).isEqualTo("alternative");
+    assertThat(chat.select("alternative").modelId()).isEqualTo("alternative");
     assertThat(pieces).containsExactly("alternative");
     assertThat(chat.answer("q", "c")).isEqualTo("default");
     assertThat(chat.answerWithSchema("i", "c", "{}")).isEqualTo("default");
@@ -49,6 +51,7 @@ class ModelChoicesTest {
     assertThat(planner.modelId()).isEqualTo("planner-default");
     assertThat(planner.select("planner-alternative").plan("q", List.of()).searchQueries())
         .containsExactly("planner-alternative");
+    assertThat(planner.select("planner-alternative").modelId()).isEqualTo("planner-alternative");
     assertThat(planner.plan("q", List.of()).searchQueries()).containsExactly("planner-default");
     assertThatThrownBy(() -> planner.select("chat-only")).isInstanceOf(IllegalArgumentException.class);
   }

@@ -19,6 +19,13 @@ reranking, grounding, screening, invoice extraction, and existing indexes are
 not changed by the GUI. No new service, database migration, or inter-service
 boundary is introduced.
 
+Completed query responses include optional typed execution metadata for the
+effective answer, planner, and grounding model IDs and whether the answer cache
+was hit. The assistant displays those returned values beside the answer, so
+changing a selector later does not rewrite provenance. Cached answers retain the
+model ID of the generation that created them; legacy cache entries disclose the
+cache hit without guessing a model ID.
+
 Configure comma-separated additional IDs with `INFOMANIAK_AI_CHAT_MODELS` and
 `INFOMANIAK_AI_PLANNER_MODELS`, or `RAG_OLLAMA_CHAT_MODELS` and
 `RAG_OLLAMA_PLANNER_MODELS`. Defaults are always included, with at most 16 IDs

@@ -212,7 +212,7 @@
       return result;
     }
 
-    function addMessage(text, kind, sources, question, agentResult) {
+    function addMessage(text, kind, sources, question, agentResult, executionMetadata) {
       document.getElementById("empty-state")?.remove();
       const message = document.createElement("article");
       message.className = `message ${kind}`;
@@ -227,6 +227,21 @@
         notice.className = "source-empty";
         notice.textContent = "No supporting passages were returned. Try rephrasing or check that the relevant files have been indexed.";
         body.append(notice);
+      }
+      if (kind === "assistant" && executionMetadata) {
+        const details = [];
+        if (executionMetadata.answerModelId) details.push(`Answer model: ${executionMetadata.answerModelId}`);
+        if (executionMetadata.plannerModelId) details.push(`Planner model: ${executionMetadata.plannerModelId}`);
+        if (executionMetadata.groundingModelId) details.push(`Grounding model: ${executionMetadata.groundingModelId}`);
+        if (executionMetadata.answerCacheHit !== null && executionMetadata.answerCacheHit !== undefined) {
+          details.push(`Answer cache: ${executionMetadata.answerCacheHit ? "hit" : "miss"}`);
+        }
+        if (details.length) {
+          const provenance = document.createElement("p");
+          provenance.className = "model-provenance";
+          provenance.textContent = details.join(" · ");
+          body.append(provenance);
+        }
       }
       message.append(meta, body);
       if (agentResult) {
@@ -1358,7 +1373,8 @@
           }
         });
         thinking.remove();
-        addMessage(result.answer, "assistant", result.sources, question, agentic ? result : null);
+        addMessage(result.answer, "assistant", result.sources, question, agentic ? result : null,
+          result.executionMetadata);
         chatStatus.textContent = agentic
           ? `Agent completed ${result.steps.length} trace steps. Review the plan, tools, comparison, and source passages below.`
           : "";

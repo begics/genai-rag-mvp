@@ -34,6 +34,7 @@ class RagEvaluationTest {
   private static final Set<String> SUITES = Set.of(
       "rag", "rag-local", "rag-live", "agent", "agent-local", "agent-live",
       "hslu", "hslu-local", "hslu-live", "ragas", "ragas-local", "preprod-smoke", "preprod-models",
+      "preprod-model-comparison",
       "local-model-browser", "ollama-context", "extraction-local", "extraction-live", "browser-live",
       "test-users", "github-login");
 
@@ -80,6 +81,7 @@ class RagEvaluationTest {
         case "ragas", "ragas-local" -> runHsluEvaluation(session, true);
         case "preprod-smoke" -> runPreproductionSmoke(session, pipeline);
         case "preprod-models" -> runPreproductionModelSelection(session);
+        case "preprod-model-comparison" -> new ModelComparisonEvaluation(session).run();
         default -> throw new IllegalArgumentException("Unsupported evaluation suite: " + suite);
       }
       assertNotNull(workspace);

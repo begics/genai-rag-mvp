@@ -83,7 +83,15 @@ public class GroundedGenerator implements Generator {
         modelKey + "\n" + effectiveQuestion, sources, context);
     var cachedAnswer = queryCache.answer(answerCacheKey);
     if (cachedAnswer.isPresent()) {
-      return new GenerationResult(cachedAnswer.get(), GenerationResult.Outcome.CACHED);
+      ApiModels.QueryResponse cached = cachedAnswer.get();
+      ApiModels.ExecutionMetadata cachedMetadata = cached.executionMetadata();
+      ApiModels.ExecutionMetadata cacheHitMetadata = cachedMetadata == null
+          ? new ApiModels.ExecutionMetadata(null, null, null, true)
+          : new ApiModels.ExecutionMetadata(cachedMetadata.answerModelId(), cachedMetadata.plannerModelId(),
+              cachedMetadata.groundingModelId(), true);
+      return new GenerationResult(
+          new ApiModels.QueryResponse(cached.answer(), cached.sources(), cacheHitMetadata),
+          GenerationResult.Outcome.CACHED);
     }
     String answer = tracing.span("rag.answer", span -> {
       span.setAttribute("rag.model_role", "answer");
@@ -96,11 +104,22 @@ public class GroundedGenerator implements Generator {
     });
     if (!grounded) {
       return new GenerationResult(
-          new ApiModels.QueryResponse(UNGROUNDED_ANSWER, sources), GenerationResult.Outcome.UNGROUNDED);
+          new ApiModels.QueryResponse(UNGROUNDED_ANSWER, sources, executionMetadata(selected, false)),
+          GenerationResult.Outcome.UNGROUNDED);
     }
-    ApiModels.QueryResponse response = new ApiModels.QueryResponse(answer, sources);
+    ApiModels.QueryResponse response =
+        new ApiModels.QueryResponse(answer, sources, executionMetadata(selected, false));
     queryCache.cacheAnswer(answerCacheKey, response);
     return new GenerationResult(response, GenerationResult.Outcome.ANSWERED);
+  }
+
+  private ApiModels.ExecutionMetadata executionMetadata(ChatModel selected, boolean cacheHit) {
+    return new ApiModels.ExecutionMetadata(modelId(selected.modelId()), null,
+        modelId(groundingVerifier.modelId()), cacheHit);
+  }
+
+  private static String modelId(String value) {
+    return value == null || value.isBlank() ? null : value;
   }
 
   private static String displayFilename(String source) {

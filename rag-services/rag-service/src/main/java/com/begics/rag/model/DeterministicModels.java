@@ -33,16 +33,36 @@ public class DeterministicModels {
 
   @Bean
   ChatModel chatModel() {
-    return (question, context) -> context.isBlank()
-        ? "I could not find an answer in the indexed sources."
-        : "Based on the indexed sources: " + context.lines().findFirst().orElse(context);
+    return new ChatModel() {
+      @Override
+      public String modelId() {
+        return "offline-deterministic";
+      }
+
+      @Override
+      public String answer(String question, String context) {
+        return context.isBlank()
+            ? "I could not find an answer in the indexed sources."
+            : "Based on the indexed sources: " + context.lines().findFirst().orElse(context);
+      }
+    };
   }
 
   @Bean
   GroundingVerifier groundingVerifier() {
     String prefix = "Based on the indexed sources: ";
-    return (question, answer, context) -> answer != null && answer.startsWith(prefix)
-        && context.contains(answer.substring(prefix.length()).strip());
+    return new GroundingVerifier() {
+      @Override
+      public String modelId() {
+        return "offline-deterministic";
+      }
+
+      @Override
+      public boolean isGrounded(String question, String answer, String context) {
+        return answer != null && answer.startsWith(prefix)
+            && context.contains(answer.substring(prefix.length()).strip());
+      }
+    };
   }
 
   @Bean

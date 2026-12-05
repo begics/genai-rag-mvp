@@ -100,13 +100,22 @@ class RagQueryCacheTest {
     String answerKey = firstInstance.answerKey("workspace", "question", List.of(
         new ApiModels.SourceReference("doc", "notes.txt", 0, "source evidence")));
     firstInstance.cacheAnswer(answerKey, new ApiModels.QueryResponse("grounded", List.of(
-        new ApiModels.SourceReference("doc", "notes.txt", 0, "source evidence"))));
+        new ApiModels.SourceReference("doc", "notes.txt", 0, "source evidence")),
+        new ApiModels.ExecutionMetadata("answer-v1", null, "grounding-v1", false)));
     ApiModels.QueryResponse sharedAnswer = secondInstance.answer(answerKey).orElseThrow();
 
     assertThat(sharedEmbedding).containsExactly(1, 2);
     assertThat(sharedAnswer.answer()).isEqualTo("grounded");
     assertThat(sharedAnswer.sources()).containsExactly(
         new ApiModels.SourceReference("doc", "notes.txt", 0, "source evidence"));
+    assertThat(sharedAnswer.executionMetadata()).isEqualTo(
+        new ApiModels.ExecutionMetadata("answer-v1", null, "grounding-v1", false));
+    String sharedAnswerKey = sharedEntries.keySet().stream()
+        .filter(key -> key.contains(":answer:")).findFirst().orElseThrow();
+    sharedEntries.put(sharedAnswerKey, "{\"answer\":\"legacy\",\"sources\":[]}");
+    RagQueryCache legacyReader =
+        new RagQueryCache(10, Duration.ofMinutes(5), new SimpleMeterRegistry(), redis, new ObjectMapper());
+    assertThat(legacyReader.answer(answerKey).orElseThrow().executionMetadata()).isNull();
     assertThat(embeddingCalls).hasValue(1);
     assertThat(secondMeters.get("rag.cache.hits").tag("cache", "embedding").tag("tier", "shared")
         .counter().count()).isEqualTo(1);

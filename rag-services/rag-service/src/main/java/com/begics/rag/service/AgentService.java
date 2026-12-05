@@ -133,8 +133,18 @@ public class AgentService {
         ? QueryExecutionResult.Outcome.ANSWERED.label() : result.outcome().label());
     ApiModels.QueryResponse answer = result.response();
     agentSpan.setAttribute("agent.source_count", answer.sources().size());
+    ApiModels.ExecutionMetadata answerMetadata = answer.executionMetadata();
+    ApiModels.ExecutionMetadata executionMetadata = new ApiModels.ExecutionMetadata(
+        answerMetadata == null ? null : answerMetadata.answerModelId(),
+        modelId(selectedPlanner.modelId()),
+        answerMetadata == null ? null : answerMetadata.groundingModelId(),
+        answerMetadata == null ? null : answerMetadata.answerCacheHit());
     return new ApiModels.AgentQueryResponse(answer.answer(), answer.sources(), List.copyOf(steps),
-        compareResult, MAX_PLAN_STEPS);
+        compareResult, MAX_PLAN_STEPS, executionMetadata);
+  }
+
+  private static String modelId(String value) {
+    return value == null || value.isBlank() ? null : value;
   }
 
   private ApiModels.DocumentCompareResponse executeComparison(
@@ -193,7 +203,7 @@ public class AgentService {
     }
     LinkedHashSet<String> unique = new LinkedHashSet<>();
     for (String query : plan.searchQueries()) {
-      if (query == null || query.isBlank() || query.length() > 500) {
+      if (!AgentPlanner.isUsableSearchQuery(query)) {
         throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Agent planner returned an invalid search query");
       }
       unique.add(query.strip());

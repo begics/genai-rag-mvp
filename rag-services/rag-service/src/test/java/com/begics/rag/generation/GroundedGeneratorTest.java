@@ -43,16 +43,36 @@ class GroundedGeneratorTest {
       public ChatModel select(String id) {
         if (id == null || id.equals("default")) return this;
         if (!id.equals("alternative")) throw new IllegalArgumentException("not enabled");
-        return (q, c) -> { calls.add(id); return "alternative answer"; };
+        return new ChatModel() {
+          public String modelId() { return id; }
+          public String answer(String q, String c) { calls.add(id); return "alternative answer"; }
+        };
       }
     };
-    var generator = new GroundedGenerator(selectable, (q, a, c) -> true, cache, prompt, OpenTelemetry.noop());
+    GroundingVerifier verifier = new GroundingVerifier() {
+      public String modelId() { return "grounding-model"; }
+      public boolean isGrounded(String q, String a, String c) { return true; }
+    };
+    var generator = new GroundedGenerator(selectable, verifier, cache, prompt, OpenTelemetry.noop());
     var first = new GenerationRequest("Question?", null, WORKSPACE, CHUNKS);
     var alternative = new GenerationRequest("Question?", null, WORKSPACE, CHUNKS, "alternative");
-    assertThat(generator.generate(first).response().answer()).isEqualTo("default answer");
-    assertThat(generator.generate(alternative).response().answer()).isEqualTo("alternative answer");
-    assertThat(generator.generate(first).outcome()).isEqualTo(GenerationResult.Outcome.CACHED);
-    assertThat(generator.generate(alternative).outcome()).isEqualTo(GenerationResult.Outcome.CACHED);
+    GenerationResult defaultAnswer = generator.generate(first);
+    GenerationResult alternativeAnswer = generator.generate(alternative);
+    GenerationResult cachedDefault = generator.generate(first);
+    GenerationResult cachedAlternative = generator.generate(alternative);
+
+    assertThat(defaultAnswer.response().answer()).isEqualTo("default answer");
+    assertThat(alternativeAnswer.response().answer()).isEqualTo("alternative answer");
+    assertThat(defaultAnswer.response().executionMetadata()).isEqualTo(
+        new com.begics.rag.contract.ApiModels.ExecutionMetadata("default", null, "grounding-model", false));
+    assertThat(alternativeAnswer.response().executionMetadata()).isEqualTo(
+        new com.begics.rag.contract.ApiModels.ExecutionMetadata("alternative", null, "grounding-model", false));
+    assertThat(cachedDefault.outcome()).isEqualTo(GenerationResult.Outcome.CACHED);
+    assertThat(cachedAlternative.outcome()).isEqualTo(GenerationResult.Outcome.CACHED);
+    assertThat(cachedDefault.response().executionMetadata()).isEqualTo(
+        new com.begics.rag.contract.ApiModels.ExecutionMetadata("default", null, "grounding-model", true));
+    assertThat(cachedAlternative.response().executionMetadata()).isEqualTo(
+        new com.begics.rag.contract.ApiModels.ExecutionMetadata("alternative", null, "grounding-model", true));
     assertThat(calls).containsExactly("default", "alternative");
     assertThatThrownBy(() -> generator.validateModel("unlisted")).isInstanceOf(IllegalArgumentException.class);
   }
@@ -73,7 +93,9 @@ class GroundedGeneratorTest {
         .startsWith("Summarize only the retrieved source passages").endsWith("Question: How do I reset?");
     assertThat(contexts).containsExactly("Reset the pump.\nCheck the fuse.\n");
     assertThat(second.outcome()).isEqualTo(GenerationResult.Outcome.CACHED);
-    assertThat(second.response()).isEqualTo(first.response());
+    assertThat(second.response().answer()).isEqualTo(first.response().answer());
+    assertThat(second.response().sources()).isEqualTo(first.response().sources());
+    assertThat(second.response().executionMetadata().answerCacheHit()).isTrue();
   }
 
   @Test

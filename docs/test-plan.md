@@ -233,6 +233,27 @@ retain both evaluation and provider-usage reports. This does not ingest the
 downloaded real-record corpus. The wrapper accepts this suite only in the
 preprod evaluation path; running inside the VM avoids external callback changes.
 
+`preprod-model-comparison` is a separate preprod-only paired quality/cost suite.
+Set `RAG_EVAL_TARGET=preprod_test` explicitly and enable exactly two answer models;
+keep the default planner. Two fresh synthetic fixtures exercise English/German
+facts, multi-fact answers, missing evidence, and conflicting drafts. Each query
+is repeated to observe cache behavior; agent answers use the default planner.
+It makes 44 bounded streaming answer requests (absolute ceiling 60), records
+time to the first **draft event** and stream completion separately, and retains
+the verified final result and usage snapshots in `model-comparison-<id>.json`.
+First-draft latency is not raw provider token latency and can be absent on a
+cache hit. Results are a small paired sample, not a p95/SLA benchmark.
+
+The suite stops when usage/cost is unknown, calls or jobs remain unfinished, or
+observed cumulative cost reaches CHF 0.05. This is a between-request stop guard,
+not a provider-enforced monetary cap: the current request can cross the ceiling.
+The candidate needs the new model price migration before live evaluation;
+previously unpriced historical calls are deliberately not backfilled.
+Valid JSON alone does not qualify a planner: require repeated workspace-only
+search, exact comparison IDs, and missing-file null-field cases. Ministral
+remains an answer option only in the recommended operator configuration until
+those semantic checks pass.
+
 ## LangSmith tracing
 
 LangSmith is optional. Set `LANGSMITH_API_KEY` and, optionally,

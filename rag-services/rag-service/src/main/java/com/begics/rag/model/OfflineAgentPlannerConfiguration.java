@@ -19,13 +19,21 @@ class OfflineAgentPlannerConfiguration {
   @ConditionalOnProperty(
       name = "rag.offline-agent-planner.provider", havingValue = "deterministic", matchIfMissing = true)
   AgentPlanner deterministicAgentPlanner() {
-    return (question, documents) -> {
-      String query = question.strip();
-      if (query.length() > 500) {
-        int boundary = query.lastIndexOf(' ', 500);
-        query = query.substring(0, boundary > 0 ? boundary : 500);
+    return new AgentPlanner() {
+      @Override
+      public String modelId() {
+        return "offline-deterministic";
       }
-      return new AgentPlanner.AgentPlan(List.of(query), null, null, null);
+
+      @Override
+      public AgentPlan plan(String question, List<AgentDocument> documents) {
+        String query = question.strip();
+        if (query.length() > 500) {
+          int boundary = query.lastIndexOf(' ', 500);
+          query = query.substring(0, boundary > 0 ? boundary : 500);
+        }
+        return new AgentPlan(List.of(query), null, null, null);
+      }
     };
   }
 
@@ -54,7 +62,7 @@ class OfflineAgentPlannerConfiguration {
         .build();
     StructuredChatModel localChat = new OllamaStructuredChatModel(
         ollamaClient, model, objectMapper, 512, contextTokens);
-    return new StructuredAgentPlanner(localChat, objectMapper);
+    return new SelectableAgentPlanner(model, "", ignored -> new StructuredAgentPlanner(localChat, objectMapper));
   }
 
   private static void validateOllamaSettings(String baseUrl, String model, int timeoutMs) {

@@ -1,6 +1,7 @@
 package com.begics.ragevaluation;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.microsoft.playwright.Browser;
 import com.microsoft.playwright.Page;
@@ -14,6 +15,54 @@ import org.junit.jupiter.api.Test;
 
 @Tag("frontend")
 class RagUsageHeadersBrowserTest {
+  @Test
+  void profilesDraftAndCachedStreamsWithoutInventingTokenLatency() throws Exception {
+    try (Playwright playwright = Playwright.create();
+         Browser browser = playwright.chromium().launch(new com.microsoft.playwright.BrowserType.LaunchOptions()
+             .setHeadless(true))) {
+      Page page = browser.newPage();
+      page.setContent("<html></html>");
+      page.evaluate("""
+          () => {
+          window.fetch = async (path, options) => {
+            if (path === "/api/csrf") return new Response('{"token":"csrf-test"}');
+            window.capturedHeaders = options.headers;
+            return new Response(new ReadableStream({start(controller) {
+              const encoder = new TextEncoder();
+              if (window.includeDraft) controller.enqueue(
+                encoder.encode('event: draft\\ndata: {"text":"unverified"}\\n\\n'));
+              setTimeout(() => {
+                controller.enqueue(encoder.encode('event: result\\ndata: {"answer":"verified"}\\n\\n'));
+                controller.close();
+              }, 10);
+            }}));
+          };
+          }
+          """);
+      var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+      for (boolean draft : List.of(true, false)) {
+        page.evaluate("draft => window.includeDraft = draft", draft);
+        var response = mapper.readTree((String) page.evaluate(RagEvaluationSession.REQUEST_SCRIPT,
+            Map.of("method", "POST", "path", "/api/query/stream", "workspaceId", "workspace",
+                "usageRunId", "run", "usageSuite", "preprod-model-comparison",
+                "payload", Map.of("question", "synthetic"), "profileStream", true)));
+        assertEquals(200, response.path("status").asInt());
+        assertEquals("verified", ModelComparisonEvaluation.streamResult(
+            response.path("text").asText()).path("answer").asText());
+        if (draft) {
+          assertTrue(response.path("firstDraftMillis").isNumber());
+          assertTrue(response.path("elapsedMillis").asDouble()
+              >= response.path("firstDraftMillis").asDouble());
+        } else {
+          assertTrue(response.path("firstDraftMillis").isNull());
+        }
+        assertEquals(Map.of("X-Workspace-ID", "workspace", "X-Rag-Usage-Run", "run",
+            "X-Rag-Usage-Suite", "preprod-model-comparison", "X-XSRF-TOKEN", "csrf-test",
+            "Content-Type", "application/json"), page.evaluate("window.capturedHeaders"));
+      }
+    }
+  }
+
   @Test
   void addsCorrelationOnlyToSameOriginApiCalls() {
     String runId = UUID.randomUUID().toString();

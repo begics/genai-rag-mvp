@@ -30,6 +30,53 @@ class RagEvaluationSupportTest {
   @TempDir Path temporaryDirectory;
 
   @Test
+  void pairedComparisonStopsForUnknownCostsUnfinishedWorkAndOversizedFixtures() throws IOException {
+    var valid = JSON.readTree("""
+        {"totals":{"calls":1,"unknownUsage":0,"unknownCost":0,"inFlight":0,"estimatedChf":0.001},
+         "unfinishedJobs":0}
+        """);
+    ModelComparisonEvaluation.requireKnownBudget(valid);
+    for (String field : List.of("unknownUsage", "unknownCost", "inFlight")) {
+      var invalid = valid.deepCopy();
+      ((com.fasterxml.jackson.databind.node.ObjectNode) invalid.path("totals")).put(field, 1);
+      assertThrows(IllegalStateException.class, () -> ModelComparisonEvaluation.requireKnownBudget(invalid));
+    }
+    assertThrows(IllegalStateException.class, () -> ModelComparisonEvaluation.requireKnownBudget(JSON.createObjectNode()));
+    ((com.fasterxml.jackson.databind.node.ObjectNode) valid.path("totals")).put("estimatedChf", 0.05);
+    assertThrows(IllegalStateException.class, () -> ModelComparisonEvaluation.requireKnownBudget(valid));
+    assertThrows(IllegalArgumentException.class, () -> ModelComparisonEvaluation.requireBoundedFixture("x".repeat(2001)));
+    ModelComparisonEvaluation.requireBoundedFixture("Synthetic data only.");
+  }
+
+  @Test
+  void pairedComparisonChecksEffectiveModelsAndCacheHits() throws IOException {
+    var answer = JSON.readTree("""
+        {"executionMetadata":{"answerModelId":"answer","groundingModelId":"grounding",
+         "plannerModelId":null,"answerCacheHit":true}}
+        """);
+    ModelComparisonEvaluation.requireExecution(answer, "answer", null, true);
+    assertThrows(AssertionError.class,
+        () -> ModelComparisonEvaluation.requireExecution(answer, "another", null, true));
+    assertThrows(AssertionError.class,
+        () -> ModelComparisonEvaluation.requireExecution(answer, "answer", null, false));
+    assertThrows(AssertionError.class,
+        () -> ModelComparisonEvaluation.requireExecution(answer, "answer", "planner", null));
+  }
+
+  @Test
+  void pairedComparisonMeasuresOnlyFinalResultsAndRejectsBrokenStreams() {
+    assertEquals("verified", ModelComparisonEvaluation.streamResult(
+        "event: draft\ndata: {\"text\":\"unverified\"}\n\n"
+            + "event: result\ndata: {\"answer\":\"verified\"}\n\n").path("answer").asText());
+    assertThrows(IllegalStateException.class, () -> ModelComparisonEvaluation.streamResult(
+        "event: draft\ndata: {\"text\":\"unverified\"}\n\n"));
+    assertThrows(IllegalStateException.class, () -> ModelComparisonEvaluation.streamResult(
+        "event: error\ndata: {\"message\":\"failed\"}\n\n"));
+    assertThrows(IllegalStateException.class, () -> ModelComparisonEvaluation.streamResult(
+        "event: result\ndata: {}\n\nevent: result\ndata: {}\n\n"));
+  }
+
+  @Test
   void checksAllJobStatesBeforeAllowingEvaluationCleanup() throws IOException {
     String id = UUID.randomUUID().toString();
     for (String status : List.of("COMPLETED", "FAILED", "DEAD_LETTER", "REJECTED")) {

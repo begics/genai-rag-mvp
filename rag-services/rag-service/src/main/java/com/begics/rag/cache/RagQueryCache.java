@@ -323,7 +323,8 @@ public final class RagQueryCache {
   }
 
   private static ApiModels.QueryResponse copyResponse(ApiModels.QueryResponse response) {
-    return new ApiModels.QueryResponse(response.answer(), List.copyOf(response.sources()));
+    return new ApiModels.QueryResponse(
+        response.answer(), List.copyOf(response.sources()), response.executionMetadata());
   }
 
   @FunctionalInterface

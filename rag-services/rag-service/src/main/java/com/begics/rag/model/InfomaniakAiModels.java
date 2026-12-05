@@ -148,6 +148,11 @@ public class InfomaniakAiModels {
       InfomaniakSdkTransport sdkTransport) {
     return new StructuredChatModel() {
       @Override
+      public String modelId() {
+        return modelName;
+      }
+
+      @Override
       public String answer(String question, String context) {
         String answer = limiter.call(ProviderCallLimiter.Operation.CHAT,
             () -> ProviderUsageCall.execute(recorder, tracing, "chat", modelName,

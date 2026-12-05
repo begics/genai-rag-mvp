@@ -15,6 +15,22 @@ import tools.jackson.databind.json.JsonMapper;
 
 class StructuredAgentPlannerTest {
   @Test
+  void rejectsPlaceholderQueriesButPreservesUsefulMultilingualTerms() {
+    for (String query : List.of("null", " NONE ", "n/a", "/", "...", "___", "!?")) {
+      assertInvalidOutput("""
+          {"searchQueries":["%s"],"firstDocumentId":null,"secondDocumentId":null,
+           "comparisonRationale":null}
+          """.formatted(query));
+    }
+    for (String query : List.of("null values in SQL", "None policy", "期限", "LUM-7319", "2040")) {
+      assertThat(AgentPlanner.isUsableSearchQuery(query)).isTrue();
+    }
+    assertThat(AgentPlanner.isUsableSearchQuery(null)).isFalse();
+    assertThat(AgentPlanner.isUsableSearchQuery("")).isFalse();
+    assertThat(AgentPlanner.isUsableSearchQuery("x".repeat(501))).isFalse();
+  }
+
+  @Test
   void requestsBoundedStrictlyStructuredPlansWithOnlyWorkspaceDocuments() {
     StructuredChatModel chat = Mockito.mock(StructuredChatModel.class);
     String output = """
@@ -32,11 +48,27 @@ class StructuredAgentPlannerTest {
 
     assertThat(plan.searchQueries()).containsExactly("employee leave policy", "leave approval steps");
     assertThat(plan.firstDocumentId()).isEqualTo("doc-1");
-    verify(chat).answerWithSchema(contains("read-only agentic RAG run"),
+    verify(chat).answerWithSchema(argThat(instructions -> instructions.contains("read-only agentic RAG run")
+            && instructions.contains("not the internet") && instructions.contains("BOTH IDs")),
         argThat(input -> input.contains("\"question\":\"Compare employee leave policies\"")
             && input.contains("\"id\":\"doc-1\"") && input.contains("leave-2025.pdf")),
         argThat(schema -> schema.contains("\"maxItems\":3")
             && schema.contains("\"additionalProperties\":false")));
+  }
+
+  @Test
+  void rejectsPartialComparisonsAndRationalesWithoutComparisonIds() {
+    StructuredChatModel chat = Mockito.mock(StructuredChatModel.class);
+    AgentPlanner planner = new StructuredAgentPlanner(chat, JsonMapper.builder().build());
+    for (String fields : List.of(
+        "\"firstDocumentId\":\"doc-a\",\"secondDocumentId\":null,\"comparisonRationale\":\"missing\"",
+        "\"firstDocumentId\":null,\"secondDocumentId\":\"doc-b\",\"comparisonRationale\":null",
+        "\"firstDocumentId\":null,\"secondDocumentId\":null,\"comparisonRationale\":\"missing\"")) {
+      when(chat.answerWithSchema(Mockito.anyString(), Mockito.anyString(), Mockito.anyString()))
+          .thenReturn("{\"searchQueries\":[\"lumen.txt nova.txt\"]," + fields + "}");
+      assertThatThrownBy(() -> planner.plan("Compare lumen.txt and nova.txt", List.of()))
+          .isInstanceOf(AgentPlanner.InvalidPlanException.class);
+    }
   }
 
   @Test

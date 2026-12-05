@@ -67,7 +67,14 @@ public final class ApiModels {
       this(documentId, source, chunk, "", null, null);
     }
   }
-  public record QueryResponse(String answer, List<SourceReference> sources) {}
+  public record ExecutionMetadata(
+      String answerModelId, String plannerModelId, String groundingModelId, Boolean answerCacheHit) {}
+  public record QueryResponse(
+      String answer, List<SourceReference> sources, ExecutionMetadata executionMetadata) {
+    public QueryResponse(String answer, List<SourceReference> sources) {
+      this(answer, sources, null);
+    }
+  }
   public record AgentQueryRequest(
       @NotBlank @Size(max = 10_000) String question,
       @Size(max = 500) String source,
@@ -85,7 +92,13 @@ public final class ApiModels {
       String tool, String status, String title, String detail, long durationMillis) {}
   public record AgentQueryResponse(
       String answer, List<SourceReference> sources, List<AgentStepResponse> steps,
-      DocumentCompareResponse comparison, int maxSteps) {}
+      DocumentCompareResponse comparison, int maxSteps, ExecutionMetadata executionMetadata) {
+    public AgentQueryResponse(
+        String answer, List<SourceReference> sources, List<AgentStepResponse> steps,
+        DocumentCompareResponse comparison, int maxSteps) {
+      this(answer, sources, steps, comparison, maxSteps, null);
+    }
+  }
   public record DocumentContentResponse(String documentId, String filename, String text, int matchOffset) {}
   public record DocumentCompareRequest(
       @NotBlank @Size(max = 500) String firstKey,

@@ -37,6 +37,7 @@ class OllamaStructuredChatModelTest {
             """, MediaType.APPLICATION_JSON));
     var chat = new OllamaStructuredChatModel(builder.build(), "gemma4:31b", JsonMapper.builder().build());
 
+    assertThat(chat.modelId()).isEqualTo("gemma4:31b");
     String output = chat.answerWithSchema(
         "Plan safely", "{\"question\":\"find policy\"}", "{\"type\":\"object\"}");
 

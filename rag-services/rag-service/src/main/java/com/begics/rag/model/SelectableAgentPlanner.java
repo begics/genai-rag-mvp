@@ -17,7 +17,21 @@ final class SelectableAgentPlanner implements AgentPlanner {
   public List<String> availableModels() { return choices.ids(); }
 
   @Override
-  public AgentPlanner select(String id) { return choices.select(id); }
+  public AgentPlanner select(String id) {
+    String selectedId = id == null || id.isBlank() ? choices.defaultModel() : id;
+    AgentPlanner selected = choices.select(selectedId);
+    return new AgentPlanner() {
+      @Override
+      public String modelId() {
+        return selectedId;
+      }
+
+      @Override
+      public AgentPlan plan(String question, List<AgentDocument> documents) {
+        return selected.plan(question, documents);
+      }
+    };
+  }
 
   @Override
   public AgentPlan plan(String question, List<AgentDocument> documents) {

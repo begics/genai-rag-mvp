@@ -37,6 +37,31 @@ class ProviderUsageStoreIntegrationTest {
   }
 
   @Test
+  void pricesMinistralFromTheObservedDateWithoutRewritingOlderCalls() {
+    String model = "mistralai/Ministral-3-14B-Instruct-2512";
+    jdbc.update("update provider_usage_prices set effective_from = current_date + 1 where model = ?", model);
+    UUID older = store.start("chat", model, false);
+    store.finish(older, true, 100L, 20L, 1L);
+    jdbc.update("update provider_usage_prices set effective_from = current_date where model = ?", model);
+    UUID priced = store.start("chat", model, false);
+    store.finish(priced, true, 1_000_000L, 500_000L, 1L);
+    UUID failed = store.start("chat", model, false);
+    store.finish(failed, false, 100L, 20L, 1L);
+    UUID missing = store.start("chat", model, false);
+    store.finish(missing, false, null, null, 1L);
+
+    assertThat(jdbc.queryForMap("select * from provider_usage_calls where id = ?", older))
+        .containsEntry("estimated_cost", null).containsEntry("price_id", null);
+    var row = jdbc.queryForMap("select * from provider_usage_calls where id = ?", priced);
+    assertThat(row.get("price_id")).isEqualTo("infomaniak-2026-12-05-ministral3");
+    assertThat((BigDecimal) row.get("estimated_cost")).isEqualByComparingTo("0.5");
+    assertThat(jdbc.queryForObject("select estimated_cost from provider_usage_calls where id = ?",
+        BigDecimal.class, failed)).isEqualByComparingTo("0.000038");
+    assertThat(jdbc.queryForMap("select * from provider_usage_calls where id = ?", missing))
+        .containsEntry("estimated_cost", null).containsEntry("outcome", "failed");
+  }
+
+  @Test
   void snapshotsPricesAndCorrelatesKnownUsage() {
     jdbc.update("update provider_usage_prices set effective_from = current_date - 1");
     UsageContext context = new UsageContext(UUID.randomUUID(), "rag-live");

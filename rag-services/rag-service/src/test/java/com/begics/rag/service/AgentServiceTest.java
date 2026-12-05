@@ -54,16 +54,22 @@ class AgentServiceTest {
   void dispatchesExplicitPlannerAndAnswerChoices() {
     AgentPlanner selected = Mockito.mock(AgentPlanner.class);
     when(planner.select("alternative")).thenReturn(selected);
+    when(selected.modelId()).thenReturn("planner-effective");
     when(selected.plan(eq("Question?"), any())).thenReturn(
         new AgentPlanner.AgentPlan(List.of("search"), null, null, null));
     when(rag.queryWithSearchQueries(any(), any(), eq(WORKSPACE_ID), any(), any(), any(), eq("answer-choice")))
         .thenReturn(new QueryExecutionResult(
-            new ApiModels.QueryResponse("Selected answer", List.of()), QueryExecutionResult.Outcome.ANSWERED));
+            new ApiModels.QueryResponse("Selected answer", List.of(),
+                new ApiModels.ExecutionMetadata("answer-effective", null, "grounding-effective", false)),
+            QueryExecutionResult.Outcome.ANSWERED));
     var result = service.query(new ApiModels.AgentQueryRequest(
         "Question?", null, null, null, "answer-choice", "alternative"), WORKSPACE_ID);
     assertThat(result.answer()).isEqualTo("Selected answer");
+    assertThat(result.executionMetadata()).isEqualTo(
+        new ApiModels.ExecutionMetadata("answer-effective", "planner-effective", "grounding-effective", false));
     verify(rag).validateModel("answer-choice");
     verify(selected).plan(eq("Question?"), any());
+    verify(selected, Mockito.times(1)).modelId();
     Mockito.verifyNoMoreInteractions(selected);
   }
 
@@ -139,7 +145,10 @@ class AgentServiceTest {
         when(retriever.retrieve(any())).thenReturn(new RetrievalResult(
             List.of(new RetrievedChunk("doc-1", "manual.txt", 0, "Evidence", 0.9)), 1));
         when(generator.generate(any(), any())).thenReturn(new GenerationResult(
-            new ApiModels.QueryResponse(answer, sources), generated));
+            new ApiModels.QueryResponse(answer, sources,
+                new ApiModels.ExecutionMetadata("answer-model", null, "grounding-model",
+                    generated == GenerationResult.Outcome.CACHED)),
+            generated));
       }
 
       var result = tracedAgent.query(
@@ -147,6 +156,8 @@ class AgentServiceTest {
 
       assertThat(result.answer()).isEqualTo(answer);
       assertThat(result.sources()).isEqualTo(sources);
+      assertThat(result.executionMetadata().answerCacheHit()).isEqualTo(
+          generated == null ? null : generated == GenerationResult.Outcome.CACHED);
       assertThat(result.steps().getLast().detail()).contains(detail);
       var spans = exporter.getFinishedSpanItems();
       assertThat(spans).filteredOn(span -> span.getName().equals("rag.query")).singleElement()
@@ -255,6 +266,22 @@ class AgentServiceTest {
         new ApiModels.AgentQueryRequest("question", null, null, null), WORKSPACE_ID))
         .isInstanceOf(ResponseStatusException.class)
         .hasMessageContaining("invalid search plan");
+  }
+
+  @Test
+  void rejectsPlaceholderPlansBeforeSearchingOrComparing() {
+    when(documents.listIndexedDocumentsForPlanning(WORKSPACE_ID, 100)).thenReturn(List.of());
+    for (String placeholder : List.of("null", "none", "n/a", "/")) {
+      when(planner.plan(any(), any())).thenReturn(
+          new AgentPlanner.AgentPlan(List.of(placeholder), null, null, null));
+      assertThatThrownBy(() -> service.query(
+          new ApiModels.AgentQueryRequest("question", null, null, null), WORKSPACE_ID))
+          .isInstanceOf(ResponseStatusException.class).hasMessageContaining("invalid search query");
+    }
+    verify(rag, Mockito.times(4)).validateQuestion("question");
+    verify(rag, Mockito.times(4)).validateModel(null);
+    Mockito.verifyNoMoreInteractions(rag);
+    Mockito.verifyNoInteractions(comparison);
   }
 
   @Test
