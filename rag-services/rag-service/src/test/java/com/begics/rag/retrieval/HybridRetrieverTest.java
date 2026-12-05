@@ -5,6 +5,7 @@ import com.begics.rag.domain.RetrievalConfig;
 import com.begics.rag.domain.RetrievedChunk;
 import com.begics.rag.model.EmbeddingModel;
 import com.begics.rag.model.Reranker;
+import com.begics.rag.observability.QueryDiagnosticContext;
 import com.begics.rag.store.ChunkSearch;
 import com.begics.rag.store.DocumentStore;
 import com.begics.rag.store.ImprovementStore;
@@ -84,6 +85,8 @@ class HybridRetrieverTest {
 
     assertThat(result.chunks()).containsExactly(chunk);
     assertThat(result.uniqueCandidateCount()).isEqualTo(1);
+    assertThat(result.searchDurationMs()).isNotNull().isGreaterThanOrEqualTo(0);
+    assertThat(result.rerankDurationMs()).isNotNull().isGreaterThanOrEqualTo(0);
     assertThat(embedCalls).containsExactly("q");
     verify(search, never()).search(any(), anyString(), any(), anyString(), anyInt(), any());
   }
@@ -160,6 +163,23 @@ class HybridRetrieverTest {
         .retrieve(new RetrievalRequest("q", List.of("good", "bad"), WORKSPACE, null)))
         .isInstanceOf(IllegalStateException.class)
         .hasMessage("search down");
+  }
+
+  @Test
+  void recordsRerankAsTheSpecificFailureWithinSearch() {
+    when(improvementStore.retrievalConfig(WORKSPACE)).thenReturn(RetrievalConfig.defaults());
+    Reranker failedReranker = (query, candidates, limit) -> { throw new IllegalStateException("rerank failed"); };
+    HybridRetriever retriever = new HybridRetriever(search, embeddings, failedReranker,
+        new RagQueryCache(10, Duration.ofMinutes(1), new SimpleMeterRegistry()),
+        improvementStore, OpenTelemetry.noop());
+    try (var context = QueryDiagnosticContext.open()) {
+      var failure = org.assertj.core.api.Assertions.catchThrowable(() ->
+          QueryDiagnosticContext.stage("search", () ->
+              retriever.retrieve(new RetrievalRequest("q", List.of("q"), WORKSPACE, null))));
+      assertThat(failure).isInstanceOf(IllegalStateException.class);
+      assertThat(context.failureStage(failure)).isEqualTo("rerank");
+      assertThat(context.failureStageDurationMs(failure)).isGreaterThanOrEqualTo(0);
+    }
   }
 
   @Test

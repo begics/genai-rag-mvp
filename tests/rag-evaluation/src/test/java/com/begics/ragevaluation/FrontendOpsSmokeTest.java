@@ -1,0 +1,236 @@
+package com.begics.ragevaluation;
+
+import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.microsoft.playwright.Page;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+/** Operations page: metrics, diagnostics, incident notes and the debrief map. */
+@Tag("frontend")
+class FrontendOpsSmokeTest extends FrontendSmokeSupport {
+  @Test
+  void incidentNotesUseWorkspaceAndCsrfAndShowRecordedStage() {
+    page.route("**/api/ops/signals?*", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("[{\"type\":\"FEEDBACK\",\"id\":1,\"createdAt\":\"2026-01-01T00:00:00Z\","
+                + "\"description\":\"Wrong answer\",\"diagnosticId\":null,\"failureMode\":null}]")));
+    page.route("**/api/ops/incidents", route -> {
+      if (route.request().method().equals("POST")) {
+        assertEquals(WORKSPACE_ID, route.request().headers().get("x-workspace-id"));
+        assertEquals(CSRF_TOKEN, route.request().headers().get("x-xsrf-token"));
+        assertTrue(route.request().postData().contains("\"signalType\":\"FEEDBACK\""));
+        route.fulfill(new com.microsoft.playwright.Route.FulfillOptions().setStatus(201)
+            .setContentType("application/json").setBody("{\"id\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\"}"));
+      } else {
+        route.fulfill(new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("[{\"id\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\",\"signalType\":null,\"signalId\":null,"
+                + "\"stage\":\"check\",\"symptom\":\"Investigate\",\"cause\":\"\",\"action\":\"\","
+                + "\"verification\":\"\",\"followUp\":\"\",\"status\":\"OPEN\",\"updatedAt\":\"2026-01-01T00:00:00Z\"}]"));
+      }
+
+    });
+    page.navigate(baseUrl + "/ops");
+    assertThat(page.locator("#incident-debrief")).containsText("check: 1 open");
+    assertThat(page.locator("#incident-debrief")).containsText("withheld claims");
+    assertThat(page.locator("#incident-map [data-step=check] .how-map-marker")).hasText("1");
+    page.getByText("Create note").click();
+    assertThat(page.locator("[name=symptom]")).hasValue("Wrong answer");
+    assertThat(page.locator("#incident-guidance")).containsText("do not assume the cause");
+    page.locator("#incident-form [name=stage]").selectOption("search");
+    assertThat(page.locator("#incident-guidance")).containsText("approved and searchable");
+    page.getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+        new Page.GetByRoleOptions().setName("Save note")).click();
+    assertThat(page.locator("#incident-form")).isHidden();
+  }
+
+  @Test
+  void incidentWorkspaceSwitchDiscardsLateResponses() {
+    String other = "22222222-2222-3333-4444-555555555555";
+    page.route("**/api/workspaces", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("[{\"id\":\"" + WORKSPACE_ID + "\",\"name\":\"First\"},"
+                + "{\"id\":\"" + other + "\",\"name\":\"Second\"}]")));
+    page.route("**/api/ops/incidents", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody(route.request().headers().get("x-workspace-id").equals(other) ? "[]" :
+                "[{\"id\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\",\"stage\":\"unknown\","
+                    + "\"symptom\":\"first workspace private note\",\"status\":\"OPEN\","
+                    + "\"updatedAt\":\"2026-01-01T00:00:00Z\"}]")));
+    page.addInitScript("""
+        (() => {
+          const fetchOriginal = window.fetch;
+          window.fetch = async (url, options) => {
+            const result = await fetchOriginal(url, options);
+            if (url === '/api/ops/incidents' &&
+                options?.headers?.['X-Workspace-ID'] === '11111111-2222-3333-4444-555555555555') {
+              await new Promise(resolve => setTimeout(resolve, 600));
+            }
+            return result;
+          };
+        })();
+        """);
+    page.navigate(baseUrl + "/ops");
+    page.locator("#ops-workspace").selectOption(other);
+    assertThat(page.locator("#incident-list")).hasText("No incident notes yet.");
+    page.waitForTimeout(800);
+    assertThat(page.locator("#incident-list")).hasText("No incident notes yet.");
+  }
+
+  @Test
+  void debriefMapsOnlyUnambiguousRecordedFileStages() {
+    page.setViewportSize(1280, 800);
+    page.route("**/api/indexing-jobs", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("[{\"source\":\"safe.txt\",\"status\":\"FAILED\",\"stage\":\"EMBEDDING\"},"
+                + "{\"source\":\"other.txt\",\"status\":\"FAILED\",\"stage\":\"READING\"}]")));
+    page.navigate(baseUrl + "/ops");
+    assertThat(page.locator("#incident-debrief")).containsText("embed: 0 open note(s), 1 file outcome(s)");
+    assertThat(page.locator("#incident-debrief")).containsText("Unknown stage: 0 open note(s), 1 file outcome(s)");
+    assertThat(page.locator("#incident-map [data-step=embed] .how-map-marker")).hasText("1");
+    assertThat(page.locator("#incident-map [data-step=scan] .how-map-marker.is-empty"))
+        .hasAttribute("aria-label", "No linked item in current results");
+    assertThat(page.locator("#incident-map [data-step=embed] .how-map-marker.is-empty")).hasCount(0);
+    assertTrue((Boolean) page.evaluate("""
+        () => document.querySelector('#incident-debrief').getBoundingClientRect().left
+          >= document.querySelector('#incident-map').getBoundingClientRect().right
+        """));
+    page.setViewportSize(390, 844);
+    assertTrue((Boolean) page.evaluate("""
+        () => document.querySelector('#incident-debrief').getBoundingClientRect().top
+          >= document.querySelector('#incident-map').getBoundingClientRect().bottom
+          && document.documentElement.scrollWidth <= window.innerWidth
+        """));
+  }
+
+  @Test
+  void failedQueryShowsObservedStageWithoutClaimingCause() {
+    page.route("**/api/ops/signals?*", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("[{\"type\":\"QUERY_FAILURE\",\"id\":1,\"createdAt\":\"2026-01-01T00:00:00Z\","
+                + "\"description\":\"Query execution failed\",\"failureStage\":\"rerank\","
+                + "\"failureStageDurationMs\":12}]")));
+    page.navigate(baseUrl + "/ops");
+    assertThat(page.locator("#incident-signals")).containsText("Failed during rerank (12 ms); cause not established");
+    page.getByText("Create note").click();
+    assertThat(page.locator("#incident-form [name=stage]")).hasValue("unknown");
+  }
+
+  @Test
+  void debriefEmptyMarkersAppearOnlyAfterSuccessfulLoad() {
+    page.navigate(baseUrl + "/ops");
+    assertThat(page.locator("#incident-debrief")).containsText("No open incident notes.");
+    assertThat(page.locator("#incident-map .how-map-marker.is-empty")).hasCount(15);
+    assertThat(page.getByRole(com.microsoft.playwright.options.AriaRole.IMG,
+        new Page.GetByRoleOptions().setName("No linked item in current results"))).hasCount(15);
+
+    page.route("**/api/ops/incidents", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setStatus(503)));
+    page.locator("#incident-retry").click();
+    assertThat(page.locator("#incident-status")).containsText("Incident records could not be loaded");
+    assertThat(page.locator("#incident-map .how-map-marker")).hasCount(0);
+    browserErrors.removeIf(error -> error.equals("HTTP 503: " + baseUrl + "/api/ops/incidents")
+        || error.equals("console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)"));
+  }
+
+  @Test
+  void opsDiagnosticShowsRecordedDurationsWithoutInventingOtherStages() {
+    page.route("**/api/ops/signals?*", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("[{\"type\":\"QUERY_FAILURE\",\"id\":1,\"createdAt\":\"2026-01-01T00:00:00Z\","
+                + "\"description\":\"Query execution failed\",\"diagnosticId\":\"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\"}]")));
+    page.route("**/api/query-diagnostics/*", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("{\"verification\":\"REJECTED\",\"answerDurationMs\":123,\"groundingDurationMs\":45,"
+                + "\"searchDurationMs\":56,\"rerankDurationMs\":7,"
+                + "\"plannerDurationMs\":88,\"plannerModelId\":\"planner-test\"}")));
+    page.navigate(baseUrl + "/ops");
+    page.locator("#incident-signals summary").click();
+    assertThat(page.locator("#incident-signals [data-step=answer]")).containsText("123 ms");
+    assertThat(page.locator("#incident-signals [data-step=check]")).containsText("45 ms");
+    assertThat(page.locator("#incident-signals [data-step=search]")).containsText("56 ms");
+    assertThat(page.locator("#incident-signals [data-step=rerank]")).containsText("7 ms");
+    assertThat(page.locator("#incident-signals [data-step=plan]")).containsText("88 ms");
+    assertThat(page.locator("#incident-signals")).containsText("Planner model: planner-test");
+    assertThat(page.locator("#incident-signals [data-step=search]")).not().hasClass(
+        java.util.regex.Pattern.compile(".*is-skipped.*"));
+  }
+
+  @Test
+  void operationsShowsWorkspaceFeedbackCostAndHonestStates() {
+    page.setViewportSize(375, 812);
+    page.navigate(baseUrl + "/ops");
+    assertThat(page.locator("#ops-feedback")).hasText("75.0%");
+    assertThat(page.locator("#ops-feedback-note")).hasText("3 helpful of 4 ratings.");
+    assertThat(page.locator("#ops-cost")).hasText("CHF 0.00025");
+    assertThat(page.locator("#ops-cost-note")).containsText("3 fully priced of 4 queries");
+    assertThat(page.locator("#ops-cost-note")).containsText("1 calls without a known price, so the true cost is higher");
+    assertThat(page.locator("#ops-speed")).hasText("0.20 s");
+    assertThat(page.locator("#ops-answered")).hasText("75.0%");
+    assertThat(page.locator("#ops-feedback")).not().hasClass(java.util.regex.Pattern.compile(".*not-measured.*"));
+    assertThat(page.locator("#ops-retrieval")).containsText("Maximum results: 5; candidates: 20");
+    assertThat(page.locator("#ops-prompts")).containsText("v1 · ACTIVE");
+    assertThat(page.locator("#ops-events")).containsText("RETRIEVAL_TUNED");
+    assertTrue((Boolean) page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"));
+    assertTrue(apiCalls.stream().anyMatch(call -> call.path().equals("/api/ops/metrics")
+        && WORKSPACE_ID.equals(call.headers().get("x-workspace-id"))));
+  }
+
+  @Test
+  void operationsShowsSignInInsteadOfMetricsWhenAnonymous() {
+    signedIn = false;
+    page.navigate(baseUrl + "/ops");
+    assertThat(page.locator("#ops-status")).containsText("Sign in");
+    assertThat(page.locator("#ops-login")).isVisible();
+    assertThat(page.locator("#ops-tiles")).isHidden();
+  }
+
+  @Test
+  void operationsShowsNotMeasuredWhenThereAreNoAttempts() {
+    page.route("**/api/ops/metrics?*", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("""
+                {"from":"2026-01-01T00:00:00Z","until":"2026-01-08T00:00:00Z",
+                 "feedback":{"helpfulPercent":null,"helpful":0,"sampleSize":0},
+                 "cost":{"medianChf":null,"meanChf":null,"knownTotalChf":0,"pricedQueries":0,"sampleSize":0,"calls":0,"unpricedCalls":0},
+                 "speed":{"medianMs":null,"p95Ms":null,"sampleSize":0},
+                 "answered":{"completedPercent":null,"completed":0,"sampleSize":0}}
+                """)));
+    page.navigate(baseUrl + "/ops");
+    assertThat(page.locator("#ops-feedback")).hasText("Not measured");
+    assertThat(page.locator("#ops-speed")).hasText("Not measured");
+    assertThat(page.locator("#ops-answered")).hasText("Not measured");
+    assertThat(page.locator("#ops-tiles .not-measured")).hasCount(4);
+    assertEquals("tabular-nums", page.locator("#ops-feedback").evaluate(
+        "node => getComputedStyle(node).fontVariantNumeric"));
+    assertThat(page.locator("#ops-answered-note")).hasText("0 completed of 0 recorded attempts.");
+    assertThat(page.locator("#ops-cost")).hasText("Not measured");
+    assertThat(page.locator("#ops-cost-note")).hasText("No queries with recorded provider calls yet.");
+  }
+
+  @Test
+  void operationsDistinguishesRecordedTuningInputFromUnknownHistory() {
+    page.route("**/api/self-improvement/events?*", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("""
+                [{"eventType":"RETRIEVAL_TUNED","detail":"{\\"from\\":{\\"maxResults\\":5,\\"candidateResults\\":20},\\"to\\":{\\"maxResults\\":6,\\"candidateResults\\":24}}","createdAt":"2026-01-01T00:00:00Z"},
+                 {"eventType":"RETRIEVAL_TUNED","detail":"not-json","createdAt":"2026-01-02T00:00:00Z"},
+                 {"eventType":"RETRIEVAL_CONFIG_SET","detail":"{\\"maxResults\\":8}","createdAt":"2026-01-03T00:00:00Z"},
+                 {"eventType":"RETRIEVAL_CONFIG_SET","detail":"{\\"atomic\\":true,\\"from\\":{\\"maxResults\\":6,\\"candidateResults\\":24},\\"to\\":{\\"maxResults\\":7,\\"candidateResults\\":30}}","createdAt":"2026-01-04T00:00:00Z"},
+                 {"eventType":"PROMPT_PROMOTED","detail":"{\\"version\\":\\"v2\\"}","createdAt":"2026-01-05T00:00:00Z"},
+                 {"eventType":"PROMPT_PROMOTED","detail":"{\\"atomic\\":true,\\"from\\":\\"v2\\",\\"to\\":\\"v3\\"}","createdAt":"2026-01-06T00:00:00Z"}]
+                """)));
+    page.navigate(baseUrl + "/ops");
+    assertThat(page.locator("#ops-events")).containsText(
+        "Tuning input: maximum results 5, candidates 20. Proposed: maximum results 6, candidates 24.");
+    assertThat(page.locator("#ops-events")).containsText("Recorded values may not reflect concurrent changes.");
+    assertThat(page.locator("#ops-events")).containsText("Recorded details could not be parsed: not-json");
+    assertThat(page.locator("#ops-events")).containsText("Previous value not recorded. Recorded new value:");
+    assertThat(page.locator("#ops-events")).containsText(
+        "Old: maximum results 6, candidates 24. New: maximum results 7, candidates 30.");
+    assertThat(page.locator("#ops-events")).containsText("Old: v2. New: v3.");
+  }
+}

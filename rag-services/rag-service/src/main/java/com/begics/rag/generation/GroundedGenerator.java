@@ -4,6 +4,7 @@ import com.begics.rag.cache.RagQueryCache;
 import com.begics.rag.contract.ApiModels;
 import com.begics.rag.domain.RetrievedChunk;
 import com.begics.rag.observability.TraceOperations;
+import com.begics.rag.observability.QueryDiagnosticContext;
 import com.begics.rag.store.DocumentStatisticsStore;
 import com.begics.rag.store.QueryDiagnosticsStore;
 import io.opentelemetry.api.OpenTelemetry;
@@ -39,7 +40,8 @@ public class GroundedGenerator implements Generator {
   record Diagnostic(int schemaVersion, UUID id, String traceId, UUID workspaceId, String question,
            String effectiveQuestion, String context, List<RetrievedChunk> retrievedChunks,
            String draft, ApiModels.QueryResponse response, String verification, String errorType,
-           String answerModelId, String groundingModelId) {
+           String answerModelId, String groundingModelId, Long answerDurationMs, Long groundingDurationMs,
+           Long searchDurationMs, Long rerankDurationMs, Long plannerDurationMs, String plannerModelId) {
   }
 
   @Autowired
@@ -107,7 +109,8 @@ public class GroundedGenerator implements Generator {
             match.documentId(), displayFilename(match.source()), match.chunk(), match.content(),
             statistics.get(match.documentId()), match.pageNumber()))
         .toList();
-    String instruction = assistantPrompt.instruction(request.assistantMode(), request.workspaceId());
+    String instruction = assistantPrompt.instruction(
+        request.assistantMode(), request.workspaceId(), request.promptVersion());
     String effectiveQuestion = instruction + request.question();
     String traceId = Span.current().getSpanContext().isValid()
         ? Span.current().getSpanContext().getTraceId() : null;
@@ -128,32 +131,46 @@ public class GroundedGenerator implements Generator {
       ApiModels.QueryResponse response =
           new ApiModels.QueryResponse(cached.answer(), cached.sources(), cacheHitMetadata);
       recordDiagnostic(diagnosticId, traceId, request, effectiveQuestion, context,
-          null, response, "CACHE_HIT_NO_NEW_VERIFICATION", null, selected);
+          null, response, "CACHE_HIT_NO_NEW_VERIFICATION", null, selected, null, null);
       return new GenerationResult(
           response,
           GenerationResult.Outcome.CACHED);
     }
     String draft = null;
+    Long answerDurationMs = null;
+    Long groundingDurationMs = null;
     try {
-      String answer = tracing.span("rag.answer", span -> {
-        span.setAttribute("rag.model_role", "answer");
-        span.setAttribute("rag.answer.model", selected.modelId());
-        span.setAttribute("rag.answer.source_count", sources.size());
-        return selected.answer(effectiveQuestion, context, onDraft);
-      });
+      String answer;
+      long answerStarted = System.nanoTime();
+      try {
+        answer = tracing.span("rag.answer", span -> {
+          span.setAttribute("rag.model_role", "answer");
+          span.setAttribute("rag.answer.model", selected.modelId());
+          span.setAttribute("rag.answer.source_count", sources.size());
+          return selected.answer(effectiveQuestion, context, onDraft);
+        });
+      } finally {
+        answerDurationMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - answerStarted);
+      }
       draft = answer;
-      boolean grounded = tracing.span("rag.grounding", span -> {
-        span.setAttribute("rag.grounding.source_count", sources.size());
-        span.setAttribute("rag.grounding.model", groundingVerifier.modelId());
-        boolean verdict = groundingVerifier.isGrounded(request.question(), answer, context);
-        span.setAttribute("rag.grounding.accepted", verdict);
-        return verdict;
-      });
+      boolean grounded;
+      long groundingStarted = System.nanoTime();
+      try {
+        grounded = tracing.span("rag.grounding", span -> {
+          span.setAttribute("rag.grounding.source_count", sources.size());
+          span.setAttribute("rag.grounding.model", groundingVerifier.modelId());
+          boolean verdict = groundingVerifier.isGrounded(request.question(), answer, context);
+          span.setAttribute("rag.grounding.accepted", verdict);
+          return verdict;
+        });
+      } finally {
+        groundingDurationMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - groundingStarted);
+      }
       if (!grounded) {
         ApiModels.QueryResponse response = new ApiModels.QueryResponse(
             UNGROUNDED_ANSWER, sources, executionMetadata(selected, false, diagnosticId, traceId));
         recordDiagnostic(diagnosticId, traceId, request, effectiveQuestion, context,
-            answer, response, "REJECTED", null, selected);
+            answer, response, "REJECTED", null, selected, answerDurationMs, groundingDurationMs);
         return new GenerationResult(
             response,
             GenerationResult.Outcome.UNGROUNDED);
@@ -161,13 +178,13 @@ public class GroundedGenerator implements Generator {
       ApiModels.QueryResponse response =
           new ApiModels.QueryResponse(answer, sources, executionMetadata(selected, false, diagnosticId, traceId));
       recordDiagnostic(diagnosticId, traceId, request, effectiveQuestion, context,
-          answer, response, "ACCEPTED_NOT_PROOF_OF_CORRECTNESS", null, selected);
+          answer, response, "ACCEPTED_NOT_PROOF_OF_CORRECTNESS", null, selected, answerDurationMs, groundingDurationMs);
       queryCache.cacheAnswer(answerCacheKey, response);
       return new GenerationResult(response, GenerationResult.Outcome.ANSWERED);
     } catch (RuntimeException | Error failure) {
       try {
         recordDiagnostic(diagnosticId, traceId, request, effectiveQuestion, context,
-            draft, null, "ERROR", failure.getClass().getName(), selected);
+            draft, null, "ERROR", failure.getClass().getName(), selected, answerDurationMs, groundingDurationMs);
       } catch (RuntimeException recordingFailure) {
         failure.addSuppressed(recordingFailure);
       }
@@ -177,11 +194,15 @@ public class GroundedGenerator implements Generator {
 
   private void recordDiagnostic(UUID id, String traceId, GenerationRequest request,
                  String effectiveQuestion, String context, String draft, ApiModels.QueryResponse response,
-                 String verification, String errorType, ChatModel selected) {
+                 String verification, String errorType, ChatModel selected, Long answerDurationMs,
+                 Long groundingDurationMs) {
     if (diagnostics != null) {
-      diagnostics.accept(new Diagnostic(1, id, traceId, request.workspaceId(), request.question(),
+      diagnostics.accept(new Diagnostic(3, id, traceId, request.workspaceId(), request.question(),
           effectiveQuestion, context, request.chunks(), draft, response, verification, errorType,
-          modelId(selected.modelId()), modelId(groundingVerifier.modelId())));
+          modelId(selected.modelId()), modelId(groundingVerifier.modelId()), answerDurationMs, groundingDurationMs,
+          request.searchDurationMs(), request.rerankDurationMs(),
+          QueryDiagnosticContext.currentPlannerDurationMs(), QueryDiagnosticContext.currentPlannerModelId()));
+      QueryDiagnosticContext.recorded(id);
     }
   }
 

@@ -82,6 +82,21 @@ class ProviderUsageStoreIntegrationTest {
   }
 
   @Test
+  void attributesCallsToTheCurrentQueryOnly() {
+    UUID queryId;
+    UUID inQuery;
+    try (var query = com.begics.rag.observability.QueryDiagnosticContext.open()) {
+      queryId = query.queryId();
+      inQuery = store.start("chat", "google/gemma-4-31B-it", false);
+    }
+    UUID outside = store.start("chat", "google/gemma-4-31B-it", false);
+    assertThat(jdbc.queryForObject("select query_id from provider_usage_calls where id = ?", UUID.class, inQuery))
+        .isEqualTo(queryId);
+    assertThat(jdbc.queryForObject("select query_id from provider_usage_calls where id = ?", UUID.class, outside))
+        .isNull();
+  }
+
+  @Test
   void leavesAbsentUsageAndUnknownPricesUncosted() {
     UUID unknownModel = store.start("chat", "unknown-model", true);
     store.finish(unknownModel, true, 10L, 20L, null);
@@ -108,7 +123,7 @@ class ProviderUsageStoreIntegrationTest {
       assertThat(jobs.create(workspace, "source", null, "content", "tester", null, "same-key").id())
           .isEqualTo(id);
     }
-    assertThat(jobs.usageContext(id)).contains(original);
+    assertThat(jobs.context(id).orElseThrow().usage()).isEqualTo(original);
     assertThat(store.report(original.runId(), "rag-live", 10, 0).unfinishedJobs()).isEqualTo(1);
   }
 

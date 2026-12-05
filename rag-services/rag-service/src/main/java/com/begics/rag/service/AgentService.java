@@ -4,6 +4,7 @@ import com.begics.rag.contract.ApiModels;
 import com.begics.rag.contract.FileWorkflowDocumentComparison;
 import com.begics.rag.model.AgentPlanner;
 import com.begics.rag.observability.TraceOperations;
+import com.begics.rag.observability.QueryDiagnosticContext;
 import com.begics.rag.store.DocumentStore;
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.trace.Span;
@@ -80,11 +81,12 @@ public class AgentService {
         .toList();
     agentSpan.setAttribute("agent.planner_document_count", plannerDocuments.size());
     AgentPlanner.AgentPlan plan;
+    long plannerCallStarted = System.nanoTime();
     try {
-      plan = tracing.span("agent.plan", span -> {
+      plan = QueryDiagnosticContext.stage("plan", () -> tracing.span("agent.plan", span -> {
         span.setAttribute("agent.planner_document_count", plannerDocuments.size());
         return selectedPlanner.plan(request.question(), plannerDocuments);
-      });
+      }));
     } catch (AgentPlanner.PlannerUnavailableException exception) {
       throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
           "Agent planner is unavailable", exception);
@@ -92,6 +94,9 @@ public class AgentService {
       throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
           "Agent planner returned invalid structured output", exception);
     }
+    long plannerDurationMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - plannerCallStarted);
+    String plannerModelId = modelId(selectedPlanner.modelId());
+    QueryDiagnosticContext.plannerCompleted(plannerModelId, plannerDurationMs);
     List<String> queries = validatePlan(plan, indexedDocuments, plannerDocuments);
     List<ApiModels.AgentStepResponse> steps = new ArrayList<>() {
       @Override
@@ -136,7 +141,7 @@ public class AgentService {
     ApiModels.ExecutionMetadata answerMetadata = answer.executionMetadata();
     ApiModels.ExecutionMetadata executionMetadata = new ApiModels.ExecutionMetadata(
         answerMetadata == null ? null : answerMetadata.answerModelId(),
-        modelId(selectedPlanner.modelId()),
+        plannerModelId,
         answerMetadata == null ? null : answerMetadata.groundingModelId(),
         answerMetadata == null ? null : answerMetadata.answerCacheHit(),
         answerMetadata == null ? null : answerMetadata.diagnosticId(),

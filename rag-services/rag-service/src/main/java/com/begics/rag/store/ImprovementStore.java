@@ -3,6 +3,7 @@ package com.begics.rag.store;
 import com.begics.rag.domain.FailureMode;
 import com.begics.rag.domain.RetrievalConfig;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -22,13 +23,21 @@ public interface ImprovementStore {
 
   RetrievalConfig retrievalConfig(UUID workspaceId);
 
+  /** Read the uncached configuration while serializing workspace changes in the current transaction. */
+  RetrievalConfig retrievalConfigForUpdate(UUID workspaceId);
+
   void saveRetrievalConfig(UUID workspaceId, RetrievalConfig config);
 
   String activePrompt(UUID workspaceId);
 
+  Optional<PromptVersion> promptVersion(UUID workspaceId, String version);
+
   void savePrompt(UUID workspaceId, String version, String instruction, String status);
 
-  /** Retire the current active prompt and activate the given version. */
+  /** Serialize changes to workspace settings until the current transaction completes. */
+  void lockWorkspace(UUID workspaceId);
+
+  /** Atomically retire the active prompt, activate the given version, and record the promotion. */
   void promotePrompt(UUID workspaceId, String version);
 
   List<PromptVersion> promptVersions(UUID workspaceId);

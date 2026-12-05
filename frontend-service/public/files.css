@@ -142,6 +142,7 @@ progress::-moz-progress-bar { border-radius: 999px; background: #315ee8; }
   margin: 0 0 12px; padding: 0; color: #607087; list-style: none;
 }
 .workflow-ribbon li { display: inline-flex; align-items: center; gap: 7px; font-size: .69rem; font-weight: 650; }
+.workflow-ribbon strong { font-variant-numeric: tabular-nums; }
 .workflow-ribbon li span {
   display: grid; width: 21px; height: 21px; place-items: center;
   border: 1px solid #dce5ff; border-radius: 50%; color: var(--blue-dark);
@@ -209,7 +210,7 @@ tbody tr.is-selected { background: #f3f6ff; box-shadow: inset 3px 0 #5278f4; }
 .file-info { min-width: 0; }
 .file-name { display: block; overflow: hidden; color: #354359; font-size: .74rem; font-weight: 680; text-overflow: ellipsis; white-space: nowrap; }
 .file-subtitle { display: block; margin-top: 3px; color: #929eae; font-size: .64rem; }
-.status-badge { display: inline-flex; align-items: center; max-width: 140px; padding: 5px 8px; border: 1px solid transparent; border-radius: 999px; font-size: .64rem; font-weight: 700; white-space: nowrap; }
+.status-badge { max-width: 140px; white-space: nowrap; }
 .status-uploaded, .status-queued { color: #5e6572; border-color: #e5eaf1; background: #f5f7fa; }
 .status-processing { color: #2852b9; border-color: #d9e3ff; background: #eff3ff; }
 .status-awaiting-approval { color: #805500; border-color: #f4e3b8; background: #fff8e6; }
@@ -295,8 +296,9 @@ tbody tr.is-selected { background: #f3f6ff; box-shadow: inset 3px 0 #5278f4; }
   .files-heading { padding-right: 13px; padding-left: 13px; }
 }
 @media (max-width: 580px) {
-  .topbar { min-height: 62px; padding: 9px 14px; }
+  .topbar { min-height: 62px; padding: 9px 14px; flex-wrap: wrap; gap: 4px; }
   .brand-caption { display: none; }
+  .app-nav { flex-wrap: wrap; }
   .app-nav a { min-height: 44px; padding: 7px 10px; }
   main { padding: 20px 12px 32px; }
   .page-heading { align-items: stretch; flex-direction: column; gap: 12px; }

@@ -6,15 +6,21 @@ import com.begics.rag.domain.FailureMode;
 import com.begics.rag.domain.RetrievalConfig;
 import com.begics.rag.contract.ApiModels;
 import com.begics.rag.improvement.AnswerFeedbackService;
+import com.begics.rag.improvement.SelfImprovementService;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -158,6 +164,72 @@ class JdbcImprovementStoreIntegrationTest {
   }
 
   @Test
+  void serializesConcurrentRetrievalChangesAndRecordsUncachedPreviousValues() throws Exception {
+    var transactions = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
+    var service = new SelfImprovementService(store, null, null, null);
+    assertThat(store.retrievalConfig(workspaceId)).isEqualTo(RetrievalConfig.defaults());
+    jdbc.update("insert into retrieval_configs(workspace_id, max_results, candidate_results) values (?, 4, 15)",
+        workspaceId);
+    var ready = new CountDownLatch(2);
+    try (var executor = Executors.newFixedThreadPool(2)) {
+      var first = executor.submit(() -> transactions.execute(status -> {
+        store.recordEvent(workspaceId, "CONCURRENT_SETUP", "{}");
+        awaitOtherTransaction(ready);
+        return service.updateRetrievalConfig(workspaceId, new ApiModels.RetrievalConfigRequest(6, 25));
+      }));
+      var second = executor.submit(() -> transactions.execute(status -> {
+        store.recordEvent(workspaceId, "CONCURRENT_SETUP", "{}");
+        awaitOtherTransaction(ready);
+        return service.updateRetrievalConfig(workspaceId, new ApiModels.RetrievalConfigRequest(7, 30));
+      }));
+      first.get(10, TimeUnit.SECONDS);
+      second.get(10, TimeUnit.SECONDS);
+    }
+
+    var events = jdbc.queryForList("""
+        select (detail->'from'->>'maxResults')::int as old_value,
+               (detail->'to'->>'maxResults')::int as new_value,
+               (detail->>'atomic')::boolean as atomic
+        from improvement_events where workspace_id = ? and event_type = 'RETRIEVAL_CONFIG_SET'
+        """, workspaceId);
+    assertThat(events).hasSize(2).allSatisfy(event -> assertThat(event.get("atomic")).isEqualTo(true));
+    var firstEvent = events.stream().filter(event -> event.get("old_value").equals(4)).findFirst().orElseThrow();
+    var secondEvent = events.stream()
+        .filter(event -> event.get("old_value").equals(firstEvent.get("new_value"))).findFirst().orElseThrow();
+    assertThat(List.of(firstEvent.get("new_value"), secondEvent.get("new_value")))
+        .containsExactlyInAnyOrder(6, 7);
+    assertThat(jdbc.queryForObject("select max_results from retrieval_configs where workspace_id = ?",
+        Integer.class, workspaceId)).isEqualTo(secondEvent.get("new_value"));
+  }
+
+  private static void awaitOtherTransaction(CountDownLatch ready) {
+    ready.countDown();
+    try {
+      if (!ready.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("Concurrent transaction did not start");
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("Interrupted waiting for concurrent transaction", interrupted);
+    }
+  }
+
+  @Test
+  void rollsBackRetrievalChangeWhenItsEventCannotBeRecorded() {
+    jdbc.execute("""
+        alter table improvement_events add constraint reject_config_event
+        check (event_type <> 'RETRIEVAL_CONFIG_SET')
+        """);
+    var transactions = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
+    var service = new SelfImprovementService(store, null, null, null);
+    org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+        transactions.execute(status -> service.updateRetrievalConfig(
+            workspaceId, new ApiModels.RetrievalConfigRequest(7, 40))))
+        .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    assertThat(jdbc.queryForObject("select count(*) from retrieval_configs where workspace_id = ?",
+        Integer.class, workspaceId)).isZero();
+    assertThat(store.improvementEvents(workspaceId, 10)).isEmpty();
+  }
+
+  @Test
   void cachesSettingsUntilLocalWriteEvictsThem() {
     assertThat(store.retrievalConfig(workspaceId)).isEqualTo(RetrievalConfig.defaults());
     assertThat(store.activePrompt(workspaceId)).isNull();
@@ -208,6 +280,99 @@ class JdbcImprovementStoreIntegrationTest {
     assertThat(store.promptVersions(workspaceId))
         .extracting(p -> p.status())
         .containsExactly("ACTIVE", "RETIRED");
+  }
+
+  @Test
+  void serializesPromptPromotionsAndRecordsTheirActualPreviousVersion() throws Exception {
+    store.savePrompt(workspaceId, "v1", "First.", "ACTIVE");
+    store.savePrompt(workspaceId, "v2", "Second.", "CHALLENGER");
+    store.savePrompt(workspaceId, "v3", "Third.", "CHALLENGER");
+    var transactions = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
+    var ready = new CountDownLatch(2);
+    try (var executor = Executors.newFixedThreadPool(2)) {
+      var first = executor.submit(() -> transactions.executeWithoutResult(status -> {
+        store.recordEvent(workspaceId, "CONCURRENT_SETUP", "{}");
+        awaitOtherTransaction(ready);
+        store.promotePrompt(workspaceId, "v2");
+      }));
+      var second = executor.submit(() -> transactions.executeWithoutResult(status -> {
+        store.recordEvent(workspaceId, "CONCURRENT_SETUP", "{}");
+        awaitOtherTransaction(ready);
+        store.promotePrompt(workspaceId, "v3");
+      }));
+      first.get(10, TimeUnit.SECONDS);
+      second.get(10, TimeUnit.SECONDS);
+    }
+
+    var events = jdbc.queryForList("""
+        select detail->>'from' as old_value, detail->>'to' as new_value
+        from improvement_events where workspace_id = ? and event_type = 'PROMPT_PROMOTED'
+        """, workspaceId);
+    assertThat(events).hasSize(2);
+    var firstEvent = events.stream().filter(event -> "v1".equals(event.get("old_value"))).findFirst().orElseThrow();
+    var secondEvent = events.stream()
+        .filter(event -> event.get("old_value").equals(firstEvent.get("new_value"))).findFirst().orElseThrow();
+    assertThat(List.of(firstEvent.get("new_value"), secondEvent.get("new_value")))
+        .containsExactlyInAnyOrder("v2", "v3");
+    assertThat(jdbc.queryForObject("""
+        select version from prompt_versions where workspace_id = ? and status = 'ACTIVE'
+        """, String.class, workspaceId)).isEqualTo(secondEvent.get("new_value"));
+  }
+
+  @Test
+  void promotionRollsBackWhenEventFailsAndRejectsMissingVersion() {
+    store.savePrompt(workspaceId, "v1", "First.", "ACTIVE");
+    store.savePrompt(workspaceId, "v2", "Second.", "CHALLENGER");
+    var transactions = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
+    org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+        transactions.executeWithoutResult(status -> store.promotePrompt(workspaceId, "missing")))
+        .isInstanceOf(IllegalArgumentException.class);
+    jdbc.execute("""
+        alter table improvement_events add constraint reject_prompt_event
+        check (event_type <> 'PROMPT_PROMOTED')
+        """);
+    org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+        transactions.executeWithoutResult(status -> store.promotePrompt(workspaceId, "v2")))
+        .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    assertThat(store.promptVersions(workspaceId)).extracting(ImprovementStore.PromptVersion::status)
+        .containsExactly("CHALLENGER", "ACTIVE");
+    assertThat(store.improvementEvents(workspaceId, 10)).isEmpty();
+  }
+
+  @Test
+  void recordsPromotionWithoutPriorActiveVersionAndKeepsWorkspaceIsolation() {
+    String version = "version\"with-quote";
+    store.savePrompt(workspaceId, version, "Draft.", "CHALLENGER");
+    var transactions = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
+    transactions.executeWithoutResult(status -> store.promotePrompt(workspaceId, version));
+    var details = jdbc.queryForMap("""
+        select detail->'from' as old_value, detail->>'to' as new_value, detail->>'version' as version,
+               (detail->>'atomic')::boolean as atomic
+        from improvement_events where workspace_id = ? and event_type = 'PROMPT_PROMOTED'
+        """, workspaceId);
+    assertThat(details.get("old_value").toString()).isEqualTo("null");
+    assertThat(details.get("new_value")).isEqualTo(version);
+    assertThat(details.get("version")).isEqualTo(version);
+    assertThat(details.get("atomic")).isEqualTo(true);
+    assertThat(store.improvementEvents(UUID.randomUUID(), 10)).isEmpty();
+  }
+
+  @Test
+  void resolvesPromptVersionsOnlyWithinWorkspaceWithoutChangingActivation() {
+    UUID otherWorkspace = UUID.randomUUID();
+    jdbc.update("insert into workspaces(id, name) values (?, ?)", otherWorkspace, "Other");
+    store.savePrompt(workspaceId, "v1", "Active instruction.", "ACTIVE");
+    store.savePrompt(workspaceId, "v2", "Candidate instruction.", "CHALLENGER");
+    store.savePrompt(otherWorkspace, "v2", "Other workspace instruction.", "CHALLENGER");
+
+    assertThat(store.promptVersion(workspaceId, "v2"))
+        .contains(new ImprovementStore.PromptVersion("v2", "Candidate instruction.", "CHALLENGER"));
+    assertThat(store.promptVersion(workspaceId, "missing")).isEmpty();
+    assertThat(store.promptVersion(otherWorkspace, "v2"))
+        .contains(new ImprovementStore.PromptVersion("v2", "Other workspace instruction.", "CHALLENGER"));
+    assertThat(store.activePrompt(workspaceId)).isEqualTo("Active instruction.");
+    assertThat(store.promptVersions(workspaceId)).extracting(ImprovementStore.PromptVersion::status)
+        .containsExactly("CHALLENGER", "ACTIVE");
   }
 
   @Test

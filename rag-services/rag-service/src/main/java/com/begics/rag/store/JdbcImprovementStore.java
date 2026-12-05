@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -122,7 +123,22 @@ public class JdbcImprovementStore implements ImprovementStore {
   }
 
   @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public RetrievalConfig retrievalConfigForUpdate(UUID workspaceId) {
+    lockWorkspace(workspaceId);
+    return loadRetrievalConfig(workspaceId);
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void lockWorkspace(UUID workspaceId) {
+    jdbc.queryForObject("select id from workspaces where id = ? for no key update", UUID.class, workspaceId);
+  }
+
+  @Override
+  @Transactional
   public void saveRetrievalConfig(UUID workspaceId, RetrievalConfig config) {
+    lockWorkspace(workspaceId);
     jdbc.update("""
         insert into retrieval_configs(workspace_id, max_results, candidate_results)
         values (?, ?, ?)
@@ -139,6 +155,18 @@ public class JdbcImprovementStore implements ImprovementStore {
     return activePrompts.get(workspaceId, this::loadActivePrompt).orElse(null);
   }
 
+  @Override
+  public Optional<PromptVersion> promptVersion(UUID workspaceId, String version) {
+    return jdbc.query("""
+        select version, instruction, status from prompt_versions
+        where workspace_id = ? and version = ?
+        """, rs -> rs.next()
+            ? Optional.of(new PromptVersion(
+                rs.getString("version"), rs.getString("instruction"), rs.getString("status")))
+            : Optional.empty(),
+        workspaceId, version);
+  }
+
   private Optional<String> loadActivePrompt(UUID workspaceId) {
     return Optional.ofNullable(jdbc.query("""
         select instruction from prompt_versions
@@ -148,7 +176,9 @@ public class JdbcImprovementStore implements ImprovementStore {
   }
 
   @Override
+  @Transactional
   public void savePrompt(UUID workspaceId, String version, String instruction, String status) {
+    lockWorkspace(workspaceId);
     jdbc.update("""
         insert into prompt_versions(workspace_id, version, instruction, status)
         values (?, ?, ?, ?)
@@ -161,6 +191,16 @@ public class JdbcImprovementStore implements ImprovementStore {
   @Override
   @Transactional
   public void promotePrompt(UUID workspaceId, String version) {
+    lockWorkspace(workspaceId);
+    if (promptVersion(workspaceId, version).isEmpty()) {
+      throw new IllegalArgumentException("Prompt version does not exist: " + version);
+    }
+    List<String> active = jdbc.queryForList("""
+        select version from prompt_versions where workspace_id = ? and status = 'ACTIVE'
+        """, String.class, workspaceId);
+    if (active.size() > 1) {
+      throw new IllegalStateException("Workspace has multiple active prompt versions");
+    }
     jdbc.update("""
         update prompt_versions set status = 'RETIRED'
         where workspace_id = ? and status = 'ACTIVE'
@@ -169,6 +209,11 @@ public class JdbcImprovementStore implements ImprovementStore {
         update prompt_versions set status = 'ACTIVE'
         where workspace_id = ? and version = ?
         """, workspaceId, version);
+    jdbc.update("""
+        insert into improvement_events(workspace_id, event_type, detail)
+        values (?, 'PROMPT_PROMOTED',
+            jsonb_build_object('atomic', true, 'from', ?::text, 'to', ?::text, 'version', ?::text))
+        """, workspaceId, active.isEmpty() ? null : active.getFirst(), version, version);
     evictAfterCommit(activePrompts, workspaceId);
   }
 

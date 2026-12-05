@@ -38,6 +38,17 @@ Verify both protocols on preprod with synthetic inputs before enabling a model
 for the corresponding role. Model availability and pricing remain provider
 dependent.
 
+An optional stronger answer model can run on any OpenAI-compatible https endpoint
+through the same Spring AI client: set `RAG_EXTERNAL_ANSWER_BASE_URL`,
+`RAG_EXTERNAL_ANSWER_API_KEY` and `RAG_EXTERNAL_ANSWER_MODEL` together (preprod:
+the `PREPROD_` variants). It becomes the default answer model as
+`external/<model>`; Infomaniak answer models stay selectable per request. It only
+answers: embeddings, reranking, planning, screening and grounding checks stay on
+Infomaniak. Questions and retrieved passages are sent there after the same
+limited masking, and its calls have no CHF price, so they count as unpriced in
+cost-per-query reports. GitHub Copilot offers no supported endpoint for this:
+GitHub Models' inference API was retired on 30 July 2026.
+
 ## Current state: two Spring services, six Maven modules
 
 The Maven reactor contains five application/shared modules and one standalone
@@ -130,6 +141,23 @@ tests/
   without moving application security into the static server.
 - PostgreSQL/pgvector is owned by `rag-service` (sole Flyway migration owner);
   RustFS remains the original-object and staging store.
+
+The workspace-authorized `/api/ops/metrics` endpoint aggregates feedback and
+query execution measurements in `rag-service`. Flyway V29 stores the
+workspace, completion time, elapsed duration and completion flag; V31 adds an
+optional diagnostic identifier for generation failures and other measured queries.
+Only successfully persisted diagnostics are linked; the signal API checks both
+workspace and the diagnostic's seven-day retention window. An hourly
+cleanup removes rows older than 90 days. Measurements start when enabled,
+exclude failures before controller execution and may be incomplete on database
+errors. Completion includes refusals and cached answers, and is not uptime.
+Provider costs are not attributed to individual queries or workspaces.
+Flyway V30 adds workspace incident notes. The Ops API resolves workspace
+membership for reads and writes, checks signal association within the workspace,
+and keeps user-entered notes when source measurements or feedback are removed.
+Browser writes use the existing CSRF protection. The debrief stage is explicitly
+selected by a user, not inferred from missing diagnostics; no fix is applied
+automatically. Notes are visible to workspace members and persist with the workspace.
 
 ## Trust boundary and pipeline
 

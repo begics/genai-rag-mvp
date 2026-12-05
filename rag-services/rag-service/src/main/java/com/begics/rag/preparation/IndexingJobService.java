@@ -77,10 +77,8 @@ public class IndexingJobService {
       span.setAttribute("indexing.source_type", "text");
       try {
         String validatedKey = validateIdempotencyKey(idempotencyKey);
-        IndexingJob job = validatedKey == null
-            ? jobs.create(workspaceId, request.source(), null, request.text(), submittedBy, tracing.captureTraceparent())
-            : jobs.create(workspaceId, request.source(), null, request.text(),
-                submittedBy, tracing.captureTraceparent(), validatedKey);
+        IndexingJob job = jobs.create(workspaceId, request.source(), null, request.text(),
+            submittedBy, tracing.captureTraceparent(), validatedKey);
         return enqueue(job);
       } catch (IdempotencyConflictException exception) {
         throw new ResponseStatusException(HttpStatus.CONFLICT, exception.getMessage(), exception);
@@ -112,10 +110,8 @@ public class IndexingJobService {
           }
         }
         documents.validateIndexableSize(request.key());
-        IndexingJob job = validatedKey == null
-            ? jobs.create(workspaceId, request.key(), request.key(), null, submittedBy, tracing.captureTraceparent())
-            : jobs.create(workspaceId, request.key(), request.key(), null,
-                submittedBy, tracing.captureTraceparent(), validatedKey);
+        IndexingJob job = jobs.create(workspaceId, request.key(), request.key(), null,
+            submittedBy, tracing.captureTraceparent(), validatedKey);
         return enqueue(job);
       } catch (IdempotencyConflictException exception) {
         throw new ResponseStatusException(HttpStatus.CONFLICT, exception.getMessage(), exception);

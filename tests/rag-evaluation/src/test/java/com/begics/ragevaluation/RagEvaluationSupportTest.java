@@ -162,11 +162,11 @@ class RagEvaluationSupportTest {
   void loadsManifestedHsluCorpusAndOneQuestionPerFile() throws IOException {
     Path corpus = RagEvaluationSession.findRepositoryRoot(Path.of(System.getProperty("user.dir")))
         .resolve("tests/evaluation-documents/hslu");
-    var files = RagEvaluationTest.loadCorpus(corpus);
+    var files = EvaluationCorpus.loadCorpus(corpus);
     Set<String> names = files.stream()
         .map(RagEvaluationSession.Upload::filename)
         .collect(Collectors.toSet());
-    var questions = RagEvaluationTest.readQuestionFile(corpus.resolve("ragas-questions.json"), names);
+    var questions = EvaluationCorpus.readQuestionFile(corpus.resolve("ragas-questions.json"), names);
 
     assertEquals(5, files.size());
     assertEquals(names.size(), questions.size());
@@ -180,11 +180,11 @@ class RagEvaluationSupportTest {
   void loadsSyntheticErrorCasesSeparately() throws IOException {
     Path corpus = RagEvaluationSession.findRepositoryRoot(Path.of(System.getProperty("user.dir")))
         .resolve("tests/evaluation-documents/rag-error-cases");
-    var files = RagEvaluationTest.loadCorpus(corpus);
+    var files = EvaluationCorpus.loadCorpus(corpus);
     Set<String> names = files.stream()
         .map(RagEvaluationSession.Upload::filename)
         .collect(Collectors.toSet());
-    var questions = RagEvaluationTest.readQuestionFile(corpus.resolve("ragas-questions.json"), names);
+    var questions = EvaluationCorpus.readQuestionFile(corpus.resolve("ragas-questions.json"), names);
 
     assertEquals(4, files.size());
     assertEquals(names, questions.stream()
@@ -199,7 +199,7 @@ class RagEvaluationSupportTest {
     Files.createSymbolicLink(corpus.resolve("outside.md"), outside);
     Files.writeString(corpus.resolve("manifest.json"), "{\"files\":[\"outside.md\"]}");
 
-    assertThrows(AssertionError.class, () -> RagEvaluationTest.loadCorpus(corpus));
+    assertThrows(AssertionError.class, () -> EvaluationCorpus.loadCorpus(corpus));
   }
 
   @ParameterizedTest(name = "rejects corpus manifest case: {0}")
@@ -208,7 +208,7 @@ class RagEvaluationSupportTest {
     Path corpus = Files.createDirectory(temporaryDirectory.resolve(UUID.randomUUID().toString()));
     Files.writeString(corpus.resolve("manifest.json"), manifestJson);
 
-    assertThrows(AssertionError.class, () -> RagEvaluationTest.loadCorpus(corpus), description);
+    assertThrows(AssertionError.class, () -> EvaluationCorpus.loadCorpus(corpus), description);
   }
 
   static Stream<Arguments> invalidCorpusManifests() {
@@ -228,7 +228,7 @@ class RagEvaluationSupportTest {
     Files.writeString(corpus.resolve("report.md"), "synthetic");
     Files.writeString(corpus.resolve("manifest.json"), "{\"files\":[\"report.md\",\"report.md\"]}");
 
-    assertThrows(AssertionError.class, () -> RagEvaluationTest.loadCorpus(corpus));
+    assertThrows(AssertionError.class, () -> EvaluationCorpus.loadCorpus(corpus));
   }
 
   @Test
@@ -239,19 +239,19 @@ class RagEvaluationSupportTest {
         .collect(Collectors.joining(","));
     Files.writeString(corpus.resolve("manifest.json"), "{\"files\":[" + files + "]}");
 
-    assertThrows(AssertionError.class, () -> RagEvaluationTest.loadCorpus(corpus));
+    assertThrows(AssertionError.class, () -> EvaluationCorpus.loadCorpus(corpus));
   }
 
   @Test
   void rejectsMissingAndEmptyCorpusFiles() throws IOException {
     Path missingCorpus = Files.createDirectory(temporaryDirectory.resolve("missing-file"));
     Files.writeString(missingCorpus.resolve("manifest.json"), "{\"files\":[\"missing.md\"]}");
-    assertThrows(IOException.class, () -> RagEvaluationTest.loadCorpus(missingCorpus));
+    assertThrows(IOException.class, () -> EvaluationCorpus.loadCorpus(missingCorpus));
 
     Path emptyCorpus = Files.createDirectory(temporaryDirectory.resolve("empty-file"));
     Files.writeString(emptyCorpus.resolve("empty.md"), "");
     Files.writeString(emptyCorpus.resolve("manifest.json"), "{\"files\":[\"empty.md\"]}");
-    assertThrows(AssertionError.class, () -> RagEvaluationTest.loadCorpus(emptyCorpus));
+    assertThrows(AssertionError.class, () -> EvaluationCorpus.loadCorpus(emptyCorpus));
   }
 
   @Test
@@ -264,7 +264,7 @@ class RagEvaluationSupportTest {
     Files.writeString(corpus.resolve("manifest.json"),
         JSON.writeValueAsString(Map.of("files", filenames)));
 
-    Map<String, String> contentTypes = RagEvaluationTest.loadCorpus(corpus).stream()
+    Map<String, String> contentTypes = EvaluationCorpus.loadCorpus(corpus).stream()
         .collect(Collectors.toMap(RagEvaluationSession.Upload::filename,
             RagEvaluationSession.Upload::contentType));
     assertEquals(Map.of(
@@ -280,7 +280,7 @@ class RagEvaluationSupportTest {
     Files.writeString(corpus.resolve("report.txt"), "synthetic");
     Files.writeString(corpus.resolve("manifest.json"), "{\"files\":[\"report.txt\"]}");
 
-    assertThrows(IllegalArgumentException.class, () -> RagEvaluationTest.loadCorpus(corpus));
+    assertThrows(IllegalArgumentException.class, () -> EvaluationCorpus.loadCorpus(corpus));
   }
 
   @Test
@@ -294,7 +294,7 @@ class RagEvaluationSupportTest {
         """);
 
     assertThrows(AssertionError.class,
-        () -> RagEvaluationTest.readQuestionFile(questions, Set.of("known.md", "other.md")));
+        () -> EvaluationCorpus.readQuestionFile(questions, Set.of("known.md", "other.md")));
   }
 
   @ParameterizedTest(name = "rejects question data case: {0}")
@@ -304,7 +304,7 @@ class RagEvaluationSupportTest {
     Files.writeString(questions, questionJson);
 
     assertThrows(AssertionError.class,
-        () -> RagEvaluationTest.readQuestionFile(questions, Set.of("known.md", "other.md")), description);
+        () -> EvaluationCorpus.readQuestionFile(questions, Set.of("known.md", "other.md")), description);
   }
 
   static Stream<Arguments> invalidQuestionFiles() {
@@ -359,7 +359,7 @@ class RagEvaluationSupportTest {
         ]
         """);
 
-    assertEquals(2, RagEvaluationTest.readQuestionFile(questions, Set.of("known.md", "other.md")).size());
+    assertEquals(2, EvaluationCorpus.readQuestionFile(questions, Set.of("known.md", "other.md")).size());
   }
 
   @Test
@@ -368,14 +368,14 @@ class RagEvaluationSupportTest {
     Files.writeString(questions, "[");
 
     assertThrows(IOException.class,
-        () -> RagEvaluationTest.readQuestionFile(questions, Set.of("known.md")));
+        () -> EvaluationCorpus.readQuestionFile(questions, Set.of("known.md")));
   }
 
   @ParameterizedTest
   @MethodSource("leavePolicyComparisonCases")
   void checksEitherComparisonOrderWithoutExposingResponseContent(
-      JsonNode response, RagEvaluationTest.ComparisonCheck expected) {
-    assertEquals(expected, RagEvaluationTest.checkLeavePolicyComparison(response));
+      JsonNode response, EvaluationAssertions.ComparisonCheck expected) {
+    assertEquals(expected, EvaluationAssertions.checkLeavePolicyComparison(response));
   }
 
   static Stream<Arguments> leavePolicyComparisonCases() throws IOException {
@@ -383,37 +383,37 @@ class RagEvaluationSupportTest {
         Arguments.of(JSON.readTree("""
             {"comparison":{"firstFilename":"leave-policy-2025.txt","secondFilename":"leave-policy-2026.txt",
               "removedParagraphs":["10 calendar days"],"addedParagraphs":["5 calendar days"]}}
-            """), RagEvaluationTest.ComparisonCheck.OK),
+            """), EvaluationAssertions.ComparisonCheck.OK),
         Arguments.of(JSON.readTree("""
             {"comparison":{"firstFilename":"leave-policy-2026.txt","secondFilename":"leave-policy-2025.txt",
               "removedParagraphs":["5 calendar days"],"addedParagraphs":["10 calendar days"]}}
-            """), RagEvaluationTest.ComparisonCheck.OK),
+            """), EvaluationAssertions.ComparisonCheck.OK),
         Arguments.of(JSON.readTree("""
             {"comparison":{"firstFilename":"leave-policy-2026.txt","secondFilename":"leave-policy-2025.txt",
               "removedParagraphs":["10 calendar days"],"addedParagraphs":["5 calendar days"]}}
-            """), RagEvaluationTest.ComparisonCheck.WRONG_DIRECTIONAL_DIFF),
+            """), EvaluationAssertions.ComparisonCheck.WRONG_DIRECTIONAL_DIFF),
         Arguments.of(JSON.readTree("""
             {"comparison":{"firstFilename":"leave-policy-2025.txt","secondFilename":"leave-policy-2026.txt",
               "removedParagraphs":["10 calendar days","5 calendar days"],
               "addedParagraphs":["5 calendar days","10 calendar days"]}}
-            """), RagEvaluationTest.ComparisonCheck.WRONG_DIRECTIONAL_DIFF),
+            """), EvaluationAssertions.ComparisonCheck.WRONG_DIRECTIONAL_DIFF),
         Arguments.of(JSON.readTree("""
             {"comparison":{"firstFilename":"wrong.txt","secondFilename":"leave-policy-2025.txt",
               "removedParagraphs":["5 calendar days"],"addedParagraphs":["10 calendar days"]}}
-            """), RagEvaluationTest.ComparisonCheck.WRONG_DOCUMENTS),
+            """), EvaluationAssertions.ComparisonCheck.WRONG_DOCUMENTS),
         Arguments.of(JSON.readTree("""
             {"comparison":null,"steps":[{"tool":"document-compare","status":"not-needed"}]}
-            """), RagEvaluationTest.ComparisonCheck.NOT_SELECTED),
+            """), EvaluationAssertions.ComparisonCheck.NOT_SELECTED),
         Arguments.of(JSON.readTree("""
             {"comparison":null,"steps":[{"tool":"document-compare","status":"skipped",
               "detail":"Skipped because the original file of a selected document is not stored."}]}
-            """), RagEvaluationTest.ComparisonCheck.ORIGINAL_MISSING),
+            """), EvaluationAssertions.ComparisonCheck.ORIGINAL_MISSING),
         Arguments.of(JSON.readTree("""
             {"comparison":null,"steps":[{"tool":"document-compare","status":"skipped","detail":"other"}]}
-            """), RagEvaluationTest.ComparisonCheck.SKIPPED),
+            """), EvaluationAssertions.ComparisonCheck.SKIPPED),
         Arguments.of(JSON.readTree("""
             {"comparison":null,"steps":[{"tool":"document-compare","status":"completed"}]}
-            """), RagEvaluationTest.ComparisonCheck.MISSING_RESULT));
+            """), EvaluationAssertions.ComparisonCheck.MISSING_RESULT));
   }
 
   @ParameterizedTest
@@ -466,13 +466,13 @@ class RagEvaluationSupportTest {
     JsonNode pipeline = pipeline("Local Ollama", "Ollama embeddings API", "Ollama chat API",
         reranker, "Local Gemma 3 12B planner");
 
-    RagEvaluationTest.assertProvider("rag-local", pipeline);
+    EvaluationAssertions.assertProvider("rag-local", pipeline);
   }
 
   @ParameterizedTest(name = "rejects unsafe local pipeline: {0}")
   @MethodSource("unsafeLocalPipelines")
   void rejectsRemoteOrIncompleteLocalRoutes(String description, JsonNode pipeline) {
-    assertThrows(AssertionError.class, () -> RagEvaluationTest.assertProvider("rag-local", pipeline), description);
+    assertThrows(AssertionError.class, () -> EvaluationAssertions.assertProvider("rag-local", pipeline), description);
   }
 
   static Stream<Arguments> unsafeLocalPipelines() {
@@ -497,7 +497,7 @@ class RagEvaluationSupportTest {
     JsonNode pipeline = pipeline("Infomaniak AI", "OpenAI-compatible Embeddings API",
         "OpenAI-compatible Chat Completions API", "Cohere-compatible Rerank API", "");
 
-    RagEvaluationTest.assertProvider(suite, pipeline);
+    EvaluationAssertions.assertProvider(suite, pipeline);
   }
 
   @ParameterizedTest(name = "rejects incorrect provider for live suite: {0}")
@@ -506,7 +506,7 @@ class RagEvaluationSupportTest {
     JsonNode pipeline = pipeline("Local Ollama", "Ollama embeddings API",
         "Ollama chat API", "Local llama.cpp reranking API", "Local Gemma planner");
 
-    assertThrows(AssertionError.class, () -> RagEvaluationTest.assertProvider(suite, pipeline));
+    assertThrows(AssertionError.class, () -> EvaluationAssertions.assertProvider(suite, pipeline));
   }
 
   @ParameterizedTest
@@ -522,7 +522,7 @@ class RagEvaluationSupportTest {
       "I could not verify the requested detail."
   })
   void recognizesCommonAbstentionPhrasings(String answer) {
-    assertTrue(RagEvaluationTest.isAbstention(answer), answer);
+    assertTrue(EvaluationAssertions.isAbstention(answer), answer);
   }
 
   @ParameterizedTest
@@ -532,7 +532,7 @@ class RagEvaluationSupportTest {
       "Calibration takes 17 days."
   })
   void doesNotClassifyDirectAnswersAsAbstentions(String answer) {
-    assertFalse(RagEvaluationTest.isAbstention(answer), answer);
+    assertFalse(EvaluationAssertions.isAbstention(answer), answer);
   }
 
   private static JsonNode pipeline(

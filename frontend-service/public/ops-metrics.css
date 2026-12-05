@@ -1,0 +1,29 @@
+.ops-metrics { margin-top: 20px; padding: 23px; }
+.ops-metrics-intro { color: #43536b; font-size: .8rem; line-height: 1.5; }
+.ops-metrics-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.ops-metric { min-width: 0; padding: 14px; border: 1px solid #dce4ef; border-radius: 10px; background: #f8faff; }
+.ops-metric h2, .ops-metric h3 { margin: 0; color: #354359; font-size: .78rem; }
+.ops-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: #354359; font-size: .85rem; }
+.ops-controls select { max-width: 100%; padding: 8px; border: 1px solid #dfe5ef; border-radius: 8px; background: white; font: inherit; }
+.ops-metric-value { margin: 8px 0; color: #172033; font-size: 1.4rem; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ops-metric-note { margin: 0; color: #43536b; font-size: .72rem; line-height: 1.5; }
+.ops-metric-status { margin-top: 8px; color: #43536b; background: #e9edf4; }
+.ops-records { margin-top: 24px; padding: 18px; border: 1px solid #dce4ef; border-radius: 10px; background: #fff; overflow-wrap: anywhere; }
+.ops-records, .ops-controls, .ops-metric { font-variant-numeric: tabular-nums; }
+.ops-records h2 { font-size: 1rem; }
+.ops-records h3 { margin-bottom: 4px; font-size: .85rem; }
+.ops-records p, .ops-records ul { color: #43536b; font-size: .8rem; line-height: 1.5; }
+#incident-form { display: grid; gap: 10px; max-width: 46rem; margin-top: 16px; }
+#incident-form[hidden] { display: none; }
+#incident-form label { display: grid; gap: 4px; font-size: .85rem; }
+#incident-form textarea { min-height: 5rem; resize: vertical; font: inherit; }
+#incident-form button { justify-self: start; }
+#incident-signals li, #incident-list li, #incident-debrief li { margin: 8px 0; overflow-wrap: anywhere; }
+@media (min-width: 1100px) {
+  .incident-debrief-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(15rem, 1fr); gap: 20px; align-items: start; }
+  .incident-debrief-layout #incident-map { min-width: 0; }
+  .incident-debrief-layout .how-map-steps { grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .incident-debrief-layout #incident-map .how-map-step:not(:last-child)::after { display: none; }
+}
+@media (max-width: 720px) { .ops-metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 380px) { .ops-metrics-grid { grid-template-columns: 1fr; } }

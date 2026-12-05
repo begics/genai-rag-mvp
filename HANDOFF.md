@@ -1,5 +1,76 @@
 # GenAI RAG MVP Handoff
 
+## Fresh preprod deployment (2026-12-05)
+
+At the user's request, preprod was rebuilt from scratch: all old containers,
+project volumes (RAG database, RustFS objects, Keycloak database, Langfuse),
+images and old release directories were deleted, and the local SLM benchmark
+model volume was removed. The archived RAG dump in
+`/home/ubuntu/backups/budget-v33-20261205-1855/` was kept; it is not restore-tested.
+
+- **Release:** `/home/ubuntu/releases/9bf93a7ac14bacc50e15aac07a243238428f3cc7/genai-rag-mvp`, a `git archive` of
+  commit `9bf93a7`, Compose project `genai-rag-mvp`, files `compose.yaml` and
+  `compose.preprod_test.yaml`, profile `docling`. Images were built on the VM from
+  that tree. The env files were copied from the previous release;
+  `KEYCLOAK_PROXY_CLIENT_SECRET` and `OAUTH2_PROXY_COOKIE_SECRET` were generated
+  on the VM. The local mkcert certificate and CA were copied to
+  `platform-core/certs` for `app.localhost` and `auth.localhost`.
+- **Models:** Infomaniak only (`RAG_PROVIDER=infomaniak`); no Ollama, llama.cpp
+  or MLX services or volumes. The optional external answer model is not
+  configured: no officially supported GitHub Copilot endpoint exists for a
+  plain Spring AI call (GitHub Models' inference API was retired on 30 July
+  2026). Set the three `PREPROD_RAG_EXTERNAL_ANSWER_*` variables to enable an
+  OpenAI-compatible endpoint.
+- **State:** all services healthy; Flyway V34 (advisory budgets V33 and
+  cost-per-query attribution V34) on an empty database. Browsers are redirected
+  to Keycloak by the access proxy, API calls without a session get 401.
+- **Verified on preprod:** `./mvnw -Pall verify` and 48 frontend tests on the
+  source tree, and the live `test-users` suite (administrator and two test
+  users sign in through the proxy, roles and workspace isolation). No paid
+  model call was made; answer quality on the new stack is not yet checked.
+- Access: `https://app.localhost/` through SSH loopback forwarding to remote 443.
+
+## Preprod operations GUI rollout
+
+The then-uncommitted `feature/ops-gui-how-it-works` candidate was deployed to
+private preprod on 2026-12-05. Its rag-service image is
+`sha256:b61c2faaa8620e87ecd3b36a8acf794143480eb3f7a36ab273b01a3d7cb72c9c`
+and its frontend image is
+`sha256:06219bc62a16811db2a8e05175378cde77fa8976aaea6f312d19276b336c9638`.
+They were built from the verified preprod checkout, not a clean commit. The
+active base release is `226811c`, with the image override at
+`/home/ubuntu/preprod-verification/compose.ops-candidate.yaml`. Both services
+are healthy and migrations V29–V32 succeeded. The private database backup at
+`/home/ubuntu/backups/ops-gui-20261205-1544/rag.dump` passed archive listing;
+no restore was rehearsed. An image rollback alone may not undo schema changes.
+
+A synthetic authenticated Gemma agent answer, its persisted workspace-scoped
+diagnostic and planner timing, the browser trace, and the query count passed
+live verification. The run recorded seven provider calls and CHF 0.000294645
+in known estimated charges, with retry visibility unknown for all seven; this
+is not an invoice or a guaranteed complete cost. The temporary workspace was
+removed. Ministral was not used. The full candidate verification and 43
+frontend browser checks also passed on preprod.
+
+## Workspace operations GUI
+
+The source includes a workspace-authorized Ops metrics API and Operations
+page with manual incident notes (Flyway V30). Flyway V31 links newly recorded
+generation failures to retained workspace diagnostics. Query execution timing and completion are stored in the
+rag-service database (Flyway V29) and retained for 90 days; rejected requests
+before execution and measurement write failures are not counted. Completion
+does not imply correctness or uptime. The source also exposes recorded
+generation diagnostics through the assistant map; new records measure search,
+reranking, answer and grounding durations but do not contain a complete execution trace. Provider costs cannot be
+attributed per query. Notes remain when linked signals expire, are visible to
+workspace members and must not contain secrets or sensitive excerpts. These
+The map does not provide complete earlier-stage traces.
+
+New agent diagnostics include planner-call duration and model. Newly recorded
+failures may include an observed planner, search or rerank stage. New settings
+changes record old and new values atomically, while older history is incomplete.
+Per-query cost attribution remains unavailable.
+
 ## Request-scoped model choices
 
 Answer and planner models can be selected in the GUI for the next question.
@@ -13,8 +84,8 @@ or real-record ingestion is enabled by this feature.
 
 ## Current state (2026-12-05)
 
-This section supersedes the historical deployment and unpublished-commit claims
-below. Recheck running containers before another rollout.
+This historical section predates the preprod operations GUI rollout above.
+Recheck running containers before another rollout.
 
 - **Latest commit:** `4bb190e`, model provenance, planner safeguards, dated
   Ministral pricing (Flyway V26), and bounded paired streaming evaluation.
@@ -134,8 +205,8 @@ instructions.
   document-access adapter. ArchUnit keeps the stages independent of both
   feature packages. The hand-maintained `file-service-integration-schema.sql`
   was removed; all PostgreSQL integration tests now run the real Flyway
-  migrations. `FrontendSmokeTest` (tag `frontend`, `sh
-  scripts/testing/test.sh frontend`) loads the demo, Files, and Assistant
+  migrations. The `Frontend*SmokeTest` classes (tag `frontend`, `sh
+  scripts/testing/test.sh frontend`) load the demo, Files, and Assistant
   pages in headless Chromium with the Nginx security headers and a stubbed
   backend; CI installs Chromium and runs it, which has not yet been observed
   on a GitHub runner. No behaviour change. Not deployed.

@@ -78,6 +78,7 @@ public class SecurityConfiguration {
             .requestMatchers("/files/sign-in", "/actuator/health", "/actuator/health/**", "/oauth2/**", "/login/**")
             .permitAll()
             .requestMatchers("/api/admin/provider-usage/**", "/api/admin/provider-usage").hasRole("ADMIN")
+            .requestMatchers("/api/admin/budgets/**", "/api/admin/budgets").hasRole("ADMIN")
             .anyRequest().authenticated())
         .exceptionHandling(exceptions -> exceptions.defaultAuthenticationEntryPointFor(
             new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),
@@ -101,6 +102,7 @@ public class SecurityConfiguration {
             .invalidateHttpSession(true).clearAuthentication(true))
         .addFilterBefore(rateLimitFilter, UsernamePasswordAuthenticationFilter.class)
         .addFilterAfter(new UsageContextFilter(), AnonymousAuthenticationFilter.class)
+        .addFilterAfter(new BudgetUserFilter(), AnonymousAuthenticationFilter.class)
         .build();
   }
 

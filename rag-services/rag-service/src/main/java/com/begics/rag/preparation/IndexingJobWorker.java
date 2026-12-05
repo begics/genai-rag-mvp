@@ -7,6 +7,7 @@ import com.begics.rag.domain.DocumentParser;
 import com.begics.rag.model.DocumentRiskScreening;
 import com.begics.rag.model.ScreeningResponseException;
 import com.begics.rag.observability.TraceOperations;
+import com.begics.rag.observability.JobContext;
 import com.begics.rag.storage.S3DocumentReader;
 import com.begics.rag.storage.S3ObjectWriter;
 import com.begics.rag.store.IndexingJobStore;
@@ -35,7 +36,6 @@ import java.net.UnknownHostException;
 import java.net.http.HttpTimeoutException;
 import java.util.List;
 import java.util.UUID;
-import java.util.LinkedHashMap;
 
 @Component
 public class IndexingJobWorker {
@@ -45,7 +45,7 @@ public class IndexingJobWorker {
   private final S3DocumentReader documents;
   private final S3ObjectWriter approvedTextObjects;
   private final TextChunker chunker;
-  private final DocumentRiskScreening screening;
+  private final WindowedScreening screening;
   private final ObjectMapper objectMapper;
   private final IndexingJobDispatchTracker dispatchTracker;
   private final TraceOperations tracing;
@@ -63,19 +63,10 @@ public class IndexingJobWorker {
     this.documents = documents;
     this.approvedTextObjects = approvedTextObjects;
     this.chunker = chunker;
-    this.screening = screening;
+    this.screening = new WindowedScreening(screening);
     this.objectMapper = objectMapper;
     this.dispatchTracker = dispatchTracker;
     this.tracing = new TraceOperations(openTelemetry);
-  }
-
-  public IndexingJobWorker(
-      IndexingJobStore jobs, IndexingTarget indexingTarget, S3DocumentReader documents,
-      S3ObjectWriter approvedTextObjects, DocumentRiskScreening screening,
-      ObjectMapper objectMapper, IndexingJobDispatchTracker dispatchTracker,
-      TextChunker chunker, OpenTelemetry openTelemetry) {
-    this(jobs, indexingTarget, documents, approvedTextObjects, screening, objectMapper,
-        dispatchTracker, chunker, openTelemetry, new IndexingLeaseKeeper(jobs));
   }
 
   public IndexingJobWorker(
@@ -84,42 +75,27 @@ public class IndexingJobWorker {
       DocumentRiskScreening screening,
       ObjectMapper objectMapper, IndexingJobDispatchTracker dispatchTracker) {
     this(jobs, indexingTarget, documents, approvedTextObjects, screening, objectMapper,
-        dispatchTracker, new TextChunker(), OpenTelemetry.noop());
-  }
-
-  public IndexingJobWorker(
-      IndexingJobStore jobs, IndexingTarget indexingTarget, S3DocumentReader documents,
-      S3ObjectWriter approvedTextObjects, DocumentRiskScreening screening,
-      ObjectMapper objectMapper, IndexingJobDispatchTracker dispatchTracker, OpenTelemetry openTelemetry) {
-    this(jobs, indexingTarget, documents, approvedTextObjects, screening, objectMapper,
-        dispatchTracker, new TextChunker(), openTelemetry);
+        dispatchTracker, new TextChunker(), OpenTelemetry.noop(), new IndexingLeaseKeeper(jobs));
   }
 
   public IndexingJobWorker(
       IndexingJobStore jobs, IndexingTarget indexingTarget, S3DocumentReader documents,
       DocumentRiskScreening screening, ObjectMapper objectMapper) {
-    this(jobs, indexingTarget, documents, null, screening, objectMapper,
-        new IndexingJobDispatchTracker(), new TextChunker(), OpenTelemetry.noop());
+    this(jobs, indexingTarget, documents, null, screening, objectMapper, new IndexingJobDispatchTracker());
   }
 
   public IndexingJobWorker(IndexingJobStore jobs, IndexingTarget indexingTarget, S3DocumentReader documents) {
-    this(jobs, indexingTarget, documents, null, text -> {
+    this(jobs, indexingTarget, documents, text -> {
       throw new IllegalStateException("Document screening is not configured");
-    }, new ObjectMapper(), new IndexingJobDispatchTracker(), new TextChunker(), OpenTelemetry.noop());
+    }, new ObjectMapper());
   }
 
   @Async("indexingTaskExecutor")
   public void process(UUID id) {
     try {
-      java.util.Optional<String> traceContext = jobs.traceparent(id);
-      String traceparent = traceContext == null ? null : traceContext.orElse(null);
-      tracing.withParent(traceparent, () -> {
-        var usage = jobs.usageContext(id);
-        if (usage != null && usage.isPresent()) {
-          try (var ignored = usage.get().makeCurrent()) {
-            tracing.span("indexing.job", span -> processWithinTrace(id, span));
-          }
-        } else {
+      JobContext context = jobs.context(id).orElse(JobContext.NONE);
+      tracing.withParent(context.traceparent(), () -> {
+        try (var ignored = context.open()) {
           tracing.span("indexing.job", span -> processWithinTrace(id, span));
         }
         return null;
@@ -207,7 +183,7 @@ public class IndexingJobWorker {
           String screeningText = text;
           DocumentRiskScreening.ScreeningResult result = tracing.span("indexing.screening", screeningSpan -> {
             screeningSpan.setAttribute("indexing.screening.input_character_count", screeningText.length());
-            return screenInWindows(screeningText, claim);
+            return screening.screen(screeningText, () -> jobs.requireLease(claim));
           });
           String findings;
           try {
@@ -312,36 +288,6 @@ public class IndexingJobWorker {
     } catch (RuntimeException exception) {
       logger.warn("Approved text cleanup for job {} failed ({})", jobId, exception.getClass().getSimpleName());
     }
-  }
-
-  private DocumentRiskScreening.ScreeningResult screenInWindows(String text, Claim claim) {
-    final int maxWindow = 100_000;
-    final int overlap = 300;
-    if (text.length() <= maxWindow) {
-      jobs.requireLease(claim);
-      return screening.evaluate(text);
-    }
-    LinkedHashMap<String, DocumentRiskScreening.Finding> findings = new LinkedHashMap<>();
-    for (int start = 0; start < text.length(); start += maxWindow - overlap) {
-      jobs.requireLease(claim);
-      int end = Math.min(text.length(), start + maxWindow);
-      String window = text.substring(start, end);
-      DocumentRiskScreening.ScreeningResult result = screening.evaluate(window);
-      if (result != null && result.findings() != null) {
-        for (DocumentRiskScreening.Finding finding : result.findings()) {
-          int localOffset = Math.max(0, window.indexOf(finding.evidence()));
-          int absoluteOffset = start + localOffset;
-          String identity = finding.category() + ":" + absoluteOffset + ":" + finding.evidence();
-          String location = "Excerpt at character " + (start + 1) + "; " + finding.location();
-          findings.putIfAbsent(identity, new DocumentRiskScreening.Finding(
-              finding.category(), finding.evidence(), location, finding.uncertainty()));
-        }
-      }
-      if (end == text.length()) {
-        break;
-      }
-    }
-    return new DocumentRiskScreening.ScreeningResult(List.copyOf(findings.values()));
   }
 
   private static String sourceType(String key) {

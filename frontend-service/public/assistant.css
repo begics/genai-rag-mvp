@@ -54,7 +54,15 @@
     .page-heading h1 { margin: 7px 0 5px; font-size: clamp(1.55rem, 3vw, 2rem); letter-spacing: -.045em; }
     .page-heading p { margin: 0; color: var(--muted); font-size: .94rem; }
     .workspace { order: 2; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: stretch; }
-    .pipeline-disclosure { order: 3; }
+    .current-models { order: 3; }
+    .ops-guide { order: 4; }
+    .pipeline-disclosure { order: 5; }
+    .diagnostic-trace { margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
+    .diagnostic-trace > summary { cursor: pointer; font-weight: 650; }
+    .diagnostic-trace .how-map-steps { display: block; }
+    .diagnostic-trace .how-map-step { margin-top: 8px; }
+    .diagnostic-trace .how-map-step:not(:last-child)::after { content: none; }
+    .diagnostic-trace .how-map-button { min-height: 44px; }
     .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 26px #1e35510a; }
     .chat-panel { min-height: min(690px, calc(100vh - 220px)); display: flex; flex-direction: column; overflow: hidden; }
     .chat-header { min-height: 75px; padding: 17px 22px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 12px; }
@@ -314,7 +322,7 @@
       }
       .brand-caption { display: none; }
       .secure-label { font-size: .74rem; }
-      .account-actions { gap: 6px; margin-left: auto; }
+      .account-actions { flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-left: auto; }
       .account-name { display: none; }
       .account-link, .account-button { min-height: 44px; padding: 8px; font-size: .72rem; }
       main {

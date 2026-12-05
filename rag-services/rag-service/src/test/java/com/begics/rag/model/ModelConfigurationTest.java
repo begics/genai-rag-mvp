@@ -282,6 +282,57 @@ class ModelConfigurationTest {
   }
 
   @Test
+  void makesAConfiguredExternalAnswerModelTheDefaultAndKeepsInfomaniakSelectable() {
+    contextRunner.withPropertyValues(infomaniakWith(
+        "rag.infomaniak.chat-models=other-chat",
+        "rag.external-answer.base-url=https://models.example.test/openai/v1",
+        "rag.external-answer.api-key=external-key",
+        "rag.external-answer.model=strong-model")).run(context -> {
+          assertThat(context).hasNotFailed();
+          StructuredChatModel chat = context.getBean(StructuredChatModel.class);
+          assertThat(chat.modelId()).isEqualTo("external/strong-model");
+          assertThat(chat.availableModels()).containsExactly("external/strong-model", "test-chat", "other-chat");
+          assertThat(chat.select("test-chat").modelId()).isEqualTo("test-chat");
+          var options = InfomaniakAiModels.externalChatOptions(
+              context.getBean(InfomaniakAiModels.InfomaniakAiProperties.class), "strong-model");
+          assertThat(options.getModel()).isEqualTo("strong-model");
+          assertThat(options.getApiKey()).isNull();
+          assertThat(options.getBaseUrl()).isNull();
+        });
+  }
+
+  @Test
+  void keepsInfomaniakAnswersWhenNoExternalModelIsConfigured() {
+    contextRunner.withPropertyValues(infomaniakWith()).run(context ->
+        assertThat(context.getBean(StructuredChatModel.class).availableModels()).containsExactly("test-chat"));
+  }
+
+  @Test
+  void rejectsPartialOrInsecureExternalAnswerConfiguration() {
+    contextRunner.withPropertyValues(infomaniakWith("rag.external-answer.model=strong-model"))
+        .run(context -> assertThat(context).hasFailed().getFailure()
+            .hasStackTraceContaining("RAG_EXTERNAL_ANSWER_BASE_URL, RAG_EXTERNAL_ANSWER_API_KEY"));
+    contextRunner.withPropertyValues(infomaniakWith(
+        "rag.external-answer.base-url=http://models.example.test/v1",
+        "rag.external-answer.api-key=external-key",
+        "rag.external-answer.model=strong-model"))
+        .run(context -> assertThat(context).hasFailed().getFailure()
+            .hasStackTraceContaining("must be an https URL"));
+  }
+
+  private static String[] infomaniakWith(String... extra) {
+    var values = new java.util.ArrayList<>(java.util.List.of(
+        "rag.provider=infomaniak",
+        "rag.infomaniak.product-id=12345",
+        "rag.infomaniak.api-key=test-key",
+        "rag.infomaniak.chat-model=test-chat",
+        "rag.infomaniak.embedding-model=test-embedding",
+        "rag.infomaniak.rerank-model=test-reranker"));
+    values.addAll(java.util.List.of(extra));
+    return values.toArray(String[]::new);
+  }
+
+  @Test
   void configuresProviderTimeoutsRetriesAndConcurrencyLimit() {
     contextRunner.withPropertyValues(
         "rag.provider=infomaniak",

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#f5f7fb">
+  <meta name="description" content="One map of how a file becomes searchable and how a question becomes a checked answer.">
+  <title>How it works · RAG Assistant</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <script src="/pwa.js" defer></script>
+  <link rel="stylesheet" href="/data-display.css">
+  <link rel="stylesheet" href="/files.css">
+  <link rel="stylesheet" href="/how-map.css">
+  <script src="/how-map.js" defer></script>
+  <script src="/how-it-works.js" defer></script>
+</head>
+<body class="how-page">
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="RAG Assistant home">
+      <span class="brand-mark" aria-hidden="true">R</span>
+      <span>
+        <span class="brand-name">RAG Assistant</span>
+        <span class="brand-caption">Your private knowledge workspace</span>
+      </span>
+    </a>
+    <nav class="app-nav" aria-label="Primary navigation">
+      <a href="/">Assistant</a>
+      <a href="/files">Files</a>
+      <a href="/how-it-works" aria-current="page">How it works</a>
+      <a href="/ops">Operations</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="page-heading">
+      <div>
+        <div class="eyebrow">System map</div>
+        <h1>How it works</h1>
+        <p>Select a step to see what happens there, what can go wrong and how you would notice.</p>
+      </div>
+      <p class="how-status" id="how-status" role="status">Loading the configured components…</p>
+    </div>
+
+    <div id="how-map"></div>
+    <noscript>
+      <p class="how-note">This map needs JavaScript. In short: a file is uploaded, scanned for viruses, converted
+        to text, screened by the configured service, approved by a workspace owner, split into passages, embedded and indexed.
+        A question is checked against your sign-in and workspace, searched, reranked, answered by a model,
+        checked against the passages and returned with its sources.</p>
+    </noscript>
+
+    <p class="how-note">This conceptual map shows how this installation is configured, not recorded events.
+      It does not check whether each service is running right now.</p>
+  </main>
+</body>
+</html>

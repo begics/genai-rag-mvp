@@ -58,15 +58,12 @@ public class SelfImprovementService {
     boolean retrievalTuned = false;
     int knowledgeGaps = counts.getOrDefault(FailureMode.KNOWLEDGE_GAP, 0);
     if (knowledgeGaps >= GAP_EVIDENCE_THRESHOLD) {
-      RetrievalConfig current = store.retrievalConfig(workspaceId);
+      RetrievalConfig current = store.retrievalConfigForUpdate(workspaceId);
       RetrievalConfig proposed = tuner.propose(current, FailureMode.KNOWLEDGE_GAP);
       if (!proposed.equals(current)) {
         store.saveRetrievalConfig(workspaceId, proposed);
         store.recordEvent(workspaceId, "RETRIEVAL_TUNED",
-            "{\"from\":{\"maxResults\":" + current.maxResults()
-                + ",\"candidateResults\":" + current.candidateResults()
-                + "},\"to\":{\"maxResults\":" + proposed.maxResults()
-                + ",\"candidateResults\":" + proposed.candidateResults() + "}}");
+            retrievalChange(current, proposed));
         retrievalTuned = true;
       }
     }
@@ -95,13 +92,22 @@ public class SelfImprovementService {
     return new ApiModels.RetrievalConfigResponse(config.maxResults(), config.candidateResults());
   }
 
+  @Transactional
   public ApiModels.RetrievalConfigResponse updateRetrievalConfig(
       UUID workspaceId, ApiModels.RetrievalConfigRequest request) {
     RetrievalConfig config = new RetrievalConfig(request.maxResults(), request.candidateResults());
+    RetrievalConfig current = store.retrievalConfigForUpdate(workspaceId);
     store.saveRetrievalConfig(workspaceId, config);
-    store.recordEvent(workspaceId, "RETRIEVAL_CONFIG_SET",
-        "{\"maxResults\":" + config.maxResults() + ",\"candidateResults\":" + config.candidateResults() + "}");
+    store.recordEvent(workspaceId, "RETRIEVAL_CONFIG_SET", retrievalChange(current, config));
     return new ApiModels.RetrievalConfigResponse(config.maxResults(), config.candidateResults());
+  }
+
+  private static String retrievalChange(RetrievalConfig from, RetrievalConfig to) {
+    return "{\"maxResults\":" + to.maxResults() + ",\"candidateResults\":" + to.candidateResults()
+        + ",\"atomic\":true,\"from\":{\"maxResults\":" + from.maxResults()
+        + ",\"candidateResults\":" + from.candidateResults()
+        + "},\"to\":{\"maxResults\":" + to.maxResults()
+        + ",\"candidateResults\":" + to.candidateResults() + "}}";
   }
 
   public List<ApiModels.ImprovementEventResponse> events(UUID workspaceId, int limit) {
@@ -110,4 +116,3 @@ public class SelfImprovementService {
         .toList();
   }
 }
-

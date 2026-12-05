@@ -16,6 +16,7 @@ Identity and Access Management for the GenAI RAG MVP. Provides OIDC authenticati
 | `KEYCLOAK_ADMIN_PASSWORD` | *(required)* | Bootstrap admin password |
 | `KEYCLOAK_ADMIN_EMAIL` | `admin@localhost` | Admin email |
 | `KEYCLOAK_PUBLIC_URL` | `https://auth.localhost` | Public Keycloak URL |
+| `KEYCLOAK_PROXY_CLIENT_SECRET` | *(required)* | Confidential `rag-proxy` client secret used by the reverse-proxy login |
 | `KEYCLOAK_TEST_USER_1_USERNAME` / `_PASSWORD` | *(unset)* | Optional first non-admin test account |
 | `KEYCLOAK_TEST_USER_2_USERNAME` / `_PASSWORD` | *(unset)* | Optional second non-admin test account |
 | `KEYCLOAK_GITHUB_CLIENT_ID` / `KEYCLOAK_GITHUB_CLIENT_SECRET` | *(unset)* | Optional GitHub OAuth app for "Sign in with GitHub" |
@@ -42,6 +43,10 @@ a real GitHub sign-in is not automated.
 `init/admin-init.sh` runs on every deploy. For each test account whose username and password are
 both set it creates the user if missing, sets the configured password, and makes sure the account
 does not hold the `ADMIN` role. Setting only one of the two values fails the deploy.
+
+The bootstrap also creates or updates the confidential `rag-proxy` OIDC client used by Traefik's
+`oauth2-proxy`, including an audience mapper and the callback derived from `RAG_APP_URL`. The app
+still performs its own OIDC login and authorization after the proxy gate.
 
 ## Testing
 

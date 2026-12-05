@@ -5,7 +5,29 @@ complete restore has been tested. Deployment, downtime, backup scheduling,
 copying real data to a new destination, retention changes, and restoring over
 live data require separate approval.
 
-## Current deployment inventory (2026-12-05)
+## Advisory per-user API budgets
+
+The Files page shows the current UTC calendar month's recorded estimated CHF
+usage across workspaces and the account's monthly advisory budget. No default
+amount is set: a user requests a total monthly amount on Files, and an
+administrator approves or rejects the pending request on the same page. An
+approved increase persists across months. One request per user can be pending.
+Reaching the budget displays a warning but does not stop provider operations.
+
+The ledger associates new authenticated provider calls with the requesting
+subject; indexing and re-embedding jobs retain their submitting subject for
+asynchronous execution and retries, including after a restart. Existing calls
+and jobs are not retroactively attributed. Some provider operations, unknown
+prices, missing usage, and provider retries are not fully accounted for, so
+the recorded amount is not a complete bill, spending cap, or proof that the
+user is below budget. Provider invoices remain authoritative. The budget UI
+requires migration V33 and has not been deployed by this change.
+
+## Deployment inventory
+
+The inventory below predates the operations GUI candidate rollout. For its
+pinned images, preprod backup and live-check results see
+[the current handoff](../HANDOFF.md#preprod-operations-gui-rollout).
 
 | Target | Application revision | Access | Latest checks |
 | --- | --- | --- | --- |
@@ -66,6 +88,70 @@ smoke or recovery verification.
 Do not capture `docker inspect` output wholesale or print rendered Compose
 configuration: both may contain credentials. Restrict reports to selected
 non-secret fields.
+
+## Handling an answer or indexing incident
+
+This is a manual workflow, not an alerting system. Operations lists up to 100
+untriaged down-votes and recorded execution failures in the selected period,
+and up to 100 workspace incident notes (open first, then recently updated). Failed measurements
+do not include a question or error reference; newly recorded generation failures link
+to the workspace diagnostic while it is retained. Other failures may lack a diagnostic. Requests rejected
+before execution or failures to record are absent. A missing diagnostic is not
+evidence that nothing failed.
+New failed attempts can additionally record the observed planner call, search
+(including preparation, embeddings and deduplication), or rerank stage and its
+elapsed time. This identifies where an exception propagated, not its root cause;
+older failures and failures outside these scopes remain unclassified.
+New retrieval tuning, direct setting changes and prompt promotions record old
+and new values in the same transaction as the update; application writes for
+a workspace are serialized and the old value is read without the settings
+cache. Older tuning events record an input and proposal that may be stale.
+Older direct setting changes and prompt promotions record only the new value;
+their previous values are unavailable, not inferred. Direct database writes
+outside the application do not participate in this change history. During a
+rolling upgrade, older application instances also do not take these locks, so
+history is only guaranteed after all settings writers run the updated version.
+Operations also shows failed, rejected and stopped states among the 20 most
+recently updated file jobs from the Files API; they are not filtered by the selected period, and a rejection
+or cancellation is not necessarily a failure. Only unambiguous recorded stages
+are mapped; other job stages remain unknown.
+
+1. **Notice.** Record the time, workspace, observed symptom and any error
+   reference or answer diagnostic ID. A user's unhelpful rating is feedback,
+   not proof that an answer is incorrect. Check indexing job status in Files
+   for upload or document-processing problems.
+2. **Diagnose.** Inspect the cited passages and, when available, the
+   workspace-scoped `GET /api/query-diagnostics/{id}` record or authorized
+   application traces. Diagnostics expire after seven days and cover
+   generation, not every failure before it. Newly recorded diagnostics include
+   search (including preparation, embeddings and deduplication), reranking,
+   answer-model and grounding-check durations when attempted; other stages and
+   older diagnostics lack timings. New agent diagnostics also include the
+   planner model and planner-call duration, excluding document listing and
+   subsequent workspace plan validation; structured-output validation performed
+   by the planner is included. Failures before generation do not have a
+   diagnostic. Choose a stage only after investigating; stage-specific suggestions
+   are advisory and do not automatically change configuration. Treat questions,
+   excerpts and diagnostics as private workspace data.
+3. **Fix.** Identify the failing stage before choosing a deliberate action:
+   correct and approve a source, adjust an authorized setting, or consider a
+   release rollback. Do not equate grounding with factual correctness.
+   Rollback requires separate approval and the release inventory above;
+   reverting an image alone may be unsafe after a schema migration.
+4. **Verify.** Reproduce with synthetic or approved data and rerun the
+   relevant check on preprod. Record the revision, scenario and outcome.
+   Provider calls can incur charges: account for measured and unknown costs,
+   including failed or interrupted runs.
+5. **Write down.** In Operations, create a workspace incident note and capture
+   the symptom, cause if known, action, verification result and follow-ups;
+   mark it resolved only after verification. Manually selected stages drive
+   the debrief map and are not an automatic diagnosis. Hollow map markers mean
+   that no linked item is present in the limited results, not that a stage is
+   healthy; untriaged signals and unassigned stages remain unknown. Notes are visible to
+   workspace members and persist until the workspace is deleted; linked source
+   feedback or execution measurements may expire independently. Do not put
+   credentials, private documents or sensitive excerpts in notes, public issues
+   or logs.
 
 ## Recovery inventory
 

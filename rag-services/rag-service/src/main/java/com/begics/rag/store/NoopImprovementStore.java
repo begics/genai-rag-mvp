@@ -3,6 +3,7 @@ package com.begics.rag.store;
 import com.begics.rag.domain.FailureMode;
 import com.begics.rag.domain.RetrievalConfig;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -36,6 +37,11 @@ public final class NoopImprovementStore implements ImprovementStore {
   }
 
   @Override
+  public RetrievalConfig retrievalConfigForUpdate(UUID workspaceId) {
+    return RetrievalConfig.defaults();
+  }
+
+  @Override
   public void saveRetrievalConfig(UUID workspaceId, RetrievalConfig config) {
   }
 
@@ -45,7 +51,16 @@ public final class NoopImprovementStore implements ImprovementStore {
   }
 
   @Override
+  public Optional<PromptVersion> promptVersion(UUID workspaceId, String version) {
+    return Optional.empty();
+  }
+
+  @Override
   public void savePrompt(UUID workspaceId, String version, String instruction, String status) {
+  }
+
+  @Override
+  public void lockWorkspace(UUID workspaceId) {
   }
 
   @Override

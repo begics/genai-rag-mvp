@@ -62,7 +62,8 @@ import org.springframework.web.server.ResponseStatusException;
 @WebMvcTest(controllers = {
         RagController.class, AgentController.class, FeedbackController.class,
         PipelineInfoController.class, SelfImprovementController.class, ProviderUsageController.class,
-        com.begics.rag.api.ModelCatalogController.class
+        com.begics.rag.api.ModelCatalogController.class, com.begics.rag.api.OpsMetricsController.class,
+        com.begics.rag.api.OpsIncidentController.class, com.begics.rag.api.UserBudgetController.class
 }, properties = {
         "spring.security.oauth2.client.registration.keycloak.client-id=test-client",
         "spring.security.oauth2.client.provider.keycloak.authorization-uri=http://localhost:8180/realms/rag/protocol/openid-connect/auth",
@@ -71,7 +72,7 @@ import org.springframework.web.server.ResponseStatusException;
         "spring.security.oauth2.client.provider.keycloak.jwk-set-uri=http://localhost:8180/realms/rag/protocol/openid-connect/certs"
 })
 @Tag("security")
-@Import({SecurityConfiguration.class, CsrfController.class})
+@Import({SecurityConfiguration.class, CsrfController.class, com.begics.rag.service.OpsQueryRecorder.class})
 class SecurityConfigurationTest {
     private static final UUID WORKSPACE_ID = UUID.fromString("37cbf0e2-8657-40f8-8933-8161f14a46e1");
 
@@ -85,7 +86,19 @@ class SecurityConfigurationTest {
     private RagService ragService;
 
     @MockitoBean
+    private com.begics.rag.store.OpsMetricsStore opsMetricsStore;
+
+    @MockitoBean
+    private com.begics.rag.service.OpsMetricsService opsMetricsService;
+
+    @MockitoBean
+    private com.begics.rag.service.OpsIncidentService opsIncidentService;
+
+    @MockitoBean
     private ProviderUsageReportService usageReports;
+
+    @MockitoBean
+    private com.begics.rag.service.UserBudgetService budgetService;
 
     @MockitoBean
     private WorkspaceAccessService workspaces;
@@ -139,6 +152,10 @@ class SecurityConfigurationTest {
 
     @Test
     void rejectsUnauthenticatedApiRequests() throws Exception {
+        mvc.perform(get("/api/ops/metrics"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/ops/incidents"))
+                .andExpect(status().isUnauthorized());
         mvc.perform(withCsrf(post("/api/query"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"question\":\"test\"}"))
@@ -157,6 +174,30 @@ class SecurityConfigurationTest {
                         .with(oidcLogin().authorities(
                                 new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN"))))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void restrictsBudgetDecisionsToAdministrators() throws Exception {
+        String path = "/api/admin/budgets/requests/" + UUID.randomUUID() + "/approve";
+        mvc.perform(withCsrf(post(path))).andExpect(status().isUnauthorized());
+        mvc.perform(withCsrf(post(path)).with(oidcLogin().authorities(
+                new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_USER"))))
+                .andExpect(status().isForbidden());
+        mvc.perform(withCsrf(post(path)).with(oidcLogin().authorities(
+                new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN"))))
+                .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void associatesProviderWorkWithAuthenticatedUserAndClearsContext() throws Exception {
+        when(budgetService.summary(any())).thenAnswer(invocation -> {
+            org.assertj.core.api.Assertions.assertThat(com.begics.rag.observability.BudgetUserContext.current())
+                .isEqualTo(invocation.getArgument(0));
+            return new com.begics.rag.service.UserBudgetService.Summary(null, java.math.BigDecimal.ZERO, 0, 0);
+        });
+        mvc.perform(get("/api/budget").with(oidcLogin()))
+                .andExpect(status().isOk());
+        org.assertj.core.api.Assertions.assertThat(com.begics.rag.observability.BudgetUserContext.current()).isNull();
     }
 
     @Test
@@ -181,6 +222,9 @@ class SecurityConfigurationTest {
 
     @Test
     void requiresCsrfForAuthenticatedStateChangingRequests() throws Exception {
+        mvc.perform(post("/api/ops/incidents").with(oidcLogin())
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isForbidden());
         mvc.perform(post("/api/query")
                         .with(oidcLogin().clientRegistration(clientRegistrations.findByRegistrationId("keycloak")))
                         .contentType(MediaType.APPLICATION_JSON)
