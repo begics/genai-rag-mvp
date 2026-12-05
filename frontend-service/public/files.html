@@ -14,6 +14,7 @@
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <script src="/pwa.js" defer></script>
+  <link rel="stylesheet" href="/data-display.css">
   <link rel="stylesheet" href="/files.css">
   <script src="/files.js" defer></script>
 </head>
@@ -29,6 +30,8 @@
     <nav class="app-nav" aria-label="Primary navigation">
       <a href="/">Assistant</a>
       <a href="/files" aria-current="page">Files</a>
+      <a href="/how-it-works">How it works</a>
+      <a href="/ops">Operations</a>
     </nav>
   </header>
 
@@ -82,6 +85,28 @@
       </article>
     </section>
 
+    <section class="panel upload-panel" aria-labelledby="budget-heading">
+      <div class="section-heading">
+        <div>
+          <h2 id="budget-heading">API usage budget</h2>
+          <p>Monthly advisory budget per account, across workspaces (UTC).</p>
+        </div>
+        <strong id="budget-amount">Loading…</strong>
+      </div>
+      <p id="budget-status" role="status" aria-live="polite">Loading estimated usage…</p>
+      <p class="privacy-note">Estimates are incomplete: older calls, unknown prices or tokens, retries, and some provider operations may not be included. This is not an invoice or a spending cap; requests continue when the budget is reached.</p>
+      <form id="budget-request-form">
+        <label for="budget-request-amount">Requested total monthly budget (CHF)</label>
+        <input id="budget-request-amount" type="number" min="0.01" max="99999999999999.99" step="0.01" required>
+        <button class="button secondary" type="submit">Request administrator approval</button>
+      </form>
+      <p id="budget-request-status" role="status" aria-live="polite"></p>
+      <div id="budget-admin" hidden>
+        <h3>Budget requests awaiting administrator decision</h3>
+        <div id="budget-admin-requests"></div>
+      </div>
+    </section>
+
     <section class="summary-grid" aria-label="Library overview">
       <article class="summary-card"><span>All files</span><strong id="total-count">—</strong></article>
       <article class="summary-card"><span>In progress</span><strong id="active-count">—</strong></article>
@@ -98,11 +123,12 @@
         <span class="limit-pill">100 MiB/file · 500 MiB/batch · 100 files</span>
       </div>
       <ol class="workflow-ribbon" aria-label="File processing steps">
-        <li><span>1</span>Upload</li>
-        <li><span>2</span>Scan &amp; extract</li>
-        <li><span>3</span>Review evidence</li>
-        <li><span>4</span>Approve to index</li>
+        <li><span>1</span>Uploaded: <strong id="workflow-uploaded">—</strong></li>
+        <li><span>2</span>Screening or indexing in progress: <strong id="workflow-active">—</strong></li>
+        <li><span>3</span>Needs review: <strong id="workflow-review">—</strong></li>
+        <li><span>4</span>Searchable: <strong id="workflow-searchable">—</strong></li>
       </ol>
+      <p class="privacy-note" id="workflow-next" aria-live="polite">Load a workspace to see the next step.</p>
       <div class="drop-zone" id="drop-zone">
         <div class="drop-symbol" aria-hidden="true">↑</div>
         <div>

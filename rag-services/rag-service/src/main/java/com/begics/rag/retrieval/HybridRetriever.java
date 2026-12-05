@@ -6,6 +6,7 @@ import com.begics.rag.domain.RetrievedChunk;
 import com.begics.rag.model.EmbeddingModel;
 import com.begics.rag.model.Reranker;
 import com.begics.rag.observability.TraceOperations;
+import com.begics.rag.observability.QueryDiagnosticContext;
 import com.begics.rag.store.ChunkSearch;
 import com.begics.rag.store.DocumentStore;
 import com.begics.rag.store.ImprovementStore;
@@ -18,6 +19,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -70,6 +72,7 @@ public class HybridRetriever implements Retriever {
     RetrievalConfig config = improvementStore.retrievalConfig(request.workspaceId());
     int candidateResults = config.candidateResults();
     int maxResults = config.maxResults();
+    long searchStarted = System.nanoTime();
     List<String> searchQueries = queryPreparation.prepare(request.question(), request.searchQueries());
     DocumentStore.DocumentFilter filter = request.filter();
     boolean filtered = isFiltered(filter);
@@ -99,15 +102,18 @@ public class HybridRetriever implements Retriever {
         uniqueCandidates.putIfAbsent(result.documentId() + ":" + result.chunk(), result);
       }
     }
-    List<RetrievedChunk> matches = tracing.span("rag.rerank", span -> {
+    long searchDurationMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - searchStarted);
+    long rerankStarted = System.nanoTime();
+    List<RetrievedChunk> matches = QueryDiagnosticContext.stage("rerank", () -> tracing.span("rag.rerank", span -> {
       span.setAttribute("rag.rerank.candidate_count", uniqueCandidates.size());
       span.setAttribute("rag.rerank.result_limit", maxResults);
       List<RetrievedChunk> reranked =
           reranker.rerank(request.question(), List.copyOf(uniqueCandidates.values()), maxResults);
       span.setAttribute("rag.rerank.result_count", reranked.size());
       return reranked;
-    });
-    return new RetrievalResult(matches, uniqueCandidates.size());
+    }));
+    long rerankDurationMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - rerankStarted);
+    return new RetrievalResult(matches, uniqueCandidates.size(), searchDurationMs, rerankDurationMs);
   }
 
   /**

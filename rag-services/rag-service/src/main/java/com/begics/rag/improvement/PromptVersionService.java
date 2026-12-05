@@ -3,6 +3,7 @@ package com.begics.rag.improvement;
 import com.begics.rag.store.ImprovementStore;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Manages prompt versions for a workspace. The active prompt is the one used
@@ -22,7 +23,9 @@ public class PromptVersionService {
     return store.activePrompt(workspaceId);
   }
 
+  @Transactional
   public void register(UUID workspaceId, String version, String instruction) {
+    store.lockWorkspace(workspaceId);
     if (store.promptVersions(workspaceId).stream().anyMatch(prompt -> "ACTIVE".equals(prompt.status()))) {
       throw new IllegalStateException("Workspace already has an active prompt");
     }
@@ -59,7 +62,6 @@ public class PromptVersionService {
               + " classified feedback samples, have " + samples);
     }
     store.promotePrompt(workspaceId, version);
-    store.recordEvent(workspaceId, "PROMPT_PROMOTED", "{\"version\":\"" + version + "\"}");
   }
 
   private static final int MIN_EVIDENCE_SAMPLES = 3;

@@ -7,6 +7,7 @@ import com.begics.rag.domain.RetrievedChunk;
 import com.begics.rag.generation.GenerationResult;
 import com.begics.rag.generation.GenerationRequest;
 import com.begics.rag.retrieval.RetrievalResult;
+import com.begics.rag.observability.QueryDiagnosticContext;
 import io.opentelemetry.api.OpenTelemetry;
 import com.begics.rag.generation.ChatModel;
 import com.begics.rag.model.EmbeddingModel;
@@ -90,9 +91,13 @@ class RagServiceTest {
     var counted = new RagService(request -> { throw new IllegalStateException("retrieval failed"); },
         (request, onDraft) -> { throw new AssertionError("must not generate"); },
         new RequestGuardrails(""), OpenTelemetry.noop(), meters);
-    org.assertj.core.api.Assertions.assertThatThrownBy(() ->
-        counted.query(new ApiModels.QueryRequest("question"), WORKSPACE))
-        .isInstanceOf(IllegalStateException.class);
+    try (var context = QueryDiagnosticContext.open()) {
+      var failure = org.assertj.core.api.Assertions.catchThrowable(() ->
+          counted.query(new ApiModels.QueryRequest("question"), WORKSPACE));
+      assertThat(failure).isInstanceOf(IllegalStateException.class);
+      assertThat(context.failureStage(failure)).isEqualTo("search");
+      assertThat(context.failureStageDurationMs(failure)).isGreaterThanOrEqualTo(0);
+    }
     assertThat(meters.get("rag.query.errors").counter().count()).isEqualTo(1);
     assertThat(meters.get("rag.query.duration").tag("outcome", "error").timer().count()).isEqualTo(1);
   }
@@ -115,7 +120,7 @@ class RagServiceTest {
     var generatedRequest = new AtomicReference<GenerationRequest>();
     RetrievedChunk chunk = new RetrievedChunk("doc", "source.txt", 0, "evidence", 1.0);
     RagService selectedPromptService = new RagService(
-        request -> new RetrievalResult(List.of(chunk), 1),
+        request -> new RetrievalResult(List.of(chunk), 1, 123L, 45L),
         (request, onDraft) -> {
           generatedRequest.set(request);
           return new GenerationResult(new ApiModels.QueryResponse("answer", List.of()),
@@ -127,6 +132,8 @@ class RagServiceTest {
 
     assertThat(generatedRequest.get().promptVersion()).isEqualTo("v2");
     assertThat(generatedRequest.get().workspaceId()).isEqualTo(WORKSPACE);
+    assertThat(generatedRequest.get().searchDurationMs()).isEqualTo(123);
+    assertThat(generatedRequest.get().rerankDurationMs()).isEqualTo(45);
   }
 
   @Test

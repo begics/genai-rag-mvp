@@ -134,7 +134,7 @@
       }
     }
 
-    currentModels.open = sessionStorage.getItem("rag-models-panel-open") !== "false";
+    currentModels.open = sessionStorage.getItem("rag-models-panel-open") === "true";
     currentModels.addEventListener("toggle", () => {
       sessionStorage.setItem("rag-models-panel-open", String(currentModels.open));
     });
@@ -218,7 +218,7 @@
       return result;
     }
 
-    function addMessage(text, kind, sources, question, agentResult, executionMetadata) {
+    function addMessage(text, kind, sources, question, agentResult, executionMetadata, elapsedMs, answerWorkspaceId) {
       document.getElementById("empty-state")?.remove();
       const message = document.createElement("article");
       message.className = `message ${kind}`;
@@ -234,13 +234,21 @@
         notice.textContent = "No supporting passages were returned. Try rephrasing or check that the relevant files have been indexed.";
         body.append(notice);
       }
-      if (kind === "assistant" && executionMetadata) {
-        const details = [];
+      if (kind === "assistant") {
+        const sourceCount = sources?.length ?? 0;
+        const details = [`${(elapsedMs / 1000).toFixed(2)} s in browser`,
+          `${sourceCount} source passage${sourceCount === 1 ? "" : "s"}`];
+        executionMetadata ||= {};
         if (executionMetadata.answerModelId) details.push(`Answer model: ${executionMetadata.answerModelId}`);
         if (executionMetadata.plannerModelId) details.push(`Planner model: ${executionMetadata.plannerModelId}`);
         if (executionMetadata.groundingModelId) details.push(`Grounding model: ${executionMetadata.groundingModelId}`);
         if (executionMetadata.traceId) details.push(`Trace: ${executionMetadata.traceId}`);
-        if (executionMetadata.diagnosticId) details.push(`Diagnostics: ${executionMetadata.diagnosticId}`);
+        if (executionMetadata.diagnosticId) {
+          details.push(`Diagnostics: ${executionMetadata.diagnosticId}`);
+          details.push("Verification: inspect diagnostic");
+        } else {
+          details.push("Verification: not available here");
+        }
         if (executionMetadata.answerCacheHit !== null && executionMetadata.answerCacheHit !== undefined) {
           details.push(`Answer cache: ${executionMetadata.answerCacheHit ? "hit" : "miss"}`);
         }
@@ -252,6 +260,74 @@
         }
       }
       message.append(meta, body);
+      if (kind === "assistant" && executionMetadata.diagnosticId && answerWorkspaceId) {
+        const trace = document.createElement("details");
+        trace.className = "diagnostic-trace";
+        const summary = document.createElement("summary");
+        summary.textContent = "Inspect recorded diagnostic";
+        const status = document.createElement("p");
+        status.textContent = "Open to load the workspace-scoped diagnostic.";
+        const mapRoot = document.createElement("div");
+        mapRoot.id = `diagnostic-map-${executionMetadata.diagnosticId}`;
+        trace.append(summary, status, mapRoot);
+        let loaded = false;
+        trace.addEventListener("toggle", async () => {
+          if (!trace.open || loaded) return;
+          loaded = true;
+          status.textContent = "Loading diagnostic…";
+          try {
+            const id = encodeURIComponent(executionMetadata.diagnosticId);
+            const response = await fetch(`/api/query-diagnostics/${id}`, {
+              credentials: "same-origin", headers: { "X-Workspace-ID": answerWorkspaceId }
+            });
+            const diagnostic = await responseJson(response);
+            const observed = {};
+            if (Number.isFinite(diagnostic.plannerDurationMs) && diagnostic.plannerDurationMs >= 0) {
+              observed.plan = `Planner call · ${diagnostic.plannerDurationMs} ms`;
+            }
+            if (Number.isFinite(diagnostic.searchDurationMs) && diagnostic.searchDurationMs >= 0) {
+              observed.search = `Search including embedding · ${diagnostic.searchDurationMs} ms`;
+            }
+            if (Number.isFinite(diagnostic.rerankDurationMs) && diagnostic.rerankDurationMs >= 0) {
+              observed.rerank = `${diagnostic.rerankDurationMs} ms`;
+            }
+            if (diagnostic.verification === "CACHE_HIT_NO_NEW_VERIFICATION") {
+              observed.answer = "Cached answer";
+            } else if (diagnostic.verification === "ACCEPTED_NOT_PROOF_OF_CORRECTNESS"
+                || diagnostic.verification === "REJECTED") {
+              observed.answer = "Draft recorded";
+              observed.check = diagnostic.verification === "REJECTED" ? "Withheld" : "Supported";
+            } else if (diagnostic.verification === "ERROR") {
+              if (diagnostic.groundingDurationMs != null) {
+                observed.answer = "Draft recorded";
+                observed.check = "Grounding error";
+              } else {
+                observed.answer = "Generation-stage error";
+              }
+            }
+            if (observed.answer && Number.isFinite(diagnostic.answerDurationMs) && diagnostic.answerDurationMs >= 0) {
+              observed.answer += ` · ${diagnostic.answerDurationMs} ms`;
+            }
+            if (observed.check && Number.isFinite(diagnostic.groundingDurationMs) && diagnostic.groundingDurationMs >= 0) {
+              observed.check += ` · ${diagnostic.groundingDurationMs} ms`;
+            }
+            window.HowMap.mount(mapRoot, { path: observed, unobservedAreUnknown: true });
+            const observedModels = [
+              diagnostic.answerModelId && `Answer model: ${diagnostic.answerModelId}`,
+              diagnostic.groundingModelId && `Grounding model: ${diagnostic.groundingModelId}`,
+              diagnostic.plannerModelId && `Planner model: ${diagnostic.plannerModelId}`,
+              diagnostic.errorType && `Recorded error type: ${diagnostic.errorType}`
+            ].filter(Boolean).join(" · ");
+            status.textContent = `Recorded verification: ${diagnostic.verification}. ${observedModels ? observedModels + ". " : ""}`
+              + "Unmarked steps were not recorded here, not necessarily skipped. Some stage timings are unavailable; "
+              + "support is not proof of correctness. Diagnostics expire after seven days.";
+          } catch (error) {
+            loaded = false;
+            status.textContent = `Diagnostic could not be loaded: ${error.message}. Close and reopen to retry.`;
+          }
+        });
+        message.append(trace);
+      }
       if (agentResult) {
         const trace = document.createElement("details");
         trace.className = "agent-trace";
@@ -1367,6 +1443,8 @@
         agentStatus.textContent = "Agent run in progress · planner, workspace-scoped tools, evidence ranking, and answer generation.";
       }
       const thinking = addThinkingIndicator();
+      const started = performance.now();
+      const answerWorkspaceId = activeWorkspaceId;
       try {
         const sourceFilter = document.getElementById("source-filter").value.trim();
         const documentTypeFilter = document.getElementById("document-type-filter").value;
@@ -1388,7 +1466,7 @@
         });
         thinking.remove();
         addMessage(result.answer, "assistant", result.sources, question, agentic ? result : null,
-          result.executionMetadata);
+          result.executionMetadata, performance.now() - started, answerWorkspaceId);
         chatStatus.textContent = agentic
           ? `Agent completed ${result.steps.length} trace steps. Review the plan, tools, comparison, and source passages below.`
           : "";

@@ -67,11 +67,11 @@ Build and run it with the root Compose stack:
 docker compose up -d --build frontend rag-service
 ```
 
-`FrontendSmokeTest` loads these pages in headless Chromium with the headers
-from `nginx/security-headers.conf` and a stubbed backend, and runs a basic
+The `Frontend*SmokeTest` classes load these pages in headless Chromium with the headers
+from `nginx/security-headers.conf` and a stubbed backend, and run a basic
 accessibility audit (language, landmarks, heading order, unique ids, image
 `alt` text, accessible names). The Assistant loads its styles and scripts from
-same-origin static assets. Run the test from the
+same-origin static assets. Run the tests from the
 repository root after changing `public/` or the Content-Security-Policy:
 
 ```sh

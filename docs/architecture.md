@@ -131,6 +131,23 @@ tests/
 - PostgreSQL/pgvector is owned by `rag-service` (sole Flyway migration owner);
   RustFS remains the original-object and staging store.
 
+The workspace-authorized `/api/ops/metrics` endpoint aggregates feedback and
+query execution measurements in `rag-service`. Flyway V29 stores the
+workspace, completion time, elapsed duration and completion flag; V31 adds an
+optional diagnostic identifier for generation failures and other measured queries.
+Only successfully persisted diagnostics are linked; the signal API checks both
+workspace and the diagnostic's seven-day retention window. An hourly
+cleanup removes rows older than 90 days. Measurements start when enabled,
+exclude failures before controller execution and may be incomplete on database
+errors. Completion includes refusals and cached answers, and is not uptime.
+Provider costs are not attributed to individual queries or workspaces.
+Flyway V30 adds workspace incident notes. The Ops API resolves workspace
+membership for reads and writes, checks signal association within the workspace,
+and keeps user-entered notes when source measurements or feedback are removed.
+Browser writes use the existing CSRF protection. The debrief stage is explicitly
+selected by a user, not inferred from missing diagnostics; no fix is applied
+automatically. Notes are visible to workspace members and persist with the workspace.
+
 ## Trust boundary and pipeline
 
 `rag-service` is the OIDC and workspace-authorization edge. Every query,

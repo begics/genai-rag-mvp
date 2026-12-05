@@ -6,9 +6,13 @@
   <meta name="color-scheme" content="light">
   <meta name="description" content="Learn how retrieval-augmented generation, search, guardrails, tools, and MCP fit together.">
   <title>AI Knowledge Assistant · Demo</title>
+  <link rel="stylesheet" href="/data-display.css">
   <link rel="stylesheet" href="/demo.css">
   <link rel="stylesheet" href="/rag-flow.css">
   <link rel="stylesheet" href="/ops-guide.css">
+  <link rel="stylesheet" href="/ops-metrics.css">
+  <link rel="stylesheet" href="/how-map.css">
+  <script src="/how-map.js" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -145,6 +149,37 @@
       <p class="implementation-note"><strong>What this demo implements:</strong> this public page uses fictional samples and prepared answers only. The private app has authenticated workspaces, queued indexing, hybrid search, source excerpts, bounded read-only agent tools and optional invoice extraction. MCP is explained as a concept, not exposed as an integration by this app.</p>
     </section>
 
+    <section class="ops-metrics panel" id="sample-ops" aria-labelledby="sample-ops-title">
+      <div class="section-heading">
+        <h2 id="sample-ops-title">Ops example</h2>
+        <span class="mode-badge">Fictional sample</span>
+      </div>
+      <p class="ops-metrics-intro">Invented figures for illustration only, not measurements from this app.
+        No targets or provider calls are used in this demo.</p>
+      <div class="ops-metrics-grid">
+        <article class="ops-metric">
+          <h3>Correct</h3><p class="ops-metric-value">80%</p>
+          <p class="ops-metric-note">8 of 10 ratings were helpful. Feedback is not a correctness test.</p>
+          <span class="ops-metric-status">Illustration</span>
+        </article>
+        <article class="ops-metric">
+          <h3>Cost per query</h3><p class="ops-metric-value">CHF 0.012</p>
+          <p class="ops-metric-note">Example estimated average across 10 queries.</p>
+          <span class="ops-metric-status">Illustration</span>
+        </article>
+        <article class="ops-metric">
+          <h3>Speed</h3><p class="ops-metric-value">4.2 s</p>
+          <p class="ops-metric-note">Example median across 10 completed queries.</p>
+          <span class="ops-metric-status">Illustration</span>
+        </article>
+        <article class="ops-metric">
+          <h3>Answered</h3><p class="ops-metric-value">90%</p>
+          <p class="ops-metric-note">9 of 10 requests completed; not service uptime.</p>
+          <span class="ops-metric-status">Illustration</span>
+        </article>
+      </div>
+    </section>
+
     <section class="ops-guide" id="ops-guide" aria-labelledby="ops-guide-title">
       <p class="ops-guide-label">Repository implementation guide · not a live status dashboard</p>
       <h2 id="ops-guide-title">DevOps, MLOps &amp; LLMOps in this app</h2>
@@ -235,6 +270,17 @@
       </article>
     </section>
 
+    <section class="panel demo-map" id="demo-map-section" aria-labelledby="demo-map-title">
+      <div class="section-heading">
+        <div><p class="eyebrow">Behind the answer</p><h2 id="demo-map-title">Follow the question through the system</h2></div>
+        <span class="mode-badge">Sample data</span>
+      </div>
+      <p class="pipeline-intro" id="demo-map-status" role="status">Ask a sample question above to see the steps it passes. Select any step to read what happens there, what can go wrong and how you would notice.</p>
+      <div id="demo-map"></div>
+      <ol class="demo-debrief" id="demo-debrief" hidden aria-label="What went wrong in this sample"></ol>
+      <p class="pipeline-note"><strong>Demo boundary:</strong> the highlighted path and the numbered item are prepared samples. No step runs here and no time is measured. The private app shows the models it is configured with on the same map.</p>
+    </section>
+
     <details class="architecture-disclosure" id="architecture-overview">
       <summary>Explore how a live RAG system works <span>Architecture overview</span></summary>
       <section class="architecture panel" aria-labelledby="architecture-title">
@@ -267,30 +313,6 @@
         </ol>
         <figcaption>Conceptual explanation, not a live trace. This app receives complete provider responses rather than streaming visible tokens. Inspired by <a href="https://www.linkedin.com/posts/brijpandeyji_every-answer-an-llm-gives-you-is-built-one-activity-7532311276233060352-6Pur" target="_blank" rel="noopener noreferrer">Brij Pandey’s LinkedIn post on token-by-token generation</a>; this RAG-specific diagram is original.</figcaption>
       </figure>
-      <div class="flow-lane">
-        <h3><span>01</span> Prepare knowledge · indexing happens when documents are added</h3>
-        <ol class="flow">
-          <li><b>Upload &amp; authorize</b><small>Browser · Keycloak · workspace</small><p>Checks who is uploading and which workspace they may use. This keeps one user's documents separate from another's.</p></li>
-          <li><b>Keep the original</b><small>RustFS · S3</small><p>Stores the source file durably, so it can be reprocessed and the answer can point back to the original document.</p></li>
-          <li><b>Queue an indexing job</b><small>PostgreSQL · job status</small><p>Tracks progress and failures outside the upload request. Large files can be processed reliably without making the browser wait.</p></li>
-          <li><b>Extract readable content</b><small>Docling · UTF-8 · optional transcription</small><p>Turns supported documents and images into text locally. Audio transcription is used when enabled; retrieval needs text to search.</p></li>
-          <li><b>Split into passages</b><small>Up to 1,500 characters · overlap</small><p>Creates focused, manageable pieces while overlap preserves context across boundaries. Smaller passages make evidence easier to find.</p></li>
-          <li><b>Embed each passage</b><small>Infomaniak AI · embeddings</small><p>Maps meaning to a numerical vector. Similar ideas can then match even when a question uses different wording.</p></li>
-          <li><b>Save text &amp; vectors</b><small>PostgreSQL · pgvector · full-text index</small><p>Keeps passages, vectors, document references, and workspace ownership together for fast, scoped retrieval later.</p></li>
-        </ol>
-      </div>
-      <div class="flow-lane">
-        <h3><span>02</span> Find a grounded answer · repeated for each question</h3>
-        <ol class="flow">
-          <li><b>Ask &amp; check access</b><small>Browser · Keycloak · OIDC</small><p>Receives the question and verifies the signed-in user's workspace before searching private content.</p></li>
-          <li><b>Embed the question</b><small>Same embedding model</small><p>Converts the question into the same vector space as the passages, making semantic comparison possible.</p></li>
-          <li><b>Retrieve candidates</b><small>Hybrid search · pgvector + full text</small><p>Combines meaning-based search with exact word matching. This helps find both paraphrases and important names or terms.</p></li>
-          <li><b>Rerank for relevance</b><small>BAAI/bge-reranker-v2-m3</small><p>Scores candidate passages against the full question and moves the strongest evidence to the top.</p></li>
-          <li><b>Build focused context</b><small>Best-matching passages</small><p>Selects a small set of relevant evidence for the model. Focus reduces distraction and keeps the prompt within its limits.</p></li>
-          <li><b>Generate from evidence</b><small>Infomaniak AI · chat LLM</small><p>Uses the question and retrieved context to draft a response. The current app abstains when retrieval returns no passages; if irrelevant passages are returned, it may still generate an answer.</p></li>
-          <li><b>Return answer &amp; sources</b><small>Passages → browser</small><p>Includes document and passage references so a person can check where the answer came from.</p></li>
-        </ol>
-      </div>
       <p class="pipeline-note"><strong>What this demo does:</strong> this page uses fictional sample documents and prepared answers; it does not run these live AI or retrieval steps. The pipeline above explains the live application's architecture.</p>
       <p class="pipeline-note"><strong>Example configuration:</strong> model names below illustrate one setup. The private app displays its actual provider and model settings at runtime; retrieved sources are evidence to inspect, not proof that every answer is supported.</p>
       <div class="components" aria-label="Technologies in this application">

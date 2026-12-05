@@ -6,6 +6,7 @@ import com.begics.rag.generation.*;
 import com.begics.rag.model.EmbeddingModel;
 import com.begics.rag.model.Reranker;
 import com.begics.rag.observability.TraceOperations;
+import com.begics.rag.observability.QueryDiagnosticContext;
 import com.begics.rag.retrieval.HybridRetriever;
 import com.begics.rag.retrieval.RetrievalRequest;
 import com.begics.rag.retrieval.RetrievalResult;
@@ -194,8 +195,8 @@ public class RagService {
       String chatModel, String promptVersion) {
     validateQuestion(question);
     AssistantPrompt.requireSupportedMode(assistantMode);
-    RetrievalResult retrieval = retriever.retrieve(
-        new RetrievalRequest(question, searchQueries, workspaceId, filter));
+    RetrievalResult retrieval = QueryDiagnosticContext.stage("search", () -> retriever.retrieve(
+        new RetrievalRequest(question, searchQueries, workspaceId, filter)));
     querySpan.setAttribute("rag.retrieval.unique_candidate_count", retrieval.uniqueCandidateCount());
     returnedChunks.record(retrieval.chunks().size());
     if (retrieval.chunks().isEmpty()) {
@@ -203,7 +204,8 @@ public class RagService {
           QueryExecutionResult.Outcome.NO_EVIDENCE);
     }
     GenerationResult generation = generator.generate(
-        new GenerationRequest(question, assistantMode, workspaceId, retrieval.chunks(), chatModel, promptVersion),
+        new GenerationRequest(question, assistantMode, workspaceId, retrieval.chunks(), chatModel, promptVersion,
+            retrieval.searchDurationMs(), retrieval.rerankDurationMs()),
         progress::draft);
     QueryExecutionResult.Outcome outcome = switch (generation.outcome()) {
       case UNGROUNDED -> QueryExecutionResult.Outcome.UNGROUNDED;

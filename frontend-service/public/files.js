@@ -64,6 +64,89 @@ let bulkController;
 let bulkStopping = false;
 let bulkJobs = new Map();
 let bulkAttempted = new Set();
+let budgetAdmin = false;
+
+function chf(value) {
+  return `CHF ${Number(value).toFixed(2)}`;
+}
+
+function estimatedChf(value) {
+  return `CHF ${Number(value).toLocaleString("en-CH", {
+    useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: 12
+  })}`;
+}
+
+async function refreshBudget() {
+  const status = document.getElementById("budget-status");
+  const amount = document.getElementById("budget-amount");
+  try {
+    const [budget, requests] = await Promise.all([
+      apiRequest("/api/budget"), apiRequest("/api/budget/requests")
+    ]);
+    amount.textContent = budget.budgetChf == null ? "No budget set" : chf(budget.budgetChf);
+    const warning = budget.budgetChf != null && Number(budget.estimatedChf) >= Number(budget.budgetChf);
+    status.textContent = `${warning ? "Budget reached or exceeded. " : ""}Recorded estimated usage this month: ${estimatedChf(budget.estimatedChf)} · ${budget.calls} recorded calls · ${budget.incompleteCalls} calls with unknown cost or retries.`;
+    const latest = requests[0];
+    document.getElementById("budget-request-status").textContent = latest
+      ? `Latest request: ${chf(latest.requestedChf)} · ${latest.status.toLowerCase()}.` : "";
+    if (budgetAdmin) await refreshBudgetRequests();
+  } catch (error) {
+    amount.textContent = "Unavailable";
+    status.textContent = `Budget could not be loaded: ${error.message}`;
+  }
+}
+
+async function refreshBudgetRequests() {
+  const requests = await apiRequest("/api/admin/budgets/requests");
+  const container = document.getElementById("budget-admin-requests");
+  container.replaceChildren();
+  if (!requests.length) {
+    container.textContent = "No pending requests.";
+    return;
+  }
+  for (const request of requests) {
+    const row = document.createElement("p");
+    const description = document.createElement("span");
+    description.textContent = `${request.userSubject} · ${chf(request.requestedChf)} `;
+    row.append(description);
+    for (const action of ["approve", "reject"]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "button secondary";
+      button.textContent = action === "approve" ? "Approve" : "Reject";
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try {
+          await apiRequest(`/api/admin/budgets/requests/${encodeURIComponent(request.id)}/${action}`, { method: "POST" });
+          await refreshBudget();
+        } catch (error) {
+          document.getElementById("budget-status").textContent = `Decision not confirmed: ${error.message}`;
+          button.disabled = false;
+        }
+      });
+      row.append(button);
+    }
+    container.append(row);
+  }
+}
+
+document.getElementById("budget-request-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector("button");
+  const status = document.getElementById("budget-request-status");
+  button.disabled = true;
+  try {
+    await apiRequest("/api/budget/requests", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ requestedChf: document.getElementById("budget-request-amount").value })
+    });
+    await refreshBudget();
+  } catch (error) {
+    status.textContent = `Request not confirmed: ${error.message}`;
+  } finally {
+    button.disabled = false;
+  }
+});
 
 function stoppableJob(job) {
   return job && (activeStatuses.has(job.status) || job.status === "AWAITING_APPROVAL");
@@ -258,6 +341,12 @@ function handleActionError(error) {
 function showAuthenticationRequired() {
   stopPolling();
   isAuthenticated = false;
+  budgetAdmin = false;
+  document.getElementById("budget-admin").hidden = true;
+  document.getElementById("budget-admin-requests").replaceChildren();
+  document.getElementById("budget-amount").textContent = "Sign in";
+  document.getElementById("budget-status").textContent = "Sign in to view your budget.";
+  document.getElementById("budget-request-status").textContent = "";
   currentStorage = undefined;
   currentJobs = [];
   currentDocuments = [];
@@ -395,11 +484,18 @@ function updateSelectedControls(visibleFiles) {
   selectAll.checked = visibleFiles.length > 0 && visibleSelected === visibleFiles.length;
   selectAll.indeterminate = visibleSelected > 0 && visibleSelected < visibleFiles.length;
   selectAll.disabled = bulkInProgress;
-  document.getElementById("bulk-index-button").disabled =
+  const screenButton = document.getElementById("bulk-index-button");
+  const approveButton = document.getElementById("bulk-approve-button");
+  screenButton.disabled =
     bulkInProgress || !selected.some(file => canSubmitForScreening(file)
       && !activeStatuses.has(statusOf(file)) && statusOf(file) !== "AWAITING_APPROVAL");
-  document.getElementById("bulk-approve-button").disabled =
+  approveButton.disabled =
     bulkInProgress || !selected.some(file => approvableJob(file));
+  const primary = !approveButton.disabled ? approveButton : !screenButton.disabled ? screenButton : null;
+  for (const action of [screenButton, approveButton]) {
+    action.classList.toggle("primary", action === primary);
+    action.classList.toggle("secondary", action !== primary);
+  }
   document.getElementById("bulk-delete-button").disabled =
     bulkInProgress || !selected.some(file => !activeStatuses.has(statusOf(file)) && statusOf(file) !== "AWAITING_APPROVAL");
   const stop = document.getElementById("bulk-stop-button");
@@ -427,6 +523,23 @@ function filteredFiles() {
 
 function renderStats(storage) {
   const files = storage?.files || [];
+  const uploaded = files.filter(file => statusOf(file) === "UPLOADED").length;
+  const screenable = files.filter(file => statusOf(file) === "UPLOADED" && canSubmitForScreening(file)).length;
+  const active = files.filter(file => activeStatuses.has(statusOf(file))).length;
+  const review = files.filter(file => statusOf(file) === "AWAITING_APPROVAL").length;
+  const searchable = files.filter(file => file.indexed).length;
+  for (const [id, count] of Object.entries({
+    "workflow-uploaded": uploaded, "workflow-active": active,
+    "workflow-review": review, "workflow-searchable": searchable
+  })) document.getElementById(id).textContent = storage ? String(count) : "—";
+  document.getElementById("workflow-next").textContent = !storage
+    ? "Load a workspace to see the next step."
+    : review ? "Next: open Needs review, inspect the evidence, and decide whether to approve."
+    : screenable ? "Next: select supported uploaded files in the library and choose Screen selected."
+    : active ? "Processing is in progress; refresh or wait for the next update."
+    : searchable ? "Searchable files are ready to use in the Assistant."
+    : files.length ? "Inspect file statuses in the library for available actions."
+    : "Next: choose files to upload.";
   document.getElementById("total-count").textContent = storage ? String(files.length) : "—";
   document.getElementById("active-count").textContent =
     storage ? String(files.filter(file => activeStatuses.has(statusOf(file))).length) : "—";
@@ -1283,6 +1396,7 @@ async function refreshData() {
     currentDocuments = documents;
     renderStats(storage);
     renderFiles();
+    await refreshBudget();
     document.getElementById("folder-button").disabled = !isAuthenticated;
     lastUpdated.textContent = `Updated ${new Date().toLocaleTimeString()}`;
     actionPanel.hidden = true;
@@ -1325,6 +1439,9 @@ async function loadWorkspaces() {
     workspaceSelect.value = activeWorkspaceId;
     sessionStorage.setItem("rag-workspace-id", activeWorkspaceId);
     isAuthenticated = true;
+    const user = await apiRequest("/api/me");
+    budgetAdmin = user.authorities.includes("ROLE_ADMIN");
+    document.getElementById("budget-admin").hidden = !budgetAdmin;
     workspaceSelect.disabled = false;
     refreshButton.disabled = false;
     document.getElementById("file-input").disabled = false;

@@ -66,6 +66,5 @@ class PromptVersionServiceTest {
     when(store.classifiedFeedbackCount(workspaceId)).thenReturn(3L);
     service.promote(workspaceId, "v2");
     verify(store).promotePrompt(workspaceId, "v2");
-    verify(store).recordEvent(workspaceId, "PROMPT_PROMOTED", "{\"version\":\"v2\"}");
   }
 }

@@ -4,6 +4,7 @@ import com.begics.rag.domain.RetrievedChunk;
 import com.begics.rag.cache.RagQueryCache;
 import com.begics.rag.store.NoopImprovementStore;
 import com.begics.rag.store.DocumentStatisticsStore;
+import com.begics.rag.observability.QueryDiagnosticContext;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.opentelemetry.api.OpenTelemetry;
 import org.junit.jupiter.api.Test;
@@ -39,7 +40,7 @@ class GroundedGeneratorTest {
     List<GroundedGenerator.Diagnostic> records = new ArrayList<>();
     var generator = new GroundedGenerator(chat, (q, a, c) -> true, cache, prompt,
         OpenTelemetry.noop(), (workspace, chunks) -> Map.of(), records::add);
-    var request = new GenerationRequest("How?", null, WORKSPACE, CHUNKS);
+    var request = new GenerationRequest("How?", null, WORKSPACE, CHUNKS, null, null, 123L, 45L);
     var first = generator.generate(request, ignored -> {});
     var cached = generator.generate(request, ignored -> {});
     assertThat(records).hasSize(2);
@@ -50,11 +51,38 @@ class GroundedGeneratorTest {
     assertThat(records.getFirst().draft()).isEqualTo("Reset it.");
     assertThat(records.getFirst().verification()).isEqualTo("ACCEPTED_NOT_PROOF_OF_CORRECTNESS");
     assertThat(records.getLast().verification()).isEqualTo("CACHE_HIT_NO_NEW_VERIFICATION");
+    assertThat(records.getFirst().answerDurationMs()).isNotNull().isGreaterThanOrEqualTo(0);
+    assertThat(records.getFirst().groundingDurationMs()).isNotNull().isGreaterThanOrEqualTo(0);
+    assertThat(records.getFirst().searchDurationMs()).isEqualTo(123);
+    assertThat(records.getFirst().rerankDurationMs()).isEqualTo(45);
+    assertThat(records.getLast().searchDurationMs()).isEqualTo(123);
+    assertThat(records.getLast().answerDurationMs()).isNull();
+    assertThat(records.getLast().groundingDurationMs()).isNull();
     var mapper = tools.jackson.databind.json.JsonMapper.builder().build();
     assertThat(mapper.readTree(mapper.writeValueAsString(records.getFirst())).path("schemaVersion").asInt())
-        .isEqualTo(1);
+        .isEqualTo(3);
     assertThat(cached.response().executionMetadata().diagnosticId())
         .isNotNull().isNotEqualTo(first.response().executionMetadata().diagnosticId());
+  }
+
+  @Test
+  void recordsOnlyCurrentQueryPlannerMetadataInFreshAndCachedDiagnostics() {
+    List<GroundedGenerator.Diagnostic> records = new ArrayList<>();
+    var generator = new GroundedGenerator(chat, (q, a, c) -> true, cache, prompt,
+        OpenTelemetry.noop(), (workspace, chunks) -> Map.of(), records::add);
+    var request = new GenerationRequest("How?", null, WORKSPACE, CHUNKS);
+    try (var ignored = QueryDiagnosticContext.open()) {
+      QueryDiagnosticContext.plannerCompleted("planner-test", 42);
+      generator.generate(request, draft -> {});
+      generator.generate(request, draft -> {});
+    }
+    generator.generate(request, draft -> {});
+    assertThat(records).hasSize(3);
+    assertThat(records.get(0).plannerDurationMs()).isEqualTo(42);
+    assertThat(records.get(1).plannerModelId()).isEqualTo("planner-test");
+    assertThat(records.get(1).plannerDurationMs()).isEqualTo(42);
+    assertThat(records.get(2).plannerDurationMs()).isNull();
+    assertThat(records.get(2).plannerModelId()).isNull();
   }
 
   @Test
@@ -73,6 +101,34 @@ class GroundedGeneratorTest {
     assertThatThrownBy(() -> broken.generate(request, ignored -> {})).isSameAs(failure);
     assertThat(records.getLast().errorType()).isEqualTo(IllegalStateException.class.getName());
     assertThat(records.getLast().verification()).isEqualTo("ERROR");
+    assertThat(records.getLast().answerDurationMs()).isNotNull();
+    assertThat(records.getLast().groundingDurationMs()).isNull();
+    var verifierFailure = new IllegalStateException("verifier failed");
+    var brokenVerifier = new GroundedGenerator(chat, (q, a, c) -> { throw verifierFailure; }, cache, prompt,
+        OpenTelemetry.noop(), (workspace, chunks) -> Map.of(), records::add);
+    assertThatThrownBy(() -> brokenVerifier.generate(request, ignored -> {})).isSameAs(verifierFailure);
+    assertThat(records.getLast().answerDurationMs()).isNotNull();
+    assertThat(records.getLast().groundingDurationMs()).isNotNull();
+  }
+
+  @Test
+  void associatesOnlySuccessfullyPersistedFailureDiagnosticsWithTheRequest() {
+    List<GroundedGenerator.Diagnostic> records = new ArrayList<>();
+    var failure = new IllegalStateException("provider error");
+    ChatModel failing = (q, c) -> { throw failure; };
+    var request = new GenerationRequest("How?", null, WORKSPACE, CHUNKS);
+    var generator = new GroundedGenerator(failing, (q, a, c) -> true, cache, prompt,
+        OpenTelemetry.noop(), (workspace, chunks) -> Map.of(), records::add);
+    try (var context = QueryDiagnosticContext.open()) {
+      assertThatThrownBy(() -> generator.generate(request, ignored -> {})).isSameAs(failure);
+      assertThat(context.diagnosticId()).isEqualTo(records.getFirst().id());
+    }
+    var unpersisted = new GroundedGenerator(failing, (q, a, c) -> true, cache, prompt,
+        OpenTelemetry.noop(), (workspace, chunks) -> Map.of(), ignored -> { throw new IllegalStateException(); });
+    try (var context = QueryDiagnosticContext.open()) {
+      assertThatThrownBy(() -> unpersisted.generate(request, ignored -> {})).isSameAs(failure);
+      assertThat(context.diagnosticId()).isNull();
+    }
   }
 
   @Test

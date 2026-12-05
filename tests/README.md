@@ -9,8 +9,8 @@
 - `rag-evaluation/` contains JUnit 5 live RAG/agent evaluations and
   Playwright-based browser suites. The default Maven build excludes live
   evaluations; run them with `sh scripts/testing/test.sh eval <suite>`.
-  `FrontendSmokeTest` in the same module needs no running stack: it serves
-  `frontend-service/public` with a stubbed backend; run it with
+  The `Frontend*SmokeTest` classes in the same module need no running stack: they serve
+  `frontend-service/public` with a stubbed backend; run them with
   `sh scripts/testing/test.sh frontend`.
 - `evaluation-cases/` contains synthetic fixtures used by the JUnit agent
   evaluation.

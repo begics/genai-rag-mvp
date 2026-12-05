@@ -36,7 +36,8 @@ class RagControllerTest {
   private final RagService service = Mockito.mock(RagService.class);
   private final WorkspaceAccessService workspaces = Mockito.mock(WorkspaceAccessService.class);
   private final MockMvc mvc = MockMvcBuilders.standaloneSetup(
-      new RagController(service, workspaces, JsonMapper.builder().build()))
+      new RagController(service, workspaces, JsonMapper.builder().build(),
+          new com.begics.rag.service.OpsQueryRecorder(Mockito.mock(com.begics.rag.store.OpsMetricsStore.class))))
       .setControllerAdvice(new ValidationAdvice()).build();
 
   @Test

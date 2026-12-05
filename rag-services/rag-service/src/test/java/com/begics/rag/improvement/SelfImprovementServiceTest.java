@@ -58,7 +58,7 @@ class SelfImprovementServiceTest {
     when(gapDetector.topic(anyString())).thenReturn("topic");
     RetrievalConfig current = RetrievalConfig.defaults();
     RetrievalConfig proposed = new RetrievalConfig(6, 30);
-    when(store.retrievalConfig(workspaceId)).thenReturn(current);
+    when(store.retrievalConfigForUpdate(workspaceId)).thenReturn(current);
     when(tuner.propose(current, FailureMode.KNOWLEDGE_GAP)).thenReturn(proposed);
 
     ApiModels.SelfImprovementCycleResponse response = service.runCycle(workspaceId);
@@ -93,9 +93,13 @@ class SelfImprovementServiceTest {
   @Test
   void updatesRetrievalConfigExplicitly() {
     ApiModels.RetrievalConfigRequest request = new ApiModels.RetrievalConfigRequest(7, 40);
+    when(store.retrievalConfigForUpdate(workspaceId)).thenReturn(RetrievalConfig.defaults());
     ApiModels.RetrievalConfigResponse response = service.updateRetrievalConfig(workspaceId, request);
     assertThat(response.maxResults()).isEqualTo(7);
     assertThat(response.candidateResults()).isEqualTo(40);
     verify(store).saveRetrievalConfig(workspaceId, new RetrievalConfig(7, 40));
+    verify(store).recordEvent(workspaceId, "RETRIEVAL_CONFIG_SET",
+        "{\"maxResults\":7,\"candidateResults\":40,\"atomic\":true,\"from\":{\"maxResults\":5,\"candidateResults\":20},"
+            + "\"to\":{\"maxResults\":7,\"candidateResults\":40}}");
   }
 }

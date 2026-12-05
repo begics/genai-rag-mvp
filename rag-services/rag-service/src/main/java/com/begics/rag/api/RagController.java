@@ -2,6 +2,7 @@ package com.begics.rag.api;
 
 import com.begics.rag.contract.ApiModels;
 import com.begics.rag.service.RagService;
+import com.begics.rag.service.OpsQueryRecorder;
 import com.begics.rag.service.WorkspaceAccessService;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -20,18 +21,22 @@ public class RagController {
   private final RagService service;
   private final WorkspaceAccessService workspaces;
   private final ObjectMapper objectMapper;
+  private final OpsQueryRecorder recorder;
 
-  public RagController(RagService service, WorkspaceAccessService workspaces, ObjectMapper objectMapper) {
+  public RagController(RagService service, WorkspaceAccessService workspaces, ObjectMapper objectMapper,
+      OpsQueryRecorder recorder) {
     this.service = service;
     this.workspaces = workspaces;
     this.objectMapper = objectMapper;
+    this.recorder = recorder;
   }
 
   @PostMapping("/query")
   public ApiModels.QueryResponse query(Authentication authentication,
       @RequestHeader(name = "X-Workspace-ID", required = false) String workspace,
       @Valid @RequestBody ApiModels.QueryRequest request) {
-    return service.query(request, workspaces.resolve(authentication, workspace));
+    UUID workspaceId = workspaces.resolve(authentication, workspace);
+    return recorder.measure(workspaceId, () -> service.query(request, workspaceId));
   }
 
   /** Same query as server-sent events: draft text while it is generated, then the verified result. */
@@ -41,6 +46,6 @@ public class RagController {
       @Valid @RequestBody ApiModels.QueryRequest request, HttpServletResponse response) {
     UUID workspaceId = workspaces.resolve(authentication, workspace);
     AnswerEventStream events = new AnswerEventStream(response, objectMapper);
-    events.run(() -> service.query(request, workspaceId, events));
+    events.run(() -> recorder.measure(workspaceId, () -> service.query(request, workspaceId, events)));
   }
 }

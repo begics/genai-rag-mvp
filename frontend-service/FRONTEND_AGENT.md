@@ -11,6 +11,7 @@ Page and asset map:
 - Assistant: `frontend-service/public/index.html`, `assistant.css`, and `assistant.js`; shared workflow visualization styles are in `rag-flow.css`.
 - Files library: `frontend-service/public/files.html`, `files.css`, and `files.js`.
 - Public demo: `frontend-service/public/demo.html`, `demo.css`, and `demo.js`.
+- How it works: `frontend-service/public/how-it-works.html` and `how-it-works.js`; the shared one-screen map is `how-map.js` and `how-map.css`, also used by the demo. The `/how-it-works` route is a rewrite in `frontend-service/nginx/default.conf`.
 - PWA/offline behavior: `manifest.webmanifest`, `pwa.js`, `sw.js`, `offline.html`, and `offline.css` in the same `public/` directory.
 
 When the tool supports writable-path restrictions, restrict writes to `frontend-service/public/`. Otherwise, check the complete set of changed paths, including new files, against the starting state before accepting the work. A path review detects scope drift; it does not prevent it.

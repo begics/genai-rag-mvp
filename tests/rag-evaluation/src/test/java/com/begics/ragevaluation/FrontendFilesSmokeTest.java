@@ -1,0 +1,283 @@
+package com.begics.ragevaluation;
+
+import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.microsoft.playwright.Page;
+import java.nio.file.Files;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+/** Files page: library, screening and approval batches, and the advisory budget. */
+@Tag("frontend")
+class FrontendFilesSmokeTest extends FrontendSmokeSupport {
+  @Test
+  void filesShowsAdvisoryBudgetAndSubmitsAnApprovalRequest() {
+    page.navigate(baseUrl + "/files");
+    assertThat(page.locator("#budget-amount")).hasText("CHF 1.00");
+    assertThat(page.locator("#budget-status")).containsText("Budget reached or exceeded");
+    assertThat(page.locator("#budget-status")).containsText("CHF 1.250000000001");
+    assertThat(page.locator("#budget-status")).containsText("unknown cost or retries");
+    assertThat(page.locator("#budget-admin")).isHidden();
+    page.locator("#budget-request-amount").fill("5.00");
+    page.waitForResponse(response -> response.url().endsWith("/api/budget/requests")
+            && response.request().method().equals("POST"),
+        () -> page.locator("#budget-request-form button").click());
+    assertThat(page.locator("#budget-request-status")).containsText("pending");
+    assertTrue(apiCalls.stream().anyMatch(call -> call.method().equals("POST")
+        && call.path().equals("/api/budget/requests")
+        && call.headers().get("x-xsrf-token").equals(CSRF_TOKEN)
+        && call.body().contains("\"requestedChf\":\"5.00\"")));
+  }
+
+  @Test
+  void administratorCanApproveABudgetRequest() {
+    page.route("**/api/me", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("{\"subject\":\"admin\",\"authorities\":[\"ROLE_ADMIN\"]}")));
+    page.route("**/api/admin/budgets/requests", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("[{\"id\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\","
+                + "\"userSubject\":\"alice\",\"requestedChf\":5.00}]")));
+    page.route("**/api/admin/budgets/requests/*/approve", route -> {
+      assertEquals(CSRF_TOKEN, route.request().headers().get("x-xsrf-token"));
+      route.fulfill(new com.microsoft.playwright.Route.FulfillOptions().setStatus(204));
+    });
+    page.navigate(baseUrl + "/files");
+    assertThat(page.locator("#budget-admin")).isVisible();
+    assertThat(page.locator("#budget-admin-requests")).containsText("alice · CHF 5.00");
+    page.waitForResponse(response -> response.url().endsWith("/approve"),
+        () -> page.locator("#budget-admin-requests").getByText("Approve").click());
+  }
+
+  @Test
+  void stopsStalledScreeningBatchAndCancelsOnlyAttemptedFiles() {
+    page.route("**/api/indexing-jobs", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("[" + QUEUED_JOB + "]")));
+    List<String> cancelled = new CopyOnWriteArrayList<>();
+    page.route("**/api/indexing-jobs/*/cancel", route -> {
+      cancelled.add(route.request().url());
+      assertEquals(WORKSPACE_ID, route.request().headers().get("x-workspace-id"));
+      assertEquals(CSRF_TOKEN, route.request().headers().get("x-xsrf-token"));
+      route.fulfill(new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+          .setBody(QUEUED_JOB.replace("\"QUEUED\"", "\"CANCELLED\"")));
+    });
+    page.navigate(baseUrl + "/files");
+    page.locator("#search-input").fill("notes");
+    page.locator("#select-all").check();
+    // The first enqueue is still awaiting a response, but the server has created its job.
+    page.evaluate("""
+        () => {
+          const original = window.fetch;
+          window.fetch = (url, options) => url === '/api/indexing-jobs/s3'
+            ? new Promise((resolve, reject) => options.signal.addEventListener('abort',
+                () => reject(new DOMException('Stopped', 'AbortError')), {once:true}))
+            : original(url, options);
+        }
+        """);
+    page.onDialog(dialog -> dialog.accept());
+    page.locator("#bulk-index-button").click();
+    page.locator("#bulk-stop-button").click();
+    assertThat(page.locator("#page-status")).containsText("1 jobs cancelled");
+    assertEquals(1, cancelled.size());
+    assertThat(page.locator("#workspace-select")).isEnabled();
+    assertThat(page.locator("#selected-count")).hasText("1 selected");
+    assertThat(page.locator("#file-rows")).containsText("Stopped");
+  }
+
+  @Test
+  void stopsApprovalBatchWithoutCancellingUnattemptedReview() {
+    String first = "aaaaaaaa-0000-0000-0000-000000000001";
+    String second = "aaaaaaaa-0000-0000-0000-000000000003";
+    page.route("**/api/indexing-jobs", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("[" + REVIEW_JOB + ","
+                + REVIEW_JOB.replace(first, second).replace("contract.docx", "notes.txt") + "]")));
+    List<String> cancelled = new CopyOnWriteArrayList<>();
+    page.route("**/api/indexing-jobs/*/cancel", route -> {
+      cancelled.add(route.request().url());
+      route.fulfill(new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+          .setBody(REVIEW_JOB.replace("\"AWAITING_APPROVAL\"", "\"CANCELLED\"")
+              .replace("\"REVIEW_PENDING\"", "\"CANCELLED\"")));
+    });
+    page.navigate(baseUrl + "/files");
+    page.locator("#select-all").check();
+    page.locator("#bulk-approve-button").click();
+    page.locator("#bulk-review-confirmation").check();
+    page.evaluate("""
+        () => {
+          const original = window.fetch;
+          window.fetch = (url, options) => url.endsWith('/approve')
+            ? new Promise((resolve, reject) => options.signal.addEventListener('abort',
+                () => reject(new DOMException('Stopped', 'AbortError')), {once:true}))
+            : original(url, options);
+        }
+        """);
+    page.locator("#bulk-review-submit").click();
+    page.locator("#bulk-stop-button").click();
+    assertThat(page.locator("#page-status")).containsText("1 jobs cancelled");
+    assertEquals(1, cancelled.size());
+    assertTrue(cancelled.getFirst().contains(first));
+    assertThat(page.locator("#workspace-select")).isEnabled();
+    assertThat(page.locator("#selected-count")).hasText("3 selected");
+  }
+
+  @Test
+  void selectsVisibleFilesAndScreensOnlyEligibleSelections() {
+    page.navigate(baseUrl + "/files");
+    assertThat(page.locator("#select-all")).isVisible();
+    page.locator("#search-input").fill("notes");
+    page.locator("#select-all").check();
+    assertThat(page.locator("#selected-count")).hasText("1 selected");
+    page.onDialog(dialog -> dialog.accept());
+    page.locator("#bulk-index-button").click();
+    assertThat(page.locator("#page-status")).containsText("1 file submitted for screening");
+    List<ApiCall> submissions = apiCalls.stream()
+        .filter(call -> call.path().equals("/api/indexing-jobs/s3") && call.method().equals("POST")).toList();
+    assertEquals(1, submissions.size());
+    assertTrue(submissions.getFirst().body().contains("notes.txt"));
+    assertEquals(WORKSPACE_ID, submissions.getFirst().headers().get("x-workspace-id"));
+    assertEquals(CSRF_TOKEN, submissions.getFirst().headers().get("x-xsrf-token"));
+  }
+
+  @Test
+  void bulkApprovalRequiresReviewAndReportsPartialFailures() {
+    String first = "aaaaaaaa-0000-0000-0000-000000000001";
+    String second = "aaaaaaaa-0000-0000-0000-000000000003";
+    List<String> approvals = new CopyOnWriteArrayList<>();
+    page.route("**/api/indexing-jobs", route -> route.fulfill(new com.microsoft.playwright.Route.FulfillOptions()
+        .setContentType("application/json").setBody("[" + REVIEW_JOB + ","
+            + REVIEW_JOB.replace(first, second).replace("contract.docx", "notes.txt") + "]")));
+    page.route("**/api/indexing-jobs/*/approve", route -> {
+      approvals.add(route.request().url());
+      assertEquals(WORKSPACE_ID, route.request().headers().get("x-workspace-id"));
+      assertEquals(CSRF_TOKEN, route.request().headers().get("x-xsrf-token"));
+      boolean fail = route.request().url().contains(second);
+      route.fulfill(new com.microsoft.playwright.Route.FulfillOptions().setStatus(fail ? 409 : 200)
+          .setContentType("application/json").setBody(fail ? "{\"detail\":\"Already reviewed\"}" : "{}"));
+    });
+    page.navigate(baseUrl + "/files");
+    page.locator("#select-all").check();
+    page.locator("#bulk-approve-button").click();
+    assertThat(page.locator("#bulk-review-results")).containsText("2 ready for approval; 1 selected files skipped");
+    assertThat(page.locator("#bulk-review-submit")).isDisabled();
+    page.locator("#bulk-review-cancel").click();
+    assertTrue(approvals.isEmpty());
+    page.locator("#bulk-approve-button").click();
+    page.locator("#bulk-review-confirmation").check();
+    page.locator("#bulk-review-submit").click();
+    assertThat(page.locator("#page-status")).containsText("1 approved for indexing; 1 failed");
+    assertThat(page.locator("#page-status")).containsText("Already reviewed");
+    assertThat(page.locator("#page-status")).hasClass("page-status error");
+    assertThat(page.locator("#selected-count")).hasText("2 selected");
+    assertThat(page.locator("#workspace-select")).isEnabled();
+    assertEquals(2, approvals.size());
+    assertTrue(browserErrors.stream().anyMatch(error -> error.contains("409")));
+    browserErrors.removeIf(error -> error.equals("HTTP 409: " + baseUrl
+        + "/api/indexing-jobs/" + second + "/approve")
+        || error.equals("console error: Failed to load resource: the server responded with a status of 409 (Conflict)"));
+  }
+
+  @Test
+  void unreadableScreeningCannotBeBulkApproved() {
+    page.route("**/api/indexing-jobs", route -> route.fulfill(new com.microsoft.playwright.Route.FulfillOptions()
+        .setContentType("application/json").setBody("[" + REVIEW_JOB.replace("\"[]\"", "\"invalid-json\"") + "]")));
+    page.navigate(baseUrl + "/files");
+    page.locator("#select-all").check();
+    assertThat(page.locator("#bulk-approve-button")).isDisabled();
+  }
+
+  @Test
+  void filesLibraryAsksAnonymousVisitorsToSignIn() {
+    signedIn = false;
+
+    page.navigate(baseUrl + "/files");
+
+    assertThat(page.locator("#action-heading")).hasText("Your library is private");
+    assertThat(page.locator("#sign-in-link")).isVisible();
+    assertThat(page.locator("#sign-in-link")).hasAttribute("href", "/files/sign-in");
+    assertThat(page.locator("#upload-button")).isDisabled();
+    assertThat(page.locator("#file-rows")).containsText("Sign in to view workspace files.");
+    assertThat(page.locator("#total-count")).hasText("—");
+  }
+
+  @Test
+  void filesLibraryListsWorkspaceFilesFiltersThemAndSubmitsOneForScreening() {
+    page.navigate(baseUrl + "/files");
+
+    assertThat(page.locator("#page-status")).hasText("3 files in this workspace.");
+    assertThat(page.locator("#workspace-select")).hasValue(WORKSPACE_ID);
+    assertThat(page.locator("#total-count")).hasText("3");
+    assertThat(page.locator("#approval-count")).hasText("1");
+    assertThat(page.locator("#indexed-count")).hasText("1");
+    assertThat(page.locator("#workflow-uploaded")).hasText("1");
+    assertThat(page.locator("#workflow-active")).hasText("0");
+    assertThat(page.locator("#workflow-review")).hasText("1");
+    assertThat(page.locator("#workflow-searchable")).hasText("1");
+    assertThat(page.locator("#workflow-next")).containsText("open Needs review");
+    assertThat(page.locator("#file-rows .status-badge")).hasText(new String[] {
+        "Searchable", "Needs review", "Uploaded"});
+    assertThat(page.locator("#file-rows tr").first()).containsText("4 searchable chunks");
+    assertThat(page.locator("#action-panel")).isHidden();
+
+    page.locator("#search-input").fill("notes");
+
+    assertThat(page.locator("#visible-count")).hasText("1 of 3 files");
+    assertThat(page.locator("#file-rows .file-name")).hasText(new String[] {"notes.txt"});
+
+    page.locator("#file-rows tr").first()
+        .getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+            new com.microsoft.playwright.Locator.GetByRoleOptions().setName("Screen").setExact(true))
+        .click();
+
+    assertThat(page.locator("#page-status")).hasText("3 files in this workspace.");
+    ApiCall submission = singleCall("POST", "/api/indexing-jobs/s3");
+    assertEquals(CSRF_TOKEN, submission.headers().get("x-xsrf-token"));
+    assertEquals(WORKSPACE_ID, submission.headers().get("x-workspace-id"));
+    assertNotNull(submission.headers().get("idempotency-key"));
+    assertEquals("{\"key\":\"" + UPLOADS + "notes.txt\"}", submission.body());
+  }
+
+  @Test
+  void filesLibraryShowsDocumentStatisticsAndUnknownDetections() {
+    page.navigate(baseUrl + "/files");
+    page.locator("#file-rows tr").first()
+        .getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+            new com.microsoft.playwright.Locator.GetByRoleOptions().setName("Details").setExact(true))
+        .click();
+    page.getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+        new Page.GetByRoleOptions().setName("Load document statistics")).click();
+
+    assertThat(page.locator("#detail-content [role=status]")).containsText("15 words");
+    assertThat(page.locator("#detail-content [role=status]")).containsText("PDF pages reported by converter: 4");
+    assertThat(page.locator("#detail-content [role=status]"))
+        .containsText("Presentation slides reported by converter: 3");
+    assertThat(page.locator("#detail-content [role=status]")).containsText("Detected pictures: 0");
+    assertThat(page.locator("#detail-content [role=status]")).containsText("Detected tables: unknown");
+    assertEquals(WORKSPACE_ID, singleCall("GET", "/api/documents/doc-1/statistics").headers().get("x-workspace-id"));
+  }
+
+  @Test
+  void filesLibraryDistinguishesUnavailableTextFromAvailableLayout() {
+    documentStatistics = """
+        {"available":false,"characters":null,"letters":null,"words":null,
+         "physicalPages":null,"detectedPictures":null,"detectedTables":null,"slideCount":2}
+        """;
+    page.navigate(baseUrl + "/files");
+    page.locator("#file-rows tr").first()
+        .getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+            new com.microsoft.playwright.Locator.GetByRoleOptions().setName("Details").setExact(true))
+        .click();
+    page.getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+        new Page.GetByRoleOptions().setName("Load document statistics")).click();
+
+    assertThat(page.locator("#detail-content [role=status]")).containsText("Text counts are unavailable");
+    assertThat(page.locator("#detail-content [role=status]"))
+        .containsText("Presentation slides reported by converter: 2");
+  }
+}

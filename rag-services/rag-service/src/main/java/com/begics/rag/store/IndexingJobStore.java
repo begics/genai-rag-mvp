@@ -4,6 +4,7 @@ import com.begics.rag.domain.IdempotencyConflictException;
 import com.begics.rag.domain.IdempotencyKeys;
 import com.begics.rag.domain.DocumentLayout;
 import com.begics.rag.observability.UsageContext;
+import com.begics.rag.observability.BudgetUserContext;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -76,12 +77,13 @@ public class IndexingJobStore {
     int inserted = jdbc.update("""
         insert into indexing_jobs(
           id, source, object_key, content, status, stage, workspace_id, submitted_by,
-          review_required, traceparent, idempotency_key_hash, request_fingerprint, usage_run_id, usage_suite)
-        values (?, ?, ?, ?, 'QUEUED', 'QUEUED', ?, ?, true, ?, ?, ?, ?, ?)
+          review_required, traceparent, idempotency_key_hash, request_fingerprint, usage_run_id, usage_suite,
+          budget_user_subject)
+        values (?, ?, ?, ?, 'QUEUED', 'QUEUED', ?, ?, true, ?, ?, ?, ?, ?, ?)
         on conflict (workspace_id, submitted_by, idempotency_key_hash)
           where idempotency_key_hash is not null do nothing
         """, id, source, objectKey, content, workspaceId, submittedBy, traceparent, keyHash, fingerprint,
-        usage == null ? null : usage.runId(), usage == null ? null : usage.suite());
+        usage == null ? null : usage.runId(), usage == null ? null : usage.suite(), BudgetUserContext.current());
     if (inserted == 0) {
       var existing = jdbc.query("""
           select id, request_fingerprint from indexing_jobs
@@ -133,10 +135,10 @@ public class IndexingJobStore {
     UsageContext usage = UsageContext.current();
     jdbc.update("""
         insert into indexing_jobs(id, source, job_type, status, stage, workspace_id, traceparent,
-                                  usage_run_id, usage_suite)
-        values (?, 'embedding-reindex', 'REEMBED', 'QUEUED', 'QUEUED', ?, ?, ?, ?)
+                                  usage_run_id, usage_suite, budget_user_subject)
+        values (?, 'embedding-reindex', 'REEMBED', 'QUEUED', 'QUEUED', ?, ?, ?, ?, ?)
         """, id, workspaceId, traceparent,
-        usage == null ? null : usage.runId(), usage == null ? null : usage.suite());
+        usage == null ? null : usage.runId(), usage == null ? null : usage.suite(), BudgetUserContext.current());
     return get(id).orElseThrow(() -> new IllegalStateException("Created re-embedding job could not be loaded"));
   }
 
@@ -156,6 +158,11 @@ public class IndexingJobStore {
          where id = ? and usage_run_id is not null
         """, (rs, row) -> new UsageContext(rs.getObject("usage_run_id", UUID.class),
             rs.getString("usage_suite")), id).stream().findFirst();
+  }
+
+  public Optional<String> budgetUser(UUID id) {
+    return jdbc.query("select budget_user_subject from indexing_jobs where id = ?",
+        (rs, row) -> Optional.ofNullable(rs.getString(1)), id).stream().findFirst().orElse(Optional.empty());
   }
 
   public Optional<IndexingJob> get(UUID id, UUID workspaceId) {

@@ -7,6 +7,7 @@ import com.begics.rag.domain.DocumentParser;
 import com.begics.rag.model.DocumentRiskScreening;
 import com.begics.rag.model.ScreeningResponseException;
 import com.begics.rag.observability.TraceOperations;
+import com.begics.rag.observability.BudgetUserContext;
 import com.begics.rag.storage.S3DocumentReader;
 import com.begics.rag.storage.S3ObjectWriter;
 import com.begics.rag.store.IndexingJobStore;
@@ -114,13 +115,16 @@ public class IndexingJobWorker {
       java.util.Optional<String> traceContext = jobs.traceparent(id);
       String traceparent = traceContext == null ? null : traceContext.orElse(null);
       tracing.withParent(traceparent, () -> {
-        var usage = jobs.usageContext(id);
-        if (usage != null && usage.isPresent()) {
-          try (var ignored = usage.get().makeCurrent()) {
+        var budgetUser = jobs.budgetUser(id);
+        try (var budgetScope = BudgetUserContext.open(budgetUser == null ? null : budgetUser.orElse(null))) {
+          var usage = jobs.usageContext(id);
+          if (usage != null && usage.isPresent()) {
+            try (var ignored = usage.get().makeCurrent()) {
+              tracing.span("indexing.job", span -> processWithinTrace(id, span));
+            }
+          } else {
             tracing.span("indexing.job", span -> processWithinTrace(id, span));
           }
-        } else {
-          tracing.span("indexing.job", span -> processWithinTrace(id, span));
         }
         return null;
       });

@@ -67,13 +67,20 @@ class WorkspaceScopedControllersTest {
   private final AgentService agent = mock(AgentService.class);
   private final com.begics.rag.service.QueryDiagnosticsService diagnostics =
       mock(com.begics.rag.service.QueryDiagnosticsService.class);
+  private final com.begics.rag.service.OpsMetricsService opsMetrics =
+      mock(com.begics.rag.service.OpsMetricsService.class);
+  private final com.begics.rag.service.OpsIncidentService incidents =
+      mock(com.begics.rag.service.OpsIncidentService.class);
   private final MockMvc mvc = MockMvcBuilders.standaloneSetup(
       new DocumentController(content, comparison, workspaces),
       new WorkspaceController(workspaces, documents, storage),
       new FeedbackController(feedback, workspaces),
       new SelfImprovementController(selfImprovement, promptVersions, workspaces),
-      new AgentController(agent, workspaces, tools.jackson.databind.json.JsonMapper.builder().build()),
+      new AgentController(agent, workspaces, tools.jackson.databind.json.JsonMapper.builder().build(),
+          new com.begics.rag.service.OpsQueryRecorder(mock(com.begics.rag.store.OpsMetricsStore.class))),
       new QueryDiagnosticsController(diagnostics, workspaces),
+      new OpsMetricsController(opsMetrics, workspaces),
+      new OpsIncidentController(incidents, workspaces),
       new HomeController()).build();
 
   @BeforeEach
@@ -90,6 +97,43 @@ class WorkspaceScopedControllersTest {
         .header("X-Workspace-ID", WORKSPACE_HEADER))
         .andExpect(status().isOk()).andExpect(jsonPath("$.verification").value("REJECTED"));
     verify(diagnostics).find(WORKSPACE_ID, id);
+  }
+
+  @Test
+  void readsOpsMetricsOnlyThroughTheResolvedWorkspace() throws Exception {
+    mvc.perform(asUser(get("/api/ops/metrics")).param("days", "14"))
+        .andExpect(status().isOk());
+    verify(opsMetrics).metrics(WORKSPACE_ID, 14);
+  }
+
+  @Test
+  void rejectsOpsMetricsForAnUnauthorizedWorkspace() throws Exception {
+    String otherWorkspace = UUID.randomUUID().toString();
+    when(workspaces.resolve(USER, otherWorkspace))
+        .thenThrow(new org.springframework.web.server.ResponseStatusException(
+            org.springframework.http.HttpStatus.FORBIDDEN));
+    mvc.perform(get("/api/ops/metrics").principal(USER).header("X-Workspace-ID", otherWorkspace))
+        .andExpect(status().isForbidden());
+    verifyNoInteractions(opsMetrics);
+  }
+
+  @Test
+  void validatesAndScopesIncidentRequests() throws Exception {
+    UUID id = UUID.randomUUID();
+    when(incidents.create(any(), any(), any())).thenReturn(id);
+    String valid = "{\"stage\":\"unknown\",\"symptom\":\"Failure\",\"cause\":\"\","
+        + "\"action\":\"\",\"verification\":\"\",\"followUp\":\"\",\"status\":\"OPEN\"}";
+    mvc.perform(json(post("/api/ops/incidents"), valid))
+        .andExpect(status().isCreated()).andExpect(jsonPath("$.id").value(id.toString()));
+    verify(incidents).create(org.mockito.ArgumentMatchers.eq(WORKSPACE_ID),
+        org.mockito.ArgumentMatchers.eq("user-1"), any());
+    mvc.perform(json(post("/api/ops/incidents"), valid.replace("Failure", " ")))
+        .andExpect(status().isBadRequest());
+    String forbidden = UUID.randomUUID().toString();
+    when(workspaces.resolve(USER, forbidden)).thenThrow(
+        new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN));
+    mvc.perform(get("/api/ops/incidents").principal(USER).header("X-Workspace-ID", forbidden))
+        .andExpect(status().isForbidden());
   }
 
   @Test

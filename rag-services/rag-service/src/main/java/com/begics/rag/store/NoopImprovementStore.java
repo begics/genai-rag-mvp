@@ -37,6 +37,11 @@ public final class NoopImprovementStore implements ImprovementStore {
   }
 
   @Override
+  public RetrievalConfig retrievalConfigForUpdate(UUID workspaceId) {
+    return RetrievalConfig.defaults();
+  }
+
+  @Override
   public void saveRetrievalConfig(UUID workspaceId, RetrievalConfig config) {
   }
 
@@ -52,6 +57,10 @@ public final class NoopImprovementStore implements ImprovementStore {
 
   @Override
   public void savePrompt(UUID workspaceId, String version, String instruction, String status) {
+  }
+
+  @Override
+  public void lockWorkspace(UUID workspaceId) {
   }
 
   @Override

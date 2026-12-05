@@ -15,7 +15,9 @@
   <script src="/pwa.js" defer></script>
   <link rel="stylesheet" href="/rag-flow.css">
   <link rel="stylesheet" href="/assistant.css">
+  <link rel="stylesheet" href="/data-display.css">
   <link rel="stylesheet" href="/ops-guide.css">
+  <link rel="stylesheet" href="/how-map.css">
 </head>
 <body>
   <header class="topbar">
@@ -30,6 +32,8 @@
       <nav class="app-nav" aria-label="Primary navigation">
         <a class="account-link" href="/" aria-current="page">Assistant</a>
         <a class="account-link" href="/files">Files</a>
+        <a class="account-link" href="/how-it-works">How it works</a>
+        <a class="account-link" href="/ops">Operations</a>
       </nav>
       <a class="account-link" href="/demo.html">Public demo</a>
       <a class="account-link" href="#ops-guide">Ops guide</a>
@@ -44,311 +48,6 @@
       <h1>Ask your documents.</h1>
       <p>Ask a question about files you have indexed. Each question is searched on its own, and answers include passages you can check.</p>
     </div>
-    <details class="current-models" id="current-models" open>
-      <summary class="current-models-header">
-        <span class="current-model-title" id="current-models-title">Models in use</span>
-        <span class="current-model-note">Configured routing · availability is not live-checked</span>
-      </summary>
-      <p class="current-model-status" id="current-model-status" role="status" aria-live="polite">
-        Sign in to view configured models.
-      </p>
-      <button class="current-model-retry" id="current-model-retry" type="button" hidden>Retry</button>
-      <div class="current-model-groups" id="current-model-groups" aria-live="polite" hidden>
-        <section class="current-model-group" aria-label="Indexing models">
-          <h2>Indexing</h2>
-          <div class="current-model-list">
-            <span class="current-model"><strong>Document screening:</strong> <span data-pipeline-model="document-screening-summary">Loading screening model…</span></span>
-            <span class="current-model"><strong>Embeddings:</strong> <span data-pipeline-model="embedding-summary">Loading…</span></span>
-            <span class="current-model"><strong>Audio/video transcription:</strong> <span data-pipeline-model="transcription-summary">Loading…</span></span>
-          </div>
-        </section>
-        <section class="current-model-group" aria-label="Search and answer models">
-          <h2>Search &amp; answer</h2>
-          <div class="current-model-list">
-            <span class="current-model"><strong>Reranking:</strong> <span data-pipeline-model="rerank-summary">Loading…</span></span>
-            <span class="current-model"><strong>Answer &amp; invoice extraction:</strong> <span data-pipeline-model="chat-summary">Loading…</span></span>
-            <span class="current-model"><strong>Grounding check:</strong> <span data-pipeline-model="grounding-summary">Loading…</span></span>
-          </div>
-        </section>
-        <section class="current-model-group" aria-label="Agent models">
-          <h2>Agent</h2>
-          <div class="current-model-list">
-            <span class="current-model"><strong>Planning:</strong> <span data-pipeline-model="planner-summary">Loading…</span></span>
-          </div>
-        </section>
-      </div>
-    </details>
-    <section class="ops-guide" id="ops-guide" aria-labelledby="ops-guide-title">
-      <p class="ops-guide-label">Repository implementation guide · not a live status dashboard</p>
-      <h2 id="ops-guide-title">DevOps, MLOps &amp; LLMOps in this app</h2>
-      <p>DevOps ships reliable software. MLOps manages model and data changes. LLMOps checks how an AI application retrieves evidence, answers, and spends its budget. Here they work together, but a configured safeguard is not proof that a live evaluation passed.</p>
-      <div class="ops-guide-grid">
-        <article class="ops-guide-card" aria-labelledby="ops-devops">
-          <h3 id="ops-devops">DevOps · ship and operate</h3>
-          <p><strong>Implemented here:</strong> GitHub Actions builds and tests the Java services, enforces coverage and architecture checks, and runs browser checks. Docker Compose defines the services; Flyway versions database changes.</p>
-          <p><strong>Evidence:</strong> <code>.github/workflows/ci.yml</code>, <code>compose.yaml</code> and database migrations. Evaluation reports identify the code revision and dirty worktree.</p>
-          <p><strong>Boundary:</strong> passing CI does not deploy or prove preprod health. Releases and rollback require separate operational verification.</p>
-        </article>
-        <article class="ops-guide-card" aria-labelledby="ops-mlops">
-          <h3 id="ops-mlops">MLOps · manage model quality</h3>
-          <p><strong>Implemented here:</strong> configured answer, embedding and reranking models; embedding-model IDs on stored chunks; versioned synthetic, DOJ and HSLU golden sets; paired model evaluations with dataset fingerprints.</p>
-          <p><strong>Inspect:</strong> <a href="#current-models">Models in use</a> shows configured routing, not availability. Compare model and dataset identities in private preprod evaluation reports before changing models.</p>
-          <p><strong>Boundary:</strong> this app uses pretrained models. It has no training pipeline, model registry service or automatic drift-triggered retraining.</p>
-        </article>
-        <article class="ops-guide-card" aria-labelledby="ops-llmops">
-          <h3 id="ops-llmops">LLMOps · check every AI workflow</h3>
-          <p><strong>Implemented here:</strong> workspace-scoped retrieval, source excerpts, grounding checks, bounded agent tools, answer feedback and review-required golden candidates. OpenTelemetry spans support stage-level diagnosis.</p>
-          <p><strong>Evaluation:</strong> opt-in preprod suites check answers, refusals, model/source provenance, latency including p99, and attributed provider usage with estimated CHF. Unknown cost blocks a passing cost gate.</p>
-          <p><strong>Boundary:</strong> traces and citations do not prove correctness. Optional Langfuse needs configuration; historical dashboards and alerts are not provided by this guide.</p>
-        </article>
-      </div>
-      <details>
-        <summary>Walk through the three practices with one model change</summary>
-        <ol>
-          <li><strong>MLOps:</strong> choose a candidate model and a versioned golden set. If the embedding model changes, check dimensions and re-embed affected chunks.</li>
-          <li><strong>DevOps:</strong> review the code/configuration change and run deterministic CI checks. Record the revision; do not treat a dirty worktree as a reproducible release.</li>
-          <li><strong>LLMOps:</strong> run the opt-in real Infomaniak evaluation on preprod. Inspect answer/source failures, model provenance, latency and final costs, including aborted runs.</li>
-          <li><strong>Release decision:</strong> a failed quality or cost gate means investigate, not promote. Review feedback candidates before adding them as trusted golden cases.</li>
-        </ol>
-      </details>
-      <p><strong>Public-source ingestion use cases:</strong> the opt-in scraper collects PostgreSQL 17 documentation, NIST voluntary AI risk guidance, SQLite product features and OpenAlex research metadata. Snapshots keep source URLs, retrieval dates, hashes and reuse notices; generated golden candidates require review. Upload extracted text through Files and approve screening before indexing. Scraping is an operator-run tool, not a button or scheduled job in this GUI; this guide does not claim these sources are already indexed.</p>
-      <p class="ops-guide-boundary"><strong>See it in this workspace:</strong> inspect configured models above, expand <a href="#system-details">System details</a>, then check sources and submit feedback on an answer. Full evaluation reports and administrative usage data remain private; this guide does not fetch them or run paid calls.</p>
-    </section>
-    <details class="pipeline-disclosure" id="system-details">
-      <summary>System details <span class="pipeline-summary-status" id="pipeline-summary-status">Sign in to see indexing activity.</span></summary>
-    <section class="pipeline-panel" aria-labelledby="pipeline-title">
-      <div class="pipeline-header">
-        <div>
-          <h2 id="pipeline-title">System map · how files become answers</h2>
-          <p class="pipeline-status" id="pipeline-status" aria-live="polite">Configured architecture and workflow; service health is not live-checked.</p>
-        </div>
-      </div>
-      <figure class="rag-visual" aria-labelledby="app-rag-visual-title">
-        <div class="rag-visual-heading">
-          <div>
-            <h3 id="app-rag-visual-title">From retrieved evidence to a checked answer</h3>
-            <p>See how model generation fits between workspace-scoped retrieval and application checks.</p>
-          </div>
-          <span class="rag-visual-tag">Conceptual flow</span>
-        </div>
-        <ol class="rag-steps" aria-label="Question-to-answer generation flow">
-          <li class="rag-step"><strong>Scope the question</strong><small>Check the signed-in user and active workspace before searching.</small></li>
-          <li class="rag-step"><strong>Retrieve context</strong><small>Hybrid search and reranking select passages relevant to the question.</small></li>
-          <li class="rag-step"><strong>Prefill the prompt</strong><small>The model reads the question and selected evidence together.</small></li>
-          <li class="rag-step"><strong>Decode the answer</strong><small>Score possible next tokens, choose one, append it, and repeat. KV cache reuses prior attention state.</small></li>
-          <li class="rag-step"><strong>Check outside the model</strong><small>The application checks grounding and connects the answer to retrieved sources.</small></li>
-          <li class="rag-step"><strong>Return answer + sources</strong><small>Readers can inspect the quoted passages; a citation is a lead, not proof.</small></li>
-        </ol>
-        <figcaption>Conceptual explanation, not a live trace. This app receives complete provider responses rather than streaming visible tokens. Inspired by <a href="https://www.linkedin.com/posts/brijpandeyji_every-answer-an-llm-gives-you-is-built-one-activity-7532311276233060352-6Pur" target="_blank" rel="noopener noreferrer">Brij Pandey’s LinkedIn post on token-by-token generation</a>; this RAG-specific diagram is original.</figcaption>
-      </figure>
-      <div class="pipeline-lane">
-        <h3 class="pipeline-lane-title">0 · Sign-in &amp; workspace access</h3>
-        <p class="pipeline-status"><strong>Why this workflow exists:</strong> identity and workspace permissions must be checked by the server on every request; hiding controls in the browser cannot protect private files.</p>
-        <ol class="pipeline-steps" aria-label="Authentication and workspace access flow">
-          <li class="pipeline-step"><strong>Browser UI</strong>Private workspace</li>
-          <li class="pipeline-step"><strong>Keycloak</strong>OIDC sign-in</li>
-          <li class="pipeline-step"><strong>Spring Security</strong>Session/API identity</li>
-          <li class="pipeline-step"><strong>Workspace access</strong>Membership checked for each request</li>
-          <li class="pipeline-step"><strong>Spring Boot API</strong>Authorized request continues</li>
-        </ol>
-      </div>
-      <div class="pipeline-lane">
-        <h3 class="pipeline-lane-title">1 · File indexing</h3>
-        <p class="pipeline-status"><strong>Why this order matters:</strong> keep the original recoverable, reject unsafe uploads before parsers see them, and require a person to approve screened text before it becomes searchable.</p>
-        <ol class="pipeline-steps" id="pipeline-steps" aria-label="File indexing flow">
-          <li class="pipeline-step" data-pipeline-node="browser"><strong>Browser &amp; API</strong>Upload · auth · workspace check</li>
-          <li class="pipeline-step" data-pipeline-node="s3"><strong>RustFS · S3</strong>Original file</li>
-          <li class="pipeline-step" data-pipeline-node="queue"><strong>PostgreSQL</strong>Durable screening job</li>
-          <li class="pipeline-step" data-pipeline-node="worker"><strong>Spring Boot</strong>Background worker · 2 workers</li>
-          <li class="pipeline-step" data-pipeline-node="antivirus"><strong>ClamAV scan</strong>Private scanner · uploaded originals · blocks on detection or outage</li>
-          <li class="pipeline-step" data-pipeline-node="extract"><strong>Extract / transcribe</strong>Docling · UTF-8 · configured Whisper service</li>
-          <li class="pipeline-step" data-pipeline-node="screening"><strong>AI evidence screening</strong>Quoted indicators · source locations · uncertainty<small data-pipeline-model="document-screening-step">Loading screening model…</small></li>
-          <li class="pipeline-step" data-pipeline-node="review"><strong>Workspace owner</strong>Required approval before indexing</li>
-          <li class="pipeline-step" data-pipeline-node="chunks"><strong>Chunk approved text</strong>Configured token limit · overlap</li>
-          <li class="pipeline-step" data-pipeline-node="embeddings"><strong>AI embeddings</strong><small data-pipeline-service="embedding">Loading service…</small><small data-pipeline-model="embedding">Loading model…</small><small>Up to 100 chunks per batch</small></li>
-          <li class="pipeline-step" data-pipeline-node="index"><strong>PostgreSQL</strong>Chunks · full-text · pgvector</li>
-        </ol>
-        <p class="pipeline-note"><strong>Media path:</strong> ClamAV scans the uploaded original before extraction or transcription. Supported audio/video is transcribed by the configured service only after a clean scan; the resulting transcript is screened before approval. Direct text submissions have no uploaded file to scan. Detection or scanner outage blocks processing. <span id="provider-capability-note">Transcription availability depends on the configured provider.</span></p>
-        <p class="pipeline-note"><strong>From input text to index:</strong> new text is screened before it waits for workspace-owner approval. After approval, the app splits it into chunks using the configured token limit and overlap (estimated with CL100K). Each chunk's text and embedding vector, plus its embedding-model ID, are stored in PostgreSQL/pgvector with a full-text index; the original uploaded file remains in RustFS. Embeddings represent text as numbers for similarity search—they do not generate answers.</p>
-      </div>
-      <div class="pipeline-lane">
-        <h3 class="pipeline-lane-title">2 · Question &amp; answer</h3>
-        <p class="pipeline-status"><strong>Why this workflow exists:</strong> find evidence only in the active workspace, refine it before generation, and return source passages so the answer can be checked.</p>
-        <ol class="pipeline-steps" aria-label="Question answering flow">
-          <li class="pipeline-step"><strong>Browser</strong>Ask a question</li>
-          <li class="pipeline-step"><strong>Spring Boot</strong>Workspace-scoped RAG API</li>
-          <li class="pipeline-step"><strong>AI embeddings</strong><small data-pipeline-query-embedding>Same service and model</small></li>
-          <li class="pipeline-step"><strong>PostgreSQL</strong>Full-text + vector search · rank fusion</li>
-          <li class="pipeline-step"><strong>AI reranker</strong><small data-pipeline-service="rerank">Loading service…</small><small data-pipeline-model="rerank">Loading model…</small></li>
-          <li class="pipeline-step"><strong>Answer model</strong><small data-pipeline-service="chat">Loading service…</small><small data-pipeline-model="chat">Loading model…</small><small>Grounded answer generation</small></li>
-          <li class="pipeline-step"><strong>Browser</strong>Answer · source passages · feedback</li>
-        </ol>
-      </div>
-      <div class="pipeline-lane">
-        <h3 class="pipeline-lane-title">Text sent to AI models</h3>
-        <div class="component-map" aria-label="Text sent to AI model components">
-          <section class="component-card">
-            <h4>Document screening classifier</h4>
-            <ul><li>Before approval, the structured-output model flags up to eight concrete statements in categories such as impersonation, payment redirection, credential requests, suspicious links, or malware/executable delivery. The app verifies each quote against the screened text and derives its source location. These are review cues, not a fraud or safety verdict; no findings do not prove a document is safe, and a workspace owner must still approve it. Screening is unavailable offline and fails closed.</li></ul>
-          </section>
-          <section class="component-card">
-            <h4>Embeddings</h4>
-            <ul>
-              <li>Indexing sends approved text chunks to the embedding model; search sends the user's question or planned search query to that same model.</li>
-              <li>The model returns vectors. It does not receive a request to write an answer.</li>
-              <li>The configured dimensions must match both the embedding model's output and the PostgreSQL vector column. This pgvector halfvec HNSW setup supports at most 4,000 dimensions. Changing dimensions requires a compatible database schema migration and re-embedding indexed chunks.</li>
-              <li>Embedding reindex updates vectors for existing chunks; it does not change chunk boundaries. To apply a changed chunk size or overlap to existing documents, reprocess those documents.</li>
-            </ul>
-          </section>
-          <section class="component-card">
-            <h4>Agent planner</h4>
-            <ul>
-              <li>Agent mode sends the question and metadata (IDs, filenames, and types) for up to 100 indexed workspace documents.</li>
-              <li>Document contents are not sent to the planner.</li>
-            </ul>
-          </section>
-          <section class="component-card">
-            <h4>Reranker</h4>
-            <ul><li>After PostgreSQL combines full-text and vector results, a separate reranking model receives the question and up to 20 candidate passages and orders them by relevance. The top five then become answer context. It selects evidence candidates; it does not write the answer or verify that claims are true. Deterministic offline mode uses pass-through ranking.</li></ul>
-          </section>
-          <section class="component-card">
-            <h4>Answer and grounding</h4>
-            <ul>
-              <li>The answer model receives the question and selected passages.</li>
-              <li>The grounding checker receives the question, draft answer, and those passages.</li>
-            </ul>
-          </section>
-          <section class="component-card">
-            <h4>Optional invoice extraction</h4>
-            <ul><li>When requested, the extractor receives the selected document's text; extraction does not change its index.</li></ul>
-          </section>
-        </div>
-        <p class="pipeline-note" id="model-data-route-description" aria-live="polite">Loading configured provider data route…</p>
-        <p class="pipeline-note"><strong>Important:</strong> redaction is limited pattern-based masking, not anonymization. Uploaded originals and indexed text remain stored by the application; review sensitive content before sending it to any configured model endpoint.</p>
-      </div>
-      <div class="pipeline-lane">
-        <h3 class="pipeline-lane-title">3 · Agentic orchestration · read-only tools</h3>
-        <p class="pipeline-status"><strong>Why use an agent:</strong> multi-part questions can need several focused searches; bounded read-only tools let the app gather evidence without granting the model arbitrary access or write actions.</p>
-        <p class="pipeline-status" id="agent-status" role="status" aria-live="polite">Sign in to run the configured planner and read-only tools. Component configuration is shown below; provider availability is not live-checked.</p>
-        <ol class="pipeline-steps" aria-label="Agentic question workflow">
-          <li class="pipeline-step"><strong>Agent planner · planning only</strong>Builds a bounded plan from the question and this workspace's indexed file list<small data-pipeline-model="agent-planner">Loading planner model…</small></li>
-          <li class="pipeline-step"><strong>Search tool</strong>Runs up to 3 planned hybrid searches with current workspace filters</li>
-          <li class="pipeline-step"><strong>Compare tool</strong>Optional exact paragraph comparison for two listed text/PDF documents</li>
-          <li class="pipeline-step"><strong>Evidence merge</strong>Deduplicates passages and reranks them against the original question</li>
-          <li class="pipeline-step"><strong>Answer model</strong>Answers from evidence, or abstains when retrieval is empty</li>
-          <li class="pipeline-step"><strong>Trace</strong>Shows plan, tool outcomes, duration, and sources with the answer</li>
-        </ol>
-        <p class="pipeline-note"><strong>Who chooses the harness and tools?</strong> The application developer selects the model and defines the harness: its prompt, allowed actions, validation, and execution loop. The planner model proposes a bounded plan; it cannot discover or run arbitrary tools. The backend validates the plan, enforces workspace access, and runs only the read-only search/comparison actions shown above. Offline mode uses one fixed search query unless the optional local Ollama planner is explicitly enabled. Regular chat bypasses the agent planner.</p>
-      </div>
-      <div class="pipeline-lane">
-        <h3 class="pipeline-lane-title">4 · Optional document workflows</h3>
-        <p class="pipeline-status"><strong>Why keep these separate:</strong> structured invoice fields and exact paragraph differences answer specialized tasks without silently changing the shared search index.</p>
-        <ol class="pipeline-steps" aria-label="Optional document workflows">
-          <li class="pipeline-step"><strong>Invoice extraction</strong>Read stored text / readable PDF</li>
-          <li class="pipeline-step"><strong>Chat model</strong>Structured fields with source quotations</li>
-          <li class="pipeline-step"><strong>Server validation</strong>Checks output types, dates, amounts, and evidence</li>
-          <li class="pipeline-step"><strong>Browser</strong>Review extracted fields; index is unchanged</li>
-        </ol>
-        <p class="pipeline-note"><strong>Document comparison:</strong> the agent can compare two indexed, workspace-owned text, Markdown, CSV, or readable PDF files using an exact paragraph diff. It is not semantic analysis. Invoice extraction is separate from the RAG index and requires a provider that supports structured output.</p>
-      </div>
-      <h3 class="pipeline-lane-title">Configured application components</h3>
-      <div class="pipeline-components" aria-label="Configured application components">
-        <span class="pipeline-component"><strong>Provider:</strong> <span data-pipeline-model="provider">Loading…</span></span>
-        <span class="pipeline-component"><strong>Malware scanner:</strong> ClamAV · private Compose network · fail-closed</span>
-        <span class="pipeline-component"><strong>Agent tools:</strong> <span data-pipeline-model="agent-tools">Loading…</span></span>
-        <span class="pipeline-component"><strong>Agent guardrails:</strong> read-only · max <span data-pipeline-model="agent-search-limit">3</span> searches · listed document IDs only</span>
-      </div>
-      <div class="component-map" aria-label="Application and infrastructure components">
-        <section class="component-card">
-          <h4>Application &amp; access</h4>
-          <p class="component-purpose"><strong>Why this group exists:</strong> provide the user interface and enforce identity, request safety, and tenant boundaries before private data is read or changed.</p>
-          <ul>
-            <li><strong>Browser UI:</strong> chat, uploads, workspaces, job status, sources, and feedback give users a way to manage and verify their knowledge.</li>
-            <li><strong>Keycloak:</strong> OIDC login and realm roles delegate identity so the app does not manage user passwords.</li>
-            <li><strong>Spring Boot / Spring Security:</strong> REST APIs, sessions, CSRF, and authorization enforce access on the server, not just in the UI.</li>
-            <li><strong>Workspace membership:</strong> tenant isolation ensures each document and search operation stays within the caller's authorized workspace.</li>
-          </ul>
-        </section>
-        <section class="component-card">
-          <h4>Files &amp; data</h4>
-          <p class="component-purpose"><strong>Why this group exists:</strong> preserve originals and durable workflow state while building complementary indexes that make approved text searchable.</p>
-          <ul>
-            <li><strong>RustFS:</strong> S3-compatible object storage keeps the original available for review or reprocessing separately from its search index.</li>
-            <li><strong>ClamAV:</strong> scans uploaded originals before parsers or transcription services receive them; detections and scanner outages stop processing.</li>
-            <li><strong>PostgreSQL:</strong> durable workspaces, document metadata, indexing jobs, and feedback keep access and workflow state consistent.</li>
-            <li><strong>pgvector + PostgreSQL full-text:</strong> vector similarity finds related wording while lexical search catches exact terms, names, and identifiers.</li>
-            <li><strong>Docling / UTF-8 reader:</strong> converts supported PDF, Office, image, and text files to content that can be screened, chunked, and searched.</li>
-          </ul>
-        </section>
-        <section class="component-card">
-          <h4>AI services</h4>
-          <p class="component-purpose"><strong>Why this group exists:</strong> split retrieval, ranking, generation, planning, and screening into bounded tasks so each component handles the work it is suited for.</p>
-          <ul>
-            <li><strong>Embeddings:</strong> turn both indexed chunks and questions into compatible vectors so semantic search can compare them.</li>
-            <li><strong>Reranker:</strong> reorders search candidates against the full question because initial search scores alone may not put the best evidence first.</li>
-            <li><strong>Chat model:</strong> explains selected evidence as an answer and can return structured invoice fields; it does not replace retrieval.</li>
-            <li><strong>Planner and document screening:</strong> planning chooses bounded searches; screening presents evidence-based review cues before approval. Offline screening fails closed.</li>
-            <li><strong>Whisper transcription:</strong> turns supported audio/video into text so it can enter the same screening and approval workflow.</li>
-          </ul>
-        </section>
-        <section class="component-card">
-          <h4>Guardrails &amp; usage</h4>
-          <p class="component-purpose"><strong>Why this group exists:</strong> models and files can fail or be misleading; independent validation, access checks, and resource limits reduce risks that prompts alone cannot address.</p>
-          <ul>
-            <li><strong>Question validation:</strong> question is required and limited to 10,000 characters; unsupported answer modes and oversized filters are rejected.</li>
-            <li><strong>Denied-topic policy:</strong> optional comma-separated phrases are matched case-insensitively before planning or retrieval; a match rejects the request.</li>
-            <li><strong>Authentication &amp; workspace:</strong> APIs require an authenticated user; browser state-changing requests require CSRF protection, and document access is checked against workspace membership.</li>
-            <li><strong>Request limits:</strong> 30 direct queries and 10 agent runs per minute per client address, plus a 300-request per-minute client-wide limit; limits are in-memory for this single-instance deployment.</li>
-            <li><strong>Provider PII masking:</strong> Infomaniak text inputs and generated answers are checked for email addresses, formatted phone numbers, and Luhn-valid payment-card numbers and masked when detected. This pattern-based check is not comprehensive; Whisper media transcription is excluded.</li>
-            <li><strong>Prompt boundary:</strong> retrieved passages are treated as untrusted data, not instructions. There is no separate prompt-injection classifier.</li>
-            <li><strong>Planner validation:</strong> structured planner output must match its strict schema; search count and query bounds are checked, and comparison IDs must identify distinct, indexed, supported documents in the active workspace.</li>
-            <li><strong>Tool scope:</strong> agent tools are read-only, operate only on workspace documents, and run at most 3 planned searches; arbitrary SQL, writes, and external actions are unavailable.</li>
-            <li><strong>Answer grounding:</strong> Infomaniak and Local Ollama answers receive a second structured model check and abstain when support is not confirmed; offline mode uses a deterministic passage-membership check.</li>
-            <li><strong>Completion length:</strong> Infomaniak chat calls have a configurable completion-token ceiling (default 512, maximum 8,192); it does not cap input, embeddings, reranking, transcription, or total cost.</li>
-            <li><strong>Invoice extraction:</strong> structured output is checked for allowed fields and valid types, dates, amounts, and source quotations; review extracted values before use.</li>
-            <li><strong>Upload validation:</strong> batches allow up to 100 files, 100 MiB per file, and 500 MiB total; file signatures or strict UTF-8 are checked rather than trusting the supplied MIME type. Each user has 1 GB object and indexed-data quotas aggregated across workspaces.</li>
-            <li><strong>Not implemented:</strong> comprehensive PII detection, general-purpose moderation, distributed rate limits, and a monetary cost cap.</li>
-            <li><strong>Document review:</strong> findings include exact quotations, validated extracted-text locations, indicator categories, and uncertainty or missing context; the model does not issue a fraud/safety verdict, and workspace-owner approval is required.</li>
-            <li><strong>Malware:</strong> ClamAV scans original uploaded bytes before extraction or transcription; detections and scanner outages block further processing. A clean scan does not prove a file is safe.</li>
-          </ul>
-        </section>
-        <section class="component-card">
-          <h4>Operations &amp; boundaries</h4>
-          <p class="component-purpose"><strong>Why this group exists:</strong> initialize dependencies consistently, route traffic deliberately, and keep optional administration and public examples separate from private user data.</p>
-          <ul>
-            <li><strong>Compose initializers:</strong> create the S3 bucket and initialize the Keycloak realm account so dependent services have predictable prerequisites.</li>
-            <li><strong>Traefik:</strong> provides one configured entry point for the app and identity service instead of publishing each internal service separately.</li>
-            <li><strong>Portainer CE:</strong> optional operator container-management UI, bound to loopback so it is not publicly exposed.</li>
-            <li><strong>Public demo:</strong> a separate fictional showcase lets visitors learn the concepts without workspace storage or model calls.</li>
-          </ul>
-        </section>
-        <section class="component-card">
-          <h4>Caching &amp; observability</h4>
-          <p class="component-purpose"><strong>Why this group exists:</strong> avoid repeating safe-to-cache work and make multi-stage or background processing diagnosable without exposing document content.</p>
-          <ul>
-            <li><strong>Redis:</strong> shared cache for embeddings and verified answers reduces repeated computation; retrieval still runs fresh.</li>
-            <li><strong>OpenTelemetry:</strong> connects related application and background-job spans so slow or failed stages can be traced.</li>
-            <li><strong>Langfuse:</strong> stores and displays application traces for development and pre-production.</li>
-            <li><strong>Langfuse:</strong> optional local observability UI helps inspect model-call traces; it is not part of user-facing chat or required for inference.</li>
-          </ul>
-        </section>
-      </div>
-      <div class="pipeline-lane">
-        <h3 class="pipeline-lane-title">5 · Local verification, CI &amp; deployment</h3>
-        <p class="pipeline-status"><strong>Why separate these stages:</strong> catch regressions before publishing an image, then require an explicit operator decision before changing a VM.</p>
-        <ol class="pipeline-steps" aria-label="Local verification and deployment workflow">
-          <li class="pipeline-step"><strong>Local dev_test</strong>Run tests and offline-model evaluations before pushing</li>
-          <li class="pipeline-step"><strong>Pre-push hook</strong>Blocks a push when the configured local gate fails</li>
-          <li class="pipeline-step"><strong>GitHub Actions</strong>Validates, tests, and builds/publishes the image</li>
-          <li class="pipeline-step"><strong>Optional live evaluation</strong>Manually starts an isolated test stack and runs paid Infomaniak RAG/agent checks</li>
-          <li class="pipeline-step"><strong>Manual VM deployment</strong>Operator explicitly triggers the protected deployment workflow</li>
-        </ol>
-        <p class="pipeline-note">The local hook must be installed with <code>git config core.hooksPath .githooks</code>. The optional live evaluation is separate from local <code>dev_test</code>, runs only when manually requested on <code>main</code>, and may incur provider charges. CI publication does not deploy to a VM; deployment remains a separate manual action.</p>
-      </div>
-      <p class="pipeline-note"><strong>What the agent does:</strong> For each question it plans focused searches, can compare two indexed documents when requested, combines evidence, then answers with citations. It cannot change or delete files, run arbitrary SQL, or call invoice extraction. Comparison is an exact paragraph diff, not semantic analysis. In offline mode, planning is deterministic unless the optional local Ollama planner is enabled. Tool steps and sources appear under each agent answer.</p>
-      <p class="pipeline-note"><strong>Structured extraction is a different task from RAG.</strong> Invoice extraction returns typed fields with quotations and deterministic plausibility warnings. It does not reconcile tax or line items; review consequential results.</p>
-    </section>
-    </details>
     <div class="workspace">
       <section class="panel chat-panel" aria-labelledby="chat-title">
         <div class="chat-header">
@@ -500,7 +199,315 @@
         </details>
       </aside>
     </div>
+    <details class="current-models" id="current-models">
+      <summary class="current-models-header">
+        <span class="current-model-title" id="current-models-title">Models in use</span>
+        <span class="current-model-note">Configured routing · availability is not live-checked</span>
+      </summary>
+      <p class="current-model-status" id="current-model-status" role="status" aria-live="polite">
+        Sign in to view configured models.
+      </p>
+      <button class="current-model-retry" id="current-model-retry" type="button" hidden>Retry</button>
+      <div class="current-model-groups" id="current-model-groups" aria-live="polite" hidden>
+        <section class="current-model-group" aria-label="Indexing models">
+          <h2>Indexing</h2>
+          <div class="current-model-list">
+            <span class="current-model"><strong>Document screening:</strong> <span data-pipeline-model="document-screening-summary">Loading screening model…</span></span>
+            <span class="current-model"><strong>Embeddings:</strong> <span data-pipeline-model="embedding-summary">Loading…</span></span>
+            <span class="current-model"><strong>Audio/video transcription:</strong> <span data-pipeline-model="transcription-summary">Loading…</span></span>
+          </div>
+        </section>
+        <section class="current-model-group" aria-label="Search and answer models">
+          <h2>Search &amp; answer</h2>
+          <div class="current-model-list">
+            <span class="current-model"><strong>Reranking:</strong> <span data-pipeline-model="rerank-summary">Loading…</span></span>
+            <span class="current-model"><strong>Answer &amp; invoice extraction:</strong> <span data-pipeline-model="chat-summary">Loading…</span></span>
+            <span class="current-model"><strong>Grounding check:</strong> <span data-pipeline-model="grounding-summary">Loading…</span></span>
+          </div>
+        </section>
+        <section class="current-model-group" aria-label="Agent models">
+          <h2>Agent</h2>
+          <div class="current-model-list">
+            <span class="current-model"><strong>Planning:</strong> <span data-pipeline-model="planner-summary">Loading…</span></span>
+          </div>
+        </section>
+      </div>
+    </details>
+    <section class="ops-guide" id="ops-guide" aria-labelledby="ops-guide-title">
+      <p class="ops-guide-label">Repository implementation guide · not a live status dashboard</p>
+      <h2 id="ops-guide-title">DevOps, MLOps &amp; LLMOps in this app</h2>
+      <p>DevOps ships reliable software. MLOps manages model and data changes. LLMOps checks how an AI application retrieves evidence, answers, and spends its budget. Here they work together, but a configured safeguard is not proof that a live evaluation passed.</p>
+      <div class="ops-guide-grid">
+        <article class="ops-guide-card" aria-labelledby="ops-devops">
+          <h3 id="ops-devops">DevOps · ship and operate</h3>
+          <p><strong>Implemented here:</strong> GitHub Actions builds and tests the Java services, enforces coverage and architecture checks, and runs browser checks. Docker Compose defines the services; Flyway versions database changes.</p>
+          <p><strong>Evidence:</strong> <code>.github/workflows/ci.yml</code>, <code>compose.yaml</code> and database migrations. Evaluation reports identify the code revision and dirty worktree.</p>
+          <p><strong>Boundary:</strong> passing CI does not deploy or prove preprod health. Releases and rollback require separate operational verification.</p>
+        </article>
+        <article class="ops-guide-card" aria-labelledby="ops-mlops">
+          <h3 id="ops-mlops">MLOps · manage model quality</h3>
+          <p><strong>Implemented here:</strong> configured answer, embedding and reranking models; embedding-model IDs on stored chunks; versioned synthetic, DOJ and HSLU golden sets; paired model evaluations with dataset fingerprints.</p>
+          <p><strong>Inspect:</strong> <a href="#current-models">Models in use</a> shows configured routing, not availability. Compare model and dataset identities in private preprod evaluation reports before changing models.</p>
+          <p><strong>Boundary:</strong> this app uses pretrained models. It has no training pipeline, model registry service or automatic drift-triggered retraining.</p>
+        </article>
+        <article class="ops-guide-card" aria-labelledby="ops-llmops">
+          <h3 id="ops-llmops">LLMOps · check every AI workflow</h3>
+          <p><strong>Implemented here:</strong> workspace-scoped retrieval, source excerpts, grounding checks, bounded agent tools, answer feedback and review-required golden candidates. OpenTelemetry spans support stage-level diagnosis.</p>
+          <p><strong>Evaluation:</strong> opt-in preprod suites check answers, refusals, model/source provenance, latency including p99, and attributed provider usage with estimated CHF. Unknown cost blocks a passing cost gate.</p>
+          <p><strong>Boundary:</strong> traces and citations do not prove correctness. Optional Langfuse needs configuration; historical dashboards and alerts are not provided by this guide.</p>
+        </article>
+      </div>
+      <details>
+        <summary>Walk through the three practices with one model change</summary>
+        <ol>
+          <li><strong>MLOps:</strong> choose a candidate model and a versioned golden set. If the embedding model changes, check dimensions and re-embed affected chunks.</li>
+          <li><strong>DevOps:</strong> review the code/configuration change and run deterministic CI checks. Record the revision; do not treat a dirty worktree as a reproducible release.</li>
+          <li><strong>LLMOps:</strong> run the opt-in real Infomaniak evaluation on preprod. Inspect answer/source failures, model provenance, latency and final costs, including aborted runs.</li>
+          <li><strong>Release decision:</strong> a failed quality or cost gate means investigate, not promote. Review feedback candidates before adding them as trusted golden cases.</li>
+        </ol>
+      </details>
+      <p><strong>Public-source ingestion use cases:</strong> the opt-in scraper collects PostgreSQL 17 documentation, NIST voluntary AI risk guidance, SQLite product features and OpenAlex research metadata. Snapshots keep source URLs, retrieval dates, hashes and reuse notices; generated golden candidates require review. Upload extracted text through Files and approve screening before indexing. Scraping is an operator-run tool, not a button or scheduled job in this GUI; this guide does not claim these sources are already indexed.</p>
+      <p class="ops-guide-boundary"><strong>See it in this workspace:</strong> inspect configured models above, expand <a href="#system-details">System details</a>, then check sources and submit feedback on an answer. Full evaluation reports and administrative usage data remain private; this guide does not fetch them or run paid calls.</p>
+    </section>
+    <details class="pipeline-disclosure" id="system-details">
+      <summary>System details <span class="pipeline-summary-status" id="pipeline-summary-status">Sign in to see indexing activity.</span></summary>
+    <section class="pipeline-panel" aria-labelledby="pipeline-title">
+      <div class="pipeline-header">
+        <div>
+          <h2 id="pipeline-title">System map · how files become answers</h2>
+          <p class="pipeline-status" id="pipeline-status" aria-live="polite">Configured architecture and workflow; service health is not live-checked.</p>
+          <p class="pipeline-status"><a href="/how-it-works">Open the one-screen map</a> to see each step, what can go wrong there and how you would notice.</p>
+        </div>
+      </div>
+      <figure class="rag-visual" aria-labelledby="app-rag-visual-title">
+        <div class="rag-visual-heading">
+          <div>
+            <h3 id="app-rag-visual-title">From retrieved evidence to a checked answer</h3>
+            <p>See how model generation fits between workspace-scoped retrieval and application checks.</p>
+          </div>
+          <span class="rag-visual-tag">Conceptual flow</span>
+        </div>
+        <ol class="rag-steps" aria-label="Question-to-answer generation flow">
+          <li class="rag-step"><strong>Scope the question</strong><small>Check the signed-in user and active workspace before searching.</small></li>
+          <li class="rag-step"><strong>Retrieve context</strong><small>Hybrid search and reranking select passages relevant to the question.</small></li>
+          <li class="rag-step"><strong>Prefill the prompt</strong><small>The model reads the question and selected evidence together.</small></li>
+          <li class="rag-step"><strong>Decode the answer</strong><small>Score possible next tokens, choose one, append it, and repeat. KV cache reuses prior attention state.</small></li>
+          <li class="rag-step"><strong>Check outside the model</strong><small>The application checks grounding and connects the answer to retrieved sources.</small></li>
+          <li class="rag-step"><strong>Return answer + sources</strong><small>Readers can inspect the quoted passages; a citation is a lead, not proof.</small></li>
+        </ol>
+        <figcaption>Conceptual explanation, not a live trace. This app receives complete provider responses rather than streaming visible tokens. Inspired by <a href="https://www.linkedin.com/posts/brijpandeyji_every-answer-an-llm-gives-you-is-built-one-activity-7532311276233060352-6Pur" target="_blank" rel="noopener noreferrer">Brij Pandey’s LinkedIn post on token-by-token generation</a>; this RAG-specific diagram is original.</figcaption>
+      </figure>
+      <div class="pipeline-lane">
+        <h3 class="pipeline-lane-title">0 · Sign-in &amp; workspace access</h3>
+        <p class="pipeline-status"><strong>Why this workflow exists:</strong> identity and workspace permissions must be checked by the server on every request; hiding controls in the browser cannot protect private files.</p>
+        <ol class="pipeline-steps" aria-label="Authentication and workspace access flow">
+          <li class="pipeline-step"><strong>Browser UI</strong>Private workspace</li>
+          <li class="pipeline-step"><strong>Keycloak</strong>OIDC sign-in</li>
+          <li class="pipeline-step"><strong>Spring Security</strong>Session/API identity</li>
+          <li class="pipeline-step"><strong>Workspace access</strong>Membership checked for each request</li>
+          <li class="pipeline-step"><strong>Spring Boot API</strong>Authorized request continues</li>
+        </ol>
+      </div>
+      <div class="pipeline-lane">
+        <h3 class="pipeline-lane-title">1 · File indexing</h3>
+        <p class="pipeline-status"><strong>Why this order matters:</strong> keep the original recoverable, reject unsafe uploads before parsers see them, and require a person to approve screened text before it becomes searchable.</p>
+        <ol class="pipeline-steps" id="pipeline-steps" aria-label="File indexing flow">
+          <li class="pipeline-step" data-pipeline-node="browser"><strong>Browser &amp; API</strong>Upload · auth · workspace check</li>
+          <li class="pipeline-step" data-pipeline-node="s3"><strong>RustFS · S3</strong>Original file</li>
+          <li class="pipeline-step" data-pipeline-node="queue"><strong>PostgreSQL</strong>Durable screening job</li>
+          <li class="pipeline-step" data-pipeline-node="worker"><strong>Spring Boot</strong>Background worker · 2 workers</li>
+          <li class="pipeline-step" data-pipeline-node="antivirus"><strong>ClamAV scan</strong>Private scanner · uploaded originals · blocks on detection or outage</li>
+          <li class="pipeline-step" data-pipeline-node="extract"><strong>Extract / transcribe</strong>Docling · UTF-8 · configured Whisper service</li>
+          <li class="pipeline-step" data-pipeline-node="screening"><strong>AI evidence screening</strong>Quoted indicators · source locations · uncertainty<small data-pipeline-model="document-screening-step">Loading screening model…</small></li>
+          <li class="pipeline-step" data-pipeline-node="review"><strong>Workspace owner</strong>Required approval before indexing</li>
+          <li class="pipeline-step" data-pipeline-node="chunks"><strong>Chunk approved text</strong>Configured token limit · overlap</li>
+          <li class="pipeline-step" data-pipeline-node="embeddings"><strong>AI embeddings</strong><small data-pipeline-service="embedding">Loading service…</small><small data-pipeline-model="embedding">Loading model…</small><small>Up to 100 chunks per batch</small></li>
+          <li class="pipeline-step" data-pipeline-node="index"><strong>PostgreSQL</strong>Chunks · full-text · pgvector</li>
+        </ol>
+        <p class="pipeline-note"><strong>Media path:</strong> ClamAV scans the uploaded original before extraction or transcription. Supported audio/video is transcribed by the configured service only after a clean scan; the resulting transcript is screened before approval. Direct text submissions have no uploaded file to scan. Detection or scanner outage blocks processing. <span id="provider-capability-note">Transcription availability depends on the configured provider.</span></p>
+        <p class="pipeline-note"><strong>From input text to index:</strong> new text is screened before it waits for workspace-owner approval. After approval, the app splits it into chunks using the configured token limit and overlap (estimated with CL100K). Each chunk's text and embedding vector, plus its embedding-model ID, are stored in PostgreSQL/pgvector with a full-text index; the original uploaded file remains in RustFS. Embeddings represent text as numbers for similarity search—they do not generate answers.</p>
+      </div>
+      <div class="pipeline-lane">
+        <h3 class="pipeline-lane-title">2 · Question &amp; answer</h3>
+        <p class="pipeline-status"><strong>Why this workflow exists:</strong> find evidence only in the active workspace, refine it before generation, and return source passages so the answer can be checked.</p>
+        <ol class="pipeline-steps" aria-label="Question answering flow">
+          <li class="pipeline-step"><strong>Browser</strong>Ask a question</li>
+          <li class="pipeline-step"><strong>Spring Boot</strong>Workspace-scoped RAG API</li>
+          <li class="pipeline-step"><strong>AI embeddings</strong><small data-pipeline-query-embedding>Same service and model</small></li>
+          <li class="pipeline-step"><strong>PostgreSQL</strong>Full-text + vector search · rank fusion</li>
+          <li class="pipeline-step"><strong>AI reranker</strong><small data-pipeline-service="rerank">Loading service…</small><small data-pipeline-model="rerank">Loading model…</small></li>
+          <li class="pipeline-step"><strong>Answer model</strong><small data-pipeline-service="chat">Loading service…</small><small data-pipeline-model="chat">Loading model…</small><small>Grounded answer generation</small></li>
+          <li class="pipeline-step"><strong>Browser</strong>Answer · source passages · feedback</li>
+        </ol>
+      </div>
+      <div class="pipeline-lane">
+        <h3 class="pipeline-lane-title">Text sent to AI models</h3>
+        <div class="component-map" aria-label="Text sent to AI model components">
+          <section class="component-card">
+            <h4>Document screening classifier</h4>
+            <ul><li>Before approval, the structured-output model flags up to eight concrete statements in categories such as impersonation, payment redirection, credential requests, suspicious links, or malware/executable delivery. The app verifies each quote against the screened text and derives its source location. These are review cues, not a fraud or safety verdict; no findings do not prove a document is safe, and a workspace owner must still approve it. Screening is unavailable offline and fails closed.</li></ul>
+          </section>
+          <section class="component-card">
+            <h4>Embeddings</h4>
+            <ul>
+              <li>Indexing sends approved text chunks to the embedding model; search sends the user's question or planned search query to that same model.</li>
+              <li>The model returns vectors. It does not receive a request to write an answer.</li>
+              <li>The configured dimensions must match both the embedding model's output and the PostgreSQL vector column. This pgvector halfvec HNSW setup supports at most 4,000 dimensions. Changing dimensions requires a compatible database schema migration and re-embedding indexed chunks.</li>
+              <li>Embedding reindex updates vectors for existing chunks; it does not change chunk boundaries. To apply a changed chunk size or overlap to existing documents, reprocess those documents.</li>
+            </ul>
+          </section>
+          <section class="component-card">
+            <h4>Agent planner</h4>
+            <ul>
+              <li>Agent mode sends the question and metadata (IDs, filenames, and types) for up to 100 indexed workspace documents.</li>
+              <li>Document contents are not sent to the planner.</li>
+            </ul>
+          </section>
+          <section class="component-card">
+            <h4>Reranker</h4>
+            <ul><li>After PostgreSQL combines full-text and vector results, a separate reranking model receives the question and up to 20 candidate passages and orders them by relevance. The top five then become answer context. It selects evidence candidates; it does not write the answer or verify that claims are true. Deterministic offline mode uses pass-through ranking.</li></ul>
+          </section>
+          <section class="component-card">
+            <h4>Answer and grounding</h4>
+            <ul>
+              <li>The answer model receives the question and selected passages.</li>
+              <li>The grounding checker receives the question, draft answer, and those passages.</li>
+            </ul>
+          </section>
+          <section class="component-card">
+            <h4>Optional invoice extraction</h4>
+            <ul><li>When requested, the extractor receives the selected document's text; extraction does not change its index.</li></ul>
+          </section>
+        </div>
+        <p class="pipeline-note" id="model-data-route-description" aria-live="polite">Loading configured provider data route…</p>
+        <p class="pipeline-note"><strong>Important:</strong> redaction is limited pattern-based masking, not anonymization. Uploaded originals and indexed text remain stored by the application; review sensitive content before sending it to any configured model endpoint.</p>
+      </div>
+      <div class="pipeline-lane">
+        <h3 class="pipeline-lane-title">3 · Agentic orchestration · read-only tools</h3>
+        <p class="pipeline-status"><strong>Why use an agent:</strong> multi-part questions can need several focused searches; bounded read-only tools let the app gather evidence without granting the model arbitrary access or write actions.</p>
+        <p class="pipeline-status" id="agent-status" role="status" aria-live="polite">Sign in to run the configured planner and read-only tools. Component configuration is shown below; provider availability is not live-checked.</p>
+        <ol class="pipeline-steps" aria-label="Agentic question workflow">
+          <li class="pipeline-step"><strong>Agent planner · planning only</strong>Builds a bounded plan from the question and this workspace's indexed file list<small data-pipeline-model="agent-planner">Loading planner model…</small></li>
+          <li class="pipeline-step"><strong>Search tool</strong>Runs up to 3 planned hybrid searches with current workspace filters</li>
+          <li class="pipeline-step"><strong>Compare tool</strong>Optional exact paragraph comparison for two listed text/PDF documents</li>
+          <li class="pipeline-step"><strong>Evidence merge</strong>Deduplicates passages and reranks them against the original question</li>
+          <li class="pipeline-step"><strong>Answer model</strong>Answers from evidence, or abstains when retrieval is empty</li>
+          <li class="pipeline-step"><strong>Trace</strong>Shows plan, tool outcomes, duration, and sources with the answer</li>
+        </ol>
+        <p class="pipeline-note"><strong>How are loops prevented?</strong> Each agent request makes one plan, runs at most three searches and one comparison, and then answers or stops. It does not re-plan or repeat tools based on their results. Invalid plans are rejected. Provider retries may still occur; this is not a spending limit or an end-to-end time limit.</p>
+        <p class="pipeline-note"><strong>Who chooses the harness and tools?</strong> The application developer selects the model and defines the harness: its prompt, allowed actions, validation, and execution. The planner model proposes a bounded plan; it cannot discover or run arbitrary tools. The backend validates the plan, enforces workspace access, and runs only the read-only search/comparison actions shown above. Offline mode uses one fixed search query unless the optional local Ollama planner is explicitly enabled. Regular chat bypasses the agent planner.</p>
+      </div>
+      <div class="pipeline-lane">
+        <h3 class="pipeline-lane-title">4 · Optional document workflows</h3>
+        <p class="pipeline-status"><strong>Why keep these separate:</strong> structured invoice fields and exact paragraph differences answer specialized tasks without silently changing the shared search index.</p>
+        <ol class="pipeline-steps" aria-label="Optional document workflows">
+          <li class="pipeline-step"><strong>Invoice extraction</strong>Read stored text / readable PDF</li>
+          <li class="pipeline-step"><strong>Chat model</strong>Structured fields with source quotations</li>
+          <li class="pipeline-step"><strong>Server validation</strong>Checks output types, dates, amounts, and evidence</li>
+          <li class="pipeline-step"><strong>Browser</strong>Review extracted fields; index is unchanged</li>
+        </ol>
+        <p class="pipeline-note"><strong>Document comparison:</strong> the agent can compare two indexed, workspace-owned text, Markdown, CSV, or readable PDF files using an exact paragraph diff. It is not semantic analysis. Invoice extraction is separate from the RAG index and requires a provider that supports structured output.</p>
+      </div>
+      <h3 class="pipeline-lane-title">Configured application components</h3>
+      <div class="pipeline-components" aria-label="Configured application components">
+        <span class="pipeline-component"><strong>Provider:</strong> <span data-pipeline-model="provider">Loading…</span></span>
+        <span class="pipeline-component"><strong>Malware scanner:</strong> ClamAV · private Compose network · fail-closed</span>
+        <span class="pipeline-component"><strong>Agent tools:</strong> <span data-pipeline-model="agent-tools">Loading…</span></span>
+        <span class="pipeline-component"><strong>Agent guardrails:</strong> read-only · max <span data-pipeline-model="agent-search-limit">3</span> searches · listed document IDs only</span>
+      </div>
+      <div class="component-map" aria-label="Application and infrastructure components">
+        <section class="component-card">
+          <h4>Application &amp; access</h4>
+          <p class="component-purpose"><strong>Why this group exists:</strong> provide the user interface and enforce identity, request safety, and tenant boundaries before private data is read or changed.</p>
+          <ul>
+            <li><strong>Browser UI:</strong> chat, uploads, workspaces, job status, sources, and feedback give users a way to manage and verify their knowledge.</li>
+            <li><strong>Keycloak:</strong> OIDC login and realm roles delegate identity so the app does not manage user passwords.</li>
+            <li><strong>Spring Boot / Spring Security:</strong> REST APIs, sessions, CSRF, and authorization enforce access on the server, not just in the UI.</li>
+            <li><strong>Workspace membership:</strong> tenant isolation ensures each document and search operation stays within the caller's authorized workspace.</li>
+          </ul>
+        </section>
+        <section class="component-card">
+          <h4>Files &amp; data</h4>
+          <p class="component-purpose"><strong>Why this group exists:</strong> preserve originals and durable workflow state while building complementary indexes that make approved text searchable.</p>
+          <ul>
+            <li><strong>RustFS:</strong> S3-compatible object storage keeps the original available for review or reprocessing separately from its search index.</li>
+            <li><strong>ClamAV:</strong> scans uploaded originals before parsers or transcription services receive them; detections and scanner outages stop processing.</li>
+            <li><strong>PostgreSQL:</strong> durable workspaces, document metadata, indexing jobs, and feedback keep access and workflow state consistent.</li>
+            <li><strong>pgvector + PostgreSQL full-text:</strong> vector similarity finds related wording while lexical search catches exact terms, names, and identifiers.</li>
+            <li><strong>Docling / UTF-8 reader:</strong> converts supported PDF, Office, image, and text files to content that can be screened, chunked, and searched.</li>
+          </ul>
+        </section>
+        <section class="component-card">
+          <h4>AI services</h4>
+          <p class="component-purpose"><strong>Why this group exists:</strong> split retrieval, ranking, generation, planning, and screening into bounded tasks so each component handles the work it is suited for.</p>
+          <ul>
+            <li><strong>Embeddings:</strong> turn both indexed chunks and questions into compatible vectors so semantic search can compare them.</li>
+            <li><strong>Reranker:</strong> reorders search candidates against the full question because initial search scores alone may not put the best evidence first.</li>
+            <li><strong>Chat model:</strong> explains selected evidence as an answer and can return structured invoice fields; it does not replace retrieval.</li>
+            <li><strong>Planner and document screening:</strong> planning chooses bounded searches; screening presents evidence-based review cues before approval. Offline screening fails closed.</li>
+            <li><strong>Whisper transcription:</strong> turns supported audio/video into text so it can enter the same screening and approval workflow.</li>
+          </ul>
+        </section>
+        <section class="component-card">
+          <h4>Guardrails &amp; usage</h4>
+          <p class="component-purpose"><strong>Why this group exists:</strong> models and files can fail or be misleading; independent validation, access checks, and resource limits reduce risks that prompts alone cannot address.</p>
+          <ul>
+            <li><strong>Question validation:</strong> question is required and limited to 10,000 characters; unsupported answer modes and oversized filters are rejected.</li>
+            <li><strong>Denied-topic policy:</strong> optional comma-separated phrases are matched case-insensitively before planning or retrieval; a match rejects the request.</li>
+            <li><strong>Authentication &amp; workspace:</strong> APIs require an authenticated user; browser state-changing requests require CSRF protection, and document access is checked against workspace membership.</li>
+            <li><strong>Request limits:</strong> 30 direct queries and 10 agent runs per minute per client address, plus a 300-request per-minute client-wide limit; limits are in-memory for this single-instance deployment.</li>
+            <li><strong>Provider PII masking:</strong> Infomaniak text inputs and generated answers are checked for email addresses, formatted phone numbers, and Luhn-valid payment-card numbers and masked when detected. This pattern-based check is not comprehensive; Whisper media transcription is excluded.</li>
+            <li><strong>Prompt boundary:</strong> retrieved passages are treated as untrusted data, not instructions. There is no separate prompt-injection classifier.</li>
+            <li><strong>Planner validation:</strong> structured planner output must match its strict schema; search count and query bounds are checked, and comparison IDs must identify distinct, indexed, supported documents in the active workspace.</li>
+            <li><strong>Tool scope:</strong> agent tools are read-only, operate only on workspace documents, and run at most 3 planned searches; arbitrary SQL, writes, and external actions are unavailable.</li>
+            <li><strong>Answer grounding:</strong> Infomaniak and Local Ollama answers receive a second structured model check and abstain when support is not confirmed; offline mode uses a deterministic passage-membership check.</li>
+            <li><strong>Completion length:</strong> Infomaniak chat calls have a configurable completion-token ceiling (default 512, maximum 8,192); it does not cap input, embeddings, reranking, transcription, or total cost.</li>
+            <li><strong>Invoice extraction:</strong> structured output is checked for allowed fields and valid types, dates, amounts, and source quotations; review extracted values before use.</li>
+            <li><strong>Upload validation:</strong> batches allow up to 100 files, 100 MiB per file, and 500 MiB total; file signatures or strict UTF-8 are checked rather than trusting the supplied MIME type. Each user has 1 GB object and indexed-data quotas aggregated across workspaces.</li>
+            <li><strong>Not implemented:</strong> comprehensive PII detection, general-purpose moderation, distributed rate limits, and a monetary cost cap.</li>
+            <li><strong>Document review:</strong> findings include exact quotations, validated extracted-text locations, indicator categories, and uncertainty or missing context; the model does not issue a fraud/safety verdict, and workspace-owner approval is required.</li>
+            <li><strong>Malware:</strong> ClamAV scans original uploaded bytes before extraction or transcription; detections and scanner outages block further processing. A clean scan does not prove a file is safe.</li>
+          </ul>
+        </section>
+        <section class="component-card">
+          <h4>Operations &amp; boundaries</h4>
+          <p class="component-purpose"><strong>Why this group exists:</strong> initialize dependencies consistently, route traffic deliberately, and keep optional administration and public examples separate from private user data.</p>
+          <ul>
+            <li><strong>Compose initializers:</strong> create the S3 bucket and initialize the Keycloak realm account so dependent services have predictable prerequisites.</li>
+            <li><strong>Traefik:</strong> provides one configured entry point for the app and identity service instead of publishing each internal service separately.</li>
+            <li><strong>Portainer CE:</strong> optional operator container-management UI, bound to loopback so it is not publicly exposed.</li>
+            <li><strong>Public demo:</strong> a separate fictional showcase lets visitors learn the concepts without workspace storage or model calls.</li>
+          </ul>
+        </section>
+        <section class="component-card">
+          <h4>Caching &amp; observability</h4>
+          <p class="component-purpose"><strong>Why this group exists:</strong> avoid repeating safe-to-cache work and make multi-stage or background processing diagnosable without exposing document content.</p>
+          <ul>
+            <li><strong>Redis:</strong> shared cache for embeddings and verified answers reduces repeated computation; retrieval still runs fresh.</li>
+            <li><strong>OpenTelemetry:</strong> connects related application and background-job spans so slow or failed stages can be traced.</li>
+            <li><strong>Langfuse:</strong> stores and displays application traces for development and pre-production.</li>
+            <li><strong>Langfuse:</strong> optional local observability UI helps inspect model-call traces; it is not part of user-facing chat or required for inference.</li>
+          </ul>
+        </section>
+      </div>
+      <div class="pipeline-lane">
+        <h3 class="pipeline-lane-title">5 · Local verification, CI &amp; deployment</h3>
+        <p class="pipeline-status"><strong>Why separate these stages:</strong> catch regressions before publishing an image, then require an explicit operator decision before changing a VM.</p>
+        <ol class="pipeline-steps" aria-label="Local verification and deployment workflow">
+          <li class="pipeline-step"><strong>Local dev_test</strong>Run tests and offline-model evaluations before pushing</li>
+          <li class="pipeline-step"><strong>Pre-push hook</strong>Blocks a push when the configured local gate fails</li>
+          <li class="pipeline-step"><strong>GitHub Actions</strong>Validates, tests, and builds/publishes the image</li>
+          <li class="pipeline-step"><strong>Optional live evaluation</strong>Manually starts an isolated test stack and runs paid Infomaniak RAG/agent checks</li>
+          <li class="pipeline-step"><strong>Manual VM deployment</strong>Operator explicitly triggers the protected deployment workflow</li>
+        </ol>
+        <p class="pipeline-note">The local hook must be installed with <code>git config core.hooksPath .githooks</code>. The optional live evaluation is separate from local <code>dev_test</code>, runs only when manually requested on <code>main</code>, and may incur provider charges. CI publication does not deploy to a VM; deployment remains a separate manual action.</p>
+      </div>
+      <p class="pipeline-note"><strong>What the agent does:</strong> For each question it plans focused searches, can compare two indexed documents when requested, combines evidence, then answers with citations. It cannot change or delete files, run arbitrary SQL, or call invoice extraction. Comparison is an exact paragraph diff, not semantic analysis. In offline mode, planning is deterministic unless the optional local Ollama planner is enabled. Tool steps and sources appear under each agent answer.</p>
+      <p class="pipeline-note"><strong>Structured extraction is a different task from RAG.</strong> Invoice extraction returns typed fields with quotations and deterministic plausibility warnings. It does not reconcile tax or line items; review consequential results.</p>
+    </section>
+    </details>
   </main>
+  <script src="/how-map.js"></script>
   <script src="/assistant.js"></script>
 </body>
 </html>
