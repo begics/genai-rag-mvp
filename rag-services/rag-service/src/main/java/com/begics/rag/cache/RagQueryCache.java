@@ -8,14 +8,12 @@ import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Base64;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -24,15 +22,11 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Supplier;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
-import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
-import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
@@ -40,15 +34,11 @@ import tools.jackson.databind.ObjectMapper;
 public final class RagQueryCache {
   private static final int DEFAULT_MAX_ENTRIES = 1_000;
   private static final int DEFAULT_TTL_SECONDS = 300;
-  private static final String REDIS_KEY_PREFIX = "rag:query-cache:";
-  static final String BINARY_VECTOR_PREFIX = "b64:";
   private static final TypeReference<ApiModels.QueryResponse> QUERY_RESPONSE_TYPE = new TypeReference<>() {};
-  private static final Logger log = LoggerFactory.getLogger(RagQueryCache.class);
   private final LocalCache<String, float[]> embeddings;
   private final LocalCache<String, ApiModels.QueryResponse> answers;
-  private final StringRedisTemplate redis;
+  private final SharedCacheTier shared;
   private final ObjectMapper objectMapper;
-  private final Duration ttl;
 
   @Autowired
   public RagQueryCache(
@@ -74,27 +64,18 @@ public final class RagQueryCache {
     }
     this.embeddings = new LocalCache<>("embedding", maxEntries, ttl, meterRegistry);
     this.answers = new LocalCache<>("answer", maxEntries, ttl, meterRegistry);
-    this.redis = redis;
+    this.shared = new SharedCacheTier(redis, ttl);
     this.objectMapper = objectMapper;
-    this.ttl = ttl;
   }
 
   public float[] embedding(String modelId, String text, Supplier<float[]> compute) {
     String key = fingerprint(modelId, text);
-    Optional<float[]> cached = embeddings.get(key);
+    Optional<float[]> cached = cachedEmbedding(key);
     if (cached.isPresent()) {
-      return cached.get().clone();
+      return cached.get();
     }
-    Optional<float[]> shared = sharedGetEmbedding(key);
-    if (shared.isPresent()) {
-      embeddings.put(key, shared.get().clone());
-      embeddings.recordSharedHit();
-      return shared.get().clone();
-    }
-    embeddings.recordSharedMiss();
     float[] vector = Objects.requireNonNull(compute.get(), "Embedding model returned null");
-    embeddings.put(key, vector.clone());
-    sharedPutEmbedding(key, vector);
+    storeEmbedding(key, vector);
     return vector.clone();
   }
 
@@ -120,19 +101,11 @@ public final class RagQueryCache {
     for (int i = 0; i < texts.size(); i++) {
       String text = texts.get(i);
       String key = fingerprint(modelId, text);
-      Optional<float[]> cached = embeddings.get(key);
+      Optional<float[]> cached = cachedEmbedding(key);
       if (cached.isPresent()) {
-        results[i] = cached.get().clone();
+        results[i] = cached.get();
         continue;
       }
-      Optional<float[]> shared = sharedGetEmbedding(key);
-      if (shared.isPresent()) {
-        embeddings.put(key, shared.get().clone());
-        embeddings.recordSharedHit();
-        results[i] = shared.get().clone();
-        continue;
-      }
-      embeddings.recordSharedMiss();
       List<Integer> indices = missedByKey.computeIfAbsent(key, ignored -> {
         missedTexts.add(text);
         missedKeys.add(key);
@@ -149,8 +122,7 @@ public final class RagQueryCache {
       for (int i = 0; i < missedKeys.size(); i++) {
         String key = missedKeys.get(i);
         float[] vector = Objects.requireNonNull(computed.get(i), "Embedding model returned null");
-        embeddings.put(key, vector.clone());
-        sharedPutEmbedding(key, vector);
+        storeEmbedding(key, vector);
         for (int targetIndex : missedByKey.get(key)) {
           results[targetIndex] = vector.clone();
         }
@@ -164,9 +136,9 @@ public final class RagQueryCache {
     if (cached.isPresent()) {
       return cached;
     }
-    Optional<ApiModels.QueryResponse> shared = sharedGetAnswer(key);
-    if (shared.isPresent()) {
-      ApiModels.QueryResponse copy = copyResponse(shared.get());
+    Optional<ApiModels.QueryResponse> sharedAnswer = sharedGetAnswer(key);
+    if (sharedAnswer.isPresent()) {
+      ApiModels.QueryResponse copy = copyResponse(sharedAnswer.get());
       answers.put(key, copy);
       answers.recordSharedHit();
       return Optional.of(copy);
@@ -215,30 +187,6 @@ public final class RagQueryCache {
     return answers.size();
   }
 
-  static String encodeVector(float[] vector) {
-    ByteBuffer buffer = ByteBuffer.allocate(vector.length * Float.BYTES).order(ByteOrder.BIG_ENDIAN);
-    for (float value : vector) {
-      buffer.putFloat(value);
-    }
-    return BINARY_VECTOR_PREFIX + Base64.getEncoder().encodeToString(buffer.array());
-  }
-
-  float[] decodeVector(String value) throws JacksonException {
-    if (value.startsWith(BINARY_VECTOR_PREFIX)) {
-      byte[] bytes = Base64.getDecoder().decode(value.substring(BINARY_VECTOR_PREFIX.length()));
-      if (bytes.length % Float.BYTES != 0) {
-        throw new IllegalArgumentException("Malformed binary vector length");
-      }
-      ByteBuffer buffer = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN);
-      float[] vector = new float[bytes.length / Float.BYTES];
-      for (int i = 0; i < vector.length; i++) {
-        vector[i] = buffer.getFloat();
-      }
-      return vector;
-    }
-    return objectMapper.readValue(value, float[].class);
-  }
-
   private static String fingerprint(String... parts) {
     try {
       MessageDigest digest = MessageDigest.getInstance("SHA-256");
@@ -253,83 +201,40 @@ public final class RagQueryCache {
     }
   }
 
-  private Optional<float[]> sharedGetEmbedding(String key) {
-    if (redis == null) {
-      return Optional.empty();
+  /** Looks up the local tier, then the shared tier; a shared hit is copied into the local tier. */
+  private Optional<float[]> cachedEmbedding(String key) {
+    Optional<float[]> cached = embeddings.get(key);
+    if (cached.isPresent()) {
+      return Optional.of(cached.get().clone());
     }
-    return readShared(embeddings, "embedding", key, this::decodeVector);
+    Optional<float[]> sharedVector = shared.read(
+        "embedding", key, value -> VectorCodec.decode(value, objectMapper), embeddings::recordSharedError);
+    if (sharedVector.isPresent()) {
+      embeddings.put(key, sharedVector.get().clone());
+      embeddings.recordSharedHit();
+      return Optional.of(sharedVector.get().clone());
+    }
+    embeddings.recordSharedMiss();
+    return Optional.empty();
+  }
+
+  private void storeEmbedding(String key, float[] vector) {
+    embeddings.put(key, vector.clone());
+    shared.write("embedding", key, () -> VectorCodec.encode(vector), embeddings::recordSharedError);
   }
 
   private Optional<ApiModels.QueryResponse> sharedGetAnswer(String key) {
-    if (redis == null) {
-      return Optional.empty();
-    }
-    return readShared(answers, "answer", key, value -> objectMapper.readValue(value, QUERY_RESPONSE_TYPE));
-  }
-
-  private <T> Optional<T> readShared(LocalCache<?, ?> cache, String cacheName, String key, ValueReader<T> reader) {
-    try {
-      String value = redis.opsForValue().get(redisKey(cacheName, key));
-      if (value == null) {
-        return Optional.empty();
-      }
-      try {
-        return Optional.of(reader.read(value));
-      } catch (JacksonException | IllegalArgumentException exception) {
-        cache.recordSharedError();
-        log.warn("Ignoring malformed shared RAG cache entry for cache={}", cacheName);
-        redis.delete(redisKey(cacheName, key));
-        return Optional.empty();
-      }
-    } catch (DataAccessException exception) {
-      recordRedisFailure(cache, "read");
-      return Optional.empty();
-    }
-  }
-
-  private void sharedPutEmbedding(String key, float[] vector) {
-    if (redis == null) {
-      return;
-    }
-    try {
-      redis.opsForValue().set(redisKey("embedding", key), encodeVector(vector), ttl);
-    } catch (DataAccessException exception) {
-      recordRedisFailure(embeddings, "write");
-    }
+    return shared.read("answer", key,
+        value -> objectMapper.readValue(value, QUERY_RESPONSE_TYPE), answers::recordSharedError);
   }
 
   private void sharedPutAnswer(String key, ApiModels.QueryResponse value) {
-    if (redis == null) {
-      return;
-    }
-    try {
-      String json = objectMapper.writeValueAsString(value);
-      redis.opsForValue().set(redisKey("answer", key), json, ttl);
-    } catch (JacksonException exception) {
-      answers.recordSharedError();
-      log.warn("Could not serialize shared RAG cache entry for cache=answer");
-    } catch (DataAccessException exception) {
-      recordRedisFailure(answers, "write");
-    }
-  }
-
-  private void recordRedisFailure(LocalCache<?, ?> cache, String operation) {
-    cache.recordSharedError();
-    log.warn("Shared RAG cache unavailable during {}; continuing with the local cache", operation);
-  }
-
-  private static String redisKey(String cacheName, String key) {
-    return REDIS_KEY_PREFIX + cacheName + ":" + key;
+    shared.write("answer", key, () -> objectMapper.writeValueAsString(value), answers::recordSharedError);
   }
 
   private static ApiModels.QueryResponse copyResponse(ApiModels.QueryResponse response) {
     return new ApiModels.QueryResponse(
         response.answer(), List.copyOf(response.sources()), response.executionMetadata());
-  }
-
-  @FunctionalInterface
-  private interface ValueReader<T> {
-    T read(String value) throws JacksonException;
   }
 
   private static final class LocalCache<K, V> {

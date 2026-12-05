@@ -111,7 +111,7 @@ class IndexingJobServiceTest {
     when(jobs.create(org.mockito.ArgumentMatchers.eq(workspaceId),
         org.mockito.ArgumentMatchers.eq("notes.txt"), org.mockito.ArgumentMatchers.isNull(),
         org.mockito.ArgumentMatchers.eq("content"), org.mockito.ArgumentMatchers.eq("owner"),
-        org.mockito.ArgumentMatchers.isNull())).thenReturn(queued);
+        org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.isNull())).thenReturn(queued);
     doThrow(new RejectedExecutionException("queue full")).when(worker).process(id);
     when(jobs.failQueued(id, "Indexing queue is full; retry the request shortly.")).thenReturn(true);
 
@@ -195,7 +195,7 @@ class IndexingJobServiceTest {
     when(jobs.create(org.mockito.ArgumentMatchers.eq(workspaceId),
         org.mockito.ArgumentMatchers.eq("notes.txt"), org.mockito.ArgumentMatchers.isNull(),
         org.mockito.ArgumentMatchers.eq("content"), org.mockito.ArgumentMatchers.eq("owner"),
-        org.mockito.ArgumentMatchers.isNull())).thenAnswer(invocation -> {
+        org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.isNull())).thenAnswer(invocation -> {
       jobCreated.countDown();
       return queued;
     });

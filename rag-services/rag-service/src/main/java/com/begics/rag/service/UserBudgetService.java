@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+/** Budget use cases; returns its own records because the API layer must not depend on store types. */
 @Service
 public class UserBudgetService {
   private final UserBudgetStore store;

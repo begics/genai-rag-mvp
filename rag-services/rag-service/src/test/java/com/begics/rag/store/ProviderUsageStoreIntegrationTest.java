@@ -108,7 +108,7 @@ class ProviderUsageStoreIntegrationTest {
       assertThat(jobs.create(workspace, "source", null, "content", "tester", null, "same-key").id())
           .isEqualTo(id);
     }
-    assertThat(jobs.usageContext(id)).contains(original);
+    assertThat(jobs.context(id).orElseThrow().usage()).isEqualTo(original);
     assertThat(store.report(original.runId(), "rag-live", 10, 0).unfinishedJobs()).isEqualTo(1);
   }
 

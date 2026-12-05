@@ -1,6 +1,9 @@
 package com.begics.rag.store;
 
 import java.math.BigDecimal;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -37,10 +40,7 @@ public class UserBudgetStore {
           from user_api_budget_requests
          where (?::text is null and status = 'PENDING') or user_subject = ?
          order by created_at desc limit 100
-        """, (rs, row) -> new Request(rs.getObject("id", UUID.class), rs.getString("user_subject"),
-            rs.getBigDecimal("requested_chf"), rs.getString("status"), rs.getTimestamp("created_at").toInstant(),
-            rs.getTimestamp("decided_at") == null ? null : rs.getTimestamp("decided_at").toInstant(),
-            rs.getString("decided_by")), user, user);
+        """, UserBudgetStore::mapRequest, user, user);
   }
 
   public void request(String user, BigDecimal amount) {
@@ -59,9 +59,7 @@ public class UserBudgetStore {
     List<Request> rows = jdbc.query("""
         select id, user_subject, requested_chf, status, created_at, decided_at, decided_by
           from user_api_budget_requests where id = ? and status = 'PENDING' for update
-        """, (rs, row) -> new Request(rs.getObject("id", UUID.class), rs.getString("user_subject"),
-            rs.getBigDecimal("requested_chf"), rs.getString("status"), rs.getTimestamp("created_at").toInstant(),
-            null, null), id);
+        """, UserBudgetStore::mapRequest, id);
     if (rows.isEmpty()) return false;
     Request request = rows.getFirst();
     if (approve) {
@@ -77,6 +75,13 @@ public class UserBudgetStore {
         update user_api_budget_requests set status = ?, decided_at = now(), decided_by = ? where id = ?
         """, approve ? "APPROVED" : "REJECTED", administrator, id);
     return true;
+  }
+
+  private static Request mapRequest(ResultSet rs, int row) throws SQLException {
+    Timestamp decidedAt = rs.getTimestamp("decided_at");
+    return new Request(rs.getObject("id", UUID.class), rs.getString("user_subject"),
+        rs.getBigDecimal("requested_chf"), rs.getString("status"), rs.getTimestamp("created_at").toInstant(),
+        decidedAt == null ? null : decidedAt.toInstant(), rs.getString("decided_by"));
   }
 
   public record Summary(BigDecimal budgetChf, BigDecimal estimatedChf, long calls, long incompleteCalls) {}

@@ -5,6 +5,7 @@ import com.begics.rag.domain.IdempotencyKeys;
 import com.begics.rag.domain.DocumentLayout;
 import com.begics.rag.observability.UsageContext;
 import com.begics.rag.observability.BudgetUserContext;
+import com.begics.rag.observability.JobContext;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -58,13 +59,7 @@ public class IndexingJobStore {
 
   public IndexingJob create(
       UUID workspaceId, String source, String objectKey, String content, String submittedBy) {
-    return create(workspaceId, source, objectKey, content, submittedBy, null);
-  }
-
-  public IndexingJob create(
-      UUID workspaceId, String source, String objectKey, String content,
-      String submittedBy, String traceparent) {
-    return create(workspaceId, source, objectKey, content, submittedBy, traceparent, null);
+    return create(workspaceId, source, objectKey, content, submittedBy, null, null);
   }
 
   public IndexingJob create(
@@ -146,23 +141,14 @@ public class IndexingJobStore {
     return jdbc.query(SELECT_JOB + " where j.id = ?", IndexingJobStore::mapJob, id).stream().findFirst();
   }
 
-  public Optional<String> traceparent(UUID id) {
-    List<String> values = jdbc.query("select traceparent from indexing_jobs where id = ?",
-        (rs, row) -> rs.getString(1), id);
-    return values.isEmpty() ? Optional.empty() : Optional.ofNullable(values.getFirst());
-  }
-
-  public Optional<UsageContext> usageContext(UUID id) {
+  public Optional<JobContext> context(UUID id) {
     return jdbc.query("""
-        select usage_run_id, usage_suite from indexing_jobs
-         where id = ? and usage_run_id is not null
-        """, (rs, row) -> new UsageContext(rs.getObject("usage_run_id", UUID.class),
-            rs.getString("usage_suite")), id).stream().findFirst();
-  }
-
-  public Optional<String> budgetUser(UUID id) {
-    return jdbc.query("select budget_user_subject from indexing_jobs where id = ?",
-        (rs, row) -> Optional.ofNullable(rs.getString(1)), id).stream().findFirst().orElse(Optional.empty());
+        select traceparent, budget_user_subject, usage_run_id, usage_suite from indexing_jobs where id = ?
+        """, (rs, row) -> {
+          UUID usageRun = rs.getObject("usage_run_id", UUID.class);
+          return new JobContext(rs.getString("traceparent"), rs.getString("budget_user_subject"),
+              usageRun == null ? null : new UsageContext(usageRun, rs.getString("usage_suite")));
+        }, id).stream().findFirst();
   }
 
   public Optional<IndexingJob> get(UUID id, UUID workspaceId) {

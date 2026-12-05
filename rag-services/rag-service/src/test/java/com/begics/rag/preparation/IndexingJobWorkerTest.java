@@ -11,6 +11,7 @@ import com.begics.rag.model.DocumentRiskScreening;
 import com.begics.rag.model.ScreeningResponseException;
 import com.begics.rag.observability.UsageContext;
 import com.begics.rag.observability.BudgetUserContext;
+import com.begics.rag.observability.JobContext;
 import com.begics.rag.storage.S3DocumentReader;
 import com.begics.rag.storage.S3ObjectWriter;
 import com.begics.rag.store.IndexingJobStore;
@@ -97,8 +98,7 @@ class IndexingJobWorkerTest {
   void restoresPersistedUsageContextInsideTheWorkerTrace() {
     UUID id = UUID.randomUUID();
     UsageContext usage = new UsageContext(UUID.randomUUID(), "rag-live");
-    when(jobs.usageContext(id)).thenReturn(Optional.of(usage));
-    when(jobs.budgetUser(id)).thenReturn(Optional.of("alice"));
+    when(jobs.context(id)).thenReturn(Optional.of(new JobContext(null, "alice", usage)));
     when(jobs.claim(id)).thenReturn(Optional.of(claim(id)));
     when(jobs.get(id)).thenReturn(Optional.of(new IndexingJob(
         id, "embedding-reindex", null, null, "PROCESSING", Stage.READING, 0, null, "REEMBED",

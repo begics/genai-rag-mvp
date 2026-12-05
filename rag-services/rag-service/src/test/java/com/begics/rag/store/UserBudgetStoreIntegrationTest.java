@@ -109,11 +109,11 @@ class UserBudgetStoreIntegrationTest {
     var jobs = new IndexingJobStore(jdbc);
     try (var ignored = BudgetUserContext.open("alice")) {
       var job = jobs.create(workspace, "test.txt", null, "content", "alice");
-      assertThat(new IndexingJobStore(jdbc).budgetUser(job.id())).contains("alice");
+      assertThat(new IndexingJobStore(jdbc).context(job.id()).orElseThrow().budgetUser()).isEqualTo("alice");
       var reembed = jobs.createReembed(workspace);
-      assertThat(new IndexingJobStore(jdbc).budgetUser(reembed.id())).contains("alice");
+      assertThat(new IndexingJobStore(jdbc).context(reembed.id()).orElseThrow().budgetUser()).isEqualTo("alice");
     }
-    assertThat(jobs.budgetUser(jobs.create(workspace, "other.txt", null, "content").id())).isEmpty();
+    assertThat(jobs.context(jobs.create(workspace, "other.txt", null, "content").id()).orElseThrow().budgetUser()).isNull();
     assertThat(budgets.summary("alice").budgetChf()).isNull();
     budgets.request("alice", new BigDecimal("10.00"));
     assertThatThrownBy(() -> budgets.request("alice", new BigDecimal("20.00")))
