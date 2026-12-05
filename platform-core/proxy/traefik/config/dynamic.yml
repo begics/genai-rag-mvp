@@ -6,7 +6,6 @@ http:
         - websecure
       service: frontend
       middlewares:
-        - proxy-auth-errors
         - proxy-auth
       tls: {}
     proxy-auth:
@@ -24,16 +23,12 @@ http:
       service: keycloak
       tls: {}
   middlewares:
+    # oauth2-proxy's root handler answers 200 for a valid session, redirects browsers to Keycloak and
+    # returns 401 JSON for API calls; forwardAuth passes non-2xx responses, including the redirect, through.
     proxy-auth:
       forwardAuth:
-        address: http://oauth2-proxy:4180/proxy-auth/auth
+        address: http://oauth2-proxy:4180/
         trustForwardHeader: false
-    proxy-auth-errors:
-      errors:
-        status:
-          - "401-403"
-        service: oauth2-proxy
-        query: /proxy-auth/sign_in?rd={url}
   services:
     frontend:
       loadBalancer:
