@@ -36,7 +36,7 @@ class RagEvaluationTest {
       "rag", "rag-local", "rag-live", "agent", "agent-local", "agent-live",
       "hslu", "hslu-local", "hslu-live", "ragas", "ragas-local", "preprod-smoke", "preprod-models",
       "preprod-model-comparison", "preprod-abstention", "preprod-pdf-abstention", "preprod-hslu-cas",
-      "preprod-hslu-live-smoke", "preprod-reviewed-sources", "preprod-p99",
+      "preprod-hslu-live-smoke", "preprod-reviewed-sources", "preprod-p99", "preprod-prompt-comparison",
       "local-model-browser", "ollama-context", "extraction-local", "extraction-live", "browser-live",
       "test-users", "github-login");
 
@@ -49,7 +49,7 @@ class RagEvaluationTest {
             + "hslu-live, ragas-local, preprod-smoke, local-model-browser, ollama-context, "
             + "extraction-local, extraction-live, browser-live, test-users, or github-login.");
     assertTrue(SUITES.contains(suite), "Unsupported evaluation suite: " + suite);
-    if (Set.of("preprod-abstention", "preprod-pdf-abstention", "preprod-hslu-cas",
+    if (Set.of("preprod-abstention", "preprod-pdf-abstention", "preprod-hslu-cas", "preprod-prompt-comparison",
         "preprod-hslu-live-smoke", "preprod-reviewed-sources").contains(suite)) {
       AbstentionEvaluation.goldenBudget(System.getenv());
     }
@@ -107,6 +107,8 @@ class RagEvaluationTest {
         case "preprod-hslu-live-smoke" -> new AbstentionEvaluation().run(session, liveSmokeCorpus, true);
         case "preprod-reviewed-sources" ->
             new AbstentionEvaluation(ReviewedSourceCorpus.MAX_FIXTURE_CHARS).run(session, reviewedCorpus);
+        case "preprod-prompt-comparison" -> new PromptComparisonEvaluation(session).run(
+            System.getProperty("rag.evaluation.prompt-version", System.getenv("RAG_EVAL_PROMPT_VERSION")));
         case "preprod-p99" -> P99Evaluation.run(session, p99);
         default -> throw new IllegalArgumentException("Unsupported evaluation suite: " + suite);
       }

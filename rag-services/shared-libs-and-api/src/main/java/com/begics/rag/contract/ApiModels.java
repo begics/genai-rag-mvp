@@ -41,15 +41,20 @@ public final class ApiModels {
                              @Size(max = 500) String source,
                              @Size(max = 20) String documentType,
                              @Size(max = 20) String assistantMode,
-                             @Size(max = 200) String chatModel) {
+                             @Size(max = 200) String chatModel,
+                             @Size(max = 200) String promptVersion) {
+    public QueryRequest(String question, String source, String documentType, String assistantMode,
+        String chatModel) {
+      this(question, source, documentType, assistantMode, chatModel, null);
+    }
     public QueryRequest(String question, String source, String documentType, String assistantMode) {
-      this(question, source, documentType, assistantMode, null);
+      this(question, source, documentType, assistantMode, null, null);
     }
     public QueryRequest(String question) {
-      this(question, null, null, null);
+      this(question, null, null, null, null, null);
     }
     public QueryRequest(String question, String source, String documentType) {
-      this(question, source, documentType, null);
+      this(question, source, documentType, null, null, null);
     }
   }
   public record DocumentStatisticsEvidence(Long characters, Long letters, Long words, Integer physicalPages,

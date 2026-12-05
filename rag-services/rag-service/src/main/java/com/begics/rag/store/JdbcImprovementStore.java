@@ -139,6 +139,18 @@ public class JdbcImprovementStore implements ImprovementStore {
     return activePrompts.get(workspaceId, this::loadActivePrompt).orElse(null);
   }
 
+  @Override
+  public Optional<PromptVersion> promptVersion(UUID workspaceId, String version) {
+    return jdbc.query("""
+        select version, instruction, status from prompt_versions
+        where workspace_id = ? and version = ?
+        """, rs -> rs.next()
+            ? Optional.of(new PromptVersion(
+                rs.getString("version"), rs.getString("instruction"), rs.getString("status")))
+            : Optional.empty(),
+        workspaceId, version);
+  }
+
   private Optional<String> loadActivePrompt(UUID workspaceId) {
     return Optional.ofNullable(jdbc.query("""
         select instruction from prompt_versions

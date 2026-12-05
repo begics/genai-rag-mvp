@@ -44,6 +44,10 @@ final class AbstentionEvaluation {
 
   record Verdict(boolean correct, String reason) {}
 
+  static Corpus corpus() {
+    return CORPUS;
+  }
+
   static List<Scenario> scenarios(String project, String other) {
     return scenarios(CORPUS, project, other);
   }

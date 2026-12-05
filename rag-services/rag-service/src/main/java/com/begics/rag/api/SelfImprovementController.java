@@ -64,6 +64,14 @@ public class SelfImprovementController {
     return promptVersions.list(workspaces.resolve(authentication, workspace));
   }
 
+  @PostMapping("/prompts/register")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void registerPrompt(Authentication authentication,
+      @RequestHeader(name = "X-Workspace-ID", required = false) String workspace,
+      @Valid @RequestBody ApiModels.PromptVersionRequest request) {
+    promptVersions.register(workspaces.resolve(authentication, workspace), request.version(), request.instruction());
+  }
+
   @PostMapping("/prompts")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void addPrompt(Authentication authentication,

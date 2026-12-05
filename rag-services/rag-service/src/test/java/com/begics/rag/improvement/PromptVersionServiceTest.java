@@ -20,8 +20,19 @@ class PromptVersionServiceTest {
 
   @Test
   void registersActivePrompt() {
+    when(store.promptVersions(workspaceId)).thenReturn(List.of());
     service.register(workspaceId, "v1", "Be concise.");
     verify(store).savePrompt(workspaceId, "v1", "Be concise.", "ACTIVE");
+  }
+
+  @Test
+  void refusesToRegisterAnotherActivePrompt() {
+    when(store.promptVersions(workspaceId)).thenReturn(List.of(
+        new ImprovementStore.PromptVersion("v1", "Existing.", "ACTIVE")));
+
+    assertThatThrownBy(() -> service.register(workspaceId, "v2", "New."))
+        .isInstanceOf(IllegalStateException.class).hasMessageContaining("already has an active prompt");
+    verify(store, never()).savePrompt(workspaceId, "v2", "New.", "ACTIVE");
   }
 
   @Test

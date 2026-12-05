@@ -3,6 +3,7 @@ package com.begics.rag.store;
 import com.begics.rag.domain.FailureMode;
 import com.begics.rag.domain.RetrievalConfig;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -42,6 +43,11 @@ public final class NoopImprovementStore implements ImprovementStore {
   @Override
   public String activePrompt(UUID workspaceId) {
     return null;
+  }
+
+  @Override
+  public Optional<PromptVersion> promptVersion(UUID workspaceId, String version) {
+    return Optional.empty();
   }
 
   @Override

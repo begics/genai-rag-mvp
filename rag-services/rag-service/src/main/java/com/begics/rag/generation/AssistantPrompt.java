@@ -18,10 +18,21 @@ public class AssistantPrompt {
   }
 
   public String instruction(String mode, UUID workspaceId) {
+    return instruction(mode, workspaceId, null);
+  }
+
+  public String instruction(String mode, UUID workspaceId, String promptVersion) {
     String instruction = modeInstruction(mode);
-    String activePrompt = improvementStore.activePrompt(workspaceId);
-    if (activePrompt != null && !activePrompt.isBlank()) {
-      return activePrompt + "\n" + instruction;
+    String workspacePrompt;
+    if (promptVersion == null) {
+      workspacePrompt = improvementStore.activePrompt(workspaceId);
+    } else {
+      workspacePrompt = improvementStore.promptVersion(workspaceId, promptVersion)
+          .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Prompt version not found"))
+          .instruction();
+    }
+    if (workspacePrompt != null && !workspacePrompt.isBlank()) {
+      return workspacePrompt + "\n" + instruction;
     }
     return instruction;
   }

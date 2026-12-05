@@ -211,6 +211,24 @@ class JdbcImprovementStoreIntegrationTest {
   }
 
   @Test
+  void resolvesPromptVersionsOnlyWithinWorkspaceWithoutChangingActivation() {
+    UUID otherWorkspace = UUID.randomUUID();
+    jdbc.update("insert into workspaces(id, name) values (?, ?)", otherWorkspace, "Other");
+    store.savePrompt(workspaceId, "v1", "Active instruction.", "ACTIVE");
+    store.savePrompt(workspaceId, "v2", "Candidate instruction.", "CHALLENGER");
+    store.savePrompt(otherWorkspace, "v2", "Other workspace instruction.", "CHALLENGER");
+
+    assertThat(store.promptVersion(workspaceId, "v2"))
+        .contains(new ImprovementStore.PromptVersion("v2", "Candidate instruction.", "CHALLENGER"));
+    assertThat(store.promptVersion(workspaceId, "missing")).isEmpty();
+    assertThat(store.promptVersion(otherWorkspace, "v2"))
+        .contains(new ImprovementStore.PromptVersion("v2", "Other workspace instruction.", "CHALLENGER"));
+    assertThat(store.activePrompt(workspaceId)).isEqualTo("Active instruction.");
+    assertThat(store.promptVersions(workspaceId)).extracting(ImprovementStore.PromptVersion::status)
+        .containsExactly("CHALLENGER", "ACTIVE");
+  }
+
+  @Test
   void recordsAndReadsImprovementEvents() {
     store.recordEvent(workspaceId, "CYCLE_COMPLETED", "{\"classified\":1}");
     List<ImprovementStore.ImprovementEvent> events = store.improvementEvents(workspaceId, 10);

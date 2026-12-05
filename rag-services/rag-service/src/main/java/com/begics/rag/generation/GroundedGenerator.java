@@ -107,7 +107,8 @@ public class GroundedGenerator implements Generator {
             match.documentId(), displayFilename(match.source()), match.chunk(), match.content(),
             statistics.get(match.documentId()), match.pageNumber()))
         .toList();
-    String instruction = assistantPrompt.instruction(request.assistantMode(), request.workspaceId());
+    String instruction = assistantPrompt.instruction(
+        request.assistantMode(), request.workspaceId(), request.promptVersion());
     String effectiveQuestion = instruction + request.question();
     String traceId = Span.current().getSpanContext().isValid()
         ? Span.current().getSpanContext().getTraceId() : null;

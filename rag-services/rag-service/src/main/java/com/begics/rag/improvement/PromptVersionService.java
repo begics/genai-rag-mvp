@@ -23,6 +23,9 @@ public class PromptVersionService {
   }
 
   public void register(UUID workspaceId, String version, String instruction) {
+    if (store.promptVersions(workspaceId).stream().anyMatch(prompt -> "ACTIVE".equals(prompt.status()))) {
+      throw new IllegalStateException("Workspace already has an active prompt");
+    }
     store.savePrompt(workspaceId, version, instruction, "ACTIVE");
   }
 

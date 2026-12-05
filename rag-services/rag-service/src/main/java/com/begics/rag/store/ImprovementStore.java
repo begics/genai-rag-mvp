@@ -3,6 +3,7 @@ package com.begics.rag.store;
 import com.begics.rag.domain.FailureMode;
 import com.begics.rag.domain.RetrievalConfig;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -25,6 +26,8 @@ public interface ImprovementStore {
   void saveRetrievalConfig(UUID workspaceId, RetrievalConfig config);
 
   String activePrompt(UUID workspaceId);
+
+  Optional<PromptVersion> promptVersion(UUID workspaceId, String version);
 
   void savePrompt(UUID workspaceId, String version, String instruction, String status);
 

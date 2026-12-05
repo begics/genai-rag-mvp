@@ -9,6 +9,8 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class AssistantPromptTest {
@@ -28,6 +30,32 @@ class AssistantPromptTest {
 
     assertThat(prompt.instruction("support", WORKSPACE))
         .startsWith("Be brief.\nAnswer as a product support assistant.");
+    verify(improvementStore).activePrompt(WORKSPACE);
+    verify(improvementStore, never()).promptVersion(Mockito.any(), Mockito.any());
+  }
+
+  @Test
+  void selectsStoredWorkspacePromptWithoutChangingItsStatus() {
+    when(improvementStore.promptVersion(WORKSPACE, "v2"))
+        .thenReturn(java.util.Optional.of(new ImprovementStore.PromptVersion("v2", "Be precise.", "CHALLENGER")));
+
+    assertThat(prompt.instruction("support", WORKSPACE, "v2"))
+        .startsWith("Be precise.\nAnswer as a product support assistant.");
+    verify(improvementStore).promptVersion(WORKSPACE, "v2");
+    verify(improvementStore, never()).activePrompt(WORKSPACE);
+    Mockito.verifyNoMoreInteractions(improvementStore);
+  }
+
+  @Test
+  void rejectsUnknownPromptVersionWithoutFallingBackToActive() {
+    when(improvementStore.promptVersion(WORKSPACE, "missing")).thenReturn(java.util.Optional.empty());
+
+    assertThatThrownBy(() -> prompt.instruction("support", WORKSPACE, "missing"))
+        .isInstanceOf(ResponseStatusException.class)
+        .hasMessageContaining("404")
+        .hasMessageContaining("Prompt version not found");
+    verify(improvementStore).promptVersion(WORKSPACE, "missing");
+    verify(improvementStore, never()).activePrompt(WORKSPACE);
   }
 
   @Test
