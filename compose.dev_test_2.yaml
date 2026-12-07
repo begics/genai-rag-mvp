@@ -1,10 +1,4 @@
 services:
-  oauth2-proxy:
-    volumes:
-      - "./platform-core/certs/local-ca.pem:/etc/oauth2-proxy/local-ca.pem:ro"
-    environment:
-      OAUTH2_PROXY_PROVIDER_CA_FILES: /etc/oauth2-proxy/local-ca.pem
-      OAUTH2_PROXY_USE_SYSTEM_TRUST_STORE: "true"
   rag-service:
     environment:
       RAG_TEST_ENVIRONMENT: dev_test_2
