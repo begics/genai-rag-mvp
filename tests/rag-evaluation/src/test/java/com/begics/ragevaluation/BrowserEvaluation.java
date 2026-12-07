@@ -3,16 +3,12 @@ package com.begics.ragevaluation;
 import static com.begics.ragevaluation.EvaluationAssertions.assertCompletedTool;
 import static com.begics.ragevaluation.EvaluationAssertions.assertSource;
 import static com.begics.ragevaluation.EvaluationAssertions.readStreamResult;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Response;
 import com.microsoft.playwright.options.FilePayload;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
@@ -47,7 +43,7 @@ final class BrowserEvaluation {
     page.locator("#workspace-select").selectOption(session.currentWorkspaceId());
     String question = "What is the reference code for the fictional project LUMEN?";
     page.locator("#question").fill(question);
-    // -Drag.evaluation.agentic=false asks directly, for local models too small to plan reliably.
+    // -Drag.evaluation.agentic=false asks directly instead of invoking the planner.
     if (!Boolean.parseBoolean(System.getProperty("rag.evaluation.agentic", "true"))) {
       page.locator("details.advanced-settings summary").click();
       page.locator("#agentic-enabled").uncheck();
@@ -68,50 +64,6 @@ final class BrowserEvaluation {
     }
   }
 
-  static void runOllamaContextBrowserEvaluation(RagEvaluationSession session, JsonNode pipeline) {
-    String expectedText = session.setting("EXPECTED_CONTEXT_TOKENS", "32768");
-    int expectedTokens = Integer.parseInt(expectedText);
-    assertEquals(expectedTokens, pipeline.path("chatContextTokens").asInt());
-    assertEquals(expectedTokens, pipeline.path("agentPlannerContextTokens").asInt());
-    String transcriptionService = pipeline.path("transcriptionService").asText();
-    assertFalse(transcriptionService.isBlank());
-
-    var page = session.page();
-    page.locator("[data-pipeline-model='chat-summary']").waitFor();
-    page.locator("[data-pipeline-model='planner-summary']").waitFor();
-    page.locator("[data-pipeline-model='transcription-summary']").waitFor();
-    String expectedLabel = "configured context: " + String.format("%,d", expectedTokens) + " tokens";
-    page.waitForFunction("""
-        label => {
-          const chat = document.querySelector('[data-pipeline-model="chat-summary"]');
-          const planner = document.querySelector('[data-pipeline-model="planner-summary"]');
-          return chat?.textContent?.includes(label) && planner?.textContent?.includes(label);
-        }
-        """, expectedLabel);
-    assertEquals(transcriptionService,
-        page.locator("[data-pipeline-model='transcription-summary']").textContent().trim());
-
-    String workspaceId = session.createWorkspace("JUnit context browser " + UUID.randomUUID());
-    page.locator("#workspace-select").selectOption(workspaceId);
-    String question = "Check that my question survives signing in again.";
-    page.route("**/api/agent/query", route -> route.fulfill(new com.microsoft.playwright.Route.FulfillOptions()
-        .setStatus(401).setContentType("application/json").setBody("{\"detail\":\"Unauthorized\"}")));
-    page.locator("#question").fill(question);
-    page.locator("#ask-form").evaluate("(form) => form.requestSubmit()");
-    Locator signIn = page.getByRole(com.microsoft.playwright.options.AriaRole.LINK,
-        new com.microsoft.playwright.Page.GetByRoleOptions().setName("Sign in again"));
-    signIn.waitFor();
-    assertEquals(question, page.locator("#question").inputValue());
-    assertTrue(page.locator("#chat-status").textContent().contains("Your question is still in the box"));
-    page.route("**/oauth2/authorization/keycloak", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setStatus(200).setContentType("text/plain")
-            .setBody("Simulated Keycloak sign-in redirect.")));
-    signIn.click();
-    page.waitForURL(url -> url.contains("/oauth2/authorization/keycloak"));
-    page.navigate(session.baseUrl() + "/");
-    page.waitForFunction("question => document.querySelector('#question')?.value === question", question);
-    assertEquals(null, page.evaluate("() => sessionStorage.getItem('rag-pending-question')"));
-  }
 
   private static String waitForUploadedFile(
       RagEvaluationSession session, String filename, Duration timeout) {

@@ -28,14 +28,9 @@ final class ModelComparisonEvaluation {
     if (!"preprod_test".equals(System.getenv("RAG_EVAL_TARGET"))) {
       throw new IllegalStateException("Model comparison requires explicit RAG_EVAL_TARGET=preprod_test");
     }
-    JsonNode catalog = session.api("GET", "/api/models", null, null, null);
-    List<String> models = new ArrayList<>();
-    for (JsonNode model : catalog.path("chatModels")) models.add(model.asText());
-    if (models.size() != 2 || !models.contains(catalog.path("defaultChatModel").asText())) {
-      throw new IllegalStateException("Enable exactly two answer models for the bounded paired comparison");
-    }
-    String defaultPlanner = catalog.path("defaultPlannerModel").asText();
-    if (defaultPlanner.isBlank()) throw new IllegalStateException("A default planner is required");
+    String deploymentModel = session.pipeline().path("chatModel").asText();
+    if (deploymentModel.isBlank()) throw new IllegalStateException("A deployment answer model is required");
+    List<String> models = List.of(deploymentModel);
     try {
       for (int pass = 1; pass <= 2; pass++) {
         String project = "LUMEN-" + UUID.randomUUID().toString().substring(0, 8);
@@ -58,10 +53,9 @@ final class ModelComparisonEvaluation {
             "What is NOVA's single confirmed delivery date? Pass " + pass + ".");
         List<String> ordered = pass == 1 ? models : models.reversed();
         for (int index = 0; index < questions.size(); index++) {
-          for (String model : ordered) {
+          for (String ignoredModel : ordered) {
             for (int repeat = 0; repeat < 2; repeat++) {
-              JsonNode answer = query("/api/query/stream", questions.get(index), model, null,
-                  pass, index, repeat);
+              JsonNode answer = query("/api/query/stream", questions.get(index), pass, index, repeat);
               String text = answer.path("answer").asText();
               boolean correct = index < 3 ? text.contains(code)
                   && (index != 2 || text.contains("2040-05-12")) : isAbstention(text);
@@ -69,21 +63,20 @@ final class ModelComparisonEvaluation {
               if (index < 3 && !hasSource(answer, filename)) {
                 throw new AssertionError("Expected fixture source missing");
               }
-              if (index < 3) requireExecution(answer, model, null, repeat == 1);
+              if (index < 3) requireExecution(answer, deploymentModel, null, repeat == 1);
             }
           }
         }
-        for (String model : ordered) {
+        for (String ignoredModel : ordered) {
           JsonNode answer = query("/api/agent/query/stream", "Find " + project + "'s reference code.",
-              model, defaultPlanner, pass, 5, 0);
+              pass, 5, 0);
           if (!answer.path("answer").asText().contains(code) || !hasSource(answer, filename)) {
             throw new AssertionError("Paired default-planner answer check failed");
           }
-          requireExecution(answer, model, defaultPlanner, null);
+          if (answer.path("executionMetadata").path("plannerModelId").asText().isBlank()) {
+            throw new AssertionError("Agent answer is missing its configured planner provenance");
+          }
         }
-      }
-      if (!catalog.equals(session.api("GET", "/api/models", null, null, null))) {
-        throw new AssertionError("Per-request model selection changed shared defaults");
       }
     } finally {
       Path output = Path.of(System.getProperty("rag.evaluation.output-directory", "tests/results"))
@@ -94,17 +87,16 @@ final class ModelComparisonEvaluation {
     }
   }
 
-  private JsonNode query(String endpoint, String question, String model, String planner,
-      int pass, int fixture, int repeat) {
+  private JsonNode query(String endpoint, String question, int pass, int fixture, int repeat) {
     checkBudget();
     if (++requests > MAX_REQUESTS) throw new IllegalStateException("Model comparison request limit reached");
-    var payload = JSON.createObjectNode().put("question", question).put("chatModel", model);
-    if (planner != null) payload.put("plannerModel", planner);
+    var payload = JSON.createObjectNode().put("question", question);
     JsonNode profiled = session.profiledStream(endpoint, payload);
     JsonNode answer = streamResult(profiled.path("text").asText());
     Map<String, Object> record = new java.util.LinkedHashMap<>();
-    record.putAll(Map.of("pass", pass, "fixture", fixture, "repeat", repeat, "model", model,
-        "planner", planner == null ? "" : planner, "elapsedMillis", profiled.path("elapsedMillis"),
+    record.putAll(Map.of("pass", pass, "fixture", fixture, "repeat", repeat,
+        "deploymentModel", session.pipeline().path("chatModel").asText(),
+        "elapsedMillis", profiled.path("elapsedMillis"),
         "firstDraftMillis", profiled.path("firstDraftMillis"),
         "answer", answer, "usage", session.currentUsageReport()));
     records.add(record);

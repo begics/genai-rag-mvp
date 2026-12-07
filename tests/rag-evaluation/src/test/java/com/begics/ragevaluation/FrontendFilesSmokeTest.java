@@ -200,7 +200,7 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
 
     assertThat(page.locator("#action-heading")).hasText("Your library is private");
     assertThat(page.locator("#sign-in-link")).isVisible();
-    assertThat(page.locator("#sign-in-link")).hasAttribute("href", "/files/sign-in");
+    assertThat(page.locator("#sign-in-link")).hasAttribute("href", "/sign-in?returnTo=files");
     assertThat(page.locator("#upload-button")).isDisabled();
     assertThat(page.locator("#file-rows")).containsText("Sign in to view workspace files.");
     assertThat(page.locator("#total-count")).hasText("—");

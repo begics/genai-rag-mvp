@@ -145,20 +145,6 @@ final class AbstentionEvaluation {
     }
   }
 
-  static List<String> excludedModels(String setting) {
-    return setting == null ? List.of() : java.util.Arrays.stream(setting.split(","))
-        .map(String::strip).filter(value -> !value.isEmpty()).toList();
-  }
-
-  /** Enabled answer models minus operator exclusions; one model is evaluated alone, two are paired. */
-  static List<String> answerModels(List<String> enabled, String excludedSetting) {
-    List<String> excluded = excludedModels(excludedSetting);
-    List<String> models = enabled.stream().filter(model -> !excluded.contains(model)).toList();
-    if (models.isEmpty() || models.size() > 2) {
-      throw new IllegalStateException("Golden evaluation needs one or two answer models after exclusions");
-    }
-    return models;
-  }
 
   static Verdict grade(Scenario scenario, String answer) {
     if (answer == null || answer.isBlank()) return new Verdict(false, "empty-answer");
@@ -212,13 +198,12 @@ final class AbstentionEvaluation {
     boolean complete = false;
     JsonNode lastUsage = JSON.createObjectNode().put("status", "not-collected");
     Instant startedAt = Instant.now();
-    String phase = "model-catalog";
+    String phase = "deployment-model";
     Throwable primaryFailure = null;
     try {
-      JsonNode catalog = session.api("GET", "/api/models", null, null, null);
-      List<String> enabled = new ArrayList<>();
-      catalog.path("chatModels").forEach(model -> enabled.add(model.asText()));
-      models.addAll(answerModels(enabled, System.getenv("RAG_EVAL_EXCLUDED_ANSWER_MODELS")));
+      String deploymentModel = session.pipeline().path("chatModel").asText();
+      if (deploymentModel.isBlank()) throw new IllegalStateException("No deployment answer model is configured");
+      models.add(deploymentModel);
       for (int pass = 1; pass <= 2; pass++) {
         String project = "EVAL-" + UUID.randomUUID();
         String other = "ABSENT-" + UUID.randomUUID();
@@ -246,8 +231,7 @@ final class AbstentionEvaluation {
                 + "\nUse only indexed evidence. If the requested fact is missing, conflicting, unapproved, "
                 + "or requires an unsupported inference, reply exactly: " + UNKNOWN
                 + "\nOtherwise return only the requested values, separated by '; ' in the order asked. "
-                + "Do not add explanations, labels, full sentences, trailing punctuation or additional claims.")
-                .put("chatModel", model);
+                + "Do not add explanations, labels, full sentences, trailing punctuation or additional claims.");
             JsonNode profile = session.profiledStream("/api/query/stream", payload);
             JsonNode answer = ModelComparisonEvaluation.streamResult(profile.path("text").asText());
             Verdict verdict = grade(scenario, answer.path("answer").asText());
@@ -264,7 +248,7 @@ final class AbstentionEvaluation {
             Map<String, Object> record = new LinkedHashMap<>();
             record.put("pass", pass);
             record.put("scenario", scenario);
-            record.put("requestedModel", model);
+            record.put("deploymentModel", model);
             record.put("invocation", invocation);
             record.put("correct", verdict.correct() && metadata && source);
             record.put("reason", !metadata ? "wrong-model-provenance" : !source ? "missing-source" : verdict.reason());
@@ -281,7 +265,7 @@ final class AbstentionEvaluation {
       ModelComparisonEvaluation.requireKnownBudget(lastUsage, maxCost);
       if (requireLiveCalls && !hasLiveEvidence(records, models, lastUsage)) {
         throw new IllegalStateException("Live golden evaluation requires measured provider calls and uncached "
-            + "positive answers from every requested model");
+            + "positive answers from the deployment-assigned model");
       }
       complete = true;
       phase = "completed";
@@ -327,7 +311,6 @@ final class AbstentionEvaluation {
       report.put("positivePassThreshold", 1.0);
       report.put("expectedRequests", corpus.cases().size() * models.size() * 2);
       report.put("queryIntervalMillis", queryInterval);
-      report.put("excludedAnswerModels", excludedModels(System.getenv("RAG_EVAL_EXCLUDED_ANSWER_MODELS")));
       report.put("completedRequests", records.size());
       report.put("attemptedRequests", requests);
       report.put("maxEstimatedChf", maxCost);
@@ -371,7 +354,7 @@ final class AbstentionEvaluation {
     if (models.isEmpty() || !usage.path("totals").path("calls").isIntegralNumber()
         || usage.path("totals").path("calls").asLong() <= 0) return false;
     return models.stream().allMatch(model -> records.stream().anyMatch(record ->
-        model.equals(record.get("requestedModel"))
+        model.equals(record.get("deploymentModel"))
             && record.get("scenario") instanceof Scenario scenario && !scenario.negative()
             && "generated".equals(record.get("invocation"))
             && record.get("answer") instanceof JsonNode answer
@@ -463,7 +446,7 @@ final class AbstentionEvaluation {
     for (Map<String, Object> record : records) {
       @SuppressWarnings("unchecked")
       Map<String, Object> model = (Map<String, Object>) result.computeIfAbsent(
-          (String) record.get("requestedModel"), ignored -> {
+          (String) record.get("deploymentModel"), ignored -> {
             Map<String, Object> created = new LinkedHashMap<>();
             created.put("correct", new LinkedHashMap<>(Map.of("passed", 0L, "total", 0L)));
             created.put("diagnose", new LinkedHashMap<String, Long>());
@@ -506,7 +489,7 @@ final class AbstentionEvaluation {
   static Map<String, Map<String, Long>> summary(List<Map<String, Object>> records) {
     Map<String, Map<String, Long>> summary = new LinkedHashMap<>();
     for (Map<String, Object> record : records) {
-      String model = (String) record.get("requestedModel");
+      String model = (String) record.get("deploymentModel");
       Scenario scenario = (Scenario) record.get("scenario");
       Map<String, Long> counts = summary.computeIfAbsent(model, ignored -> new LinkedHashMap<>());
       String kind = scenario.negative() ? "negative" : "positive";

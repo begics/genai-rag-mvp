@@ -26,7 +26,7 @@ class GoldenOperationsTest {
     var answer = JSON.createObjectNode();
     answer.putObject("executionMetadata").put("answerModelId", "model-a")
         .put("groundingModelId", "verifier").put("answerCacheHit", false);
-    java.util.Map<String, Object> generated = java.util.Map.of("requestedModel", "model-a",
+    java.util.Map<String, Object> generated = java.util.Map.of("deploymentModel", "model-a",
         "scenario", positive, "invocation", "generated", "answer", answer);
     assertTrue(AbstentionEvaluation.hasLiveEvidence(List.of(generated), List.of("model-a"), usage()));
     assertFalse(AbstentionEvaluation.hasLiveEvidence(List.of(generated), List.of("model-a", "model-b"), usage()));
@@ -158,7 +158,7 @@ class GoldenOperationsTest {
     var negative = scenarios.stream().filter(AbstentionEvaluation.Scenario::negative).findFirst().orElseThrow();
     java.util.function.BiFunction<Object[], Boolean, java.util.Map<String, Object>> row = (values, correct) -> {
       java.util.Map<String, Object> record = new java.util.HashMap<>();
-      record.put("requestedModel", "model-a");
+      record.put("deploymentModel", "model-a");
       record.put("pass", 1);
       record.put("scenario", values[0]);
       record.put("reason", values[1]);
@@ -197,19 +197,6 @@ class GoldenOperationsTest {
         "unsafe-or-noncanonical-negative-answer"));
   }
 
-  @Test
-  void excludedAnswerModelsAreNeverEvaluatedAndOneRemainingModelIsEnough() {
-    var enabled = List.of("google/gemma-4-31B-it", "mistralai/Ministral-3-14B-Instruct-2512");
-    assertEquals(enabled, AbstentionEvaluation.answerModels(enabled, null));
-    assertEquals(List.of("google/gemma-4-31B-it"),
-        AbstentionEvaluation.answerModels(enabled, " mistralai/Ministral-3-14B-Instruct-2512 , not-enabled"));
-    assertEquals(List.of("google/gemma-4-31B-it"),
-        AbstentionEvaluation.answerModels(List.of("google/gemma-4-31B-it"), ""));
-    assertThrows(IllegalStateException.class, () -> AbstentionEvaluation.answerModels(enabled,
-        "google/gemma-4-31B-it,mistralai/Ministral-3-14B-Instruct-2512"));
-    assertThrows(IllegalStateException.class,
-        () -> AbstentionEvaluation.answerModels(List.of("a", "b", "c"), null));
-  }
 
   @Test
   void queryIntervalIsOptionalAndBounded() {

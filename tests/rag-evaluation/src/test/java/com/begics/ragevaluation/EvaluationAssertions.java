@@ -8,7 +8,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.microsoft.playwright.Response;
 import java.io.IOException;
-import java.util.Set;
 
 /** Shared checks for live evaluation responses. */
 final class EvaluationAssertions {
@@ -17,25 +16,23 @@ final class EvaluationAssertions {
   private EvaluationAssertions() {}
 
   static void assertProvider(String suite, JsonNode pipeline) {
-    if (suite.endsWith("-local") || "rag".equals(suite) || "agent".equals(suite)
-        || "hslu".equals(suite) || "ragas".equals(suite)
-        || "local-model-browser".equals(suite) || "ollama-context".equals(suite)) {
+    if ("offline-smoke".equals(suite)) {
       String routes = pipeline.toString().toLowerCase();
-      assertFalse(routes.contains("infomaniak"), "Local evaluation refuses any Infomaniak pipeline route.");
-      assertEquals("Local Ollama", pipeline.path("provider").asText(),
-          "Local evaluation requires RAG_PROVIDER=ollama.");
-      assertEquals("Ollama embeddings API", pipeline.path("embeddingService").asText());
-      assertEquals("Ollama chat API", pipeline.path("chatService").asText());
-      assertTrue(Set.of("Local llama.cpp reranking API", "Local Ollama cross-encoder reranking API")
-              .contains(pipeline.path("rerankService").asText()),
-          "Local evaluation requires a local reranker.");
-      assertTrue(pipeline.path("agentPlanner").asText().startsWith("Local Gemma"),
-          "Local evaluation requires the local Gemma planner.");
-    } else if (suite.endsWith("-live") || suite.startsWith("preprod-")) {
+      assertFalse(routes.contains("infomaniak"), "Offline smoke refuses remote model routes.");
+      assertEquals("Offline demo mode", pipeline.path("provider").asText());
+      assertEquals("Deterministic local embedding implementation", pipeline.path("embeddingService").asText());
+      assertEquals("No external chat LLM call", pipeline.path("chatService").asText());
+      assertEquals("No external reranker call", pipeline.path("rerankService").asText());
+      assertEquals("Deterministic local single-query planner · no provider calls",
+          pipeline.path("agentPlanner").asText());
+    } else if (suite.endsWith("-live") || suite.startsWith("preprod-")
+        || "test-users".equals(suite) || "github-login".equals(suite)) {
       assertEquals("Infomaniak AI", pipeline.path("provider").asText());
       assertEquals("OpenAI-compatible Chat Completions API", pipeline.path("chatService").asText());
       assertEquals("OpenAI-compatible Embeddings API", pipeline.path("embeddingService").asText());
       assertEquals("Cohere-compatible Rerank API", pipeline.path("rerankService").asText());
+    } else {
+      throw new IllegalArgumentException("No provider contract for evaluation suite: " + suite);
     }
   }
 

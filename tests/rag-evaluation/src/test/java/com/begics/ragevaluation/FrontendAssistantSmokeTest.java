@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
-/** Assistant page: chat, model selection, sources, errors and sign-out. */
+/** Assistant page: chat, deployment-fixed models, sources, errors and sign-out. */
 @Tag("frontend")
 class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
   @Test
@@ -43,20 +43,13 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
   }
 
   @Test
-  void displaysSafeErrorReferenceAndDoesNotConfirmMalformedSuccessfulResponses() {
-    page.route("**/api/models", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setStatus(503)
-            .setContentType("application/problem+json")
-            .setBody("{\"detail\":\"A required service is unavailable.\",\"errorId\":\"error-123\"}")));
+  void modelAssignmentsAreDeploymentFixedAndNoCatalogIsRequested() {
     page.navigate(baseUrl + "/");
-    assertThat(page.locator("#model-selection-status")).containsText("Error reference: error-123");
-    page.unroute("**/api/models");
-    page.route("**/api/models", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setStatus(200).setBody("not-json")));
-    page.reload();
-    assertThat(page.locator("#model-selection-status")).containsText("invalid response");
-    browserErrors.removeIf(error -> error.equals("HTTP 503: " + baseUrl + "/api/models")
-        || error.equals("console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)"));
+    page.locator("details.advanced-settings summary").click();
+    assertThat(page.locator(".advanced-options")).containsText("fixed by deployment configuration");
+    assertThat(page.locator("#chat-model")).hasCount(0);
+    assertThat(page.locator("#planner-model")).hasCount(0);
+    assertFalse(apiCalls.stream().anyMatch(call -> call.path().equals("/api/models")));
   }
 
   @Test
@@ -86,42 +79,6 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
     page.locator("#logout-button").click();
     assertThat(page.locator("#chat-status")).containsText("Logout failed:");
     assertEquals(baseUrl + "/", page.url());
-  }
-
-  @Test
-  void externalAnswerModelIsDisclosedNextToTheModelChoice() {
-    page.route("**/api/models", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions()
-            .setContentType("application/json")
-            .setBody("""
-                {"chatModels":["external/strong-model","answer-alternative"],
-                 "defaultChatModel":"external/strong-model",
-                 "plannerModels":["planner-default"],"defaultPlannerModel":"planner-default"}
-                """)));
-    page.navigate(baseUrl + "/");
-    page.locator("details.advanced-settings summary").click();
-    assertThat(page.locator("#chat-model option").first()).hasText("Server default · external/strong-model");
-    assertThat(page.locator("#model-selection-status"))
-        .containsText("send your question and the retrieved passages to an operator-configured endpoint");
-  }
-
-  @Test
-  void invalidModelCatalogDisablesBothSelectorsAndReportsTheFailure() {
-    page.route("**/api/models", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions()
-            .setContentType("application/json")
-            .setBody("""
-                {"chatModels":["answer-alternative"],"defaultChatModel":"answer-default",
-                 "plannerModels":"invalid","defaultPlannerModel":"planner-default"}
-                """)));
-    page.navigate(baseUrl + "/");
-    page.locator("details.advanced-settings summary").click();
-    assertThat(page.locator("#model-selection-status")).containsText("Model selection unavailable");
-    assertThat(page.locator("#chat-model")).isDisabled();
-    assertThat(page.locator("#planner-model")).isDisabled();
-    page.locator("#agentic-enabled").uncheck();
-    page.locator("#agentic-enabled").check();
-    assertThat(page.locator("#planner-model")).isDisabled();
   }
 
   @Test
@@ -160,25 +117,22 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
   }
 
   @Test
-  void assistantSubmitsSelectedModelsAndDisablesPlannerForDirectQuestions() throws IOException {
+  void assistantUsesDeploymentFixedModelsForAgentAndDirectQuestions() throws IOException {
     page.navigate(baseUrl + "/");
     page.locator("details.advanced-settings summary").click();
-    assertThat(page.locator("#chat-model")).isEnabled();
-    page.locator("#chat-model").selectOption("chat-alternative");
-    page.locator("#planner-model").selectOption("planner-alternative");
+    assertThat(page.locator(".advanced-options")).containsText("fixed by deployment configuration");
     page.locator("#question").fill("Selected models?");
     page.locator("#ask-button").click();
     assertThat(page.locator("#chat-status")).containsText("Agent completed");
     var agentBody = new ObjectMapper().readTree(singleCall("POST", "/api/agent/query/stream").body());
-    assertEquals("chat-alternative", agentBody.path("chatModel").asText());
-    assertEquals("planner-alternative", agentBody.path("plannerModel").asText());
+    assertFalse(agentBody.has("chatModel"));
+    assertFalse(agentBody.has("plannerModel"));
     page.locator("#agentic-enabled").uncheck();
-    assertThat(page.locator("#planner-model")).isDisabled();
     page.locator("#question").fill("Direct models?");
     page.locator("#ask-button").click();
     assertThat(page.locator("#chat-log .message.assistant")).hasCount(2);
     var directBody = new ObjectMapper().readTree(singleCall("POST", "/api/query/stream").body());
-    assertEquals("chat-alternative", directBody.path("chatModel").asText());
+    assertFalse(directBody.has("chatModel"));
     assertFalse(directBody.has("plannerModel"));
   }
 
@@ -254,8 +208,6 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
     assertThat(page.locator(".diagnostic-trace [data-step=check]")).not().hasClass(
         java.util.regex.Pattern.compile(".*is-skipped.*"));
     assertEquals(0, provenance.locator("img").count());
-    page.locator("#chat-model").selectOption("chat-alternative");
-    assertThat(provenance).containsText("Answer model: <img src=x onerror=alert(1)>");
     assertThat(page.locator("#chat-log")).not().containsText("Unverified draft text");
     singleCall("POST", "/api/query/stream");
     assertFalse(apiCalls.stream().anyMatch(call -> call.path().startsWith("/api/agent/query")));

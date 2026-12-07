@@ -460,39 +460,40 @@ class RagEvaluationSupportTest {
     RagEvaluationSession.assertLoopbackUrl(url);
   }
 
-  @ParameterizedTest(name = "accepts supported local reranker: {0}")
-  @ValueSource(strings = {"Local llama.cpp reranking API", "Local Ollama cross-encoder reranking API"})
-  void acceptsSupportedLocalEvaluationRoutes(String reranker) {
-    JsonNode pipeline = pipeline("Local Ollama", "Ollama embeddings API", "Ollama chat API",
-        reranker, "Local Gemma 3 12B planner");
-
-    EvaluationAssertions.assertProvider("rag-local", pipeline);
+  @Test
+  void acceptsOfflineSmokeWithoutClaimingAnswerQuality() {
+    JsonNode pipeline = pipeline("Offline demo mode", "Deterministic local embedding implementation",
+        "No external chat LLM call", "No external reranker call",
+        "Deterministic local single-query planner · no provider calls");
+    EvaluationAssertions.assertProvider("offline-smoke", pipeline);
   }
 
-  @ParameterizedTest(name = "rejects unsafe local pipeline: {0}")
-  @MethodSource("unsafeLocalPipelines")
-  void rejectsRemoteOrIncompleteLocalRoutes(String description, JsonNode pipeline) {
-    assertThrows(AssertionError.class, () -> EvaluationAssertions.assertProvider("rag-local", pipeline), description);
+  @ParameterizedTest(name = "rejects unsafe offline pipeline: {0}")
+  @MethodSource("unsafeOfflinePipelines")
+  void rejectsRemoteOrIncompleteOfflineRoutes(String description, JsonNode pipeline) {
+    assertThrows(AssertionError.class, () -> EvaluationAssertions.assertProvider("offline-smoke", pipeline), description);
   }
 
-  static Stream<Arguments> unsafeLocalPipelines() {
+  static Stream<Arguments> unsafeOfflinePipelines() {
     return Stream.of(
         Arguments.of("Infomaniak provider",
-            pipeline("Infomaniak AI", "Ollama embeddings API", "Ollama chat API",
-                "Local llama.cpp reranking API", "Local Gemma planner")),
+            pipeline("Infomaniak AI", "Deterministic local embedding implementation", "No external chat LLM call",
+                "No external reranker call", "Deterministic local single-query planner · no provider calls")),
         Arguments.of("remote reranker",
-            pipeline("Local Ollama", "Ollama embeddings API", "Ollama chat API",
-                "Cohere-compatible Rerank API", "Local Gemma planner")),
+            pipeline("Offline demo mode", "Deterministic local embedding implementation", "No external chat LLM call",
+                "Cohere-compatible Rerank API", "Deterministic local single-query planner · no provider calls")),
         Arguments.of("remote planner",
-            pipeline("Local Ollama", "Ollama embeddings API", "Ollama chat API",
-                "Local llama.cpp reranking API", "Infomaniak planner")),
+            pipeline("Offline demo mode", "Deterministic local embedding implementation", "No external chat LLM call",
+                "No external reranker call", "Infomaniak planner")),
         Arguments.of("Infomaniak route in pipeline metadata",
-            pipeline("Local Ollama", "Ollama embeddings API", "Ollama chat API",
-                "Local llama.cpp reranking API", "Local Gemma planner", "infomaniak endpoint")));
+            pipeline("Offline demo mode", "Deterministic local embedding implementation", "No external chat LLM call",
+                "No external reranker call", "Deterministic local single-query planner · no provider calls",
+                "infomaniak endpoint")));
   }
 
   @ParameterizedTest(name = "accepts Infomaniak suite: {0}")
-  @ValueSource(strings = {"rag-live", "agent-live", "hslu-live", "preprod-smoke"})
+  @ValueSource(strings = {"rag-live", "agent-live", "hslu-live", "ragas-live", "preprod-smoke",
+      "test-users", "github-login"})
   void acceptsExpectedProviderRoutesForLiveSuites(String suite) {
     JsonNode pipeline = pipeline("Infomaniak AI", "OpenAI-compatible Embeddings API",
         "OpenAI-compatible Chat Completions API", "Cohere-compatible Rerank API", "");
@@ -501,7 +502,8 @@ class RagEvaluationSupportTest {
   }
 
   @ParameterizedTest(name = "rejects incorrect provider for live suite: {0}")
-  @ValueSource(strings = {"rag-live", "agent-live", "hslu-live", "preprod-smoke"})
+  @ValueSource(strings = {"rag-live", "agent-live", "hslu-live", "ragas-live", "preprod-smoke",
+      "test-users", "github-login"})
   void rejectsIncorrectProviderRoutesForLiveSuites(String suite) {
     JsonNode pipeline = pipeline("Local Ollama", "Ollama embeddings API",
         "Ollama chat API", "Local llama.cpp reranking API", "Local Gemma planner");
