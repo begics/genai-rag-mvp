@@ -111,7 +111,7 @@ tests/
     depend on `preparation` or `generation`; `generation` must not depend on
     `preparation`. No stage may depend on `improvement` or `document`, and
     those two feature packages depend neither on each other nor on a stage. `/api/pipeline-info` returns a `stages` list that groups the
-    active components by stage and package for the UI and demo.
+    active components by stage and package for the UI.
 - `frontend-service` serves the Assistant and Files pages. Nginx checks
   Assistant HTML via `/api/me` and restricted pages via `/api/page-access`,
   and fails closed

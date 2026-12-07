@@ -51,13 +51,13 @@ tests/
   rag-evaluation/              JUnit and Playwright evaluation suites
   evaluation-cases/            Synthetic RAG/agent evaluation fixtures
   evaluation-documents/        RAG quality-check documents and expected answers
-  load/                         k6 load-test scenarios
   upload-validation/           Intentionally invalid files for upload tests
   results/                     Ignored generated evaluation results
 ```
 
-Large ad-hoc local corpora (for example one-off CAS PDF sets) and local
-evaluation outputs are intentionally ignored and must not be committed.
+The local `hslu-cas-pdf/` and `synthetic-epstein/` corpora and generated
+`tests/results/` and `tests/rag-evaluation/tests/` outputs are ignored. Other
+local datasets are not necessarily ignored; check before adding files to Git.
 
 Live RAG and browser evaluations use JUnit through
 `sh scripts/testing/test.sh eval <suite>`; see the test-environment section

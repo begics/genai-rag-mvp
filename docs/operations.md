@@ -25,9 +25,10 @@ requires migration V33 and has not been deployed by this change.
 
 ## Deployment inventory
 
-The inventory below predates the operations GUI candidate rollout. For its
-pinned images, preprod backup and live-check results see
-[the current handoff](../HANDOFF.md#preprod-operations-gui-rollout).
+The inventory below is historical and predates the operations GUI candidate
+rollout. For its pinned images, preprod backup and live-check results see
+the [archived handoff](history/handoff-2026-12-07.md#preprod-operations-gui-rollout).
+For the latest recorded local deployment, see the [current handoff](../HANDOFF.md).
 
 | Target | Application revision | Access | Latest checks |
 | --- | --- | --- | --- |

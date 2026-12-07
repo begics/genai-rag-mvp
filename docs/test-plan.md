@@ -22,16 +22,17 @@ current deployment status is recorded in [HANDOFF.md](../HANDOFF.md).
 | Load regression | `RagServiceLoadTest`, tag `load` | `-Pload` / `-Pall`, CI | Concurrent queries with stubbed adapters |
 | Authenticated evaluations | `RagEvaluationTest` (suite dispatcher; suites in `GroundedAnswerEvaluation`, `AccountEvaluation`, `PreprodSmokeEvaluation`, `BrowserEvaluation` and the golden-set classes), tag `external-evaluation` | `test.sh eval <suite>`, manual | Offline routing smoke or real Infomaniak quality, browser login, RAGAS; Tier 1–3 below |
 
-Not covered automatically: the real Traefik/Nginx routing rules, live OIDC
-login, and answer quality with real models. Those remain Tier 1–3 checks.
+CI checks Nginx authentication routing with a stub backend, but does not check
+the full live Traefik deployment, live OIDC login, or answer quality with real
+models. Those remain Tier 1–3 checks.
 
 ### Authentication boundary
 
-The frontend shell is public; a successful response for `/` does not prove
-that API data is public. `rag-service` owns OIDC sessions, API authentication,
-CSRF and workspace authorization. For a deployed-stack check, verify that a
-signed-out browser can load the UI shell and is sent to Keycloak when starting
-sign-in, that signed-out requests to `/api/me` and `/api/workspaces` receive
+Application HTML requires authentication; static assets and fallback notices
+are public. `rag-service` owns OIDC sessions, API authentication, CSRF and
+workspace authorization. For a deployed-stack check, verify that a signed-out
+browser is redirected to sign-in when requesting the assistant, that signed-out
+requests to `/api/me` and `/api/workspaces` receive
 `401`, and that authenticated users cannot access another user's workspace.
 Run `sh scripts/testing/test.sh eval test-users` for the authenticated account,
 role and workspace-isolation checks; it makes no model calls. This suite does
@@ -81,8 +82,6 @@ failed tests, change checksum policy, or apply to Docker image builds.
   Start with `./mvnw -B -Pload test`: the query load regression uses 256
   distinct synthetic questions at concurrency 16 with stubbed adapters. It is
   a correctness and completion-bound check, not a provider latency benchmark.
-  The checked-in k6 scripts are not an authenticated RAG baseline: they use an
-  obsolete `/api/rag/query` path and do not establish a workspace session.
 
   For any approved provider-backed comparison, record the application commit,
   environment, synthetic fixture and model versions, sample count, concurrency,
