@@ -32,8 +32,9 @@ final class AccountEvaluation {
         assertBrowserLoginLifecycle(admin, username, password, false);
         try (RagEvaluationSession user = RagEvaluationSession.openAs(username, password)) {
           assertOrdinaryUser(user, admin);
-          assertEquals(403, user.apiStatus("GET", "/api/workspaces", null, null));
-          assertEquals(403, user.apiStatus("GET", "/api/documents", null, null));
+          assertEquals(200, user.apiStatus("GET", "/api/workspaces", null, null));
+          assertEquals(200, user.apiStatus("GET", "/api/documents", null, null));
+          assertEquals(403, user.apiStatus("GET", "/api/ops/metrics", null, null));
         }
       }
     }
@@ -104,22 +105,15 @@ final class AccountEvaluation {
           async () => (await fetch('/api/workspaces', {method:'POST',
             headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'csrf must reject'})})).status
           """), "A signed-in browser still requires CSRF for mutations");
-      page.navigate(settings.baseUrl() + "/how-it-works");
-      assertEquals(2, page.locator(".case-card").count(), "The landing must show two business cases.");
-      for (String path : List.of("/case-invoice.html", "/case-answers.html",
-          "/technical-workflow.html")) {
-        var result = page.navigate(settings.baseUrl() + path);
-        assertNotNull(result);
-        assertEquals(200, result.status(), "Signed-in users must be able to read " + path);
-        assertTrue(page.locator("main h1").isVisible(), "The guide must have a visible title: " + path);
-      }
+      page.locator("#question:not([disabled])").waitFor();
+      page.locator("#workspace-select:not([disabled])").waitFor();
       if (administrator) {
         page.navigate(settings.baseUrl() + "/files");
         page.locator("#workspace-select:not([disabled])").waitFor();
         page.reload();
         page.locator("#workspace-select:not([disabled])").waitFor();
       } else {
-        for (String path : List.of("/assistant", "/files", "/ops", "/index.html", "/files.html", "/ops.html")) {
+        for (String path : List.of("/files", "/ops", "/files.html", "/ops.html")) {
           assertEquals(403, context.request().get(settings.baseUrl() + path).status(),
               "Limited accounts must not access " + path);
         }

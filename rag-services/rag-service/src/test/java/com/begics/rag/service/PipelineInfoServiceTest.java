@@ -53,8 +53,8 @@ class PipelineInfoServiceTest {
 
     var result = new PipelineInfoService(environment).current();
 
-    assertThat(result.provider()).isEqualTo("Offline demo mode");
-    assertThat(result.chatModel()).isEqualTo("canned demo response");
+    assertThat(result.provider()).isEqualTo("Offline test mode");
+    assertThat(result.chatModel()).isEqualTo("canned test response");
     assertThat(result.chatModel()).doesNotContain("request-selectable-model");
   }
 
@@ -82,7 +82,7 @@ class PipelineInfoServiceTest {
     assertThat(result.agentPlanner()).doesNotContain("legacy-model");
     assertThat(result.chatContextTokens()).isNull();
     assertThat(result.agentPlannerContextTokens()).isNull();
-    assertThat(result.chatModel()).isEqualTo("canned demo response");
+    assertThat(result.chatModel()).isEqualTo("canned test response");
   }
 
   @Test

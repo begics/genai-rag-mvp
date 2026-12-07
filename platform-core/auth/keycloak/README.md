@@ -29,7 +29,8 @@ The custom image installs a mapper that signs `rag_authentication_origin`
 into access tokens as `local` or `broker`. Only a local session with the
 Keycloak `ADMIN` role receives full application access. Brokered sessions,
 including GitHub identities linked to an administrator, and local non-admin
-sessions can use only How it works and its supporting read-only APIs. Missing
+sessions can use the Assistant and their workspace-scoped document APIs but
+cannot access Files, Operations or administrative APIs. Missing
 or unrecognized origin claims do not grant full access. The mapper uses a
 Keycloak internal SPI: verify broker and local login behavior when upgrading
 Keycloak. Existing realms are configured by `admin-init.sh`; build the custom
@@ -52,7 +53,7 @@ Keycloak account, and GitHub organization membership is not checked.
    `KEYCLOAK_GITHUB_CLIENT_ID` and `KEYCLOAK_GITHUB_CLIENT_SECRET`, then redeploy.
 3. The Keycloak login page now shows a GitHub button. On first sign-in Keycloak creates a local
    account for the GitHub user and may ask for a missing e-mail address or name. That session
-   can see How it works but cannot use the workspace, Assistant, Files or Operations.
+   can use the Assistant with its own workspace but cannot open Files or Operations.
 
 A GitHub OAuth app has exactly one callback URL, so each environment needs its own app. Any GitHub
 account can sign in this way. Even an account linked to an administrator remains limited when

@@ -82,7 +82,16 @@ public class SecurityConfiguration {
         .authorizeHttpRequests(authorize -> authorize
             .requestMatchers("/sign-in", "/files/sign-in", "/actuator/health", "/actuator/health/**", "/oauth2/**", "/login/**")
             .permitAll()
-            .requestMatchers(HttpMethod.GET, "/api/me", "/api/pipeline-info", "/api/csrf").authenticated()
+            .requestMatchers(HttpMethod.GET, "/api/me", "/api/pipeline-info", "/api/csrf",
+                "/api/workspaces", "/api/documents", "/api/storage", "/api/indexing-jobs",
+                "/api/indexing-jobs/*", "/api/documents/*/content", "/api/query-diagnostics/*",
+                "/api/feedback/summary").authenticated()
+            .requestMatchers(HttpMethod.POST, "/api/workspaces", "/api/uploads", "/api/uploads/batch",
+                "/api/indexing-jobs/s3", "/api/indexing-jobs/*/approve",
+                "/api/indexing-jobs/*/reject", "/api/documents/extract-invoice",
+                "/api/query", "/api/query/stream", "/api/agent/query", "/api/agent/query/stream",
+                "/api/feedback").authenticated()
+            .requestMatchers(HttpMethod.DELETE, "/api/uploads").authenticated()
             .requestMatchers("/api/**").hasRole("FULL_ACCESS")
             .anyRequest().authenticated())
         .exceptionHandling(exceptions -> exceptions.defaultAuthenticationEntryPointFor(

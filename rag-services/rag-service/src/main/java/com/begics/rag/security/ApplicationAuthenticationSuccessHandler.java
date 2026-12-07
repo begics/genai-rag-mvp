@@ -23,7 +23,7 @@ public class ApplicationAuthenticationSuccessHandler implements AuthenticationSu
         session.removeAttribute(SignInReturnPath.SESSION_ATTRIBUTE);
       }
       new org.springframework.security.web.savedrequest.HttpSessionRequestCache().removeRequest(request, response);
-      response.sendRedirect(request.getContextPath() + "/how-it-works");
+      response.sendRedirect(request.getContextPath() + "/assistant");
       return;
     }
     if (session != null) {

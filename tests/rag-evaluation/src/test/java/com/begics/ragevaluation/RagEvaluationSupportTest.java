@@ -417,7 +417,7 @@ class RagEvaluationSupportTest {
 
   @Test
   void acceptsOfflineSmokeWithoutClaimingAnswerQuality() {
-    JsonNode pipeline = pipeline("Offline demo mode", "Deterministic local embedding implementation",
+    JsonNode pipeline = pipeline("Offline test mode", "Deterministic local embedding implementation",
         "No external chat LLM call", "No external reranker call",
         "Deterministic local single-query planner · no provider calls");
     EvaluationAssertions.assertProvider("offline-smoke", pipeline);
@@ -435,13 +435,13 @@ class RagEvaluationSupportTest {
             pipeline("Infomaniak AI", "Deterministic local embedding implementation", "No external chat LLM call",
                 "No external reranker call", "Deterministic local single-query planner · no provider calls")),
         Arguments.of("remote reranker",
-            pipeline("Offline demo mode", "Deterministic local embedding implementation", "No external chat LLM call",
+            pipeline("Offline test mode", "Deterministic local embedding implementation", "No external chat LLM call",
                 "Cohere-compatible Rerank API", "Deterministic local single-query planner · no provider calls")),
         Arguments.of("remote planner",
-            pipeline("Offline demo mode", "Deterministic local embedding implementation", "No external chat LLM call",
+            pipeline("Offline test mode", "Deterministic local embedding implementation", "No external chat LLM call",
                 "No external reranker call", "Infomaniak planner")),
         Arguments.of("Infomaniak route in pipeline metadata",
-            pipeline("Offline demo mode", "Deterministic local embedding implementation", "No external chat LLM call",
+            pipeline("Offline test mode", "Deterministic local embedding implementation", "No external chat LLM call",
                 "No external reranker call", "Deterministic local single-query planner · no provider calls",
                 "infomaniak endpoint")));
   }

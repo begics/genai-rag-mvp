@@ -6,11 +6,9 @@ work. The capabilities below describe the current source, not a guarantee
 that a particular deployment has been updated. See the [handoff](../HANDOFF.md)
 for the latest recorded deployment state.
 
-The How it works landing introduces invoice review and answers from company
-documents with visual examples. Separate explanatory
-walkthroughs are available to signed-in users; limited accounts cannot use
-the restricted application tools. The examples describe potential benefits,
-not measured time savings or guaranteed accuracy.
+The capabilities below describe potential benefits, not measured time savings
+or guaranteed accuracy. Signed-in users can use the Assistant and their own
+workspaces; Files, Operations and administrative functions are restricted.
 
 | Use case | Business outcome | User workflow and boundaries |
 |---|---|---|

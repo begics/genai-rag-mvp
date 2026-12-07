@@ -95,6 +95,30 @@ class DocumentSecurityTest {
     }
 
     @Test
+    void limitedUsersCanUseWorkspaceApisButNotPageAccess() throws Exception {
+        when(workspaces.list(any())).thenReturn(List.of());
+        when(workspaces.resolve(any(), isNull())).thenReturn(WORKSPACE_ID);
+        when(jobs.recent(WORKSPACE_ID)).thenReturn(List.of());
+        mvc.perform(get("/api/workspaces").with(oidcLogin()))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/indexing-jobs").with(oidcLogin()))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/page-access").with(oidcLogin()))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void limitedUsersCannotReadAnotherUsersWorkspace() throws Exception {
+        String otherWorkspace = UUID.randomUUID().toString();
+        when(workspaces.resolve(any(), org.mockito.ArgumentMatchers.eq(otherWorkspace)))
+                .thenThrow(new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.FORBIDDEN, "Workspace access denied"));
+        mvc.perform(get("/api/indexing-jobs").header("X-Workspace-ID", otherWorkspace).with(oidcLogin()))
+                .andExpect(status().isForbidden());
+        org.mockito.Mockito.verifyNoInteractions(jobs);
+    }
+
+    @Test
     void resolvesWorkspaceForAuthenticatedIndexingJobRequests() throws Exception {
         when(workspaces.resolve(any(), isNull())).thenReturn(WORKSPACE_ID);
         when(jobs.recent(WORKSPACE_ID)).thenReturn(List.of());
@@ -130,7 +154,7 @@ class DocumentSecurityTest {
 
     @Test
     void signInOnlyAcceptsKnownDestinations() throws Exception {
-        for (String key : List.of("assistant", "files", "ops", "how-it-works")) {
+        for (String key : List.of("assistant", "files", "ops")) {
             var result = mvc.perform(get("/sign-in").param("returnTo", key))
                     .andExpect(redirectedUrl("/oauth2/authorization/keycloak")).andReturn();
             org.assertj.core.api.Assertions.assertThat(result.getRequest().getSession(false)
@@ -139,10 +163,10 @@ class DocumentSecurityTest {
         var result = mvc.perform(get("/sign-in").param("returnTo", "https://evil.example/"))
                 .andExpect(redirectedUrl("/oauth2/authorization/keycloak")).andReturn();
         org.assertj.core.api.Assertions.assertThat(result.getRequest().getSession(false)
-                .getAttribute(SignInReturnPath.SESSION_ATTRIBUTE)).isEqualTo("how-it-works");
+                .getAttribute(SignInReturnPath.SESSION_ATTRIBUTE)).isEqualTo("assistant");
         org.assertj.core.api.Assertions.assertThat(SignInReturnPath.pathFor("assistant")).isEqualTo("/assistant");
         org.assertj.core.api.Assertions.assertThat(SignInReturnPath.pathFor("https://evil.example/"))
-                .isEqualTo("/how-it-works");
+                .isEqualTo("/assistant");
     }
 
     @Test
@@ -172,14 +196,14 @@ class DocumentSecurityTest {
     }
 
     @Test
-    void limitedLoginAlwaysReturnsToHowItWorks() throws Exception {
+    void limitedLoginGoesToAssistant() throws Exception {
         var request = new org.springframework.mock.web.MockHttpServletRequest();
         request.getSession().setAttribute(SignInReturnPath.SESSION_ATTRIBUTE, "files");
         var response = new org.springframework.mock.web.MockHttpServletResponse();
         var authentication = new org.springframework.security.authentication.TestingAuthenticationToken(
                 "github-user", null, "ROLE_USER");
         new ApplicationAuthenticationSuccessHandler().onAuthenticationSuccess(request, response, authentication);
-        org.assertj.core.api.Assertions.assertThat(response.getRedirectedUrl()).isEqualTo("/how-it-works");
+        org.assertj.core.api.Assertions.assertThat(response.getRedirectedUrl()).isEqualTo("/assistant");
         org.assertj.core.api.Assertions.assertThat(request.getSession()
                 .getAttribute(SignInReturnPath.SESSION_ATTRIBUTE)).isNull();
     }

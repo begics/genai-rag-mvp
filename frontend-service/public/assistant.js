@@ -331,20 +331,25 @@
 
     async function loadAccount() {
       try {
-        const [account, workspaces] = await Promise.all([
-          apiFetch("/api/me").then(responseJson),
-          apiFetch("/api/workspaces").then(responseJson)
-        ]);
-        setAuthenticated(true);
+        const account = await responseJson(await apiFetch("/api/me"));
+        const fullAccess = Array.isArray(account.authorities) && account.authorities.includes("ROLE_FULL_ACCESS");
         accountName.textContent = account.displayName || account.subject;
         accountName.title = accountName.textContent;
         loginLink.hidden = true;
-        document.getElementById("logout-button").hidden = false;
+        const logoutButton = document.getElementById("logout-button");
+        logoutButton.hidden = false;
+        logoutButton.disabled = false;
+        const workspaces = await responseJson(await apiFetch("/api/workspaces"));
+        setAuthenticated(true);
+        if (fullAccess) {
+          document.querySelectorAll("[data-full-access]").forEach(link => { link.hidden = false; });
+        }
         await loadWorkspaces(workspaces);
       } catch (error) {
         if (error.status === 401) {
           setAuthenticated(false);
           loginLink.hidden = false;
+          document.getElementById("logout-button").hidden = true;
           accountName.textContent = "";
           return;
         }

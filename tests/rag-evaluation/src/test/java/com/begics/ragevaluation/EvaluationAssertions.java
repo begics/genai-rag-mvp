@@ -19,7 +19,7 @@ final class EvaluationAssertions {
     if ("offline-smoke".equals(suite)) {
       String routes = pipeline.toString().toLowerCase();
       assertFalse(routes.contains("infomaniak"), "Offline smoke refuses remote model routes.");
-      assertEquals("Offline demo mode", pipeline.path("provider").asText());
+      assertEquals("Offline test mode", pipeline.path("provider").asText());
       assertEquals("Deterministic local embedding implementation", pipeline.path("embeddingService").asText());
       assertEquals("No external chat LLM call", pipeline.path("chatService").asText());
       assertEquals("No external reranker call", pipeline.path("rerankService").asText());

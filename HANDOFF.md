@@ -1,18 +1,17 @@
 # GenAI RAG MVP Handoff
 
-## Business-case landing in the working tree
+## Landing page change in the working tree
 
-The local source introduces invoice review and document answers on the How it
-works landing, with separate read-only walkthroughs
-and a separate technical map. A previous working tree was deployed to local
-`dev_test_2` on 2026-12-07; verify the active release before assuming that
-document comparison has been removed.
+The informational landing, demo and walkthroughs have been removed from the
+source. The Assistant is the landing page; brokered and non-admin sessions can
+use it with workspace-scoped APIs, but cannot access Files or Operations pages.
+This change is not yet deployed.
 
 ## Access restriction in the working tree
 
 The current source grants full application access only to local Keycloak
-administrators; GitHub/brokered and local non-admin sessions can view How it
-works but cannot access workspace pages or APIs. A custom Keycloak image emits
+administrators; GitHub/brokered and local non-admin sessions have Assistant
+access without administrative or Operations access. A custom Keycloak image emits
 the signed origin claim; build it and restart `rag-service` when deploying to
 invalidate old application sessions. The working tree was deployed to local
 `dev_test_2` on 2026-12-07; other environments may differ.

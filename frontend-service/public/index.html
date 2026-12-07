@@ -30,12 +30,10 @@
     </div>
     <div class="account-actions">
       <nav class="app-nav" aria-label="Primary navigation">
-        <a class="account-link" href="/how-it-works">How it works</a>
-        <a class="account-link" href="/assistant" aria-current="page">Assistant</a>
-        <a class="account-link" href="/files">Files</a>
-        <a class="account-link" href="/ops">Operations</a>
+        <a class="account-link" href="/assistant" aria-current="page">Document Knowledge Search</a>
+        <a class="account-link" href="/files" data-full-access hidden>Files</a>
+        <a class="account-link" href="/ops" data-full-access hidden>Operations</a>
       </nav>
-      <a class="account-link" href="/case-invoice.html">Invoice demonstration</a>
       <a class="account-link" href="#ops-guide">Ops guide</a>
       <span class="account-name" id="account-name"></span>
       <a class="account-link" id="login-link" href="/sign-in?returnTo=assistant">Sign in</a>
@@ -44,7 +42,7 @@
   </header>
   <main>
     <div class="page-heading">
-      <div class="eyebrow">Knowledge assistant</div>
+      <div class="eyebrow">Document Knowledge Search</div>
       <h1>Ask your documents.</h1>
       <p>Ask a question about files you have indexed. Each question is searched on its own, and answers include passages you can check.</p>
     </div>
@@ -133,7 +131,7 @@
         </div>
         <p class="side-copy">Add files here. They become searchable after screening and your approval.</p>
         <div class="workflow-hint">
-          <strong>How it works</strong>
+          <strong>Document workflow</strong>
           <ol class="workflow-steps">
             <li><span>1</span>Upload a file</li>
             <li><span>2</span>Screen &amp; request approval</li>
@@ -256,7 +254,6 @@
         <div>
           <h2 id="pipeline-title">System map · how files become answers</h2>
           <p class="pipeline-status" id="pipeline-status" aria-live="polite">Configured architecture and workflow; service health is not live-checked.</p>
-          <p class="pipeline-status"><a href="/technical-workflow.html">Open the one-screen map</a> to see each step, what can go wrong there and how you would notice.</p>
         </div>
       </div>
       <figure class="rag-visual" aria-labelledby="app-rag-visual-title">
@@ -455,7 +452,6 @@
             <li><strong>Compose initializers:</strong> create the S3 bucket and initialize the Keycloak realm account so dependent services have predictable prerequisites.</li>
             <li><strong>Traefik:</strong> provides one configured entry point for the app and identity service instead of publishing each internal service separately.</li>
             <li><strong>Portainer CE:</strong> optional operator container-management UI, bound to loopback so it is not publicly exposed.</li>
-            <li><strong>Public demo:</strong> a separate fictional showcase lets visitors learn the concepts without workspace storage or model calls.</li>
           </ul>
         </section>
         <section class="component-card">

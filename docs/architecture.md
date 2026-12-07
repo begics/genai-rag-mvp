@@ -112,9 +112,10 @@ tests/
     `preparation`. No stage may depend on `improvement` or `document`, and
     those two feature packages depend neither on each other nor on a stage. `/api/pipeline-info` returns a `stages` list that groups the
     active components by stage and package for the UI and demo.
-- `frontend-service` serves the authenticated landing, Assistant and Files pages.
-  Nginx checks landing HTML via `/api/me` and restricted HTML via
-  `/api/page-access` on `rag-service`, and fails closed if the backend is unavailable.
+- `frontend-service` serves the Assistant and Files pages. Nginx checks
+  Assistant HTML via `/api/me` and restricted pages via `/api/page-access`,
+  and fails closed
+  if the backend is unavailable.
   It reverse-proxies same-origin API and OIDC routes to `rag-service`, which
   is responsible for sessions, authentication, and workspace-scoped
   authorization. This keeps browser cookies and CSRF behavior same-origin
@@ -152,8 +153,9 @@ application HTML and API operations require authentication. The custom
 Keycloak protocol mapper emits a signed authentication-origin claim.
 `rag-service` grants full access only to local `ADMIN` sessions; brokered
 sessions, including linked administrators, and local non-admin sessions can
-view How it works and use `/api/me`, `/api/pipeline-info`, and `/api/csrf`
-but cannot use workspace APIs. Missing origin claims fail closed. Restart
+can use the Assistant and its explicitly allowed workspace-scoped APIs, but
+cannot access Files, Operations, or administrative APIs. Missing origin claims
+fail closed for full access. Restart
 `rag-service` when deploying this change to invalidate old in-memory sessions.
 GitHub organization membership and 15-minute removal enforcement are not
 implemented; sessions and tokens can outlive a membership change.

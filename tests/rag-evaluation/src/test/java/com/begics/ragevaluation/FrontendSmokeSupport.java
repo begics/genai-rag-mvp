@@ -173,10 +173,9 @@ abstract class FrontendSmokeSupport {
       }
       // Mirrors the rewrites in frontend-service/nginx/default.conf.
       String resource = switch (path) {
-        case "/", "/demo.html" -> "how-it-works.html";
+        case "/" -> "index.html";
         case "/assistant" -> "index.html";
         case "/files" -> "files.html";
-        case "/how-it-works" -> "how-it-works.html";
         case "/ops" -> "ops.html";
         default -> path.substring(1);
       };
@@ -219,7 +218,7 @@ abstract class FrontendSmokeSupport {
     }
     String route = method + " " + path;
     switch (route) {
-      case "GET /api/me" -> json(exchange, 200, "{\"subject\":\"smoke-user\",\"authorities\":[\"ROLE_USER\"]}");
+      case "GET /api/me" -> json(exchange, 200, "{\"subject\":\"smoke-user\",\"authorities\":[\"ROLE_USER\",\"ROLE_FULL_ACCESS\"]}");
       case "GET /api/budget" -> json(exchange, 200,
           "{\"budgetChf\":1.00,\"estimatedChf\":1.250000000001,\"calls\":2,\"incompleteCalls\":1}");
       case "GET /api/budget/requests" -> json(exchange, 200,
@@ -340,10 +339,10 @@ abstract class FrontendSmokeSupport {
       """;
 
   static final String PIPELINE_INFO = """
-      {"provider":"Offline demo mode","embeddingService":"Deterministic local embedding implementation",
-       "embeddingModel":"hash-based demo embeddings","embeddingDimensions":3584,
+      {"provider":"Offline test mode","embeddingService":"Deterministic local embedding implementation",
+       "embeddingModel":"hash-based test embeddings","embeddingDimensions":3584,
        "rerankService":"No external reranker call","rerankModel":"pass-through",
-       "chatService":"No external chat LLM call","chatModel":"canned demo response",
+       "chatService":"No external chat LLM call","chatModel":"canned test response",
        "agentPlanner":"Deterministic local single-query planner · no provider calls",
        "agentTools":"Workspace hybrid search",
        "maxAgentSearches":3,"chatContextTokens":null,"agentPlannerContextTokens":null,

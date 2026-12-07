@@ -260,7 +260,7 @@ class RagPipelineContextIntegrationTest {
   void reportsTheThreePipelineStages() throws Exception {
     mvc.perform(asUser(get("/api/pipeline-info")))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.provider").value("Offline demo mode"))
+        .andExpect(jsonPath("$.provider").value("Offline test mode"))
         .andExpect(jsonPath("$.stages[*].packageName").value(org.hamcrest.Matchers.contains(
             "com.begics.rag.preparation", "com.begics.rag.retrieval", "com.begics.rag.generation")));
   }

@@ -27,7 +27,7 @@
           : "";
         pipelineModels.chatSummary.textContent =
           `${info.provider} · ${info.chatModel} · ${info.chatService}${chatContext}`;
-        pipelineModels.groundingSummary.textContent = info.provider === "Offline demo mode"
+        pipelineModels.groundingSummary.textContent = info.provider === "Offline test mode"
           ? "Deterministic local grounding check · no model call"
           : `${info.provider} · ${info.chatModel} · ${info.chatService}`;
         pipelineModels.agentPlanner.textContent = info.agentPlanner;
@@ -35,7 +35,7 @@
           ? info.agentPlanner
           : "Unavailable in offline mode; screening fails closed";
         pipelineModels.documentScreeningStep.textContent = documentScreening;
-        pipelineModels.documentScreeningSummary.textContent = info.provider === "Offline demo mode"
+        pipelineModels.documentScreeningSummary.textContent = info.provider === "Offline test mode"
           ? documentScreening
           : `${info.provider} · ${documentScreening} · ${info.provider === "Infomaniak AI"
             ? "Infomaniak structured-output API"
@@ -72,7 +72,7 @@
           transcriptionPrivacyDescription.textContent =
             info.transcriptionService + ".";
           modelDataRouteDescription.textContent =
-            "Destination: no model endpoint for ordinary offline indexing, search, or chat; these use hash-based demo embeddings, pass-through ranking, and a canned response. Screening is unavailable and fails closed. If the optional Ollama planner is enabled, it sends the question and indexed-document metadata—not document contents—to its configured Ollama endpoint.";
+            "Destination: no model endpoint for ordinary offline indexing, search, or chat; these use hash-based test embeddings, pass-through ranking, and a canned response. Screening is unavailable and fails closed. If the optional Ollama planner is enabled, it sends the question and indexed-document metadata—not document contents—to its configured Ollama endpoint.";
         }
         const plannerContext = Number.isInteger(info.agentPlannerContextTokens)
           ? ` · configured context: ${info.agentPlannerContextTokens.toLocaleString("en-US")} tokens`

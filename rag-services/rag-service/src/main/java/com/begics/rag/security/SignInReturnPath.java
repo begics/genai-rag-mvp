@@ -8,12 +8,11 @@ public final class SignInReturnPath {
   private static final Map<String, String> PATHS = Map.of(
       "assistant", "/assistant",
       "files", "/files",
-      "ops", "/ops",
-      "how-it-works", "/how-it-works");
+      "ops", "/ops");
 
   private SignInReturnPath() {}
 
   public static String pathFor(String key) {
-    return PATHS.getOrDefault(key, PATHS.get("how-it-works"));
+    return PATHS.getOrDefault(key, PATHS.get("assistant"));
   }
 }

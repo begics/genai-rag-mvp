@@ -140,6 +140,24 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
   }
 
   @Test
+  void brokeredUserCanUseAssistantWithoutAdministrativeNavigation() {
+    page.route("**/api/me", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setStatus(200)
+            .setContentType("application/json")
+            .setBody("{\"subject\":\"github-user\",\"authorities\":[\"ROLE_USER\"]}")));
+    page.navigate(baseUrl + "/assistant");
+    assertThat(page.locator("#question")).isEnabled();
+    assertThat(page.locator("#ask-button")).isEnabled();
+    assertThat(page.locator("nav a[href='/files']")).isHidden();
+    assertThat(page.locator("nav a[href='/ops']")).isHidden();
+    page.locator("#question").fill("When is the maintenance window?");
+    page.locator("#ask-button").click();
+    assertThat(page.locator("#chat-status")).containsText("Agent completed");
+    assertEquals(1, apiCalls.stream().filter(call -> call.path().equals("/api/agent/query/stream")).count());
+    assertThat(page.locator("#logout-button")).isVisible();
+  }
+
+  @Test
   void assistantUsesDeploymentFixedModelsForAgentAndDirectQuestions() throws IOException {
     page.navigate(baseUrl + "/assistant");
     page.locator("details.advanced-settings summary").click();
@@ -166,7 +184,7 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
     assertThat(page.locator("#account-name")).hasText("smoke-user");
     assertThat(page.locator("#login-link")).isHidden();
     assertThat(page.locator("#workspace-select")).hasValue(WORKSPACE_ID);
-    assertThat(page.locator("[data-pipeline-model=provider]").first()).hasText("Offline demo mode");
+    assertThat(page.locator("[data-pipeline-model=provider]").first()).hasText("Offline test mode");
     assertThat(page.locator("#agentic-enabled")).isChecked();
 
     page.locator("#question").fill("When does the maintenance window start?");

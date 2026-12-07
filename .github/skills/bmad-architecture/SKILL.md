@@ -51,10 +51,10 @@ store), Retrieval, and Generation.
   comprehensive graphics counts or independently verified page references.
 - `frontend-service`, `platform-core` (Keycloak, Traefik, ClamAV, Docling,
   reranker, storage), PostgreSQL/pgvector, RustFS, and Redis via Compose.
-  The frontend checks landing HTML via `/api/me` and restricted HTML via
+  The frontend checks Assistant HTML via `/api/me` and restricted pages via
   `/api/page-access`; API authorization remains in `rag-service`. Only local
   administrators receive full access using the custom Keycloak origin claim;
-  brokered and non-admin sessions can view How it works only.
+  brokered and non-admin sessions can use Assistant and workspace-scoped APIs.
   On `preprod_test` Keycloak runs in production mode with its own PostgreSQL
   (`keycloak-db`); local stacks use Keycloak's development mode.
   The working local environment is `dev_test_2` (Infomaniak only, deployed with

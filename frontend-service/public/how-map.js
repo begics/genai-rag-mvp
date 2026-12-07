@@ -1,4 +1,4 @@
-// One-screen map of how files become answers. Shared by the how-it-works page and the demo.
+// Map of how files become answers, shared by application diagnostics.
 // The step texts live here once; pages pass configuration (model names), a path to highlight,
 // or numbered markers. Nothing here calls the backend.
 (function () {
@@ -126,7 +126,7 @@
   }
 
   function groundingModel(info) {
-    return info.provider === "Offline demo mode" ? "Deterministic local check" : info.chatModel;
+    return info.provider === "Offline test mode" ? "Deterministic local check" : info.chatModel;
   }
 
   function element(tag, className, text) {

@@ -67,14 +67,14 @@ public class PipelineInfoService {
           List.of());
     }
     return new PipelineInfoResponse(
-        "Offline demo mode",
+        "Offline test mode",
         "Deterministic local embedding implementation",
-        "hash-based demo embeddings",
+        "hash-based test embeddings",
         environment.getProperty("rag.embedding-dimensions", Integer.class, 3584),
         "No external reranker call",
         "pass-through",
         "No external chat LLM call",
-        "canned demo response",
+        "canned test response",
         "Deterministic local single-query planner · no provider calls",
         "Workspace hybrid search",
         3,

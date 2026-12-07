@@ -13,11 +13,11 @@ public class HomeController {
       @RequestParam(name = "returnTo", required = false) String returnTo,
       HttpServletRequest request) {
     String filesSignInPath = request.getContextPath() + "/files/sign-in";
-    String defaultReturnTo = filesSignInPath.equals(request.getRequestURI()) ? "files" : "how-it-works";
+    String defaultReturnTo = filesSignInPath.equals(request.getRequestURI()) ? "files" : "assistant";
     String requestedReturnTo = returnTo == null ? defaultReturnTo : returnTo;
     String returnKey = switch (requestedReturnTo) {
-      case "assistant", "files", "ops", "how-it-works" -> requestedReturnTo;
-      default -> "how-it-works";
+      case "assistant", "files", "ops" -> requestedReturnTo;
+      default -> "assistant";
     };
     request.getSession(true).setAttribute(SignInReturnPath.SESSION_ATTRIBUTE, returnKey);
     return "redirect:/oauth2/authorization/keycloak";

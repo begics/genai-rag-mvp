@@ -253,7 +253,7 @@ class SecurityConfigurationTest {
     }
 
     @Test
-    void deniesRestrictedBearerTokensAccessToApplicationApis() throws Exception {
+    void allowsBrokeredAssistantQueriesButDeniesAdministrativeApis() throws Exception {
         Instant now = Instant.now();
         when(apiJwtDecoder.decode("github-token")).thenReturn(Jwt.withTokenValue("github-token")
                 .header("alg", "none")
@@ -267,9 +267,15 @@ class SecurityConfigurationTest {
 
         mvc.perform(get("/api/ops/metrics").header("Authorization", "Bearer github-token"))
                 .andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/provider-usage").header("Authorization", "Bearer github-token"))
+                .andExpect(status().isForbidden());
+        when(workspaces.resolve(any(), any())).thenReturn(WORKSPACE_ID);
+        when(queryCoordinator.answer(any(QueryCommand.class)))
+                .thenReturn(new QueryResponse("answer", List.of()));
         mvc.perform(post("/api/query").header("Authorization", "Bearer github-token")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"question\":\"test\"}"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer").value("answer"));
         mvc.perform(get("/api/csrf").header("Authorization", "Bearer github-token"))
                 .andExpect(status().isOk());
     }
