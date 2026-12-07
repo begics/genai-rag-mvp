@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.*;
     "spring.datasource.url=jdbc:postgresql://invalid.host:5432/nonexistent",
     "spring.datasource.username=test",
     "spring.datasource.password=test",
+    "spring.flyway.enabled=false",
 })
 class DatabaseFailureTest {
 

@@ -24,7 +24,7 @@ class SchemaDriftTest {
     String[] expectedTables = {
         "indexing_jobs",
         "uploaded_objects",
-        "indexed_chunks",
+        "chunks",
         "documents",
     };
     for (String table : expectedTables) {

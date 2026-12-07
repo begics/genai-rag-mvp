@@ -62,7 +62,9 @@ public class RagService {
           .description("Completed RAG queries by outcome; ungrounded and cached rates guide generation cost work")
           .tag("outcome", outcome.label())
           .register(meters));
+      queryDurationTimer(outcome.label());
     }
+    queryDurationTimer("error");
   }
 
   public RagService(
@@ -137,14 +139,18 @@ public class RagService {
       queryErrors.increment();
       throw failure;
     } finally {
-      sample.stop(Timer.builder("rag.query.duration")
-          .description("End-to-end RAG query duration by bounded execution outcome")
-          .tag("outcome", outcomeLabel[0])
-          .publishPercentileHistogram()
-          .serviceLevelObjectives(Duration.ofSeconds(1), Duration.ofSeconds(5),
-              Duration.ofSeconds(15), Duration.ofSeconds(30), Duration.ofSeconds(60))
-          .register(meters));
+      sample.stop(queryDurationTimer(outcomeLabel[0]));
     }
+  }
+
+  private Timer queryDurationTimer(String outcome) {
+    return Timer.builder("rag.query.duration")
+        .description("End-to-end RAG query duration by bounded execution outcome")
+        .tag("outcome", outcome)
+        .publishPercentileHistogram()
+        .serviceLevelObjectives(Duration.ofSeconds(1), Duration.ofSeconds(5),
+            Duration.ofSeconds(15), Duration.ofSeconds(30), Duration.ofSeconds(60))
+        .register(meters);
   }
 
   private QueryExecutionResult executeQuery(QueryCommand command, Span querySpan) {

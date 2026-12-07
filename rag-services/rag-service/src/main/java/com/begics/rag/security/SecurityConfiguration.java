@@ -79,7 +79,7 @@ public class SecurityConfiguration {
             .ignoringRequestMatchers(SecurityConfiguration::isBearerRequest))
         .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
         .authorizeHttpRequests(authorize -> authorize
-            .requestMatchers("/sign-in", "/actuator/health", "/actuator/health/**", "/oauth2/**", "/login/**")
+            .requestMatchers("/sign-in", "/files/sign-in", "/actuator/health", "/actuator/health/**", "/oauth2/**", "/login/**")
             .permitAll()
             .requestMatchers("/api/admin/provider-usage/**", "/api/admin/provider-usage").hasRole("ADMIN")
             .requestMatchers("/api/admin/budgets/**", "/api/admin/budgets").hasRole("ADMIN")

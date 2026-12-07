@@ -36,10 +36,9 @@ class SqlInjectionTest {
   void workspaceIdInjectionNeutralized() {
     String injection = "admin' OR '1'='1";
     Integer count = jdbcTemplate.queryForObject(
-        "SELECT COUNT(*) FROM indexing_jobs WHERE workspace_id = ?::uuid",
+        "SELECT COUNT(*) FROM indexing_jobs WHERE workspace_id::text = ?",
         Integer.class, injection);
-    // Should not throw; invalid UUID returns 0 or null
-    assertThat(count).isNotNull();
+    assertThat(count).isZero();
   }
 
   @Test
