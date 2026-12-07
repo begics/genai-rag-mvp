@@ -17,7 +17,7 @@ const SHELL = [
   '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png',
   '/icons/icon-maskable-512.png', '/icons/apple-touch-icon.png'
 ];
-const NETWORK_ONLY = ['/api/', '/oauth2/', '/login/', '/logout', '/files/sign-in'];
+const NETWORK_ONLY = ['/api/', '/oauth2/', '/login/', '/logout', '/sign-in', '/files/sign-in'];
 const SHELL_PATHS = new Set(SHELL);
 
 self.addEventListener('install', (event) => {

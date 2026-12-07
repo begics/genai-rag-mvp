@@ -122,7 +122,6 @@
 
   function screeningModel(info) {
     if (info.provider === "Infomaniak AI") return info.agentPlanner;
-    if (info.provider === "Local Ollama") return info.chatModel;
     return "Unavailable in offline mode";
   }
 

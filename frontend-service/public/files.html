@@ -14,6 +14,7 @@
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <script src="/pwa.js" defer></script>
+  <script src="/auth-status.js" defer></script>
   <link rel="stylesheet" href="/data-display.css">
   <link rel="stylesheet" href="/files.css">
   <script src="/api-client.js" defer></script>
@@ -69,7 +70,7 @@
         <h2 id="action-heading">Authentication required</h2>
         <p id="action-description">Sign in to load private workspace files.</p>
       </div>
-      <a class="button primary" id="sign-in-link" href="/files/sign-in" hidden>Sign in</a>
+      <a class="button primary" id="sign-in-link" href="/sign-in?returnTo=files" hidden>Sign in</a>
       <button id="retry-button" class="button secondary" type="button" hidden>Retry</button>
     </section>
 
