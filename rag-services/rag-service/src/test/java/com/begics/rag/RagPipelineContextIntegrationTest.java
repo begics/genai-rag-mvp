@@ -271,12 +271,16 @@ class RagPipelineContextIntegrationTest {
     String text = "The quarterly maintenance window for the Zurich cluster starts on Sunday at 02:00.";
 
     for (String removedRoute : List.of("/api/documents", "/api/documents/s3")) {
-      mvc.perform(asUser(post(removedRoute)).contentType(MediaType.APPLICATION_JSON)
+      mvc.perform(asAdmin(post(removedRoute)).contentType(MediaType.APPLICATION_JSON)
               .content("{\"source\":\"" + source + "\",\"text\":\"" + text + "\"}"))
           .andExpect(result -> assertThat(result.getResponse().getStatus())
               .as("removed legacy ingestion route %s", removedRoute).isIn(404, 405));
     }
-    String jobId = JsonPath.read(mvc.perform(asUser(post("/api/indexing-jobs"))
+    mvc.perform(asUser(post("/api/indexing-jobs"))
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"source\":\"" + source + "\",\"text\":\"" + text + "\"}"))
+        .andExpect(status().isForbidden());
+    String jobId = JsonPath.read(mvc.perform(asAdmin(post("/api/indexing-jobs"))
             .contentType(MediaType.APPLICATION_JSON)
             .content("{\"source\":\"" + source + "\",\"text\":\"" + text + "\"}"))
         .andExpect(status().isAccepted())
@@ -341,7 +345,7 @@ class RagPipelineContextIntegrationTest {
             .header("X-Workspace-ID", workspaceId))
         .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.indexedDocumentId");
 
-    mvc.perform(asUser(get("/api/documents/" + documentId + "/statistics"))
+    mvc.perform(asAdmin(get("/api/documents/" + documentId + "/statistics"))
             .header("X-Workspace-ID", workspaceId))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.characters").value(text.codePointCount(0, text.length())))
@@ -351,7 +355,7 @@ class RagPipelineContextIntegrationTest {
         .andExpect(jsonPath("$.detectedPictures").value(2))
         .andExpect(jsonPath("$.detectedTables").value(1));
     mvc.perform(asOtherUser(get("/api/documents/" + documentId + "/statistics")))
-        .andExpect(status().isNotFound());
+        .andExpect(status().isForbidden());
 
     String response = mvc.perform(asUser(post("/api/query")).header("X-Workspace-ID", workspaceId)
             .contentType(MediaType.APPLICATION_JSON)
@@ -387,7 +391,7 @@ class RagPipelineContextIntegrationTest {
             .header("X-Workspace-ID", workspaceId))
         .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.indexedDocumentId");
 
-    mvc.perform(asUser(get("/api/documents/" + documentId + "/statistics"))
+    mvc.perform(asAdmin(get("/api/documents/" + documentId + "/statistics"))
             .header("X-Workspace-ID", workspaceId))
         .andExpect(status().isOk()).andExpect(jsonPath("$.slideCount").value(3))
         .andExpect(jsonPath("$.physicalPages").isEmpty());
@@ -423,7 +427,8 @@ class RagPipelineContextIntegrationTest {
     return request.with(csrf()).with(oidcLogin()
         .clientRegistration(clientRegistrations.findByRegistrationId("keycloak"))
         .idToken(token -> token.subject("pipeline-user"))
-        .authorities(new SimpleGrantedAuthority("ROLE_ADMIN")));
+        .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"),
+            new SimpleGrantedAuthority("ROLE_FULL_ACCESS")));
   }
 
   private MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder request, String subject) {
