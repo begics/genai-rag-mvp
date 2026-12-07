@@ -324,5 +324,4 @@ function renderFiles() {
     selectedFileKey = undefined;
     renderDetail(null);
   }
-  updateCompareOptions(files);
 }

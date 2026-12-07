@@ -1,4 +1,4 @@
-// Assistant page: the file panel, storage usage, invoices and comparison. Declarations only; assistant.js holds the shared state, wires the events and starts the page.
+// Assistant page: the file panel, storage usage and invoices. Declarations only; assistant.js holds the shared state, wires the events and starts the page.
 
     function updateFileSelection() {
       const files = selectedFiles;
@@ -81,7 +81,6 @@
 
     function renderStorage(storage) {
       currentStorage = storage;
-      updateCompareOptions(storage.files);
       s3UsageLabel.textContent = `${formatBytes(storage.s3UsedBytes)} / 1 GB`;
       s3UsageBar.value = storage.s3UsedBytes;
       indexUsageLabel.textContent = `${formatBytes(storage.indexUsedBytes)} / 1 GB`;
@@ -240,52 +239,6 @@
         description.textContent = "Upload a file in Your knowledge, then screen and approve it before asking questions.";
         suggestions.hidden = true;
       }
-    }
-
-    function updateCompareOptions(files) {
-      const firstSelect = document.getElementById("compare-first");
-      const secondSelect = document.getElementById("compare-second");
-      for (const [select, label] of [[firstSelect, "First document…"], [secondSelect, "Second document…"]]) {
-        const selected = select.value;
-        select.replaceChildren(new Option(label, ""));
-        for (const file of files.filter(item =>
-          item.indexable && item.sizeBytes <= maxIndexFileBytes && /\.(txt|md|csv|pdf|docx|xlsx|pptx)$/i.test(item.filename))) {
-          select.add(new Option(file.filename, file.key));
-        }
-        if (Array.from(select.options).some(option => option.value === selected)) select.value = selected;
-      }
-      document.getElementById("compare-button").disabled =
-        !isAuthenticated || files.filter(item =>
-          item.indexable && item.sizeBytes <= maxIndexFileBytes && /\.(txt|md|csv|pdf|docx|xlsx|pptx)$/i.test(item.filename)).length < 2;
-    }
-
-    function renderComparison(comparison) {
-      const panel = document.createElement("section");
-      panel.className = "compare-results";
-      const heading = document.createElement("strong");
-      heading.textContent = `${comparison.firstFilename} → ${comparison.secondFilename}`;
-      panel.append(heading);
-      for (const [label, entries] of [
-        ["Only in first document", comparison.removedParagraphs],
-        ["Only in second document", comparison.addedParagraphs]
-      ]) {
-        const title = document.createElement("p");
-        title.textContent = label;
-        panel.append(title);
-        const list = document.createElement("ul");
-        for (const text of entries) {
-          const item = document.createElement("li");
-          item.textContent = text;
-          list.append(item);
-        }
-        if (!entries.length) {
-          const item = document.createElement("li");
-          item.textContent = "No differences";
-          list.append(item);
-        }
-        panel.append(list);
-      }
-      return panel;
     }
 
     function addFileRow(file) {

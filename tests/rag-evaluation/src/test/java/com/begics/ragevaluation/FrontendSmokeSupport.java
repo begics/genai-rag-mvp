@@ -336,7 +336,7 @@ abstract class FrontendSmokeSupport {
         "durationMillis":12},
        {"tool":"answer","status":"completed","title":"Compose answer","detail":"Answered from 1 passage.",
         "durationMillis":3}],
-      "comparison":null,"maxSteps":4
+      "maxSteps":5
       """;
 
   static final String PIPELINE_INFO = """
@@ -345,7 +345,7 @@ abstract class FrontendSmokeSupport {
        "rerankService":"No external reranker call","rerankModel":"pass-through",
        "chatService":"No external chat LLM call","chatModel":"canned demo response",
        "agentPlanner":"Deterministic local single-query planner · no provider calls",
-       "agentTools":"Workspace hybrid search; indexed text/Markdown/CSV/PDF paragraph comparison",
+       "agentTools":"Workspace hybrid search",
        "maxAgentSearches":3,"chatContextTokens":null,"agentPlannerContextTokens":null,
        "transcriptionService":"Unavailable in offline mode",
        "stages":[

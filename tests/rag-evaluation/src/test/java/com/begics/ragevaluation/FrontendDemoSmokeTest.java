@@ -61,7 +61,7 @@ class FrontendDemoSmokeTest extends FrontendSmokeSupport {
   @Test
   void howItWorksMapFitsOneScreenNamesConfiguredComponentsAndExplainsEveryStep() {
     page.setViewportSize(1280, 800);
-    page.navigate(baseUrl + "/how-it-works",
+    page.navigate(baseUrl + "/technical-workflow.html",
         new Page.NavigateOptions().setWaitUntil(com.microsoft.playwright.options.WaitUntilState.NETWORKIDLE));
     var map = page.locator("#how-map");
     assertThat(map.locator(".how-map-row")).hasCount(2);
@@ -109,7 +109,7 @@ class FrontendDemoSmokeTest extends FrontendSmokeSupport {
     assertThat(map.locator("[data-step=embed] .how-map-inline")).isHidden();
     assertTrue((Boolean) page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"),
         "The step list must not overflow a phone screen");
-    assertEquals(List.of("GET /api/pipeline-info"),
+    assertEquals(List.of("GET /api/me", "GET /api/pipeline-info"),
         apiCalls.stream().map(call -> call.method() + " " + call.path()).toList());
   }
 
@@ -119,19 +119,109 @@ class FrontendDemoSmokeTest extends FrontendSmokeSupport {
     assertThat(page.locator(".brand-name")).hasText("RAG assistant - begic.ai");
     assertThat(page.locator("main")).containsText("Slaven Begic");
     assertThat(page.locator("a[href='mailto:slaven@begic.ai']")).isVisible();
+    assertThat(page.locator(".case-card")).hasCount(2);
+    assertEquals(0, page.locator("a[href='/case-comparison.html']").count());
+    for (String id : List.of("invoice-case", "answers-case")) {
+      assertThat(page.locator("#" + id)).containsText("Business value");
+      assertThat(page.locator("#" + id + " .case-visual")).isVisible();
+    }
+    assertEquals(0, page.locator("#how-map, #invoice-demo").count());
+    page.locator("#invoice-case a.case-link").click();
     assertThat(page.locator("main")).containsText("upload the downloaded invoice");
     assertThat(page.locator("main")).containsText("may incur costs");
     assertThat(page.locator("#invoice-demo")).containsText("accounts payable");
     assertThat(page.locator("#invoice-demo")).containsText("does not pay or approve invoices for payment");
     assertThat(page.locator("#invoice-demo")).containsText("Your knowledge");
     assertThat(page.locator("#invoice-demo")).containsText("CHF 125.00 and 2026-02-14");
-    assertTrue((Boolean) page.evaluate("""
-        () => !!(document.querySelector('#invoice-demo').compareDocumentPosition(
-            document.querySelector('#how-map')) & Node.DOCUMENT_POSITION_FOLLOWING)
-        """));
     assertThat(page.locator("a[download]")).hasAttribute("href", "/samples/example-invoice.txt");
     assertTrue(Files.readString(publicDirectory.resolve("samples/example-invoice.txt"))
         .contains("FICTIONAL SAMPLE INVOICE"));
+  }
+
+  @Test
+  void workspacePagesDoNotExposeDocumentComparison() {
+    for (String path : List.of("/assistant", "/files")) {
+      page.navigate(baseUrl + path,
+          new Page.NavigateOptions().setWaitUntil(com.microsoft.playwright.options.WaitUntilState.NETWORKIDLE));
+      assertEquals(0, page.locator("#compare-first, #compare-second, #compare-button").count(), path);
+    }
+  }
+
+  @Test
+  void walkthroughsExplainBenefitsAndBoundariesAndRemainResponsive() {
+    for (var entry : java.util.Map.of(
+        "case-invoice.html", "A person remains responsible",
+        "case-answers.html", "Answers and citations can be incomplete or incorrect").entrySet()) {
+      page.setViewportSize(390, 844);
+      page.navigate(baseUrl + "/" + entry.getKey());
+      assertThat(page.locator("main")).containsText(entry.getValue());
+      assertThat(page.locator("a[href='/technical-workflow.html']")).isVisible();
+      assertThat(page.locator("#access-status")).containsText("informational");
+      for (var link : page.locator("[data-full-access]").all()) assertThat(link).isHidden();
+      assertTrue((Boolean) page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"),
+          entry.getKey() + " must not overflow on a phone");
+      page.locator("a[href='/how-it-works']").first().click();
+      assertThat(page.locator(".case-card")).hasCount(2);
+    }
+  }
+
+  @Test
+  void landingLinksAndVisualsRemainUsableOnNarrowScreens() {
+    page.setViewportSize(320, 700);
+    page.navigate(baseUrl + "/how-it-works");
+    for (String id : List.of("invoice-case", "answers-case")) {
+      assertThat(page.locator("#" + id + " .case-link")).isVisible();
+      assertThat(page.locator("#" + id + " .case-visual")).isVisible();
+    }
+    assertTrue((Boolean) page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"),
+        "Business cases must not overflow a narrow phone");
+    page.locator("#answers-case .case-link").focus();
+    page.keyboard().press("Enter");
+    assertThat(page.locator("h1")).hasText("Find an answer in your documents");
+  }
+
+  @Test
+  void howItWorksShowsOnlyInformationalNavigationForLimitedAccounts() {
+    page.navigate(baseUrl + "/how-it-works",
+        new Page.NavigateOptions().setWaitUntil(com.microsoft.playwright.options.WaitUntilState.NETWORKIDLE));
+    assertThat(page.locator("nav a[href='/how-it-works']")).isVisible();
+    assertThat(page.locator("[data-full-access]")).hasCount(3);
+    for (var link : page.locator("[data-full-access]").all()) {
+      assertThat(link).isHidden();
+    }
+    assertThat(page.locator("#access-status")).containsText("informational");
+    assertThat(page.locator("#access-status")).hasText("These guides are informational.");
+    assertThat(page.locator("#logout-button")).isVisible();
+  }
+
+  @Test
+  void howItWorksShowsFullNavigationToTheLocalAdministrator() {
+    page.route("**/api/me", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions()
+            .setStatus(200).setContentType("application/json")
+            .setBody("{\"name\":\"admin\",\"authorities\":[\"ROLE_ADMIN\",\"ROLE_FULL_ACCESS\"]}")));
+    for (String path : List.of("/how-it-works", "/case-invoice.html", "/case-answers.html",
+        "/technical-workflow.html")) {
+      page.navigate(baseUrl + path,
+          new Page.NavigateOptions().setWaitUntil(com.microsoft.playwright.options.WaitUntilState.NETWORKIDLE));
+      for (var link : page.locator("[data-full-access]").all()) {
+        assertThat(link).isVisible();
+      }
+      assertThat(page.locator("#access-status")).isHidden();
+    }
+  }
+
+  @Test
+  void howItWorksKeepsRestrictedLinksHiddenIfAccountResponseIsInvalid() {
+    page.route("**/api/me", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions()
+            .setStatus(200).setContentType("application/json").setBody("{")));
+    page.navigate(baseUrl + "/how-it-works",
+        new Page.NavigateOptions().setWaitUntil(com.microsoft.playwright.options.WaitUntilState.NETWORKIDLE));
+    assertThat(page.locator("#access-status")).containsText("could not be loaded");
+    for (var link : page.locator("[data-full-access]").all()) {
+      assertThat(link).isHidden();
+    }
   }
 
   @Test
@@ -139,7 +229,7 @@ class FrontendDemoSmokeTest extends FrontendSmokeSupport {
     page.route("**/api/pipeline-info", route -> route.fulfill(
         new com.microsoft.playwright.Route.FulfillOptions()
             .setStatus(200).setContentType("application/json").setBody("{\"provider\":\"test\"}")));
-    page.navigate(baseUrl + "/how-it-works");
+    page.navigate(baseUrl + "/technical-workflow.html");
     assertThat(page.locator("#how-status")).containsText("did not provide the configured answer model");
     assertThat(page.locator("#how-retry")).isVisible();
     assertThat(page.locator("[data-step=answer] .how-map-component")).hasText("Answer model");
@@ -152,7 +242,7 @@ class FrontendDemoSmokeTest extends FrontendSmokeSupport {
   @Test
   void howItWorksShowsTheGeneralMapToAnonymousVisitors() {
     signedIn = false;
-    page.navigate(baseUrl + "/how-it-works",
+    page.navigate(baseUrl + "/technical-workflow.html",
         new Page.NavigateOptions().setWaitUntil(com.microsoft.playwright.options.WaitUntilState.NETWORKIDLE));
     assertThat(page.locator("#how-status")).containsText("Showing the general map.");
     assertThat(page.locator("#how-status a")).hasAttribute("href", "/sign-in?returnTo=how-it-works");

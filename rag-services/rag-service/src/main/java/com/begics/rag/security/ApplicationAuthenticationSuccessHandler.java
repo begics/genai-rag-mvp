@@ -16,6 +16,16 @@ public class ApplicationAuthenticationSuccessHandler implements AuthenticationSu
       HttpServletRequest request, HttpServletResponse response, Authentication authentication)
       throws IOException, ServletException {
     var session = request.getSession(false);
+    boolean fullAccess = authentication.getAuthorities().stream()
+        .anyMatch(authority -> "ROLE_FULL_ACCESS".equals(authority.getAuthority()));
+    if (!fullAccess) {
+      if (session != null) {
+        session.removeAttribute(SignInReturnPath.SESSION_ATTRIBUTE);
+      }
+      new org.springframework.security.web.savedrequest.HttpSessionRequestCache().removeRequest(request, response);
+      response.sendRedirect(request.getContextPath() + "/how-it-works");
+      return;
+    }
     if (session != null) {
       Object returnKey = session.getAttribute(SignInReturnPath.SESSION_ATTRIBUTE);
       if (returnKey instanceof String key) {

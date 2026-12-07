@@ -21,7 +21,6 @@
   <script src="/files-library.js" defer></script>
   <script src="/files-detail.js" defer></script>
   <script src="/files-bulk.js" defer></script>
-  <script src="/files-compare.js" defer></script>
   <script src="/files-upload.js" defer></script>
   <script src="/files-budget.js" defer></script>
   <script src="/files.js" defer></script>
@@ -251,22 +250,6 @@
         <div id="detail-content" hidden></div>
       </aside>
     </section>
-
-    <details class="panel compare-panel">
-      <summary class="compare-summary">
-        <span><strong id="compare-heading">Compare documents</strong><small>Find exact paragraphs that differ between two supported documents.</small></span>
-        <span class="limit-pill">Text · Markdown · CSV · readable PDF</span>
-      </summary>
-      <div class="compare-body">
-        <div class="compare-controls">
-          <label><span class="visually-hidden">First document</span><select id="compare-first"><option value="">Choose first document…</option></select></label>
-          <span class="compare-arrow" aria-hidden="true">→</span>
-          <label><span class="visually-hidden">Second document</span><select id="compare-second"><option value="">Choose second document…</option></select></label>
-          <button id="compare-button" class="button secondary" type="button" disabled>Compare</button>
-        </div>
-        <div id="compare-results" aria-live="polite"></div>
-      </div>
-    </details>
 
     <p class="privacy-note bottom-note">All file actions and status are scoped to the active workspace. Screening findings are review cues, not a safety verdict; inspect important files and verify claims independently.</p>
     <p class="author-credit">Author: Slaven Begic · <a href="mailto:slaven@begic.ai">slaven@begic.ai</a></p>

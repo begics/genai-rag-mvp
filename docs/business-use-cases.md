@@ -6,13 +6,18 @@ work. The capabilities below describe the current source, not a guarantee
 that a particular deployment has been updated. See the [handoff](../HANDOFF.md)
 for the latest recorded deployment state.
 
+The How it works landing introduces invoice review and answers from company
+documents with visual examples. Separate explanatory
+walkthroughs are available to signed-in users; limited accounts cannot use
+the restricted application tools. The examples describe potential benefits,
+not measured time savings or guaranteed accuracy.
+
 | Use case | Business outcome | User workflow and boundaries |
 |---|---|---|
 | Answer questions from documents | Find information across a private collection with supporting passages. | Ask the Assistant; it retrieves indexed evidence and returns an answer with sources when available. Check important claims against the original. |
 | Research a complex question | Explore a question that may need more than one search. | Use the agent to plan up to three workspace-scoped, read-only searches and produce a sourced response. It does not browse the web. |
 | Build a reviewed knowledge collection | Control which material becomes searchable. | Upload files, review AI-screening results, and explicitly approve or reject each document before indexing. Malware scanning precedes extraction, and screening provides indicators, not a safety or fraud verdict. |
 | Manage documents | Keep a collection organized and resolve processing failures. | Search and filter files, review job status, retry eligible failed jobs, and delete files; bulk screening and approval are available. |
-| Compare document versions | Identify exact textual changes between two documents. | Compare supported text, Markdown, CSV, or readable PDF files for added and removed paragraphs. This is not a semantic comparison. |
 | Extract invoice fields | Reduce manual collection of invoice details. | Extract supplier, invoice number, dates, currency, and total with supporting quotations from stored text, Markdown, CSV, or readable PDF files. Review values before use; this is not accounting advice or an approval workflow. |
 | Search spoken content | Find information in meetings or other recorded material. | Upload supported audio or video, review its transcript and screening results, and approve indexing. Video processing transcribes audio rather than interpreting frames. |
 | Separate knowledge collections | Keep projects or personal information in distinct private workspaces. | Create and select a workspace; its owner controls its documents and queries. |

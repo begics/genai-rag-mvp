@@ -38,6 +38,10 @@ public class WorkspaceController {
         authentication.getAuthorities().stream().map(authority -> authority.getAuthority()).sorted().toList());
   }
 
+  @GetMapping("/page-access")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void pageAccess() {}
+
   @GetMapping("/workspaces")
   public List<Workspace> list(Authentication authentication) {
     return workspaces.list(authentication);

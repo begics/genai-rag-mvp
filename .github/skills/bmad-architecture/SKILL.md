@@ -30,7 +30,7 @@ store), Retrieval, and Generation.
   query/answer cache in `cache`), agents, model providers, and the Flyway
   migrations (sole schema owner). Non-stage application code is grouped by
   feature: `service` (query and agent orchestration), `improvement` (feedback
-  and self-improvement loop), `document` (content, comparison, invoice
+  and self-improvement loop), `document` (content, invoice
   extraction). ArchUnit forbids backward stage dependencies and stage
   dependencies on `improvement` or `document`; `/api/pipeline-info` exposes the `stages` grouping. No `/internal/**` routes or service token.
 - `rag-services/shared-libs-and-api` (DTOs, domain types, ports, no Spring) and
@@ -51,8 +51,10 @@ store), Retrieval, and Generation.
   comprehensive graphics counts or independently verified page references.
 - `frontend-service`, `platform-core` (Keycloak, Traefik, ClamAV, Docling,
   reranker, storage), PostgreSQL/pgvector, RustFS, and Redis via Compose.
-  The frontend checks application HTML requests with an internal `/api/me`
-  subrequest to `rag-service`; API authorization remains in `rag-service`.
+  The frontend checks landing HTML via `/api/me` and restricted HTML via
+  `/api/page-access`; API authorization remains in `rag-service`. Only local
+  administrators receive full access using the custom Keycloak origin claim;
+  brokered and non-admin sessions can view How it works only.
   On `preprod_test` Keycloak runs in production mode with its own PostgreSQL
   (`keycloak-db`); local stacks use Keycloak's development mode.
   The working local environment is `dev_test_2` (Infomaniak only, deployed with

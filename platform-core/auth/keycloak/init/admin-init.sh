@@ -52,6 +52,24 @@ fi
   -s 'webOrigins=["http://localhost:8080","https://app.localhost","https://app.localhost:4443","https://ai-rag.begic.ch"]' \
   -s 'attributes={"pkce.code.challenge.method":"S256","post.logout.redirect.uris":"http://localhost:8080/*##https://app.localhost/*##https://app.localhost:4443/*##https://ai-rag.begic.ch/*"}'
 
+ensure_mapper() {
+  name=$1
+  mapper=$2
+  config=$3
+  mapper_id=$(/opt/keycloak/bin/kcadm.sh get "clients/$client_id/protocol-mappers/models" -r rag \
+    | sed -n "/\"name\" : \"$name\"/ {x;p;x;}; /\"id\" : /h" \
+    | sed -n 's/.*"id" : "\([^"]*\)".*/\1/p')
+  if [ -n "$mapper_id" ]; then
+    /opt/keycloak/bin/kcadm.sh update "clients/$client_id/protocol-mappers/models/$mapper_id" -r rag \
+      -s "name=$name" -s protocol=openid-connect -s "protocolMapper=$mapper" -s "config=$config"
+  else
+    /opt/keycloak/bin/kcadm.sh create "clients/$client_id/protocol-mappers/models" -r rag \
+      -s "name=$name" -s protocol=openid-connect -s "protocolMapper=$mapper" -s consentRequired=false -s "config=$config"
+  fi
+}
+ensure_mapper rag-authentication-origin rag-authentication-origin \
+  '{"access.token.claim":"true"}'
+
 if ! /opt/keycloak/bin/kcadm.sh get "clients/$client_id/protocol-mappers/models" -r rag \
   | grep -Fq '"name" : "rag-api-audience"'; then
   /opt/keycloak/bin/kcadm.sh create "clients/$client_id/protocol-mappers/models" -r rag \

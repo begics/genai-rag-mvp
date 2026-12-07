@@ -372,51 +372,6 @@ class RagEvaluationSupportTest {
   }
 
   @ParameterizedTest
-  @MethodSource("leavePolicyComparisonCases")
-  void checksEitherComparisonOrderWithoutExposingResponseContent(
-      JsonNode response, EvaluationAssertions.ComparisonCheck expected) {
-    assertEquals(expected, EvaluationAssertions.checkLeavePolicyComparison(response));
-  }
-
-  static Stream<Arguments> leavePolicyComparisonCases() throws IOException {
-    return Stream.of(
-        Arguments.of(JSON.readTree("""
-            {"comparison":{"firstFilename":"leave-policy-2025.txt","secondFilename":"leave-policy-2026.txt",
-              "removedParagraphs":["10 calendar days"],"addedParagraphs":["5 calendar days"]}}
-            """), EvaluationAssertions.ComparisonCheck.OK),
-        Arguments.of(JSON.readTree("""
-            {"comparison":{"firstFilename":"leave-policy-2026.txt","secondFilename":"leave-policy-2025.txt",
-              "removedParagraphs":["5 calendar days"],"addedParagraphs":["10 calendar days"]}}
-            """), EvaluationAssertions.ComparisonCheck.OK),
-        Arguments.of(JSON.readTree("""
-            {"comparison":{"firstFilename":"leave-policy-2026.txt","secondFilename":"leave-policy-2025.txt",
-              "removedParagraphs":["10 calendar days"],"addedParagraphs":["5 calendar days"]}}
-            """), EvaluationAssertions.ComparisonCheck.WRONG_DIRECTIONAL_DIFF),
-        Arguments.of(JSON.readTree("""
-            {"comparison":{"firstFilename":"leave-policy-2025.txt","secondFilename":"leave-policy-2026.txt",
-              "removedParagraphs":["10 calendar days","5 calendar days"],
-              "addedParagraphs":["5 calendar days","10 calendar days"]}}
-            """), EvaluationAssertions.ComparisonCheck.WRONG_DIRECTIONAL_DIFF),
-        Arguments.of(JSON.readTree("""
-            {"comparison":{"firstFilename":"wrong.txt","secondFilename":"leave-policy-2025.txt",
-              "removedParagraphs":["5 calendar days"],"addedParagraphs":["10 calendar days"]}}
-            """), EvaluationAssertions.ComparisonCheck.WRONG_DOCUMENTS),
-        Arguments.of(JSON.readTree("""
-            {"comparison":null,"steps":[{"tool":"document-compare","status":"not-needed"}]}
-            """), EvaluationAssertions.ComparisonCheck.NOT_SELECTED),
-        Arguments.of(JSON.readTree("""
-            {"comparison":null,"steps":[{"tool":"document-compare","status":"skipped",
-              "detail":"Skipped because the original file of a selected document is not stored."}]}
-            """), EvaluationAssertions.ComparisonCheck.ORIGINAL_MISSING),
-        Arguments.of(JSON.readTree("""
-            {"comparison":null,"steps":[{"tool":"document-compare","status":"skipped","detail":"other"}]}
-            """), EvaluationAssertions.ComparisonCheck.SKIPPED),
-        Arguments.of(JSON.readTree("""
-            {"comparison":null,"steps":[{"tool":"document-compare","status":"completed"}]}
-            """), EvaluationAssertions.ComparisonCheck.MISSING_RESULT));
-  }
-
-  @ParameterizedTest
   @ValueSource(strings = {
       "https://example.com",
       "http://127.0.0.2:8080",

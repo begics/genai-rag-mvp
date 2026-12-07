@@ -157,11 +157,15 @@ jobs:
 
       - name: Build application images
         if: steps.changes.outputs.build == 'true'
-        run: docker compose --profile docling build rag-service frontend extractor-service
+        run: docker compose --profile docling build rag-service frontend extractor-service keycloak
 
       - name: Test frontend image with restrictive source permissions
         if: steps.changes.outputs.build == 'true'
         run: sh scripts/testing/test-frontend-image-permissions.sh
+
+      - name: Test frontend authentication routing
+        if: steps.changes.outputs.build == 'true'
+        run: sh scripts/testing/test-frontend-auth.sh
 
   # Aggregates the parallel jobs into one status check for an optional branch rule.
   verify:

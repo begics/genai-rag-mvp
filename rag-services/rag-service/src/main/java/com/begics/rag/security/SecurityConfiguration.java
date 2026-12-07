@@ -11,6 +11,7 @@ import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -81,8 +82,8 @@ public class SecurityConfiguration {
         .authorizeHttpRequests(authorize -> authorize
             .requestMatchers("/sign-in", "/files/sign-in", "/actuator/health", "/actuator/health/**", "/oauth2/**", "/login/**")
             .permitAll()
-            .requestMatchers("/api/admin/provider-usage/**", "/api/admin/provider-usage").hasRole("ADMIN")
-            .requestMatchers("/api/admin/budgets/**", "/api/admin/budgets").hasRole("ADMIN")
+            .requestMatchers(HttpMethod.GET, "/api/me", "/api/pipeline-info", "/api/csrf").authenticated()
+            .requestMatchers("/api/**").hasRole("FULL_ACCESS")
             .anyRequest().authenticated())
         .exceptionHandling(exceptions -> exceptions.defaultAuthenticationEntryPointFor(
             new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),
@@ -184,6 +185,7 @@ public class SecurityConfiguration {
         addRealmRoles(authorities, user.getClaim("realm_access"));
         Jwt accessToken = jwtDecoder.decode(userRequest.getAccessToken().getTokenValue());
         addRealmRoles(authorities, accessToken.getClaims().get("realm_access"));
+        addFullAccess(authorities, accessToken.getClaims());
         authorities.add(new SimpleGrantedAuthority("ROLE_USER"));
         return new DefaultOidcUser(authorities, user.getIdToken(), user.getUserInfo(), "sub");
       }
@@ -196,10 +198,19 @@ public class SecurityConfiguration {
     converter.setJwtGrantedAuthoritiesConverter(jwt -> {
       Set<GrantedAuthority> authorities = new HashSet<>(scopes.convert(jwt));
       addRealmRoles(authorities, jwt.getClaims().get("realm_access"));
+      addFullAccess(authorities, jwt.getClaims());
       authorities.add(new SimpleGrantedAuthority("ROLE_USER"));
       return authorities;
     });
     return converter;
+  }
+
+  static void addFullAccess(Set<GrantedAuthority> authorities, Map<String, Object> claims) {
+    authorities.removeIf(a -> a.getAuthority().equals("ROLE_FULL_ACCESS"));
+    boolean administrator = authorities.stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
+    if (administrator && "local".equals(claims.get("rag_authentication_origin"))) {
+      authorities.add(new SimpleGrantedAuthority("ROLE_FULL_ACCESS"));
+    }
   }
 
   static void addRealmRoles(Set<GrantedAuthority> authorities, Object realmAccess) {

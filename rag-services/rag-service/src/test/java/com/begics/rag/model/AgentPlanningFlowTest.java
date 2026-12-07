@@ -12,7 +12,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.begics.rag.contract.ApiModels;
-import com.begics.rag.contract.FileWorkflowDocumentComparison;
 import com.begics.rag.api.AgentController;
 import com.begics.rag.domain.RetrievedChunk;
 import com.begics.rag.generation.GenerationRequest;
@@ -58,13 +57,11 @@ class AgentPlanningFlowTest {
 
   private final Retriever retriever = Mockito.mock(Retriever.class);
   private final Generator generator = Mockito.mock(Generator.class);
-  private final FileWorkflowDocumentComparison comparison =
-      Mockito.mock(FileWorkflowDocumentComparison.class);
   private final WorkspaceAccessService workspaces = Mockito.mock(WorkspaceAccessService.class);
   private final AgentPlanner planner =
       new StructuredAgentPlanner(plannerChat, JsonMapper.builder().build());
   private final AgentService agent = new AgentService(planner, documents,
-      new RagService(retriever, generator, new RequestGuardrails(""), OpenTelemetry.noop()), comparison);
+      new RagService(retriever, generator, new RequestGuardrails(""), OpenTelemetry.noop()));
   private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new AgentController(agent, workspaces,
       tools.jackson.databind.json.JsonMapper.builder().build(),
       new com.begics.rag.service.OpsQueryRecorder(Mockito.mock(com.begics.rag.store.OpsMetricsStore.class))))
@@ -90,8 +87,7 @@ class AgentPlanningFlowTest {
   void recordsSuccessfulPlannerCallInTheCurrentQueryContext() {
     when(plannerChat.answerWithSchema(anyString(), anyString(), anyString()))
         .thenReturn(plan("""
-            "searchQueries":["setup overview"],
-            "firstDocumentId":null,"secondDocumentId":null,"comparisonRationale":null
+            "searchQueries":["setup overview"]
             """));
     stubAnswer("Install the package first.");
     AgentPlanner configuredPlanner = new AgentPlanner() {
@@ -106,7 +102,7 @@ class AgentPlanningFlowTest {
       }
     };
     var service = new AgentService(configuredPlanner, documents,
-        new RagService(retriever, generator, new RequestGuardrails(""), OpenTelemetry.noop()), comparison);
+        new RagService(retriever, generator, new RequestGuardrails(""), OpenTelemetry.noop()));
     try (var ignored = QueryDiagnosticContext.open()) {
       service.query(new ApiModels.AgentQueryRequest("How do I set this up?", null, null, null), WORKSPACE_ID);
       org.assertj.core.api.Assertions.assertThat(QueryDiagnosticContext.currentPlannerDurationMs())
@@ -120,8 +116,7 @@ class AgentPlanningFlowTest {
   void plansSearchesAndReturnsAnswerSourcesAndVisibleToolTrace() throws Exception {
     when(plannerChat.answerWithSchema(anyString(), anyString(), anyString()))
         .thenReturn(plan("""
-            "searchQueries":["setup overview","setup prerequisites"],
-            "firstDocumentId":null,"secondDocumentId":null,"comparisonRationale":null
+            "searchQueries":["setup overview","setup prerequisites"]
             """));
     stubAnswer("Install the package first.");
 
@@ -133,12 +128,11 @@ class AgentPlanningFlowTest {
         .andExpect(jsonPath("$.answer").value("Install the package first."))
         .andExpect(jsonPath("$.sources[0].documentId").value("manual-1"))
         .andExpect(jsonPath("$.steps[0].tool").value("planner"))
-        .andExpect(jsonPath("$.steps[1].tool").value("document-compare"))
-        .andExpect(jsonPath("$.steps[1].status").value("not-needed"))
+        .andExpect(jsonPath("$.steps[1].tool").value("workspace-search"))
         .andExpect(jsonPath("$.steps[2].tool").value("workspace-search"))
-        .andExpect(jsonPath("$.steps[3].tool").value("workspace-search"))
-        .andExpect(jsonPath("$.steps[4].tool").value("evidence-and-answer"))
-        .andExpect(jsonPath("$.maxSteps").value(6))
+        .andExpect(jsonPath("$.steps[3].tool").value("evidence-and-answer"))
+        .andExpect(jsonPath("$.maxSteps").value(5))
+        .andExpect(jsonPath("$.comparison").doesNotHaveJsonPath())
         .andExpect(jsonPath("$.outcome").doesNotHaveJsonPath());
 
     verify(plannerChat).answerWithSchema(anyString(),
@@ -156,8 +150,7 @@ class AgentPlanningFlowTest {
   void sendsQuestionFiltersAndAnswerModeThroughTheAgentFlow() throws Exception {
     when(plannerChat.answerWithSchema(anyString(), anyString(), anyString()))
         .thenReturn(plan("""
-            "searchQueries":["retention policy"],
-            "firstDocumentId":null,"secondDocumentId":null,"comparisonRationale":null
+            "searchQueries":["retention policy"]
             """));
     stubAnswer("The policy says 30 days.");
 
@@ -177,36 +170,6 @@ class AgentPlanningFlowTest {
         EVIDENCE)), any());
   }
 
-  @Test
-  void comparesOnlyTheTwoWorkspaceDocumentsSelectedByThePlanner() throws Exception {
-    String firstSource = "uploads/" + WORKSPACE_HEADER + "/policy-2025.txt";
-    String secondSource = "uploads/" + WORKSPACE_HEADER + "/policy-2026.pdf";
-    when(documents.listIndexedDocumentsForPlanning(WORKSPACE_ID, 100)).thenReturn(List.of(
-        new DocumentStore.IndexedDocument("policy-2025", firstSource, 1, 50),
-        new DocumentStore.IndexedDocument("policy-2026", secondSource, 1, 50)));
-    when(plannerChat.answerWithSchema(anyString(), anyString(), anyString()))
-        .thenReturn(plan("""
-            "searchQueries":["policy changes"],
-            "firstDocumentId":"policy-2025","secondDocumentId":"policy-2026",
-            "comparisonRationale":"The request asks to compare both versions"
-            """));
-    when(comparison.compare(new ApiModels.DocumentCompareRequest(firstSource, secondSource), WORKSPACE_ID))
-        .thenReturn(new ApiModels.DocumentCompareResponse(
-            "policy-2025.txt", "policy-2026.pdf", List.of("Old limit"), List.of("New limit")));
-    stubAnswer("The limit changed.");
-
-    mvc.perform(post("/api/agent/query")
-            .header("X-Workspace-ID", WORKSPACE_HEADER)
-            .contentType(MediaType.APPLICATION_JSON)
-            .content("{\"question\":\"Compare these policies\"}"))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.comparison.firstFilename").value("policy-2025.txt"))
-        .andExpect(jsonPath("$.comparison.removedParagraphs[0]").value("Old limit"))
-        .andExpect(jsonPath("$.comparison.addedParagraphs[0]").value("New limit"))
-        .andExpect(jsonPath("$.steps[1].status").value("completed"));
-
-    verify(comparison).compare(new ApiModels.DocumentCompareRequest(firstSource, secondSource), WORKSPACE_ID);
-  }
 
   @Test
   void runsMaximumPlanOnlyOnceWithoutReplanningOrRepeatingTools() throws Exception {
@@ -217,13 +180,8 @@ class AgentPlanningFlowTest {
         new DocumentStore.IndexedDocument("second", secondSource, 1, 50)));
     when(plannerChat.answerWithSchema(anyString(), anyString(), anyString()))
         .thenReturn(plan("""
-            "searchQueries":["first policy","second policy","policy differences"],
-            "firstDocumentId":"first","secondDocumentId":"second",
-            "comparisonRationale":"Compare the two documents"
+            "searchQueries":["first policy","second policy","policy differences"]
             """));
-    var compareRequest = new ApiModels.DocumentCompareRequest(firstSource, secondSource);
-    when(comparison.compare(compareRequest, WORKSPACE_ID))
-        .thenReturn(new ApiModels.DocumentCompareResponse("first.txt", "second.txt", List.of(), List.of()));
     stubAnswer("The policies differ.");
 
     mvc.perform(post("/api/agent/query")
@@ -231,25 +189,23 @@ class AgentPlanningFlowTest {
             .contentType(MediaType.APPLICATION_JSON)
             .content("{\"question\":\"Compare these policies\"}"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.steps.length()").value(6))
-        .andExpect(jsonPath("$.maxSteps").value(6));
+        .andExpect(jsonPath("$.steps.length()").value(5))
+        .andExpect(jsonPath("$.maxSteps").value(5));
 
     verify(plannerChat).answerWithSchema(anyString(), anyString(), anyString());
     verify(plannerChat).modelId();
-    verify(comparison).compare(compareRequest, WORKSPACE_ID);
     verify(retriever).retrieve(new RetrievalRequest("Compare these policies",
         List.of("first policy", "second policy", "policy differences"), WORKSPACE_ID,
         new DocumentStore.DocumentFilter(null, null)));
     verify(generator).generate(any(), any());
-    verifyNoMoreInteractions(plannerChat, comparison, retriever, generator);
+    verifyNoMoreInteractions(plannerChat, retriever, generator);
   }
 
   @Test
   void stopsWithoutReplanningWhenNoEvidenceIsFound() throws Exception {
     when(plannerChat.answerWithSchema(anyString(), anyString(), anyString()))
         .thenReturn(plan("""
-            "searchQueries":["missing topic"],
-            "firstDocumentId":null,"secondDocumentId":null,"comparisonRationale":null
+            "searchQueries":["missing topic"]
             """));
     when(retriever.retrieve(any())).thenReturn(new RetrievalResult(List.of(), 0));
 
@@ -264,33 +220,15 @@ class AgentPlanningFlowTest {
     verify(plannerChat).modelId();
     verify(retriever).retrieve(any());
     verifyNoMoreInteractions(plannerChat, retriever);
-    verifyNoInteractions(generator, comparison);
+    verifyNoInteractions(generator);
   }
 
-  @Test
-  void rejectsUnknownComparisonDocumentIdsBeforeCallingTools() throws Exception {
-    when(plannerChat.answerWithSchema(anyString(), anyString(), anyString()))
-        .thenReturn(plan("""
-            "searchQueries":["policy"],
-            "firstDocumentId":"manual-1","secondDocumentId":"not-in-workspace",
-            "comparisonRationale":"Compare documents"
-            """));
-
-    mvc.perform(post("/api/agent/query")
-            .header("X-Workspace-ID", WORKSPACE_HEADER)
-            .contentType(MediaType.APPLICATION_JSON)
-            .content("{\"question\":\"Compare documents\"}"))
-        .andExpect(status().isBadGateway());
-
-    verifyNoInteractions(retriever, generator, comparison);
-  }
 
   @Test
   void deduplicatesRepeatedPlannerSearchesBeforeCallingRetrieval() throws Exception {
     when(plannerChat.answerWithSchema(anyString(), anyString(), anyString()))
         .thenReturn(plan("""
-            "searchQueries":["exact match","exact match","related topic"],
-            "firstDocumentId":null,"secondDocumentId":null,"comparisonRationale":null
+            "searchQueries":["exact match","exact match","related topic"]
             """));
     stubAnswer("Answer");
 
@@ -299,9 +237,9 @@ class AgentPlanningFlowTest {
             .contentType(MediaType.APPLICATION_JSON)
             .content("{\"question\":\"Find this\"}"))
         .andExpect(status().isOk())
+        .andExpect(jsonPath("$.steps[1].tool").value("workspace-search"))
         .andExpect(jsonPath("$.steps[2].tool").value("workspace-search"))
-        .andExpect(jsonPath("$.steps[3].tool").value("workspace-search"))
-        .andExpect(jsonPath("$.steps[4].tool").value("evidence-and-answer"));
+        .andExpect(jsonPath("$.steps[3].tool").value("evidence-and-answer"));
 
     verify(retriever).retrieve(new RetrievalRequest("Find this", List.of("exact match", "related topic"),
         WORKSPACE_ID, new DocumentStore.DocumentFilter(null, null)));
@@ -311,8 +249,7 @@ class AgentPlanningFlowTest {
   void rejectsPlansExceedingTheSearchBoundWithoutRunningRetrieval() throws Exception {
     when(plannerChat.answerWithSchema(anyString(), anyString(), anyString()))
         .thenReturn(plan("""
-            "searchQueries":["one","two","three","four"],
-            "firstDocumentId":null,"secondDocumentId":null,"comparisonRationale":null
+            "searchQueries":["one","two","three","four"]
             """));
 
     mvc.perform(post("/api/agent/query")
@@ -323,15 +260,14 @@ class AgentPlanningFlowTest {
 
     verify(plannerChat).answerWithSchema(anyString(), anyString(), anyString());
     verifyNoMoreInteractions(plannerChat);
-    verifyNoInteractions(retriever, generator, comparison);
+    verifyNoInteractions(retriever, generator);
   }
 
   @Test
   void rejectsBlankPlannerQueriesWithoutRunningRetrieval() throws Exception {
     when(plannerChat.answerWithSchema(anyString(), anyString(), anyString()))
         .thenReturn(plan("""
-            "searchQueries":["  "],
-            "firstDocumentId":null,"secondDocumentId":null,"comparisonRationale":null
+            "searchQueries":["  "]
             """));
 
     mvc.perform(post("/api/agent/query")
@@ -340,7 +276,7 @@ class AgentPlanningFlowTest {
             .content("{\"question\":\"Find something\"}"))
         .andExpect(status().isBadGateway());
 
-    verifyNoInteractions(retriever, generator, comparison);
+    verifyNoInteractions(retriever, generator);
   }
 
   @Test
@@ -358,7 +294,7 @@ class AgentPlanningFlowTest {
         .andExpect(status().isBadGateway())
         .andExpect(jsonPath("$.error").value("Agent planner returned invalid structured output"));
 
-    verifyNoInteractions(retriever, generator, comparison);
+    verifyNoInteractions(retriever, generator);
   }
 
   @Test
@@ -370,7 +306,7 @@ class AgentPlanningFlowTest {
             .content("{\"question\":\"" + "x".repeat(10_001) + "\"}"))
         .andExpect(status().isBadRequest());
 
-    verifyNoInteractions(plannerChat, documents, retriever, generator, comparison);
+    verifyNoInteractions(plannerChat, documents, retriever, generator);
   }
 
   @Test
@@ -385,7 +321,7 @@ class AgentPlanningFlowTest {
         .andExpect(status().isBadGateway())
         .andExpect(jsonPath("$.error").value("planner unavailable"));
 
-    verifyNoInteractions(retriever, generator, comparison);
+    verifyNoInteractions(retriever, generator);
   }
 
   @Test
@@ -401,7 +337,7 @@ class AgentPlanningFlowTest {
         .andExpect(status().isServiceUnavailable())
         .andExpect(jsonPath("$.error").value("Agent planner is unavailable"));
 
-    verifyNoInteractions(retriever, generator, comparison);
+    verifyNoInteractions(retriever, generator);
   }
 
   @Test

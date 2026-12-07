@@ -94,7 +94,9 @@ class FrontendShellSmokeTest extends FrontendSmokeSupport {
         "/how-map.js", "/how-map.css", "/how-it-works.js", "/api-client.js",
         "/files-library.js", "/files-budget.js", "/assistant-answers.js", "/assistant-pipeline.js")), cached.toString());
     assertTrue(cached.stream().noneMatch(path -> path.startsWith("/api/") || path.equals("/")
-        || path.equals("/files") || path.equals("/how-it-works") || path.equals("/index.html")), cached.toString());
+        || path.equals("/files") || path.equals("/how-it-works") || path.endsWith("case-invoice.html")
+        || path.endsWith("case-answers.html")
+        || path.endsWith("technical-workflow.html") || path.equals("/index.html")), cached.toString());
 
     context.setOffline(true);
     try {
@@ -155,7 +157,8 @@ class FrontendShellSmokeTest extends FrontendSmokeSupport {
   void everyPageMeetsTheBasicAccessibilityRules() {
     for (boolean anonymous : new boolean[] {false, true}) {
       signedIn = !anonymous;
-      for (String path : List.of("/", "/files", "/how-it-works", "/ops", "/demo.html")) {
+      for (String path : List.of("/", "/files", "/how-it-works", "/ops", "/demo.html",
+          "/case-invoice.html", "/case-answers.html", "/technical-workflow.html")) {
         page.navigate(baseUrl + path);
         page.waitForLoadState(com.microsoft.playwright.options.LoadState.NETWORKIDLE);
 

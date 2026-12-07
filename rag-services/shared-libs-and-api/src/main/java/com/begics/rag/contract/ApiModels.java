@@ -91,20 +91,14 @@ public final class ApiModels {
       String tool, String status, String title, String detail, long durationMillis) {}
   public record AgentQueryResponse(
       String answer, List<SourceReference> sources, List<AgentStepResponse> steps,
-      DocumentCompareResponse comparison, int maxSteps, ExecutionMetadata executionMetadata) {
+      int maxSteps, ExecutionMetadata executionMetadata) {
     public AgentQueryResponse(
         String answer, List<SourceReference> sources, List<AgentStepResponse> steps,
-        DocumentCompareResponse comparison, int maxSteps) {
-      this(answer, sources, steps, comparison, maxSteps, null);
+        int maxSteps) {
+      this(answer, sources, steps, maxSteps, null);
     }
   }
   public record DocumentContentResponse(String documentId, String filename, String text, int matchOffset) {}
-  public record DocumentCompareRequest(
-      @NotBlank @Size(max = 500) String firstKey,
-      @NotBlank @Size(max = 500) String secondKey) {}
-  public record DocumentCompareResponse(
-      String firstFilename, String secondFilename, List<String> removedParagraphs,
-      List<String> addedParagraphs) {}
   public record InvoiceValidationIssue(String field, String message) {}
   public record InvoiceValidationResponse(List<InvoiceValidationIssue> issues) {}
   public record InvoiceCheckRequest(

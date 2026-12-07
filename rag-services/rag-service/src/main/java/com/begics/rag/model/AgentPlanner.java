@@ -31,11 +31,7 @@ public interface AgentPlanner {
     }
   }
 
-  record AgentPlan(
-      List<String> searchQueries,
-      String firstDocumentId,
-      String secondDocumentId,
-      String comparisonRationale) {}
+  record AgentPlan(List<String> searchQueries) {}
 
   record AgentDocument(String id, String filename, String type) {}
 }

@@ -8,8 +8,9 @@ model without enabling cross-origin requests.
 
 The frontend is a separate Compose service and Docker image; it does not own
 authentication, workspace authorization, or application data. Those remain in
-`rag-service`. Before serving application HTML, Nginx checks the session using
-an internal subrequest to `/api/me`. Anonymous requests go to the allowlisted
+`rag-service`. Before serving How it works, Nginx checks the session using an
+internal subrequest to `/api/me`; Assistant, Files, and Operations HTML use
+`/api/page-access` to require full access. Anonymous requests go to the allowlisted
 sign-in route; backend errors fail closed. Static assets and the offline and
 sign-in failure notices remain public. Traefik routes local browser traffic to this frontend. Any
 public ingress is deployment-specific and is not included in the Compose
@@ -17,10 +18,13 @@ stack. The Nginx proxy passes the original host and forwarded scheme to Spring
 so OIDC callbacks retain the HTTPS origin. Large uploads are streamed to
 Spring with a 275 MiB proxy request limit, above the API's 250 MiB batch limit.
 
-The How it works page starts with the invoice-review business case, the human
-review and search workflow, and a walkthrough using a downloadable fictional
-invoice. The technical map and configured model information follow. Processing
-the sample uses the configured services and can incur charges. How it works is
+How it works introduces the business value of invoice review and document answers
+with illustrated examples. Each links to a separate
+read-only walkthrough; the invoice guide includes a downloadable fictional
+invoice. The technical map and configured model information are on a separate
+page linked from the walkthroughs. GitHub and other limited users can view the
+guides and map but cannot access file and assistant actions. Processing the
+sample uses the configured services and can incur charges. How it works is
 first in primary navigation; `/` is the landing page, `/assistant` opens chat, and
 the former `/demo.html` route opens the authenticated landing page. The old
 demo hostname redirects to the configured `https://ai-rag.begic.ch/` origin,

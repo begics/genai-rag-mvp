@@ -401,7 +401,7 @@
         addMessage(result.answer, "assistant", result.sources, question, agentic ? result : null,
           result.executionMetadata, performance.now() - started, answerWorkspaceId);
         chatStatus.textContent = agentic
-          ? `Agent completed ${result.steps.length} trace steps. Review the plan, tools, comparison, and source passages below.`
+          ? `Agent completed ${result.steps.length} trace steps. Review the plan, tools, and source passages below.`
           : "";
         if (agentic) {
           const completedSteps = result.steps.filter(step => step.status === "completed").length;
@@ -435,23 +435,6 @@
       } finally {
         askButton.disabled = false;
         questionInput.focus();
-      }
-    });
-    document.getElementById("compare-button").addEventListener("click", async () => {
-      const firstKey = document.getElementById("compare-first").value;
-      const secondKey = document.getElementById("compare-second").value;
-      const results = document.getElementById("compare-results");
-      if (!firstKey || !secondKey) return;
-      results.textContent = "Comparing extracted text…";
-      try {
-        const comparison = await responseJson(await apiFetch("/api/documents/compare", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ firstKey, secondKey })
-        }));
-        results.replaceChildren(renderComparison(comparison));
-      } catch (error) {
-        results.textContent = error.message;
       }
     });
     loadAccount();

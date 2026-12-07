@@ -100,8 +100,7 @@ tests/
     (`rag.improvement.settings-cache-ttl`, default 30s). Local writes evict
     the entry immediately and again when the transaction completes, so other
     replicas see changes within the TTL. `document` holds read-side document features
-    (`DocumentContentService`, `DocumentCompareService`,
-    `InvoiceExtractionService`, and the `RagDocumentAccessService` adapter
+    (`DocumentContentService`, `InvoiceExtractionService`, and the `RagDocumentAccessService` adapter
     behind the `FileWorkflowDocumentAccess` port).
   - Plus OIDC login, workspace authorization, model providers, the shared
     two-level query/answer `cache` package, and the Flyway-managed schema. `EmbeddingModel` and
@@ -114,8 +113,8 @@ tests/
     those two feature packages depend neither on each other nor on a stage. `/api/pipeline-info` returns a `stages` list that groups the
     active components by stage and package for the UI and demo.
 - `frontend-service` serves the authenticated landing, Assistant and Files pages.
-  Nginx checks each application HTML request using an internal `/api/me`
-  subrequest to `rag-service` and fails closed if the backend is unavailable.
+  Nginx checks landing HTML via `/api/me` and restricted HTML via
+  `/api/page-access` on `rag-service`, and fails closed if the backend is unavailable.
   It reverse-proxies same-origin API and OIDC routes to `rag-service`, which
   is responsible for sessions, authentication, and workspace-scoped
   authorization. This keeps browser cookies and CSRF behavior same-origin
@@ -148,9 +147,16 @@ Traefik routes traffic but does not enforce a separate sign-in session. Every
 query, agent, feedback, self-improvement, and file call resolves the
 authenticated user's workspace in-process; there is no service-to-service
 token and no `/internal/**` route. Only `frontend-service` may reach
-`rag-service`, and it publishes no host port. The static UI may be fetched
-without signing in, while protected API operations require application
-authentication and authorization.
+`rag-service`, and it publishes no host port. Static assets are public, but
+application HTML and API operations require authentication. The custom
+Keycloak protocol mapper emits a signed authentication-origin claim.
+`rag-service` grants full access only to local `ADMIN` sessions; brokered
+sessions, including linked administrators, and local non-admin sessions can
+view How it works and use `/api/me`, `/api/pipeline-info`, and `/api/csrf`
+but cannot use workspace APIs. Missing origin claims fail closed. Restart
+`rag-service` when deploying this change to invalidate old in-memory sessions.
+GitHub organization membership and 15-minute removal enforcement are not
+implemented; sessions and tokens can outlive a membership change.
 
 `IndexingJobWorker` depends on the shared `IndexingTarget` contract, which
 `LocalDocumentIndexer` implements. The worker reads, scans, parses, screens,
@@ -197,7 +203,7 @@ Uploads accept up to 50 files per batch, 50 MiB per file, 250 MiB total, and
 100,000-character requests. Jobs remain in the `CHUNKING` stage until embedding and
 storage complete.
 Existing indexed chunks remain searchable, but oversized stored originals cannot
-be reprocessed, compared, or used for invoice extraction through the shared reader.
+be reprocessed or used for invoice extraction through the shared reader.
 Existing staged artifacts retain their prior read ceiling for in-flight jobs.
 
 This follows Microsoft's logical separation of a document data pipeline from
@@ -211,9 +217,7 @@ questions resolved by one search.
 
 File workflows depend on the `FileWorkflowDocumentAccess` contract for
 document listing, source-chunk reads, deletion, and indexed-usage accounting;
-`rag-service` implements it with its document store. The agent's
-exact-paragraph comparison reads originals in-process, so the former
-bidirectional runtime dependency is gone.
+`rag-service` implements it with its document store.
 
 ## Repository and deployment topology
 

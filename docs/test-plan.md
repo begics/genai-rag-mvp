@@ -187,13 +187,7 @@ routing before creating test data:
 | --- | --- |
 | Document ingestion, Docling, OCR, screening | `sh scripts/testing/test.sh eval extraction-live` |
 | Retrieval and answer quality with local MLX RAGAS scoring | `sh scripts/testing/run-local-hslu-ragas.sh` |
-| Agent planning and document comparison | `sh scripts/testing/test.sh eval agent-live` |
-
-The agent comparison question does not specify a document order, so the
-evaluation accepts either order while checking that removed and added
-paragraphs match that direction. A failure reports a fixed category, not
-filenames or document text. Previously recorded filename assertion failures
-did not capture the response, so their cause remains unknown.
+| Agent planning and workspace search | `sh scripts/testing/test.sh eval agent-live` |
 
 The RAGAS command uses the legacy five-file corpus under
 `tests/evaluation-documents/hslu/` and also includes synthetic error cases. It
@@ -250,8 +244,7 @@ latency and may be absent on cache hits; this is not a p95/SLA benchmark.
 The suite stops when usage/cost is unknown, calls or jobs remain unfinished, or
 observed cumulative cost reaches CHF 0.05. This is a between-request stop guard,
 not a provider-enforced monetary cap. Valid planner JSON alone is insufficient:
-also verify repeated workspace-only search, exact comparison IDs, and missing-
-file null-field cases. Golden suites run with the deployment-assigned answer
+also verify repeated workspace-only searches and bounded plans. Golden suites run with the deployment-assigned answer
 model; request count is cases x two passes. Historical provider price entries
 remain for accurate accounting of past usage.
 

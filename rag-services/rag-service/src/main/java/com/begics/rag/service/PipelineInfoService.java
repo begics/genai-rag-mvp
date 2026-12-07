@@ -59,7 +59,7 @@ public class PipelineInfoService {
           "Infomaniak structured-output planner · "
               + agentPlannerModel()
               + " · configured, not live health-checked",
-          "Workspace hybrid search; indexed text/Markdown/CSV/PDF paragraph comparison",
+          "Workspace hybrid search",
           3,
           null,
           null,
@@ -76,7 +76,7 @@ public class PipelineInfoService {
         "No external chat LLM call",
         "canned demo response",
         "Deterministic local single-query planner · no provider calls",
-        "Workspace hybrid search; indexed text/Markdown/CSV/PDF paragraph comparison",
+        "Workspace hybrid search",
         3,
         null,
         null,

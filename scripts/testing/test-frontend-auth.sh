@@ -47,9 +47,20 @@ check_status() {
 }
 
 for path in / /assistant /index.html /files /files.html /ops /ops.html \
-    /how-it-works /how-it-works.html /demo.html; do
+    /how-it-works /how-it-works.html /demo.html /case-invoice.html \
+    /case-answers.html /technical-workflow.html; do
   check_status 302 "$base$path"
   check_status 200 -H 'Cookie: session=valid' "$base$path"
+done
+for path in / /how-it-works /how-it-works.html /demo.html /case-invoice.html \
+    /case-answers.html /technical-workflow.html; do
+  check_status 200 -H 'Cookie: session=limited' "$base$path"
+done
+for path in /assistant /index.html /files /files.html /ops /ops.html; do
+  check_status 403 -H 'Cookie: session=limited' "$base$path"
+done
+for path in '/%69ndex.html' '/%66iles.html' '/%6fps.html' '/./files.html' '//ops.html'; do
+  check_status 403 --path-as-is -H 'Cookie: session=limited' "$base$path"
 done
 for pair in 'assistant:assistant' 'index.html:assistant' 'files:files' \
     'ops:ops' 'how-it-works:how-it-works' 'demo.html:how-it-works'; do
@@ -62,11 +73,13 @@ check_status 200 "$base/login-failed.html"
 check_status 200 "$base/offline.html"
 check_status 404 "$base/index.html.gz"
 check_status 404 "$base/demo.js"
+check_status 404 -H 'Cookie: session=valid' "$base/case-comparison.html"
+check_status 404 "$base/files-compare.js"
 check_status 302 "$base/sign-in?returnTo=assistant"
 headers=$(curl -sS -D - -o /dev/null -H 'Host: ai-demo.begic.ch' "$base/")
 echo "$headers" | grep -qi '^Location: https://ai-rag.begic.ch/' || exit 1
 html=$(curl -fsS -H 'Cookie: session=valid' "$base/")
-echo "$html" | grep -q 'Invoice review: business use case' || exit 1
+echo "$html" | grep -q 'Review an invoice without hunting for every detail' || exit 1
 headers=$(curl -sS -D - -o /dev/null -H 'Cookie: session=valid' "$base/index.html")
 echo "$headers" | grep -qi '^Cache-Control: no-store' || exit 1
 docker stop "$backend" >/dev/null

@@ -1,5 +1,25 @@
 # GenAI RAG MVP Handoff
 
+## Business-case landing in the working tree
+
+The local source introduces invoice review and document answers on the How it
+works landing, with separate read-only walkthroughs
+and a separate technical map. A previous working tree was deployed to local
+`dev_test_2` on 2026-12-07; verify the active release before assuming that
+document comparison has been removed.
+
+## Access restriction in the working tree
+
+The current source grants full application access only to local Keycloak
+administrators; GitHub/brokered and local non-admin sessions can view How it
+works but cannot access workspace pages or APIs. A custom Keycloak image emits
+the signed origin claim; build it and restart `rag-service` when deploying to
+invalidate old application sessions. The working tree was deployed to local
+`dev_test_2` on 2026-12-07; other environments may differ.
+GitHub organization membership and the requested 15-minute removal enforcement
+are not implemented. Historical deployment notes below do not describe this
+uncommitted access policy.
+
 ## Authentication configuration update (2026-12-07)
 
 The current working tree removes OAuth2 Proxy and its `rag-proxy` Keycloak
@@ -323,7 +343,8 @@ instructions.
   canonical full-stack definition. `rag-service` owns Data Preparation,
   Retrieval, Generation, the model providers, OIDC, workspace authorization,
   and the Flyway schema. The separate `frontend-service` serves Assistant,
-  Files, and landing assets, checks page sessions using `/api/me`, and proxies
+  Files, and landing assets, checks landing sessions with `/api/me` and full
+  access with `/api/page-access`, and proxies
   same-origin API/OIDC routes to rag-service. Compose routes public app ingress through frontend-service and
   publishes no RAG host port. No deployment or push was performed.
 - IntelliJ-ready Maven project at this repository root: Java 27, Spring Boot 4.2.0, Spring AI 2.1.0, PostgreSQL/pgvector. Tests are grouped by JUnit 5 `@Tag` and selected through Maven profiles (`unit`, `integration`, `security`, `load`, `error`, `negative`, `all`); `scripts/testing/test.sh` is a friendly wrapper. The default `./mvnw test` run excludes `integration` and `load`. `./mvnw verify` enforces JaCoCo coverage floors for `rag-service` (73 % lines / 56 % branches by default, 85 % / 65 % with `-Pall` as in CI); `RagPipelineContextIntegrationTest` (tag `integration`) starts the full application on pgvector with offline models and in-memory object storage and runs one document from ingest through approval to a cited answer.
@@ -333,7 +354,7 @@ instructions.
 - The deployed `.env` selects `RAG_PROVIDER=offline` because no Infomaniak AI credentials were configured. The generated Compose credentials are in the ignored local `.env` (mode 600) and the remote `/home/ubuntu/genai-rag/.env` (mode 600); do not commit or print them.
 - Local Docker development now uses Traefik as its only published app and Keycloak entry point, with locally trusted mkcert HTTPS at `https://app.localhost` and `https://auth.localhost`. `compose.dev_test.yaml` selects Ollama for chat/embeddings/planning and llama.cpp for reranking, regardless of provider credentials in `.env`; `compose.langfuse.yaml` adds tracing and does not select the AI provider. Generate ignored local certs with `./scripts/local-development/setup-local-tls.sh`. This models TLS termination but does not configure or deploy production Traefik, public certificates, firewall rules, or Keycloak production mode.
 - Test environments are separated by profile: local `dev_test` uses `.env.dev_test` plus `compose.dev_test.yaml` and `compose.langfuse.yaml`, forcing local routing to the containerized Ollama, Whisper, and llama.cpp services (profiles `local-models` and `llama-reranker`); no model runs on the host OS in `dev_test`. VM `preprod_test` uses a VM-only `.env.preprod_test` plus `compose.preprod_test.yaml` and `compose.langfuse.yaml`, explicitly selects Infomaniak, and must only be applied to a designated pre-production VM. Langfuse credentials are unique per environment and stay in the corresponding ignored env file. The designated preprod VM is the only VM using this profile.
-- The `.github/workflows/ci.yml` workflow is active on `main`; it validates base Compose, runs the Maven suite, and builds the `rag-service` and `frontend` images. It makes no provider calls, publishes no images, and does not deploy. A `main` ruleset requiring the CI `verify` check and three CodeQL checks was recorded on 2026-12-02; on 2026-12-04 the GitHub API reported no branch protection, no rulesets, and CodeQL default setup not configured, so `main` is currently unprotected. `DocumentIngestionPipelineTest` exercises text, PDF, Office, and image extraction through a controlled Docling adapter, plus synthetic audio transcription with controlled adapters; all paths pass through screening and explicit approval before indexing. `RagServiceLoadTest` uses stubbed providers and storage and makes no network calls. Optional live evaluations are opt-in JUnit suites and may incur Infomaniak charges.
+- The `.github/workflows/ci.yml` workflow validates Compose, runs the Maven suite, and builds the `rag-service`, `frontend`, `extractor-service`, and custom `keycloak` images. It makes no provider calls, publishes no images, and does not deploy. A `main` ruleset requiring the CI `verify` check and three CodeQL checks was recorded on 2026-12-02; on 2026-12-04 the GitHub API reported no branch protection, no rulesets, and CodeQL default setup not configured, so `main` is currently unprotected. `DocumentIngestionPipelineTest` exercises text, PDF, Office, and image extraction through a controlled Docling adapter, plus synthetic audio transcription with controlled adapters; all paths pass through screening and explicit approval before indexing. `RagServiceLoadTest` uses stubbed providers and storage and makes no network calls. Optional live evaluations are opt-in JUnit suites and may incur Infomaniak charges.
 - The standalone Maven module at `tests/rag-evaluation/` replaces the former evaluation harness; offline support tests run by default, while authenticated RAG, agent, HSLU, browser, and pre-production evaluations require the `evaluation` profile. Run a suite with `sh scripts/testing/test.sh eval <suite>`. The HSLU corpus remains in `tests/evaluation-documents/hslu/`; synthetic agent fixtures are in `tests/evaluation-cases/`. The RAGAS wrapper uses JUnit to collect local application answers and retrieved passages before invoking the separate MLX RAGAS scorer. Local suites verify provider routing before creating data and clean up temporary workspaces/uploads.
 - `scripts/testing/pre-push-dev-test.sh` is an optional manual local gate; `.githooks/pre-push` has been removed. The script selects tiers based on changed paths, uses local Ollama/llama.cpp, and does not call Infomaniak. Run it explicitly when desired. The slower model-backed suites (HSLU ingestion, RAGAS, and the multi-question agent evaluation) remain available through `sh scripts/testing/full-gate.sh`. GitHub CI does not deploy to the Mac or a VM; pre-production remains operator-managed.
 - `dev_test` models now run in Docker (CPU only): `ollama` with `gemma4:e2b-it-qat` and `embeddinggemma:300m` (pulled by `ollama-init` into the `ollama-models` volume, context 8192), `whisper` (faster-whisper `small` int8 on port 18766, same API as the MLX helper, token `RAG_MLX_WHISPER_API_TOKEN`, 60-second socket timeout), and llama.cpp reranking. RustFS has a `/health/ready` healthcheck and `s3-init` waits for it to be healthy; CI validates the merged Compose config for every profile/overlay combination. Docker Desktop memory was raised to 16 GB. Quality and speed are lower than the former host MLX/Metal route; switching embedding models requires an embedding reindex of existing workspaces.

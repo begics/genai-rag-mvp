@@ -9,7 +9,7 @@ Work on the browser UI in `frontend-service/public/` only. You may read relevant
 Page and asset map:
 
 - Assistant: `frontend-service/public/index.html`, `assistant.css`, and `assistant.js` (state, event wiring, start-up) with `assistant-answers.js`, `assistant-files.js`, and `assistant-pipeline.js` (declarations only, loaded first); shared workflow visualization styles are in `rag-flow.css`.
-- Files library: `frontend-service/public/files.html`, `files.css`, and `files.js` (state, event wiring, start-up) with `files-library.js`, `files-detail.js`, `files-bulk.js`, `files-compare.js`, `files-upload.js`, and `files-budget.js` (declarations only, loaded first). Classic scripts share top-level names, so keep names unique across a page's files.
+- Files library: `frontend-service/public/files.html`, `files.css`, and `files.js` (state, event wiring, start-up) with `files-library.js`, `files-detail.js`, `files-bulk.js`, `files-upload.js`, and `files-budget.js` (declarations only, loaded first). Classic scripts share top-level names, so keep names unique across a page's files.
 - How it works and guided invoice demonstration: `frontend-service/public/how-it-works.html` and `how-it-works.js`; the shared map is `how-map.js` and `how-map.css`. The `/` and `/how-it-works` routes are rewrites in `frontend-service/nginx/default.conf`; `/assistant` opens the assistant.
 - PWA/offline behavior: `manifest.webmanifest`, `pwa.js`, `sw.js`, `offline.html`, and `offline.css` in the same `public/` directory.
 - Shared request helpers: `api-client.js` exposes `window.RagApi` (JSON and error parsing, cached CSRF token, workspace header). Load it before the page script and add new shell files to `SHELL` in `sw.js`.

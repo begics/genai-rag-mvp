@@ -167,7 +167,8 @@ class SecurityConfigurationTest {
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/admin/provider-usage")
                         .with(oidcLogin().authorities(
-                                new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN"))))
+                                new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN"),
+                                new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_FULL_ACCESS"))))
                 .andExpect(status().isOk());
     }
 
@@ -179,7 +180,8 @@ class SecurityConfigurationTest {
                 new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_USER"))))
                 .andExpect(status().isForbidden());
         mvc.perform(withCsrf(post(path)).with(oidcLogin().authorities(
-                new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN"))))
+                new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN"),
+                new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_FULL_ACCESS"))))
                 .andExpect(status().isNoContent());
     }
 
@@ -190,7 +192,7 @@ class SecurityConfigurationTest {
                 .isEqualTo(invocation.getArgument(0));
             return new com.begics.rag.service.UserBudgetService.Summary(null, java.math.BigDecimal.ZERO, 0, 0);
         });
-        mvc.perform(get("/api/budget").with(oidcLogin()))
+        mvc.perform(get("/api/budget").with(fullAccessLogin()))
                 .andExpect(status().isOk());
         org.assertj.core.api.Assertions.assertThat(com.begics.rag.observability.BudgetUserContext.current()).isNull();
     }
@@ -202,7 +204,7 @@ class SecurityConfigurationTest {
                 .thenReturn(new QueryResponse("answer", List.of()));
 
         mvc.perform(withCsrf(post("/api/query")
-                        .with(oidcLogin().clientRegistration(clientRegistrations.findByRegistrationId("keycloak")))
+                        .with(fullAccessLogin().clientRegistration(clientRegistrations.findByRegistrationId("keycloak")))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"question\":\"test\"}")))
                 .andExpect(status().isOk())
@@ -237,6 +239,8 @@ class SecurityConfigurationTest {
                 .header("alg", "none")
                 .claim("sub", "agent-sub")
                 .claim("aud", List.of("rag-api"))
+                .claim("realm_access", Map.of("roles", List.of("ADMIN")))
+                .claim("rag_authentication_origin", "local")
                 .issuedAt(now)
                 .expiresAt(now.plusSeconds(60))
                 .build());
@@ -249,23 +253,76 @@ class SecurityConfigurationTest {
     }
 
     @Test
+    void deniesRestrictedBearerTokensAccessToApplicationApis() throws Exception {
+        Instant now = Instant.now();
+        when(apiJwtDecoder.decode("github-token")).thenReturn(Jwt.withTokenValue("github-token")
+                .header("alg", "none")
+                .claim("sub", "linked-admin")
+                .claim("aud", List.of("rag-api"))
+                .claim("realm_access", Map.of("roles", List.of("ADMIN", "FULL_ACCESS")))
+                .claim("rag_authentication_origin", "broker")
+                .issuedAt(now)
+                .expiresAt(now.plusSeconds(60))
+                .build());
+
+        mvc.perform(get("/api/ops/metrics").header("Authorization", "Bearer github-token"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/query").header("Authorization", "Bearer github-token")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"question\":\"test\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/csrf").header("Authorization", "Bearer github-token"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void deniesFullAccessWhenProviderTrackingIsMissing() {
+        var authorities = new HashSet<GrantedAuthority>();
+        authorities.add(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN"));
+        authorities.add(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_FULL_ACCESS"));
+        SecurityConfiguration.addFullAccess(authorities, Map.of());
+        org.assertj.core.api.Assertions.assertThat(authorities)
+                .extracting(GrantedAuthority::getAuthority).containsExactly("ROLE_ADMIN");
+    }
+
+    @Test
+    void requiresBothLocalOriginAndAdminRoleForFullAccess() {
+        for (Object origin : List.of("broker", "LOCAL", "", 1)) {
+            var authorities = new HashSet<GrantedAuthority>();
+            authorities.add(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN"));
+            SecurityConfiguration.addFullAccess(authorities, Map.of("rag_authentication_origin", origin));
+            org.assertj.core.api.Assertions.assertThat(authorities)
+                    .extracting(GrantedAuthority::getAuthority).doesNotContain("ROLE_FULL_ACCESS");
+        }
+        var nonAdmin = new HashSet<GrantedAuthority>();
+        nonAdmin.add(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_USER"));
+        SecurityConfiguration.addFullAccess(nonAdmin, Map.of("rag_authentication_origin", "local"));
+        org.assertj.core.api.Assertions.assertThat(nonAdmin)
+                .extracting(GrantedAuthority::getAuthority).doesNotContain("ROLE_FULL_ACCESS");
+        var admin = new HashSet<GrantedAuthority>();
+        admin.add(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN"));
+        SecurityConfiguration.addFullAccess(admin, Map.of("rag_authentication_origin", "local"));
+        org.assertj.core.api.Assertions.assertThat(admin)
+                .extracting(GrantedAuthority::getAuthority).contains("ROLE_FULL_ACCESS");
+    }
+
+    @Test
     void runsAgentQueriesAndFeedbackSummaryWithinTheAuthenticatedWorkspace() throws Exception {
         when(workspaces.resolve(any(), any())).thenReturn(WORKSPACE_ID);
         when(agentService.query(any(), eq(WORKSPACE_ID))).thenReturn(new AgentQueryResponse(
                 "Grounded answer", List.of(), List.of(
                 new AgentStepResponse("planner", "completed", "Plan the task", "Selected one search query.", 2)),
-                null, 6));
+                5));
         when(answerFeedbackService.summary(WORKSPACE_ID))
                 .thenReturn(new AnswerFeedbackSummaryResponse(10, 7, 3, 70.0));
 
-        mvc.perform(withCsrf(post("/api/agent/query").with(oidcLogin())
+        mvc.perform(withCsrf(post("/api/agent/query").with(fullAccessLogin())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"question\":\"Where is the policy?\"}")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.answer").value("Grounded answer"))
                 .andExpect(jsonPath("$.steps[0].tool").value("planner"))
-                .andExpect(jsonPath("$.maxSteps").value(6));
-        mvc.perform(get("/api/feedback/summary").with(oidcLogin()))
+                .andExpect(jsonPath("$.maxSteps").value(5));
+        mvc.perform(get("/api/feedback/summary").with(fullAccessLogin()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalResponses").value(10))
                 .andExpect(jsonPath("$.helpfulRatePercent").value(70.0));
@@ -314,5 +371,12 @@ class SecurityConfigurationTest {
 
     private static MockHttpServletRequestBuilder withCsrf(MockHttpServletRequestBuilder request) {
         return request.with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf());
+    }
+
+    private static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.OidcLoginRequestPostProcessor fullAccessLogin() {
+        return oidcLogin().authorities(
+                new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_USER"),
+                new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN"),
+                new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_FULL_ACCESS"));
     }
 }
