@@ -54,7 +54,7 @@ failed tests, change checksum policy, or apply to Docker image builds.
   Single-group profiles such as `-Pintegration` report coverage without
   enforcing the floors.
 - Run `sh scripts/testing/test.sh frontend` for the browser smoke test of the
-  demo, Files, and Assistant pages. It serves the static files with the Nginx
+  Assistant, Files, and Operations pages. It serves the static files with the Nginx
   security headers and a stubbed `/api/`, so it needs only a Playwright
   Chromium (`sh scripts/testing/install-playwright-browser.sh`), not a running
   stack. CI runs it in a job parallel to the Maven suite.

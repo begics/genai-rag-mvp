@@ -51,17 +51,13 @@ tests/
   rag-evaluation/              JUnit and Playwright evaluation suites
   evaluation-cases/            Synthetic RAG/agent evaluation fixtures
   evaluation-documents/        RAG quality-check documents and expected answers
-    synthetic-epstein/         Fictional, upload-ready court-record demo data
   load/                         k6 load-test scenarios
   upload-validation/           Intentionally invalid files for upload tests
   results/                     Ignored generated evaluation results
 ```
 
-For a source-citation demo without real case records, use the standalone
-[synthetic Epstein-files demo corpus](tests/evaluation-documents/synthetic-epstein/README.md).
-Its clearly labeled fictional PDFs are not part of the standard evaluation suites.
-The directory is currently untracked and is not included in application images
-or automatically uploaded/indexed. These are not actual Epstein records.
+Large ad-hoc local corpora (for example one-off CAS PDF sets) and local
+evaluation outputs are intentionally ignored and must not be committed.
 
 Live RAG and browser evaluations use JUnit through
 `sh scripts/testing/test.sh eval <suite>`; see the test-environment section
@@ -81,7 +77,7 @@ For release inventory and recovery checklists, see
 [docs/operations.md](docs/operations.md). These are manual procedures;
 backup automation and end-to-end restore verification remain outstanding.
 
-The system ingests text, PDF, DOCX/XLSX/PPTX, PNG/JPEG, and supported audio/video files from RustFS, retrieves stored chunks with hybrid PostgreSQL full-text and pgvector search, and returns answers with source passages. Docling locally parses PDF, Office, and image uploads; production model roles (chat, planning, embeddings, reranking, screening, grounding, and transcription) use deployment-assigned Infomaniak AI Services models. The offline provider is reserved for tests and demos.
+The system ingests text, PDF, DOCX/XLSX/PPTX, PNG/JPEG, and supported audio/video files from RustFS, retrieves stored chunks with hybrid PostgreSQL full-text and pgvector search, and returns answers with source passages. Docling locally parses PDF, Office, and image uploads; production model roles (chat, planning, embeddings, reranking, screening, grounding, and transcription) use deployment-assigned Infomaniak AI Services models. The offline provider is reserved for tests and local verification only.
 
 The Files library supports individual checkboxes and **Select all visible**
 (respecting search/status/type filters), including folder-uploaded files.
@@ -102,7 +98,7 @@ Start Docling with `docker compose --profile docling up -d`. Before storing a PD
 
 ## Local audio/video transcription on Apple Silicon
 
-Production audio/video transcription uses the deployment-assigned Infomaniak Whisper API. The offline test/demo provider does not transcribe audio or video. The standalone host-side MLX helper is not wired into application model selection; to use that helper independently, run `./scripts/local-models/setup-mlx-whisper.sh` once, then start `./scripts/local-models/run-mlx-whisper.sh`. The setup creates a Python 3.12 virtual environment, installs FFmpeg and `mlx-whisper`, generates an API token in the ignored `.env`, and pre-downloads the default `mlx-community/whisper-large-v3-turbo` checkpoint into the ignored `.mlx-whisper-cache`.
+Production audio/video transcription uses the deployment-assigned Infomaniak Whisper API. The offline test provider does not transcribe audio or video. The standalone host-side MLX helper is not wired into application model selection; to use that helper independently, run `./scripts/local-models/setup-mlx-whisper.sh` once, then start `./scripts/local-models/run-mlx-whisper.sh`. The setup creates a Python 3.12 virtual environment, installs FFmpeg and `mlx-whisper`, generates an API token in the ignored `.env`, and pre-downloads the default `mlx-community/whisper-large-v3-turbo` checkpoint into the ignored `.mlx-whisper-cache`.
 
 The helper binds only to Mac loopback, requires the generated bearer token, writes temporary media to a temporary file, does not persist transcripts, and handles one inference at a time. Video support here means extracting and transcribing its audio track, not interpreting video frames; this standalone helper does not affect application provider configuration.
 
@@ -328,7 +324,7 @@ The configured embedding dimension must match both the selected model's vector o
 
 The private GUI keeps a workflow-grouped **Models in use** disclosure above the separate **System details** map. It lists the deployment-configured model roles for indexing, search and answer, agent planning, and audio/video transcription; no per-request model controls are offered. Its expanded/collapsed state is remembered for the browser session. Signed-out, loading, and error states are explicit, and a failed configuration load offers retry instead of leaving stale model values visible. A single note clarifies that availability is not live-checked. Data-destination and privacy details remain in **System details**. The system map explains the full text path: extracted text is screened before approval; rag-service splits approved text into chunks using the configured CL100K token limit and overlap and stages the ordered chunk artifact in RustFS, then embeds each chunk in-process and stores its text, vector, and model ID in PostgreSQL/pgvector and the full-text index, while the original upload remains in RustFS. At query time the same embedding model vectorizes the question, PostgreSQL combines lexical and vector retrieval, a reranker receives the question and candidate passage text, and the answer model receives the question plus selected passages. The grounding checker receives the question, draft answer, and passages. Agent planning receives the question and up to 100 workspace document IDs/names/types, not document contents. Optional invoice extraction receives the selected document text.
 
-The same GUI section identifies the configured provider and its data destination. Infomaniak text-provider calls use limited pattern masking for detected emails, phone numbers, and Luhn-valid payment-card numbers; this is not comprehensive anonymization, and media sent to Infomaniak Whisper is not redacted. Offline mode uses deterministic demo components and makes no external model calls.
+The same GUI section identifies the configured provider and its data destination. Infomaniak text-provider calls use limited pattern masking for detected emails, phone numbers, and Luhn-valid payment-card numbers; this is not comprehensive anonymization, and media sent to Infomaniak Whisper is not redacted. Offline mode uses deterministic test doubles and makes no external model calls.
 
 Agent planning uses the deployment-configured `INFOMANIAK_AI_AGENT_PLANNER_MODEL` (default `google/gemma-4-31B-it`); answer generation and invoice extraction use `INFOMANIAK_AI_CHAT_MODEL`. Both assignments are deployment-fixed and may be changed only by operators through deployment configuration. The planner model must be available to the AI product and support JSON Schema structured output; the application does not silently fall back to the answer model if planning fails.
 
@@ -369,7 +365,7 @@ Indexing retries are persisted in PostgreSQL. Transient network failures and pro
 
 Uploads and text/S3 indexing endpoints accept an optional `Idempotency-Key` header (1–200 visible ASCII characters). Keys are scoped to workspace and caller; a repeated key with the same request replays the prior upload/job, while reusing it for different input returns `409 Conflict`. Only a SHA-256 hash of the key and a request fingerprint are stored. If S3 accepts an upload but its database registration or surrounding transaction fails, the app attempts to delete the newly written object and preserves the original database error; a cleanup failure is logged and attached to that error.
 
-The application defaults to the Infomaniak provider and requires its product ID and API key at startup. Tests and demos can explicitly select the offline double; its hash-based embeddings, pass-through reranker, and canned chat response are for smoke checks, not semantic retrieval. `RAG_EMBEDDING_DIMENSIONS` defaults to 3,584 to match the deployment-configured BGE Multilingual Gemma2 embedding model and the fresh database schema. Changing dimensions requires a schema migration and re-embedding; changing the embedding model also makes existing vectors stale. Embedding reindex updates vectors without changing chunk boundaries; reprocess documents to apply different chunking settings.
+The application defaults to the Infomaniak provider and requires its product ID and API key at startup. Tests can explicitly select the offline double; its hash-based embeddings, pass-through reranker, and canned chat response are for smoke checks, not semantic retrieval. `RAG_EMBEDDING_DIMENSIONS` defaults to 3,584 to match the deployment-configured BGE Multilingual Gemma2 embedding model and the fresh database schema. Changing dimensions requires a schema migration and re-embedding; changing the embedding model also makes existing vectors stale. Embedding reindex updates vectors without changing chunk boundaries; reprocess documents to apply different chunking settings.
 
 Signed-in users receive a private personal workspace. Create additional private workspaces in the UI; workspaces are accessible only to their owner. Indexed documents are listed persistently for the selected workspace, including each document’s indexed chunk count. All document retrieval, embedding reindexing, uploads, and job status lookups are scoped to the selected workspace. The UI handles browser session security and CSRF automatically. API clients can authenticate with Keycloak-issued Bearer access tokens and select a workspace with `X-Workspace-ID`; workspace ownership is checked on every request.
 
@@ -476,7 +472,7 @@ test group (`unit`, `integration`, `security`, `load`, `error`, `negative`)
 write the report but do not enforce the floors.
 
 The `Frontend*SmokeTest` classes (in `tests/rag-evaluation`, tag `frontend`) load the
-demo, Files, and Assistant pages in headless Chromium. A loopback server
+Assistant, Files, and Operations pages in headless Chromium. A loopback server
 serves `frontend-service/public` with the response headers from
 `frontend-service/nginx/security-headers.conf` and answers `/api/` with fixed
 JSON, so an inline script or style that the deployed Content-Security-Policy
