@@ -31,10 +31,20 @@ class EmbeddingDimensionCheckIntegrationTest {
   }
 
   @Test
-  void acceptsOllamaProviderMatchingTheColumn() {
+  void acceptsConfiguredInfomaniakDimensionsMatchingTheColumn() {
     var environment = new MockEnvironment()
-        .withProperty("rag.provider", "ollama")
-        .withProperty("rag.ollama.embedding-dimensions", "768")
+        .withProperty("rag.provider", "infomaniak")
+        .withProperty("rag.embedding-dimensions", "768");
+
+    assertThatCode(() -> new EmbeddingDimensionCheck(jdbc, environment).afterPropertiesSet())
+        .doesNotThrowAnyException();
+  }
+
+  @Test
+  void cleanSchemaStartsWithTheDeploymentConfiguredEmbeddingDimension() {
+    jdbc = new JdbcTemplate(MigratedDatabase.reset(POSTGRES, 3_584));
+    var environment = new MockEnvironment()
+        .withProperty("rag.provider", "infomaniak")
         .withProperty("rag.embedding-dimensions", "3584");
 
     assertThatCode(() -> new EmbeddingDimensionCheck(jdbc, environment).afterPropertiesSet())

@@ -36,55 +36,42 @@ class AgentServiceTest {
   private static final UUID WORKSPACE_ID = UUID.randomUUID();
   private final AgentPlanner planner = Mockito.mock(AgentPlanner.class);
   private final DocumentStore documents = Mockito.mock(DocumentStore.class);
-  private final RagService rag = Mockito.mock(RagService.class);
+  private final QueryCoordinator coordinator = Mockito.mock(QueryCoordinator.class);
   private final FileWorkflowDocumentComparison comparison =
       Mockito.mock(FileWorkflowDocumentComparison.class);
-  private final AgentService service = new AgentService(planner, documents, rag, comparison);
+  private final AgentService service = new AgentService(planner, documents, coordinator, comparison);
 
   @Test
-  void rejectsUnsupportedPlannerBeforeDocumentAccessOrProviderCalls() {
-    when(planner.select("unlisted")).thenThrow(new IllegalArgumentException("not enabled"));
-    assertThatThrownBy(() -> service.query(
-        new ApiModels.AgentQueryRequest("Question?", null, null, null, null, "unlisted"), WORKSPACE_ID))
-        .isInstanceOf(ResponseStatusException.class).hasMessageContaining("400");
-    Mockito.verifyNoInteractions(documents, comparison);
-  }
-
-  @Test
-  void dispatchesExplicitPlannerAndAnswerChoices() {
-    AgentPlanner selected = Mockito.mock(AgentPlanner.class);
-    when(planner.select("alternative")).thenReturn(selected);
-    when(selected.modelId()).thenReturn("planner-effective");
-    when(selected.plan(eq("Question?"), any())).thenReturn(
+  void usesDeploymentConfiguredPlannerAndFixedAnswerModel() {
+    when(planner.modelId()).thenReturn("planner-deployment-model");
+    when(planner.plan(eq("Question?"), any())).thenReturn(
         new AgentPlanner.AgentPlan(List.of("search"), null, null, null));
-    when(rag.queryWithSearchQueries(any(), any(), eq(WORKSPACE_ID), any(), any(), any(), eq("answer-choice")))
+    when(coordinator.execute(any(QueryCommand.class)))
         .thenReturn(new QueryExecutionResult(
-            new ApiModels.QueryResponse("Selected answer", List.of(),
-                new ApiModels.ExecutionMetadata("answer-effective", null, "grounding-effective", false)),
+            new ApiModels.QueryResponse("Configured answer", List.of(),
+                new ApiModels.ExecutionMetadata("answer-deployment-model", null, "grounding-model", false)),
             QueryExecutionResult.Outcome.ANSWERED));
-    var result = service.query(new ApiModels.AgentQueryRequest(
-        "Question?", null, null, null, "answer-choice", "alternative"), WORKSPACE_ID);
-    assertThat(result.answer()).isEqualTo("Selected answer");
+    var result = service.query(new ApiModels.AgentQueryRequest("Question?", null, null, null), WORKSPACE_ID);
+    assertThat(result.answer()).isEqualTo("Configured answer");
     assertThat(result.executionMetadata()).isEqualTo(
-        new ApiModels.ExecutionMetadata("answer-effective", "planner-effective", "grounding-effective", false));
-    verify(rag).validateModel("answer-choice");
-    verify(selected).plan(eq("Question?"), any());
-    verify(selected, Mockito.times(1)).modelId();
-    Mockito.verifyNoMoreInteractions(selected);
+        new ApiModels.ExecutionMetadata(
+            "answer-deployment-model", "planner-deployment-model", "grounding-model", false));
+    verify(planner).plan(eq("Question?"), any());
+    verify(planner).modelId();
   }
 
   @Test
   void rejectsConfiguredTopicsBeforeListingDocumentsOrCallingThePlanner() {
     Mockito.doThrow(new ResponseStatusException(HttpStatus.BAD_REQUEST, "restricted topic"))
-        .when(rag).validateQuestion("restricted topic");
+        .when(coordinator).validateQuestion("restricted topic");
 
     assertThatThrownBy(() -> service.query(
         new ApiModels.AgentQueryRequest("restricted topic", null, null, null), WORKSPACE_ID))
         .isInstanceOf(ResponseStatusException.class)
         .hasMessageContaining("restricted topic");
 
-    verify(rag).validateQuestion("restricted topic");
-    Mockito.verifyNoMoreInteractions(rag);
+    verify(coordinator).validateQuestion("restricted topic");
+    Mockito.verifyNoMoreInteractions(coordinator);
     Mockito.verifyNoInteractions(planner, documents, comparison);
   }
 
@@ -94,9 +81,7 @@ class AgentServiceTest {
         new DocumentStore.IndexedDocument("doc-1", "uploads/" + WORKSPACE_ID + "/manual.txt", 2, 100)));
     when(planner.plan(eq("How does setup work?"), any())).thenReturn(
         new AgentPlanner.AgentPlan(List.of("setup overview", "setup prerequisites"), null, null, null));
-    when(rag.queryWithSearchQueries(eq("How does setup work?"),
-        eq(List.of("setup overview", "setup prerequisites")), eq(WORKSPACE_ID),
-        any(DocumentStore.DocumentFilter.class), eq(null), any(), eq(null)))
+    when(coordinator.execute(any(QueryCommand.class)))
         .thenReturn(new QueryExecutionResult(new ApiModels.QueryResponse("Grounded response", List.of()),
             QueryExecutionResult.Outcome.ANSWERED));
 
@@ -117,9 +102,11 @@ class AgentServiceTest {
             "evidence-and-answer");
     assertThat(result.steps()).extracting(ApiModels.AgentStepResponse::status)
         .containsOnly("completed", "not-needed");
-    verify(rag).queryWithSearchQueries(eq("How does setup work?"),
-        eq(List.of("setup overview", "setup prerequisites")), eq(WORKSPACE_ID),
-        any(DocumentStore.DocumentFilter.class), eq(null), any(), eq(null));
+    var command = org.mockito.ArgumentCaptor.forClass(QueryCommand.class);
+    verify(coordinator).execute(command.capture());
+    assertThat(command.getValue().searchQueries())
+        .containsExactly("setup overview", "setup prerequisites");
+    assertThat(command.getValue().workspaceId()).isEqualTo(WORKSPACE_ID);
   }
 
   @ParameterizedTest
@@ -134,7 +121,7 @@ class AgentServiceTest {
         .addSpanProcessor(SimpleSpanProcessor.create(exporter)).build()) {
       var telemetry = OpenTelemetrySdk.builder().setTracerProvider(tracerProvider).build();
       var pipeline = new RagService(retriever, generator, new RequestGuardrails(""), telemetry);
-      var tracedAgent = new AgentService(planner, documents, pipeline, comparison, telemetry);
+      var tracedAgent = new AgentService(planner, documents, new QueryCoordinator(pipeline), comparison, telemetry);
       when(planner.plan(eq("What was verified?"), any())).thenReturn(
           new AgentPlanner.AgentPlan(List.of("verification"), null, null, null));
       List<ApiModels.SourceReference> sources = generated == null ? List.of()
@@ -195,7 +182,7 @@ class AgentServiceTest {
         new DocumentStore.IndexedDocument("second", secondSource, 1, 50)));
     when(planner.plan(eq("Compare the policies"), any())).thenReturn(
         new AgentPlanner.AgentPlan(List.of("policy changes"), "first", "second", "Compare versions"));
-    when(rag.queryWithSearchQueries(any(), any(), eq(WORKSPACE_ID), any(), any(), any(), any()))
+    when(coordinator.execute(any(QueryCommand.class)))
         .thenReturn(new QueryExecutionResult(new ApiModels.QueryResponse("Summary", List.of()),
             QueryExecutionResult.Outcome.ANSWERED));
     when(comparison.compare(any(), eq(WORKSPACE_ID)))
@@ -237,7 +224,7 @@ class AgentServiceTest {
         new DocumentStore.IndexedDocument("second", secondSource, 1, 50)));
     when(planner.plan(eq("Compare the policies"), any())).thenReturn(
         new AgentPlanner.AgentPlan(List.of("policy changes"), "first", "second", "Compare versions"));
-    when(rag.queryWithSearchQueries(any(), any(), eq(WORKSPACE_ID), any(), any(), any(), any()))
+    when(coordinator.execute(any(QueryCommand.class)))
         .thenReturn(new QueryExecutionResult(new ApiModels.QueryResponse("Summary", List.of()),
             QueryExecutionResult.Outcome.ANSWERED));
     ApiModels.DocumentCompareResponse diff = new ApiModels.DocumentCompareResponse(
@@ -278,9 +265,8 @@ class AgentServiceTest {
           new ApiModels.AgentQueryRequest("question", null, null, null), WORKSPACE_ID))
           .isInstanceOf(ResponseStatusException.class).hasMessageContaining("invalid search query");
     }
-    verify(rag, Mockito.times(4)).validateQuestion("question");
-    verify(rag, Mockito.times(4)).validateModel(null);
-    Mockito.verifyNoMoreInteractions(rag);
+    verify(coordinator, Mockito.times(4)).validateQuestion("question");
+    Mockito.verifyNoMoreInteractions(coordinator);
     Mockito.verifyNoInteractions(comparison);
   }
 
@@ -295,9 +281,8 @@ class AgentServiceTest {
         .isInstanceOf(ResponseStatusException.class)
         .hasMessageContaining("invalid search query");
 
-    verify(rag).validateQuestion("question");
-    verify(rag).validateModel(null);
-    Mockito.verifyNoMoreInteractions(rag);
+    verify(coordinator).validateQuestion("question");
+    Mockito.verifyNoMoreInteractions(coordinator);
     Mockito.verifyNoInteractions(comparison);
   }
 
@@ -313,9 +298,8 @@ class AgentServiceTest {
         .isInstanceOf(ResponseStatusException.class)
         .hasMessageContaining("invalid workspace document IDs");
 
-    verify(rag).validateQuestion("question");
-    verify(rag).validateModel(null);
-    Mockito.verifyNoMoreInteractions(rag);
+    verify(coordinator).validateQuestion("question");
+    Mockito.verifyNoMoreInteractions(coordinator);
     Mockito.verifyNoInteractions(comparison);
   }
 
@@ -331,9 +315,8 @@ class AgentServiceTest {
         .isInstanceOf(ResponseStatusException.class)
         .hasMessageContaining("invalid workspace document IDs");
 
-    verify(rag).validateQuestion("question");
-    verify(rag).validateModel(null);
-    Mockito.verifyNoMoreInteractions(rag);
+    verify(coordinator).validateQuestion("question");
+    Mockito.verifyNoMoreInteractions(coordinator);
     Mockito.verifyNoInteractions(comparison);
   }
 
@@ -352,9 +335,8 @@ class AgentServiceTest {
         .isInstanceOf(ResponseStatusException.class)
         .hasMessageContaining("invalid workspace document IDs");
 
-    verify(rag).validateQuestion("question");
-    verify(rag).validateModel(null);
-    Mockito.verifyNoMoreInteractions(rag);
+    verify(coordinator).validateQuestion("question");
+    Mockito.verifyNoMoreInteractions(coordinator);
     Mockito.verifyNoInteractions(comparison);
   }
 }

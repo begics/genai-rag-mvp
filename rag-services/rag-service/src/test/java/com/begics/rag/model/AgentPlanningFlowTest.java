@@ -94,8 +94,18 @@ class AgentPlanningFlowTest {
             "firstDocumentId":null,"secondDocumentId":null,"comparisonRationale":null
             """));
     stubAnswer("Install the package first.");
-    var selectable = new SelectableAgentPlanner("planner-test", "", model -> planner);
-    var service = new AgentService(selectable, documents,
+    AgentPlanner configuredPlanner = new AgentPlanner() {
+      @Override
+      public String modelId() {
+        return "planner-test";
+      }
+
+      @Override
+      public AgentPlan plan(String question, List<AgentDocument> documents) {
+        return planner.plan(question, documents);
+      }
+    };
+    var service = new AgentService(configuredPlanner, documents,
         new RagService(retriever, generator, new RequestGuardrails(""), OpenTelemetry.noop()), comparison);
     try (var ignored = QueryDiagnosticContext.open()) {
       service.query(new ApiModels.AgentQueryRequest("How do I set this up?", null, null, null), WORKSPACE_ID);
@@ -225,6 +235,7 @@ class AgentPlanningFlowTest {
         .andExpect(jsonPath("$.maxSteps").value(6));
 
     verify(plannerChat).answerWithSchema(anyString(), anyString(), anyString());
+    verify(plannerChat).modelId();
     verify(comparison).compare(compareRequest, WORKSPACE_ID);
     verify(retriever).retrieve(new RetrievalRequest("Compare these policies",
         List.of("first policy", "second policy", "policy differences"), WORKSPACE_ID,
@@ -250,6 +261,7 @@ class AgentPlanningFlowTest {
         .andExpect(jsonPath("$.answer").value("I could not find an answer in the indexed sources."));
 
     verify(plannerChat).answerWithSchema(anyString(), anyString(), anyString());
+    verify(plannerChat).modelId();
     verify(retriever).retrieve(any());
     verifyNoMoreInteractions(plannerChat, retriever);
     verifyNoInteractions(generator, comparison);

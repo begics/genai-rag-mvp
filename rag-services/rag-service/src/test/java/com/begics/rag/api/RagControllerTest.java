@@ -11,7 +11,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.begics.rag.contract.ApiModels;
 import com.begics.rag.service.AnswerProgress;
-import com.begics.rag.service.RagService;
+import com.begics.rag.service.QueryCommand;
+import com.begics.rag.service.QueryCoordinator;
 import com.begics.rag.service.WorkspaceAccessService;
 import java.util.List;
 import java.util.Map;
@@ -33,10 +34,10 @@ class RagControllerTest {
   private static final UUID WORKSPACE = UUID.fromString("00000000-0000-0000-0000-000000000001");
   private static final String QUESTION = "{\"question\":\"How do I reset?\"}";
 
-  private final RagService service = Mockito.mock(RagService.class);
+  private final QueryCoordinator coordinator = Mockito.mock(QueryCoordinator.class);
   private final WorkspaceAccessService workspaces = Mockito.mock(WorkspaceAccessService.class);
   private final MockMvc mvc = MockMvcBuilders.standaloneSetup(
-      new RagController(service, workspaces, JsonMapper.builder().build(),
+      new RagController(coordinator, workspaces, JsonMapper.builder().build(),
           new com.begics.rag.service.OpsQueryRecorder(Mockito.mock(com.begics.rag.store.OpsMetricsStore.class))))
       .setControllerAdvice(new ValidationAdvice()).build();
 
@@ -60,9 +61,9 @@ class RagControllerTest {
   @Test
   void streamsTheDraftAndThenTheVerifiedResult() throws Exception {
     when(workspaces.resolve(any(), any())).thenReturn(WORKSPACE);
-    when(service.query(any(ApiModels.QueryRequest.class), eq(WORKSPACE), any(AnswerProgress.class)))
+    when(coordinator.answer(any(QueryCommand.class)))
         .thenAnswer(invocation -> {
-          AnswerProgress progress = invocation.getArgument(2);
+          AnswerProgress progress = invocation.<QueryCommand>getArgument(0).progress();
           progress.draft("Reset ");
           progress.draft("it.\nTwice.");
           return new ApiModels.QueryResponse("I could not verify that.", List.of());
@@ -90,7 +91,7 @@ class RagControllerTest {
   @Test
   void answersWithTheNormalHttpErrorWhenTheQueryFailsBeforeAnyProgress() throws Exception {
     when(workspaces.resolve(any(), any())).thenReturn(WORKSPACE);
-    when(service.query(any(ApiModels.QueryRequest.class), eq(WORKSPACE), any(AnswerProgress.class)))
+    when(coordinator.answer(any(QueryCommand.class)))
         .thenThrow(new ResponseStatusException(HttpStatus.BAD_REQUEST, "Question is not allowed"));
 
     mvc.perform(post("/api/query/stream").contentType(MediaType.APPLICATION_JSON).content(QUESTION))
@@ -100,9 +101,9 @@ class RagControllerTest {
   @Test
   void endsAStartedStreamWithAnErrorEventThatDoesNotLeakInternals() throws Exception {
     when(workspaces.resolve(any(), any())).thenReturn(WORKSPACE);
-    when(service.query(any(ApiModels.QueryRequest.class), eq(WORKSPACE), any(AnswerProgress.class)))
+    when(coordinator.answer(any(QueryCommand.class)))
         .thenAnswer(invocation -> {
-          invocation.<AnswerProgress>getArgument(2).draft("Reset");
+          invocation.<QueryCommand>getArgument(0).progress().draft("Reset");
           throw new IllegalStateException("jdbc:postgresql://secret-host/rag");
         });
 

@@ -48,6 +48,11 @@ final class StructuredAgentPlanner implements AgentPlanner {
   }
 
   @Override
+  public String modelId() {
+    return chat.modelId();
+  }
+
+  @Override
   public AgentPlan plan(String question, List<AgentDocument> documents) {
     try {
       String input = objectMapper.writeValueAsString(

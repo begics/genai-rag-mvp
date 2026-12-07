@@ -41,20 +41,15 @@ public final class ApiModels {
                              @Size(max = 500) String source,
                              @Size(max = 20) String documentType,
                              @Size(max = 20) String assistantMode,
-                             @Size(max = 200) String chatModel,
                              @Size(max = 200) String promptVersion) {
-    public QueryRequest(String question, String source, String documentType, String assistantMode,
-        String chatModel) {
-      this(question, source, documentType, assistantMode, chatModel, null);
-    }
     public QueryRequest(String question, String source, String documentType, String assistantMode) {
-      this(question, source, documentType, assistantMode, null, null);
+      this(question, source, documentType, assistantMode, null);
     }
     public QueryRequest(String question) {
-      this(question, null, null, null, null, null);
+      this(question, null, null, null, null);
     }
     public QueryRequest(String question, String source, String documentType) {
-      this(question, source, documentType, null, null, null);
+      this(question, source, documentType, null, null);
     }
   }
   public record DocumentStatisticsEvidence(Long characters, Long letters, Long words, Integer physicalPages,
@@ -90,15 +85,8 @@ public final class ApiModels {
       @NotBlank @Size(max = 10_000) String question,
       @Size(max = 500) String source,
       @Size(max = 20) String documentType,
-      @Size(max = 20) String assistantMode,
-      @Size(max = 200) String chatModel,
-      @Size(max = 200) String plannerModel) {
-    public AgentQueryRequest(String question, String source, String documentType, String assistantMode) {
-      this(question, source, documentType, assistantMode, null, null);
-    }
+      @Size(max = 20) String assistantMode) {
   }
-  public record ModelCatalogResponse(
-      List<String> chatModels, String defaultChatModel, List<String> plannerModels, String defaultPlannerModel) {}
   public record AgentStepResponse(
       String tool, String status, String title, String detail, long durationMillis) {}
   public record AgentQueryResponse(

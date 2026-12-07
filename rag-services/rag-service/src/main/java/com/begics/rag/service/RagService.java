@@ -114,62 +114,20 @@ public class RagService {
         OpenTelemetry.noop(), new NoopImprovementStore());
   }
 
-  public ApiModels.QueryResponse query(ApiModels.QueryRequest request, UUID workspaceId) {
-    return query(request, workspaceId, new DocumentStore.DocumentFilter(request.source(), request.documentType()));
+  ApiModels.QueryResponse query(ApiModels.QueryRequest request, UUID workspaceId) {
+    return execute(QueryCommand.direct(request, workspaceId, AnswerProgress.NONE)).response();
   }
 
-  public ApiModels.QueryResponse query(
-      ApiModels.QueryRequest request, UUID workspaceId, DocumentStore.DocumentFilter filter) {
-    return query(request, workspaceId, filter, AnswerProgress.NONE);
-  }
-
-  public ApiModels.QueryResponse query(
-      ApiModels.QueryRequest request, UUID workspaceId, AnswerProgress progress) {
-    return query(request, workspaceId,
-        new DocumentStore.DocumentFilter(request.source(), request.documentType()), progress);
-  }
-
-  private ApiModels.QueryResponse query(
-      ApiModels.QueryRequest request, UUID workspaceId, DocumentStore.DocumentFilter filter,
-      AnswerProgress progress) {
-    return queryWithSearchQueries(request.question(), List.of(request.question()), workspaceId,
-        filter, request.assistantMode(), progress, request.chatModel(), request.promptVersion()).response();
-  }
-
-  QueryExecutionResult queryWithSearchQueries(
-      String question, List<String> searchQueries, UUID workspaceId,
-      DocumentStore.DocumentFilter filter, String assistantMode) {
-    return queryWithSearchQueries(
-        question, searchQueries, workspaceId, filter, assistantMode, AnswerProgress.NONE);
-  }
-
-  QueryExecutionResult queryWithSearchQueries(
-      String question, List<String> searchQueries, UUID workspaceId,
-      DocumentStore.DocumentFilter filter, String assistantMode, AnswerProgress progress) {
-    return queryWithSearchQueries(question, searchQueries, workspaceId, filter, assistantMode, progress, null);
-  }
-
-  QueryExecutionResult queryWithSearchQueries(
-      String question, List<String> searchQueries, UUID workspaceId,
-      DocumentStore.DocumentFilter filter, String assistantMode, AnswerProgress progress, String chatModel) {
-    return queryWithSearchQueries(question, searchQueries, workspaceId, filter, assistantMode,
-        progress, chatModel, null);
-  }
-
-  QueryExecutionResult queryWithSearchQueries(
-      String question, List<String> searchQueries, UUID workspaceId,
-      DocumentStore.DocumentFilter filter, String assistantMode, AnswerProgress progress, String chatModel,
-      String promptVersion) {
-    validateModel(chatModel);
+  QueryExecutionResult execute(QueryCommand command) {
+    List<String> searchQueries = command.searchQueries();
     Timer.Sample sample = Timer.start(meters);
     String[] outcomeLabel = {"error"};
     try {
       return tracing.span("rag.query", span -> {
         span.setAttribute("rag.search_query_count", searchQueries.size());
-        span.setAttribute("rag.assistant_mode", AssistantPrompt.modeLabel(assistantMode));
+        span.setAttribute("rag.assistant_mode", AssistantPrompt.modeLabel(command.assistantMode()));
         QueryExecutionResult result =
-            executeQuery(question, searchQueries, workspaceId, filter, assistantMode, span, progress,
-                chatModel, promptVersion);
+            executeQuery(command, span);
         span.setAttribute("rag.outcome", result.outcome().label());
         outcomeCounters.get(result.outcome()).increment();
         outcomeLabel[0] = result.outcome().label();
@@ -189,14 +147,12 @@ public class RagService {
     }
   }
 
-  private QueryExecutionResult executeQuery(
-      String question, List<String> searchQueries, UUID workspaceId,
-      DocumentStore.DocumentFilter filter, String assistantMode, Span querySpan, AnswerProgress progress,
-      String chatModel, String promptVersion) {
+  private QueryExecutionResult executeQuery(QueryCommand command, Span querySpan) {
+    String question = command.question();
     validateQuestion(question);
-    AssistantPrompt.requireSupportedMode(assistantMode);
+    AssistantPrompt.requireSupportedMode(command.assistantMode());
     RetrievalResult retrieval = QueryDiagnosticContext.stage("search", () -> retriever.retrieve(
-        new RetrievalRequest(question, searchQueries, workspaceId, filter)));
+        new RetrievalRequest(question, command.searchQueries(), command.workspaceId(), command.filter())));
     querySpan.setAttribute("rag.retrieval.unique_candidate_count", retrieval.uniqueCandidateCount());
     returnedChunks.record(retrieval.chunks().size());
     if (retrieval.chunks().isEmpty()) {
@@ -204,9 +160,10 @@ public class RagService {
           QueryExecutionResult.Outcome.NO_EVIDENCE);
     }
     GenerationResult generation = generator.generate(
-        new GenerationRequest(question, assistantMode, workspaceId, retrieval.chunks(), chatModel, promptVersion,
+        new GenerationRequest(question, command.assistantMode(), command.workspaceId(), retrieval.chunks(),
+            command.promptVersion(),
             retrieval.searchDurationMs(), retrieval.rerankDurationMs()),
-        progress::draft);
+        command.progress()::draft);
     QueryExecutionResult.Outcome outcome = switch (generation.outcome()) {
       case UNGROUNDED -> QueryExecutionResult.Outcome.UNGROUNDED;
       case ANSWERED -> QueryExecutionResult.Outcome.ANSWERED;
@@ -223,13 +180,4 @@ public class RagService {
     requestGuardrails.validateQuestion(question);
   }
 
-  public void validateModel(String model) {
-    if (model == null || model.isBlank()) return;
-    try {
-      generator.validateModel(model);
-    } catch (IllegalArgumentException exception) {
-      throw new org.springframework.web.server.ResponseStatusException(
-          org.springframework.http.HttpStatus.BAD_REQUEST, "Answer model is not enabled");
-    }
-  }
 }
