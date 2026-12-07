@@ -17,11 +17,11 @@ stack. The Nginx proxy passes the original host and forwarded scheme to Spring
 so OIDC callbacks retain the HTTPS origin. Large uploads are streamed to
 Spring with a 275 MiB proxy request limit, above the API's 250 MiB batch limit.
 
-The How it works page presents business use cases, the document-processing
-workflow, and configured model information for signed-in users. It offers a
-downloadable fictional invoice and instructions for using the existing Files
-and Assistant workflows. Processing the sample uses the configured services
-and can incur charges. `/` is the landing page, `/assistant` opens chat, and
+The How it works page starts with the invoice-review business case, the human
+review and search workflow, and a walkthrough using a downloadable fictional
+invoice. The technical map and configured model information follow. Processing
+the sample uses the configured services and can incur charges. How it works is
+first in primary navigation; `/` is the landing page, `/assistant` opens chat, and
 the former `/demo.html` route opens the authenticated landing page. The old
 demo hostname redirects to the configured `https://ai-rag.begic.ch/` origin,
 which is registered for OIDC.
@@ -71,6 +71,8 @@ Installation and service workers require HTTPS (or `localhost`).
 The image build also ships `.gz` copies of the text assets, which Nginx serves
 with `gzip_static`. In Compose the container runs with a read-only root
 filesystem, no capabilities, and a `tmpfs` at `/tmp`.
+The frontend health check probes the public offline page; backend health is
+checked separately by `rag-service`.
 
 Build and run it with the root Compose stack:
 

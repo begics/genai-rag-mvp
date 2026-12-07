@@ -18,7 +18,7 @@ until /opt/keycloak/bin/kcadm.sh config credentials \
   sleep 2
 done
 
-/opt/keycloak/bin/kcadm.sh update realms/rag -s registrationEmailAsUsername=false
+/opt/keycloak/bin/kcadm.sh update realms/rag -s registrationAllowed=false -s registrationEmailAsUsername=false
 if ! /opt/keycloak/bin/kcadm.sh get users -r rag \
   -q username="$KEYCLOAK_ADMIN_USERNAME" \
   | grep -Fq "\"username\" : \"$KEYCLOAK_ADMIN_USERNAME\""; then

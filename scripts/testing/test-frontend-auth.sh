@@ -66,7 +66,7 @@ check_status 302 "$base/sign-in?returnTo=assistant"
 headers=$(curl -sS -D - -o /dev/null -H 'Host: ai-demo.begic.ch' "$base/")
 echo "$headers" | grep -qi '^Location: https://ai-rag.begic.ch/' || exit 1
 html=$(curl -fsS -H 'Cookie: session=valid' "$base/")
-echo "$html" | grep -q 'Invoice review and document questions' || exit 1
+echo "$html" | grep -q 'Invoice review: business use case' || exit 1
 headers=$(curl -sS -D - -o /dev/null -H 'Cookie: session=valid' "$base/index.html")
 echo "$headers" | grep -qi '^Cache-Control: no-store' || exit 1
 docker stop "$backend" >/dev/null

@@ -109,6 +109,8 @@ final class AccountEvaluation {
           "Anonymous browser must not access the account API");
       page.locator("#login-link").click();
       page.locator("input[name='username']").waitFor();
+      assertEquals(0, page.locator("#kc-registration").count(),
+          "Local self-registration must not be offered.");
       page.locator("input[name='username']").fill(settings.setting(usernameKey, ""));
       page.locator("input[name='password']").fill("invalid-synthetic-password-" + UUID.randomUUID());
       page.locator("button[type='submit'], input[type='submit']").first().click();

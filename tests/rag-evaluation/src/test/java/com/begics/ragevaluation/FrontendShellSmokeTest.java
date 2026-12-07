@@ -16,6 +16,15 @@ import org.junit.jupiter.api.Test;
 @Tag("frontend")
 class FrontendShellSmokeTest extends FrontendSmokeSupport {
   @Test
+  void navigationStartsWithHowItWorks() {
+    for (String path : List.of("/", "/assistant", "/files", "/ops")) {
+      page.navigate(baseUrl + path,
+          new Page.NavigateOptions().setWaitUntil(com.microsoft.playwright.options.WaitUntilState.NETWORKIDLE));
+      assertThat(page.locator("nav[aria-label='Primary navigation'] a").first()).hasText("How it works");
+    }
+  }
+
+  @Test
   void servesPagesWithTheNginxSecurityHeaders() {
     var response = page.navigate(baseUrl + "/demo.html");
 

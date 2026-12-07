@@ -84,7 +84,14 @@ class FrontendDemoSmokeTest extends FrontendSmokeSupport {
       assertThat(panel).containsText("What can go wrong:");
       assertThat(panel).containsText("How you notice:");
       assertTrue((Boolean) map.evaluate(
-          "element => element.getBoundingClientRect().bottom <= innerHeight && document.documentElement.scrollWidth <= innerWidth"),
+          """
+          element => {
+            element.scrollIntoView({block: 'start'});
+            const rect = element.getBoundingClientRect();
+            return rect.top >= 0 && rect.bottom <= innerHeight
+                && document.documentElement.scrollWidth <= innerWidth;
+          }
+          """),
           "The map must fit one 1280x800 screen with " + button.innerText() + " selected");
     }
     map.locator("[data-step=check] .how-map-button").click();
@@ -114,6 +121,14 @@ class FrontendDemoSmokeTest extends FrontendSmokeSupport {
     assertThat(page.locator("a[href='mailto:slaven@begic.ai']")).isVisible();
     assertThat(page.locator("main")).containsText("upload the downloaded invoice");
     assertThat(page.locator("main")).containsText("may incur costs");
+    assertThat(page.locator("#invoice-demo")).containsText("accounts payable");
+    assertThat(page.locator("#invoice-demo")).containsText("does not pay or approve invoices for payment");
+    assertThat(page.locator("#invoice-demo")).containsText("Your knowledge");
+    assertThat(page.locator("#invoice-demo")).containsText("CHF 125.00 and 2026-02-14");
+    assertTrue((Boolean) page.evaluate("""
+        () => !!(document.querySelector('#invoice-demo').compareDocumentPosition(
+            document.querySelector('#how-map')) & Node.DOCUMENT_POSITION_FOLLOWING)
+        """));
     assertThat(page.locator("a[download]")).hasAttribute("href", "/samples/example-invoice.txt");
     assertTrue(Files.readString(publicDirectory.resolve("samples/example-invoice.txt"))
         .contains("FICTIONAL SAMPLE INVOICE"));

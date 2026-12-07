@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light">
   <meta name="theme-color" content="#f5f7fb">
-  <meta name="description" content="One map of how a file becomes searchable and how a question becomes a checked answer.">
+  <meta name="description" content="Learn how to review a fictional invoice and ask questions with supporting document evidence.">
   <title>How it works · RAG assistant - begic.ai</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
@@ -28,9 +28,9 @@
       </span>
     </a>
     <nav class="app-nav" aria-label="Primary navigation">
+      <a href="/how-it-works" aria-current="page">How it works</a>
       <a href="/assistant">Assistant</a>
       <a href="/files">Files</a>
-      <a href="/how-it-works" aria-current="page">How it works</a>
       <a href="/ops">Operations</a>
     </nav>
   </header>
@@ -40,14 +40,55 @@
       <div>
         <div class="eyebrow">Your knowledge workspace</div>
         <h1>How it works</h1>
-        <p>Find answers in approved documents, review invoices with evidence, and compare document versions.
-          <a href="#invoice-demo">Try the fictional invoice workflow</a>.</p>
-        <p>Select a map step to see what happens, what can go wrong and how you would notice.</p>
+        <p>See how a business user can review an invoice, find key details, and ask questions
+          with supporting passages from the document.</p>
       </div>
       <p class="how-status" id="how-status" role="status">Loading the configured components…</p>
       <button id="how-retry" type="button" hidden>Retry loading model configuration</button>
     </div>
 
+    <section class="how-note" id="invoice-demo" aria-labelledby="invoice-demo-title">
+      <h2 id="invoice-demo-title">Invoice review: business use case</h2>
+      <p>An accounts payable team needs to check an invoice before acting on it. Instead of
+        searching through the document for each detail, a reviewer can extract the supplier,
+        invoice number, dates, currency and total, then ask questions and inspect the supporting
+        text. The reviewer remains responsible for checking the original invoice and deciding
+        what to do; this application does not pay or approve invoices for payment.</p>
+
+      <h3>What happens in the workflow?</h3>
+      <ol>
+        <li><strong>Upload:</strong> Add the invoice to your private workspace in Files.</li>
+        <li><strong>Screen and review:</strong> The application scans the file, extracts its text
+          and highlights potential concerns for a person to inspect. Screening is not a safety verdict.</li>
+        <li><strong>Approve and index:</strong> A workspace owner reviews the findings and chooses
+          whether the document becomes searchable.</li>
+        <li><strong>Extract and ask:</strong> Use Assistant to extract invoice fields or ask a question.
+          Compare the displayed quotations and source passages with the original.</li>
+      </ol>
+
+      <h3>Try it with a fictional invoice</h3>
+      <ol>
+        <li>Download the <a href="/samples/example-invoice.txt" download>fictional invoice</a>.</li>
+        <li>Open <a href="/files">Files</a>, select a workspace, and upload the downloaded invoice.</li>
+        <li>In the library, choose <strong>Screen</strong> for the file. When screening finishes,
+          choose <strong>Details</strong> and inspect the findings and the original.</li>
+        <li>As workspace owner, choose <strong>Approve and index</strong> only after reviewing
+          the file. Wait until it is indexed; resolve failed or rejected jobs before continuing.</li>
+        <li>Open <a href="/assistant">Assistant</a> and select the same workspace. In
+          <strong>Your knowledge</strong>, choose <strong>Extract invoice data</strong> for the
+          invoice and compare the fields and quotations with the original.</li>
+        <li>Ask “What is the total and due date of invoice DEMO-2026-001?” and inspect the
+          returned source passages. The sample states CHF 125.00 and 2026-02-14.</li>
+      </ol>
+      <p>Processing and questions use the configured services and may incur costs.
+        Check extracted fields and answers against the original; screening and citations
+        do not guarantee correctness. AI screening and invoice extraction require a
+        supported configured provider; offline mode cannot complete those steps.
+        Nothing is uploaded or approved automatically.</p>
+    </section>
+
+    <h2>Explore the technical workflow</h2>
+    <p>Select a map step to see what happens, what can go wrong and how you would notice.</p>
     <div id="how-map"></div>
     <noscript>
       <p class="how-note">This map needs JavaScript. In short: a file is uploaded, scanned for viruses, converted
@@ -59,41 +100,6 @@
     <p class="how-note">This conceptual map shows how this installation is configured, not recorded events.
       It does not check whether each service is running right now.</p>
 
-    <details class="how-note" open>
-      <summary>Business use cases and invoice demonstration</summary>
-      <h2>What can this help with?</h2>
-      <ul>
-        <li>Find answers in approved documents and check the supporting passages.</li>
-        <li>Review invoice details, including supplier, dates and total, against quoted evidence.</li>
-        <li>Compare document versions and see exact textual changes.</li>
-      </ul>
-      <h2>Choose a demonstration</h2>
-      <p><a href="#invoice-demo">Invoice review and document questions</a></p>
-      <section id="invoice-demo" aria-labelledby="invoice-demo-title">
-        <h3 id="invoice-demo-title">Invoice review and document questions</h3>
-        <p>Use a fictional invoice to explore the real workflow. Sign in before working
-          with files and select the workspace you want to use.</p>
-        <ol>
-          <li>Download the <a href="/samples/example-invoice.txt" download>fictional invoice</a>.</li>
-          <li>Open <a href="/files">Files</a>, select a workspace, and upload the downloaded invoice.</li>
-          <li>Select the uploaded file and choose <strong>Screen and request approval</strong>.
-            Wait for scanning, extraction and screening to complete; inspect any findings.</li>
-          <li>As workspace owner, choose <strong>Approve and index</strong> only after reviewing
-            the file. Wait until it is searchable. A failed or rejected job must be resolved
-            before proceeding.</li>
-          <li>In the file details, choose <strong>Extract invoice data</strong> and compare the
-            fields and quotations with the original invoice.</li>
-          <li>Open the <a href="/assistant">Assistant</a>, select the same workspace and ask
-            “What is the total and due date of invoice DEMO-2026-001?”
-            Inspect the returned source passages.</li>
-        </ol>
-        <p>Processing and questions use the configured services and may incur costs.
-          Check extracted fields and answers against the original; screening and citations
-          do not guarantee correctness. AI screening and invoice extraction require a
-          supported configured provider; offline mode cannot complete those steps.
-          Nothing is uploaded or approved automatically.</p>
-      </section>
-    </details>
     <p class="how-note">Author: Slaven Begic · <a href="mailto:slaven@begic.ai">slaven@begic.ai</a></p>
   </main>
 </body>
