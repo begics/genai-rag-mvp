@@ -25,7 +25,6 @@ import com.begics.rag.contract.ApiModels.QueryRequest;
 import com.begics.rag.contract.ApiModels.QueryResponse;
 import com.begics.rag.model.DocumentRiskScreening;
 import com.begics.rag.model.EmbeddingModel;
-import com.begics.rag.model.InvoiceExtractor;
 import com.begics.rag.domain.SpeechTranscription;
 import com.begics.rag.service.AgentService;
 import com.begics.rag.improvement.AnswerFeedbackService;
@@ -137,9 +136,6 @@ class SecurityConfigurationTest {
 
     @MockitoBean
     private SpeechTranscription speechTranscription;
-
-    @MockitoBean
-    private InvoiceExtractor invoiceExtractor;
 
     @MockitoBean
     private EmbeddingModel embeddingModel;

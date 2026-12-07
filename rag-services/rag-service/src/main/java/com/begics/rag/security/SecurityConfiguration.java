@@ -90,7 +90,7 @@ public class SecurityConfiguration {
                 "/api/feedback/summary").authenticated()
             .requestMatchers(HttpMethod.POST, "/api/workspaces", "/api/uploads", "/api/uploads/batch",
                 "/api/indexing-jobs/s3", "/api/indexing-jobs/*/approve",
-                "/api/indexing-jobs/*/reject", "/api/documents/extract-invoice",
+                "/api/indexing-jobs/*/reject",
                 "/api/query", "/api/query/stream", "/api/agent/query", "/api/agent/query/stream",
                 "/api/feedback").authenticated()
             .requestMatchers(HttpMethod.DELETE, "/api/uploads").authenticated()

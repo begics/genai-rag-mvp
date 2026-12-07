@@ -55,7 +55,6 @@
     .page-heading p { margin: 0; color: var(--muted); font-size: .94rem; }
     .workspace { order: 2; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: stretch; }
     .current-models { order: 3; }
-    .ops-guide { order: 4; }
     .pipeline-disclosure { order: 5; }
     main > .author-credit { order: 6; }
     .diagnostic-trace { margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
@@ -262,20 +261,11 @@
     .component-card strong { color: #46556a; }
     .component-purpose { margin: 0 0 9px; color: #64748b; font-size: .67rem; line-height: 1.45; }
     .component-purpose strong { color: #354359; }
-    .invoice-result { margin-top: 9px; border: 1px solid #e2e7ef; border-radius: 8px; background: #fbfcfe; }
-    .invoice-result > summary { padding: 9px 11px; color: #354359; cursor: pointer; font-size: .73rem; font-weight: 650; }
-    .invoice-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin: 0; padding: 0 10px 10px; list-style: none; }
-    .invoice-fields li { min-width: 0; padding: 8px; border: 1px solid #e7ebf2; border-radius: 7px; background: white; }
-    .invoice-fields strong, .invoice-fields span, .invoice-fields small { display: block; overflow-wrap: anywhere; }
-    .invoice-fields strong { color: #526174; font-size: .65rem; }
-    .invoice-fields span { margin-top: 3px; color: #253247; font-size: .72rem; }
-    .invoice-fields small { margin-top: 4px; color: #7b8797; font-size: .63rem; line-height: 1.4; }
     .source-open { margin-top: 8px; padding: 5px 8px; border: 1px solid #dfe5ef; border-radius: 6px; color: #40516a; background: #fff; font: inherit; font-size: .68rem; cursor: pointer; }
     .source-context { max-height: 240px; overflow: auto; margin: 8px 0 0; padding: 9px; border-radius: 6px; color: #334155; background: #f3f5f8; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .68rem; }
     .source-match { color: #111827; background: #ffe58a; }
     .folder-button { margin-left: 6px; padding: 8px 11px; border: 1px solid #d8deea; border-radius: 8px; color: #40516a; background: #fff; font: inherit; font-size: .72rem; cursor: pointer; }
     .folder-input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
-    .invoice-validation { margin: 8px 10px 10px; padding-left: 18px; color: #8a4b08; font-size: .68rem; }
     .job-list { margin: 8px 0 0; padding: 0; list-style: none; }
     .job-row { padding: 9px 0; border-top: 1px solid #edf0f5; }
     .job-row:first-child { border-top: 0; }
@@ -336,7 +326,6 @@
       .pipeline-step { min-height: 72px; }
       .pipeline-step::after { display: none; }
       .component-map { grid-template-columns: minmax(0, 1fr); }
-      .invoice-fields { grid-template-columns: minmax(0, 1fr); }
       .chat-panel { min-height: 62vh; min-height: 62svh; border-radius: 13px; }
       .chat-header { min-height: 66px; padding: 13px 15px; }
       .chat-log {

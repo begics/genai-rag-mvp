@@ -7,7 +7,6 @@ import com.begics.rag.api.WorkspaceController;
 import com.begics.rag.api.IndexingController;
 import com.begics.rag.document.DocumentContentService;
 import com.begics.rag.document.IndexedDocumentService;
-import com.begics.rag.document.InvoiceExtractionService;
 import com.begics.rag.preparation.DocumentUploadService;
 import com.begics.rag.preparation.IndexingJobService;
 import com.begics.rag.preparation.StorageQuotaService;
@@ -75,9 +74,6 @@ class ApiContractTest {
 
   @MockitoBean
   private IndexingJobService indexingJobs;
-
-  @MockitoBean
-  private InvoiceExtractionService invoiceExtraction;
 
   @Test
   void indexingJobsEndpointExists() throws Exception {

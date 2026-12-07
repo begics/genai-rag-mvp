@@ -56,7 +56,6 @@ let isUploading = false;
 let selectedFileKey;
 let selectedChunk = 0;
 let previewText;
-let invoiceResult;
 let activeLibraryView = "all";
 let bulkInProgress = false;
 let pendingBulkApproval;
@@ -118,7 +117,6 @@ function showAuthenticationRequired() {
   selectedKeys.clear();
   bulkToolbar.hidden = true;
   selectedFileKey = undefined;
-  invoiceResult = undefined;
   previewText = undefined;
   workspaceSelect.disabled = true;
   refreshButton.disabled = true;
@@ -278,7 +276,6 @@ workspaceSelect.addEventListener("change", () => {
   currentDocuments = [];
   selectedKeys.clear();
   selectedFileKey = undefined;
-  invoiceResult = undefined;
   previewText = undefined;
   stopPolling();
   renderStats(null);

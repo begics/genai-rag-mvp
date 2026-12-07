@@ -16,6 +16,14 @@ import org.junit.jupiter.api.Test;
 @Tag("frontend")
 class FrontendFilesSmokeTest extends FrontendSmokeSupport {
   @Test
+  void fileDetailsDoNotOfferInvoiceExtraction() {
+    page.navigate(baseUrl + "/files");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage");
+    page.evaluate("() => selectFile(currentStorage.files[0].key)");
+    assertThat(page.locator("#detail-content")).not().containsText("invoice");
+  }
+
+  @Test
   void enforcesUploadBoundaries() {
     page.navigate(baseUrl + "/files");
     page.waitForFunction("() => isAuthenticated && !!currentStorage");

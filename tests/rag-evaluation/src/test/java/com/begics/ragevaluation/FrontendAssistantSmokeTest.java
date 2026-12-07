@@ -17,6 +17,14 @@ import org.junit.jupiter.api.Test;
 @Tag("frontend")
 class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
   @Test
+  void assistantOmitsInvoiceExtractionActions() {
+    page.navigate(baseUrl + "/assistant");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage");
+    assertThat(page.locator("body")).not().containsText("Extract invoice data");
+    assertThat(page.locator("#current-models")).not().containsText("invoice extraction");
+  }
+
+  @Test
   void enforcesUploadBoundaries() {
     page.navigate(baseUrl + "/assistant");
     page.waitForFunction("() => isAuthenticated && !!currentStorage");
@@ -128,7 +136,7 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
     assertTrue((Boolean) page.evaluate("""
         () => {
           const chat = document.querySelector('.workspace');
-          const guide = document.querySelector('#ops-guide');
+          const guide = document.querySelector('#current-models');
           const input = document.querySelector('#question').getBoundingClientRect();
           return !!(chat.compareDocumentPosition(guide) & Node.DOCUMENT_POSITION_FOLLOWING)
             && chat.getBoundingClientRect().top < guide.getBoundingClientRect().top
@@ -139,7 +147,7 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
     assertTrue((Boolean) page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"));
     assertTrue((Boolean) page.evaluate("""
         () => document.querySelector('.workspace').getBoundingClientRect().top
-          < document.querySelector('#ops-guide').getBoundingClientRect().top
+          < document.querySelector('#current-models').getBoundingClientRect().top
         """));
   }
 
@@ -200,7 +208,7 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
     assertThat(page.locator("#account-name")).hasText("smoke-user");
     assertThat(page.locator("#login-link")).isHidden();
     assertThat(page.locator("#workspace-select")).hasValue(WORKSPACE_ID);
-    assertThat(page.locator("[data-pipeline-model=provider]").first()).hasText("Offline test mode");
+    assertThat(page.locator("[data-pipeline-model=embedding-summary]")).containsText("Offline test mode");
     assertThat(page.locator("#agentic-enabled")).isChecked();
 
     page.locator("#question").fill("When does the maintenance window start?");

@@ -16,7 +16,7 @@ see [HANDOFF.md](../HANDOFF.md) for the recorded deployment state.
 
 Production model execution uses Infomaniak AI Services. The deployment configures
 fixed assignments for answer generation, agent planning, embeddings, reranking,
-screening, grounding, invoice extraction, and transcription; query requests and
+screening, grounding, and transcription; query requests and
 the client UI do not select a provider or model. The offline provider is retained
 only for tests and demos. No production model catalog or external answer-provider
 override is exposed.
@@ -100,7 +100,7 @@ tests/
     (`rag.improvement.settings-cache-ttl`, default 30s). Local writes evict
     the entry immediately and again when the transaction completes, so other
     replicas see changes within the TTL. `document` holds read-side document features
-    (`DocumentContentService`, `InvoiceExtractionService`, and the `RagDocumentAccessService` adapter
+    (`DocumentContentService` and the `RagDocumentAccessService` adapter
     behind the `FileWorkflowDocumentAccess` port).
   - Plus OIDC login, workspace authorization, model providers, the shared
     two-level query/answer `cache` package, and the Flyway-managed schema. `EmbeddingModel` and
@@ -205,7 +205,7 @@ Uploads accept up to 50 files per batch, 50 MiB per file, 250 MiB total, and
 100,000-character requests. Jobs remain in the `CHUNKING` stage until embedding and
 storage complete.
 Existing indexed chunks remain searchable, but oversized stored originals cannot
-be reprocessed or used for invoice extraction through the shared reader.
+be reprocessed through the shared reader.
 Existing staged artifacts retain their prior read ceiling for in-flight jobs.
 
 This follows Microsoft's logical separation of a document data pipeline from

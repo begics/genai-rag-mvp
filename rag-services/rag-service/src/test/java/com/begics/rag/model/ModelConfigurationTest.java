@@ -75,7 +75,6 @@ class ModelConfigurationTest {
           assertThat(context).hasSingleBean(Reranker.class);
           assertThat(context).hasSingleBean(AgentPlanner.class);
           assertThat(context).hasSingleBean(GroundingVerifier.class);
-          assertThat(context).hasSingleBean(InvoiceExtractor.class);
           assertThat(context).hasSingleBean(InfomaniakSpeechTranscription.class);
           assertThat(context.getBean(ProviderCallLimiter.class).maxConcurrentCalls()).isEqualTo(20);
           InfomaniakAiModels.InfomaniakAiProperties properties =

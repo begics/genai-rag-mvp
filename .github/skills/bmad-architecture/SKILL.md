@@ -30,8 +30,8 @@ store), Retrieval, and Generation.
   query/answer cache in `cache`), agents, model providers, and the Flyway
   migrations (sole schema owner). Non-stage application code is grouped by
   feature: `service` (query and agent orchestration), `improvement` (feedback
-  and self-improvement loop), `document` (content, invoice
-  extraction). ArchUnit forbids backward stage dependencies and stage
+  and self-improvement loop), `document` (document content).
+  ArchUnit forbids backward stage dependencies and stage
   dependencies on `improvement` or `document`; `/api/pipeline-info` exposes the `stages` grouping. No `/internal/**` routes or service token.
 - `rag-services/shared-libs-and-api` (DTOs, domain types, ports, no Spring) and
   `shared-spring-common` (shared Spring code); `shared-docling-client`

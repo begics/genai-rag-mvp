@@ -10,26 +10,11 @@
     const indexUsageLabel = document.getElementById("index-usage-label");
     const indexUsageBar = document.getElementById("index-usage-bar");
     const indexingJobList = document.getElementById("indexing-job-list");
-    const pipelineStatus = document.getElementById("pipeline-status");
-    const pipelineSummaryStatus = document.getElementById("pipeline-summary-status");
     const currentModels = document.getElementById("current-models");
     const currentModelStatus = document.getElementById("current-model-status");
     const currentModelGroups = document.getElementById("current-model-groups");
     const currentModelRetry = document.getElementById("current-model-retry");
-    const agentStatus = document.getElementById("agent-status");
-    const pipelinePanel = document.querySelector(".pipeline-panel");
-    const pipelineSteps = Array.from(document.querySelectorAll("[data-pipeline-node]"));
     const pipelineModels = {
-      provider: document.querySelector('[data-pipeline-model="provider"]'),
-      embeddingService: document.querySelector('[data-pipeline-service="embedding"]'),
-      embedding: document.querySelector('[data-pipeline-model="embedding"]'),
-      queryEmbedding: document.querySelector("[data-pipeline-query-embedding]"),
-      rerankService: document.querySelector('[data-pipeline-service="rerank"]'),
-      rerank: document.querySelector('[data-pipeline-model="rerank"]'),
-      chatService: document.querySelector('[data-pipeline-service="chat"]'),
-      chat: document.querySelector('[data-pipeline-model="chat"]'),
-      agentPlanner: document.querySelector('[data-pipeline-model="agent-planner"]'),
-      documentScreeningStep: document.querySelector('[data-pipeline-model="document-screening-step"]'),
       documentScreeningSummary: document.querySelector('[data-pipeline-model="document-screening-summary"]'),
       transcriptionSummary: document.querySelector('[data-pipeline-model="transcription-summary"]'),
       embeddingSummary: document.querySelector('[data-pipeline-model="embedding-summary"]'),
@@ -37,8 +22,6 @@
       chatSummary: document.querySelector('[data-pipeline-model="chat-summary"]'),
       groundingSummary: document.querySelector('[data-pipeline-model="grounding-summary"]'),
       plannerSummary: document.querySelector('[data-pipeline-model="planner-summary"]'),
-      agentTools: document.querySelector('[data-pipeline-model="agent-tools"]'),
-      agentSearchLimit: document.querySelector('[data-pipeline-model="agent-search-limit"]')
     };
     const dropZone = document.getElementById("drop-zone");
     const chatLog = document.getElementById("chat-log");
@@ -55,7 +38,6 @@
     const workspaceSelect = document.getElementById("workspace-select");
     const loginLink = document.getElementById("login-link");
     const accountName = document.getElementById("account-name");
-    const providerCapabilityNote = document.getElementById("provider-capability-note");
     const screeningPrivacyDescription = document.getElementById("screening-privacy-description");
     const transcriptionPrivacyDescription = document.getElementById("transcription-privacy-description");
     const modelDataRouteDescription = document.getElementById("model-data-route-description");
@@ -386,7 +368,6 @@
       const agentic = document.getElementById("agentic-enabled").checked;
       if (agentic) {
         chatStatus.textContent = "Agent is planning workspace tools, searching evidence, and preparing an answer…";
-        agentStatus.textContent = "Agent run in progress · planner, workspace-scoped tools, evidence ranking, and answer generation.";
       }
       const thinking = addThinkingIndicator();
       const started = performance.now();
@@ -414,10 +395,6 @@
         chatStatus.textContent = agentic
           ? `Agent completed ${result.steps.length} trace steps. Review the plan, tools, and source passages below.`
           : "";
-        if (agentic) {
-          const completedSteps = result.steps.filter(step => step.status === "completed").length;
-          agentStatus.textContent = `Last run completed · ${completedSteps} completed steps out of at most ${result.maxSteps}. Expand the answer trace to inspect each tool and result.`;
-        }
       } catch (error) {
         thinking.remove();
         const authenticationRequired = error.status === 401;
@@ -440,9 +417,6 @@
           : "Your question is back in the box so you can edit it or try again.";
         chatStatus.classList.add("error");
         questionInput.value = question;
-        if (agentic) {
-          agentStatus.textContent = `Last run failed · ${error.message}`;
-        }
       } finally {
         askButton.disabled = false;
         questionInput.focus();

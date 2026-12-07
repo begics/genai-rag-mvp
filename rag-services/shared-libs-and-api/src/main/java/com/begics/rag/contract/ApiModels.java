@@ -2,9 +2,7 @@ package com.begics.rag.contract;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-import java.math.BigDecimal;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -99,16 +97,6 @@ public final class ApiModels {
     }
   }
   public record DocumentContentResponse(String documentId, String filename, String text, int matchOffset) {}
-  public record InvoiceValidationIssue(String field, String message) {}
-  public record InvoiceValidationResponse(List<InvoiceValidationIssue> issues) {}
-  public record InvoiceCheckRequest(
-      @NotBlank @Size(max = 500) String key,
-      @Size(max = 500) String supplier,
-      @Size(max = 200) String invoiceNumber,
-      LocalDate invoiceDate,
-      LocalDate dueDate,
-      String currency,
-      @jakarta.validation.constraints.DecimalMin("0.0") BigDecimal total) {}
   public record AnswerFeedbackRequest(
       @NotBlank @Size(max = 10_000) String question,
       @NotBlank @Size(max = 50_000) String answer,
@@ -123,26 +111,6 @@ public final class ApiModels {
   }
   public record AnswerFeedbackSummaryResponse(
       long totalResponses, long helpfulResponses, long unhelpfulResponses, double helpfulRatePercent) {}
-  public record InvoiceExtractionRequest(@NotBlank @Size(max = 500) String key) {}
-  public record InvoiceField<T>(T value, String evidence) {}
-  public record InvoiceExtractionResponse(
-      InvoiceField<String> supplier,
-      InvoiceField<String> invoiceNumber,
-      InvoiceField<LocalDate> invoiceDate,
-      InvoiceField<LocalDate> dueDate,
-      InvoiceField<String> currency,
-      InvoiceField<BigDecimal> total,
-      List<InvoiceValidationIssue> validationIssues) {
-    public InvoiceExtractionResponse(
-        InvoiceField<String> supplier,
-        InvoiceField<String> invoiceNumber,
-        InvoiceField<LocalDate> invoiceDate,
-        InvoiceField<LocalDate> dueDate,
-        InvoiceField<String> currency,
-        InvoiceField<BigDecimal> total) {
-      this(supplier, invoiceNumber, invoiceDate, dueDate, currency, total, List.of());
-    }
-  }
   public record WorkspaceRequest(@NotBlank @Size(max = 120) String name) {}
   public record IndexedDocumentResponse(String id, String source, int chunks) {}
   public record PipelineInfoResponse(

@@ -636,17 +636,6 @@ or promotion authorization. Model tag labels must not be presented as measured
 total parameter counts. Classify format, retrieval and grounding failures
 separately when deciding whether to change a model.
 
-### DevOps, MLOps and LLMOps operational integration
-
-The assistant exposes a visible **Ops guide**, with
-three practice cards and a model-change-to-release walkthrough. It explains
-repository evidence, where to inspect configured models and source feedback,
-and the boundaries: no training/retraining pipeline, no live status dashboard,
-no deployment implied by CI, and no quality pass implied by offline tests.
-The guide is static, works without JavaScript, stacks on mobile and never
-fetches private evaluation or usage reports. Frontend smoke tests check the
-guide, disclosure interaction and mobile layout.
-
 For a bounded real-provider check, run the opt-in `preprod-hslu-live-smoke`
 suite on preprod. It reuses one hash-verified HSLU teaching note with two
 positive and two negative cases, each evaluated answer model and two randomized

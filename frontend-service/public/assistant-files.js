@@ -1,4 +1,4 @@
-// Assistant page: the file panel, storage usage and invoices. Declarations only; assistant.js holds the shared state, wires the events and starts the page.
+// Assistant page: the file panel and storage usage. Declarations only; assistant.js holds the shared state, wires the events and starts the page.
 
     function updateFileSelection() {
       const files = selectedFiles;
@@ -36,49 +36,6 @@
 
     function isTranscribableName(name) {
       return /\.(aac|flac|m4a|mp3|mp4|ogg|opus|wav|webm|wma)$/i.test(name);
-    }
-
-    function renderInvoiceResult(result) {
-      const details = document.createElement("details");
-      details.className = "invoice-result";
-      const summary = document.createElement("summary");
-      summary.textContent = "Invoice fields · review before use";
-      const fields = document.createElement("ul");
-      fields.className = "invoice-fields";
-      const labels = [
-        ["Supplier", result.supplier],
-        ["Invoice number", result.invoiceNumber],
-        ["Invoice date", result.invoiceDate],
-        ["Due date", result.dueDate],
-        ["Currency", result.currency],
-        ["Total", result.total]
-      ];
-      for (const [label, field] of labels) {
-        const item = document.createElement("li");
-        const title = document.createElement("strong");
-        title.textContent = label;
-        const value = document.createElement("span");
-        value.textContent = field.value ?? "Not found";
-        item.append(title, value);
-        if (field.evidence) {
-          const evidence = document.createElement("small");
-          evidence.textContent = `Evidence: “${field.evidence}”`;
-          item.append(evidence);
-        }
-        fields.append(item);
-      }
-      details.append(summary, fields);
-      if (result.validationIssues?.length) {
-        const issues = document.createElement("ul");
-        issues.className = "invoice-validation";
-        for (const issue of result.validationIssues) {
-          const item = document.createElement("li");
-          item.textContent = `${issue.field}: ${issue.message}`;
-          issues.append(item);
-        }
-        details.append(issues);
-      }
-      return details;
     }
 
     function renderStorage(storage) {
@@ -130,7 +87,6 @@
           details.textContent = "Stored in S3 · this format cannot be indexed";
         }
         const actions = document.createElement("div");
-        const extractionSupported = /\.(txt|md|csv|pdf|docx|xlsx|pptx)$/i.test(file.filename);
         if (file.indexable && file.sizeBytes <= 50 * 1024 * 1024) {
           const indexButton = document.createElement("button");
           const idempotencyKey = crypto.randomUUID();
@@ -154,33 +110,6 @@
             }
           });
           actions.append(indexButton);
-        }
-        if (extractionSupported && file.sizeBytes <= 50 * 1024 * 1024) {
-          const extractButton = document.createElement("button");
-          extractButton.type = "button";
-          extractButton.className = "row-action";
-          extractButton.textContent = "Extract invoice data";
-          extractButton.disabled = Boolean(activeJob);
-          extractButton.addEventListener("click", async () => {
-            extractButton.disabled = true;
-            extractButton.textContent = "Extracting…";
-            try {
-              const result = await responseJson(await apiFetch("/api/documents/extract-invoice", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ key: file.key })
-              }));
-              actions.querySelector(".invoice-result")?.remove();
-              actions.append(renderInvoiceResult(result));
-            } catch (error) {
-              storageMessage.textContent = error.message;
-              storageMessage.classList.add("error");
-            } finally {
-              extractButton.disabled = Boolean(activeJob);
-              extractButton.textContent = "Extract invoice data";
-            }
-          });
-          actions.append(extractButton);
         }
         const deleteButton = document.createElement("button");
         deleteButton.type = "button";

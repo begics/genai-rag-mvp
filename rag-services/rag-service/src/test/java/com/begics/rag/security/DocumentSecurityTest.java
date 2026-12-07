@@ -17,7 +17,6 @@ import com.begics.rag.api.WorkspaceController;
 import com.begics.rag.contract.ApiModels.PipelineInfoResponse;
 import com.begics.rag.document.IndexedDocumentService;
 import com.begics.rag.preparation.IndexingJobService;
-import com.begics.rag.document.InvoiceExtractionService;
 import com.begics.rag.service.PipelineInfoService;
 import com.begics.rag.preparation.StorageQuotaService;
 import com.begics.rag.service.WorkspaceAccessService;
@@ -58,9 +57,6 @@ class DocumentSecurityTest {
 
     @MockitoBean
     private IndexingJobService jobs;
-
-    @MockitoBean
-    private InvoiceExtractionService invoices;
 
     @MockitoBean
     private WorkspaceAccessService workspaces;

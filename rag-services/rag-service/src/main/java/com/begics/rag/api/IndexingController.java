@@ -2,7 +2,6 @@ package com.begics.rag.api;
 
 import com.begics.rag.contract.ApiModels;
 import com.begics.rag.preparation.IndexingJobService;
-import com.begics.rag.document.InvoiceExtractionService;
 import com.begics.rag.service.WorkspaceAccessService;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -22,13 +21,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api")
 public class IndexingController {
   private final IndexingJobService jobs;
-  private final InvoiceExtractionService invoices;
   private final WorkspaceAccessService workspaces;
 
   public IndexingController(
-      IndexingJobService jobs, InvoiceExtractionService invoices, WorkspaceAccessService workspaces) {
+      IndexingJobService jobs, WorkspaceAccessService workspaces) {
     this.jobs = jobs;
-    this.invoices = invoices;
     this.workspaces = workspaces;
   }
 
@@ -90,10 +87,4 @@ public class IndexingController {
     return jobs.enqueueReembed(workspaces.resolve(authentication, workspace));
   }
 
-  @PostMapping("/documents/extract-invoice")
-  public ApiModels.InvoiceExtractionResponse extractInvoice(Authentication authentication,
-      @RequestHeader(name = "X-Workspace-ID", required = false) String workspace,
-      @Valid @RequestBody ApiModels.InvoiceExtractionRequest request) {
-    return invoices.extract(request.key(), workspaces.resolve(authentication, workspace));
-  }
 }

@@ -50,10 +50,6 @@ function renderDetail(file) {
         () => reviewJobAction(reviewJob, "reject"))
     );
   }
-  if (documentExtensions.has(extensionOf(file.filename)) && file.sizeBytes <= maxIndexFileBytes) {
-    actions.append(makeButton("Extract invoice data", "row-action",
-      () => extractInvoice(file), activeStatuses.has(status)));
-  }
   const canDelete = !activeStatuses.has(status) && status !== "AWAITING_APPROVAL";
   actions.append(makeButton("Delete file", "row-action danger-action",
     () => deleteFile(file), !canDelete,
@@ -137,11 +133,6 @@ function renderDetail(file) {
   activitySection.append(renderActivity(file, job));
   content.append(activitySection);
 
-  if (invoiceResult && invoiceResult.key === file.key) {
-    const invoiceSection = detailSection("Invoice extraction result");
-    invoiceSection.append(renderInvoiceResult(invoiceResult.result));
-    content.append(invoiceSection);
-  }
 }
 
 function detailSection(title) {
@@ -157,7 +148,7 @@ function renderCapabilities(file) {
   const list = document.createElement("p");
   const type = classifyFile(file);
   if (type === "document") {
-    list.textContent = "Text extraction and document screening are available. PDF, Office, and image files are parsed locally by Docling. You can extract invoice fields.";
+    list.textContent = "Text extraction and document screening are available. PDF, Office, and image files are parsed locally by Docling.";
   } else if (type === "image") {
     list.textContent = "Docling locally extracts text from images. Screening and your approval are required before indexing.";
   } else if (type === "audio" || type === "video") {
@@ -272,45 +263,10 @@ async function loadTextChunk(file, indexedDocument, chunk) {
   }
 }
 
-function renderInvoiceResult(result) {
-  const list = document.createElement("ul");
-  list.className = "invoice-fields";
-  const fields = [
-    ["Supplier", result.supplier],
-    ["Invoice number", result.invoiceNumber],
-    ["Invoice date", result.invoiceDate],
-    ["Due date", result.dueDate],
-    ["Currency", result.currency],
-    ["Total", result.total]
-  ];
-  for (const [label, field] of fields) {
-    const item = document.createElement("li");
-    const title = document.createElement("strong");
-    title.textContent = label;
-    const value = document.createElement("span");
-    value.textContent = field?.value ?? "Not found";
-    item.append(title, value);
-    if (field?.evidence) {
-      const evidence = document.createElement("small");
-      evidence.textContent = `Evidence: “${field.evidence}”`;
-      item.append(evidence);
-    }
-    list.append(item);
-  }
-  for (const issue of result.validationIssues || []) {
-    const item = document.createElement("li");
-    item.className = "invoice-issue";
-    item.textContent = `${issue.field}: ${issue.message}`;
-    list.append(item);
-  }
-  return list;
-}
-
 function selectFile(key) {
   selectedFileKey = key;
   selectedChunk = 0;
   previewText = undefined;
-  invoiceResult = undefined;
   renderFiles();
   document.getElementById("detail-panel").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
@@ -345,25 +301,6 @@ async function reviewJobAction(job, action) {
   }
 }
 
-async function extractInvoice(file) {
-  try {
-    showNotice(`Extracting invoice fields from ${file.filename}…`);
-    const result = await apiRequest("/api/documents/extract-invoice", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ key: file.key })
-    });
-    invoiceResult = { key: file.key, result };
-    selectedFileKey = file.key;
-    selectedChunk = 0;
-    previewText = undefined;
-    renderDetail(file);
-    showNotice("Invoice fields extracted. Check the evidence and validation notes before using them.");
-  } catch (error) {
-    handleActionError(error);
-  }
-}
-
 async function deleteFile(file) {
   if (!window.confirm(`Delete "${file.filename}" from storage and remove its indexed data? This cannot be undone.`)) return;
   try {
@@ -371,7 +308,6 @@ async function deleteFile(file) {
     selectedKeys.delete(file.key);
     if (selectedFileKey === file.key) {
       selectedFileKey = undefined;
-      invoiceResult = undefined;
       previewText = undefined;
     }
     showNotice(`${file.filename} was deleted.`);

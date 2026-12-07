@@ -54,7 +54,6 @@ Retrieval --> AI : embeddings and reranking
 Generation --> AI : planning, answer, grounding
 Features --> Postgres : document and operations data
 Features --> RustFS : document access
-Features --> AI : invoice extraction
 Retrieval --> Redis : shared cache
 Generation --> Redis : shared cache
 Generation ..> Tracing : optional telemetry

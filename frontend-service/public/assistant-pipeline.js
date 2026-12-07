@@ -5,14 +5,8 @@
       try {
         const info = await responseJson(await apiFetch("/api/pipeline-info"));
         pipelineModels.transcriptionSummary.textContent = info.transcriptionService;
-        pipelineModels.provider.textContent = info.provider;
-        pipelineModels.embeddingService.textContent = `${info.provider} · ${info.embeddingService}`;
-        pipelineModels.embedding.textContent = `${info.embeddingModel} · ${info.embeddingDimensions} dimensions`;
         pipelineModels.embeddingSummary.textContent =
           `${info.provider} · ${info.embeddingModel} · ${info.embeddingDimensions} dimensions`;
-        pipelineModels.queryEmbedding.textContent = `${info.embeddingService} · ${info.embeddingModel}`;
-        pipelineModels.rerankService.textContent = info.rerankService;
-        pipelineModels.rerank.textContent = info.rerankModel;
         const rerankProvider = info.rerankService.startsWith("Infomaniak")
           ? "Infomaniak"
           : info.rerankService.startsWith("Local Ollama")
@@ -20,8 +14,6 @@
             : info.provider;
         pipelineModels.rerankSummary.textContent =
           `${rerankProvider} · ${info.rerankModel} · ${info.rerankService}`;
-        pipelineModels.chatService.textContent = `${info.provider} · ${info.chatService}`;
-        pipelineModels.chat.textContent = info.chatModel;
         const chatContext = Number.isInteger(info.chatContextTokens)
           ? ` · configured context: ${info.chatContextTokens.toLocaleString("en-US")} tokens`
           : "";
@@ -30,31 +22,23 @@
         pipelineModels.groundingSummary.textContent = info.provider === "Offline test mode"
           ? "Deterministic local grounding check · no model call"
           : `${info.provider} · ${info.chatModel} · ${info.chatService}`;
-        pipelineModels.agentPlanner.textContent = info.agentPlanner;
         const documentScreening = info.provider === "Infomaniak AI"
           ? info.agentPlanner
           : "Unavailable in offline mode; screening fails closed";
-        pipelineModels.documentScreeningStep.textContent = documentScreening;
         pipelineModels.documentScreeningSummary.textContent = info.provider === "Offline test mode"
           ? documentScreening
           : `${info.provider} · ${documentScreening} · ${info.provider === "Infomaniak AI"
             ? "Infomaniak structured-output API"
             : info.chatService}`;
         if (info.provider === "Infomaniak AI") {
-          providerCapabilityNote.textContent =
-            `Infomaniak provides evidence screening; supported audio/video uses ${info.transcriptionService}.`;
           screeningPrivacyDescription.textContent =
             "Extracted text is sent to Infomaniak for evidence-based screening when you request indexing.";
           transcriptionPrivacyDescription.textContent =
             "Original audio/video sent for Whisper transcription is not redacted.";
           modelDataRouteDescription.textContent =
-            "Destination: Infomaniak AI. Text requests (screening, embeddings, reranking, planning, answers, and optional extraction) use limited masking for detected emails, phone numbers, and Luhn-valid payment-card numbers. This does not cover every personal detail; original audio/video sent to Whisper is not redacted.";
+            "Destination: Infomaniak AI. Text requests (screening, embeddings, reranking, planning, and answers) use limited masking for detected emails, phone numbers, and Luhn-valid payment-card numbers. This does not cover every personal detail; original audio/video sent to Whisper is not redacted.";
         } else if (info.provider === "Local Ollama") {
           const localTranscription = info.transcriptionService === "Local Apple MLX Whisper";
-          providerCapabilityNote.textContent =
-            localTranscription
-              ? "Local Ollama screens text; supported audio/video is transcribed by MLX Whisper on the Mac host."
-              : "Local Ollama screens text; audio/video transcription is not configured.";
           screeningPrivacyDescription.textContent =
             "Extracted text is screened locally by Ollama on this machine when you request indexing.";
           transcriptionPrivacyDescription.textContent =
@@ -63,10 +47,9 @@
               : "Audio/video transcription is unavailable in this configuration.";
           const infomaniakReranking = info.rerankService.startsWith("Infomaniak");
           modelDataRouteDescription.textContent = infomaniakReranking
-            ? `Destinations: embeddings, answers, planning, document screening, invoice extraction, and grounding checks use the configured Ollama endpoint; reranking sends the question and candidate passages to Infomaniak after limited email/phone/payment-card pattern masking. ${localTranscription ? "Audio/video goes to local MLX Whisper on the Mac host." : "Audio/video transcription is unavailable."} Confirm the Ollama URL is trusted and local if you expect those other model calls to stay on your machine.`
-            : `Destination: the configured Ollama endpoint, not Infomaniak. Embedding, reranking, answer, planner, and extraction requests send their listed text inputs to that endpoint; document screening applies limited email/phone/payment-card pattern masking only. ${localTranscription ? "Audio/video goes to local MLX Whisper on the Mac host." : "Audio/video transcription is unavailable."} Confirm the Ollama URL is trusted and local if you expect data to stay on your machine.`;
+            ? `Destinations: embeddings, answers, planning, document screening, and grounding checks use the configured Ollama endpoint; reranking sends the question and candidate passages to Infomaniak after limited email/phone/payment-card pattern masking. ${localTranscription ? "Audio/video goes to local MLX Whisper on the Mac host." : "Audio/video transcription is unavailable."} Confirm the Ollama URL is trusted and local if you expect those other model calls to stay on your machine.`
+            : `Destination: the configured Ollama endpoint, not Infomaniak. Embedding, reranking, answer, and planner requests send their listed text inputs to that endpoint; document screening applies limited email/phone/payment-card pattern masking only. ${localTranscription ? "Audio/video goes to local MLX Whisper on the Mac host." : "Audio/video transcription is unavailable."} Confirm the Ollama URL is trusted and local if you expect data to stay on your machine.`;
         } else {
-          providerCapabilityNote.textContent = "Offline mode cannot screen or transcribe.";
           screeningPrivacyDescription.textContent =
             "Document screening is unavailable in offline mode and fails closed.";
           transcriptionPrivacyDescription.textContent =
@@ -78,8 +61,6 @@
           ? ` · configured context: ${info.agentPlannerContextTokens.toLocaleString("en-US")} tokens`
           : "";
         pipelineModels.plannerSummary.textContent = `${info.agentPlanner}${plannerContext}`;
-        pipelineModels.agentTools.textContent = info.agentTools;
-        pipelineModels.agentSearchLimit.textContent = info.maxAgentSearches;
         setCurrentModelsState("loaded");
       } catch (error) {
         if (error.message.includes("(401)")) {
@@ -90,73 +71,9 @@
       }
     }
 
-    function renderPipeline(job) {
-      const failed = job?.status === "FAILED" || job?.status === "DEAD_LETTER";
-      pipelinePanel.classList.toggle("failed", failed);
-      const active = isJobActive(job);
-      const completed = job?.status === "COMPLETED";
-      const stage = job?.stage || "QUEUED";
-      const fileName = job?.source?.split("/").pop() || "document";
-      if (!job) {
-        pipelineStatus.textContent = "No indexing jobs yet. Upload a supported file and submit it for AI screening and approval.";
-        pipelineSummaryStatus.textContent = pipelineStatus.textContent;
-        pipelineSteps.forEach(step => step.classList.remove("current", "done", "failed"));
-        return;
-      }
-
-      if (job.status === "AWAITING_APPROVAL") {
-        pipelineStatus.textContent =
-          `${fileName}: evidence review is ready; human approval is required before indexing.`;
-        pipelineSummaryStatus.textContent = pipelineStatus.textContent;
-        pipelineSteps.forEach(step => step.classList.remove("current", "done", "failed"));
-        return;
-      }
-
-      const currentNode = {
-        RETRY_WAIT: "queue",
-        DEAD_LETTER: "queue",
-        QUEUED: "queue",
-        READING: "worker",
-        TRANSCRIBING: "worker",
-        SCREENING: "screening",
-        REVIEW_PENDING: "review",
-        CHUNKING: "chunks",
-        EMBEDDING: "embeddings",
-        REINDEXING: "embeddings",
-        SAVING: "index",
-        COMPLETED: "index"
-      }[stage];
-      const order = ["browser", "s3", "queue", "worker", "screening", "review", "chunks", "embeddings", "index"];
-      const currentIndex = order.indexOf(currentNode);
-      pipelineSteps.forEach((step, index) => {
-        step.classList.remove("current", "done", "failed");
-        if (failed && index === currentIndex) {
-          step.classList.add("failed");
-        } else if (active && index === currentIndex) {
-          step.classList.add("current");
-        } else if (completed || (active && index < currentIndex)
-            || (failed && index < currentIndex)) {
-          step.classList.add("done");
-        }
-      });
-
-      if (failed) {
-        pipelineStatus.textContent = `${fileName}: ${job.errorMessage || stageLabels[job.status]}`;
-      } else if (completed) {
-        pipelineStatus.textContent = `Last job: ${fileName} — complete, ${job.chunks} chunks stored in PostgreSQL.`;
-      } else if (job.status === "REJECTED") {
-        pipelineStatus.textContent = `${fileName}: review rejected; this content was not indexed.`;
-      } else {
-        pipelineStatus.textContent = `Currently processing: ${fileName} — ${stageLabels[stage] || stage}.`;
-      }
-      pipelineSummaryStatus.textContent = pipelineStatus.textContent;
-    }
-
     function renderIndexingJobs(jobs) {
       indexingJobList.replaceChildren();
       const activeJobs = jobs.filter(isJobActive);
-      const highlighted = activeJobs[0] || jobs[0];
-      renderPipeline(highlighted);
 
       if (!jobs.length) {
         const empty = document.createElement("li");
@@ -285,6 +202,7 @@
           renderStorage(currentStorage);
         }
       } catch (error) {
-        pipelineStatus.textContent = `Could not load indexing status: ${error.message}`;
+        storageMessage.textContent = `Could not load indexing status: ${error.message}`;
+        storageMessage.classList.add("error");
       }
     }
