@@ -59,9 +59,9 @@
     const screeningPrivacyDescription = document.getElementById("screening-privacy-description");
     const transcriptionPrivacyDescription = document.getElementById("transcription-privacy-description");
     const modelDataRouteDescription = document.getElementById("model-data-route-description");
-    const maxIndexFileBytes = 100 * 1024 * 1024;
-    const maxUploadBatchFiles = 100;
-    const maxUploadBatchBytes = 500 * 1024 * 1024;
+    const maxIndexFileBytes = 50 * 1024 * 1024;
+    const maxUploadBatchFiles = 50;
+    const maxUploadBatchBytes = 250 * 1024 * 1024;
     let activeWorkspaceId = sessionStorage.getItem("rag-workspace-id");
     let isAuthenticated = false;
     let indexingRefreshTimer;
@@ -331,20 +331,25 @@
 
     async function loadAccount() {
       try {
-        const [account, workspaces] = await Promise.all([
-          apiFetch("/api/me").then(responseJson),
-          apiFetch("/api/workspaces").then(responseJson)
-        ]);
-        setAuthenticated(true);
+        const account = await responseJson(await apiFetch("/api/me"));
+        const fullAccess = Array.isArray(account.authorities) && account.authorities.includes("ROLE_FULL_ACCESS");
         accountName.textContent = account.displayName || account.subject;
         accountName.title = accountName.textContent;
         loginLink.hidden = true;
-        document.getElementById("logout-button").hidden = false;
+        const logoutButton = document.getElementById("logout-button");
+        logoutButton.hidden = false;
+        logoutButton.disabled = false;
+        const workspaces = await responseJson(await apiFetch("/api/workspaces"));
+        setAuthenticated(true);
+        if (fullAccess) {
+          document.querySelectorAll("[data-full-access]").forEach(link => { link.hidden = false; });
+        }
         await loadWorkspaces(workspaces);
       } catch (error) {
         if (error.status === 401) {
           setAuthenticated(false);
           loginLink.hidden = false;
+          document.getElementById("logout-button").hidden = true;
           accountName.textContent = "";
           return;
         }
@@ -401,7 +406,7 @@
         addMessage(result.answer, "assistant", result.sources, question, agentic ? result : null,
           result.executionMetadata, performance.now() - started, answerWorkspaceId);
         chatStatus.textContent = agentic
-          ? `Agent completed ${result.steps.length} trace steps. Review the plan, tools, comparison, and source passages below.`
+          ? `Agent completed ${result.steps.length} trace steps. Review the plan, tools, and source passages below.`
           : "";
         if (agentic) {
           const completedSteps = result.steps.filter(step => step.status === "completed").length;
@@ -435,23 +440,6 @@
       } finally {
         askButton.disabled = false;
         questionInput.focus();
-      }
-    });
-    document.getElementById("compare-button").addEventListener("click", async () => {
-      const firstKey = document.getElementById("compare-first").value;
-      const secondKey = document.getElementById("compare-second").value;
-      const results = document.getElementById("compare-results");
-      if (!firstKey || !secondKey) return;
-      results.textContent = "Comparing extracted text…";
-      try {
-        const comparison = await responseJson(await apiFetch("/api/documents/compare", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ firstKey, secondKey })
-        }));
-        results.replaceChildren(renderComparison(comparison));
-      } catch (error) {
-        results.textContent = error.message;
       }
     });
     loadAccount();

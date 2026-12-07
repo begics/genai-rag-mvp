@@ -8,7 +8,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.begics.rag.contract.ApiModels;
-import com.begics.rag.contract.FileWorkflowDocumentComparison;
 import com.begics.rag.domain.RetrievedChunk;
 import com.begics.rag.generation.GenerationResult;
 import com.begics.rag.generation.Generator;
@@ -37,15 +36,13 @@ class AgentServiceTest {
   private final AgentPlanner planner = Mockito.mock(AgentPlanner.class);
   private final DocumentStore documents = Mockito.mock(DocumentStore.class);
   private final QueryCoordinator coordinator = Mockito.mock(QueryCoordinator.class);
-  private final FileWorkflowDocumentComparison comparison =
-      Mockito.mock(FileWorkflowDocumentComparison.class);
-  private final AgentService service = new AgentService(planner, documents, coordinator, comparison);
+  private final AgentService service = new AgentService(planner, documents, coordinator);
 
   @Test
   void usesDeploymentConfiguredPlannerAndFixedAnswerModel() {
     when(planner.modelId()).thenReturn("planner-deployment-model");
     when(planner.plan(eq("Question?"), any())).thenReturn(
-        new AgentPlanner.AgentPlan(List.of("search"), null, null, null));
+        new AgentPlanner.AgentPlan(List.of("search")));
     when(coordinator.execute(any(QueryCommand.class)))
         .thenReturn(new QueryExecutionResult(
             new ApiModels.QueryResponse("Configured answer", List.of(),
@@ -72,7 +69,7 @@ class AgentServiceTest {
 
     verify(coordinator).validateQuestion("restricted topic");
     Mockito.verifyNoMoreInteractions(coordinator);
-    Mockito.verifyNoInteractions(planner, documents, comparison);
+    Mockito.verifyNoInteractions(planner, documents);
   }
 
   @Test
@@ -80,7 +77,7 @@ class AgentServiceTest {
     when(documents.listIndexedDocumentsForPlanning(WORKSPACE_ID, 100)).thenReturn(List.of(
         new DocumentStore.IndexedDocument("doc-1", "uploads/" + WORKSPACE_ID + "/manual.txt", 2, 100)));
     when(planner.plan(eq("How does setup work?"), any())).thenReturn(
-        new AgentPlanner.AgentPlan(List.of("setup overview", "setup prerequisites"), null, null, null));
+        new AgentPlanner.AgentPlan(List.of("setup overview", "setup prerequisites")));
     when(coordinator.execute(any(QueryCommand.class)))
         .thenReturn(new QueryExecutionResult(new ApiModels.QueryResponse("Grounded response", List.of()),
             QueryExecutionResult.Outcome.ANSWERED));
@@ -98,10 +95,10 @@ class AgentServiceTest {
     assertThat(reported).containsExactlyElementsOf(
         result.steps().stream().map(ApiModels.AgentStepResponse::tool).toList());
     assertThat(result.steps()).extracting(ApiModels.AgentStepResponse::tool)
-        .containsExactly("planner", "document-compare", "workspace-search", "workspace-search",
+        .containsExactly("planner", "workspace-search", "workspace-search",
             "evidence-and-answer");
     assertThat(result.steps()).extracting(ApiModels.AgentStepResponse::status)
-        .containsOnly("completed", "not-needed");
+        .containsOnly("completed");
     var command = org.mockito.ArgumentCaptor.forClass(QueryCommand.class);
     verify(coordinator).execute(command.capture());
     assertThat(command.getValue().searchQueries())
@@ -121,9 +118,9 @@ class AgentServiceTest {
         .addSpanProcessor(SimpleSpanProcessor.create(exporter)).build()) {
       var telemetry = OpenTelemetrySdk.builder().setTracerProvider(tracerProvider).build();
       var pipeline = new RagService(retriever, generator, new RequestGuardrails(""), telemetry);
-      var tracedAgent = new AgentService(planner, documents, new QueryCoordinator(pipeline), comparison, telemetry);
+      var tracedAgent = new AgentService(planner, documents, new QueryCoordinator(pipeline), telemetry);
       when(planner.plan(eq("What was verified?"), any())).thenReturn(
-          new AgentPlanner.AgentPlan(List.of("verification"), null, null, null));
+          new AgentPlanner.AgentPlan(List.of("verification")));
       List<ApiModels.SourceReference> sources = generated == null ? List.of()
           : List.of(new ApiModels.SourceReference("doc-1", "manual.txt", 0, "Evidence"));
       if (generated == null) {
@@ -173,81 +170,14 @@ class AgentServiceTest {
             "answer with source references", "cached", "answered"));
   }
 
-  @Test
-  void answersFromSearchWhenAComparedDocumentHasNoStoredOriginal() {
-    String firstSource = "leave-policy-2025.txt";
-    String secondSource = "leave-policy-2026.txt";
-    when(documents.listIndexedDocumentsForPlanning(WORKSPACE_ID, 100)).thenReturn(List.of(
-        new DocumentStore.IndexedDocument("first", firstSource, 1, 50),
-        new DocumentStore.IndexedDocument("second", secondSource, 1, 50)));
-    when(planner.plan(eq("Compare the policies"), any())).thenReturn(
-        new AgentPlanner.AgentPlan(List.of("policy changes"), "first", "second", "Compare versions"));
-    when(coordinator.execute(any(QueryCommand.class)))
-        .thenReturn(new QueryExecutionResult(new ApiModels.QueryResponse("Summary", List.of()),
-            QueryExecutionResult.Outcome.ANSWERED));
-    when(comparison.compare(any(), eq(WORKSPACE_ID)))
-        .thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "S3 object not found"));
 
-    var result = service.query(new ApiModels.AgentQueryRequest("Compare the policies", null, null, null),
-        WORKSPACE_ID);
 
-    assertThat(result.answer()).isEqualTo("Summary");
-    assertThat(result.comparison()).isNull();
-    assertThat(result.steps()).anySatisfy(step -> {
-      assertThat(step.tool()).isEqualTo("document-compare");
-      assertThat(step.status()).isEqualTo("skipped");
-    });
-  }
-
-  @Test
-  void stillFailsWhenTheComparisonFailsForAnotherReason() {
-    when(documents.listIndexedDocumentsForPlanning(WORKSPACE_ID, 100)).thenReturn(List.of(
-        new DocumentStore.IndexedDocument("first", "a.txt", 1, 50),
-        new DocumentStore.IndexedDocument("second", "b.txt", 1, 50)));
-    when(planner.plan(any(), any())).thenReturn(
-        new AgentPlanner.AgentPlan(List.of("policy changes"), "first", "second", null));
-    when(comparison.compare(any(), eq(WORKSPACE_ID)))
-        .thenThrow(new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "too large"));
-
-    assertThatThrownBy(() -> service.query(
-        new ApiModels.AgentQueryRequest("Compare the policies", null, null, null), WORKSPACE_ID))
-        .isInstanceOfSatisfying(ResponseStatusException.class,
-            error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE));
-  }
-
-  @Test
-  void executesComparisonOnlyForTwoListedWorkspaceTextDocuments() {
-    String firstSource = "uploads/" + WORKSPACE_ID + "/policy-v1.txt";
-    String secondSource = "uploads/" + WORKSPACE_ID + "/policy-v2.pdf";
-    when(documents.listIndexedDocumentsForPlanning(WORKSPACE_ID, 100)).thenReturn(List.of(
-        new DocumentStore.IndexedDocument("first", firstSource, 1, 50),
-        new DocumentStore.IndexedDocument("second", secondSource, 1, 50)));
-    when(planner.plan(eq("Compare the policies"), any())).thenReturn(
-        new AgentPlanner.AgentPlan(List.of("policy changes"), "first", "second", "Compare versions"));
-    when(coordinator.execute(any(QueryCommand.class)))
-        .thenReturn(new QueryExecutionResult(new ApiModels.QueryResponse("Summary", List.of()),
-            QueryExecutionResult.Outcome.ANSWERED));
-    ApiModels.DocumentCompareResponse diff = new ApiModels.DocumentCompareResponse(
-        "policy-v1.txt", "policy-v2.pdf", List.of("old clause"), List.of("new clause"));
-    when(comparison.compare(new ApiModels.DocumentCompareRequest(firstSource, secondSource), WORKSPACE_ID))
-        .thenReturn(diff);
-
-    var result = service.query(new ApiModels.AgentQueryRequest("Compare the policies", null, null, null),
-        WORKSPACE_ID);
-
-    assertThat(result.comparison()).isEqualTo(diff);
-    assertThat(result.steps()).anySatisfy(step -> {
-      assertThat(step.tool()).isEqualTo("document-compare");
-      assertThat(step.status()).isEqualTo("completed");
-    });
-    verify(comparison).compare(new ApiModels.DocumentCompareRequest(firstSource, secondSource), WORKSPACE_ID);
-  }
 
   @Test
   void rejectsPlansWithTooManySearchQueries() {
     when(documents.listIndexedDocumentsForPlanning(WORKSPACE_ID, 100)).thenReturn(List.of());
     when(planner.plan(any(), any())).thenReturn(
-        new AgentPlanner.AgentPlan(List.of("one", "two", "three", "four"), null, null, null));
+        new AgentPlanner.AgentPlan(List.of("one", "two", "three", "four")));
 
     assertThatThrownBy(() -> service.query(
         new ApiModels.AgentQueryRequest("question", null, null, null), WORKSPACE_ID))
@@ -256,25 +186,24 @@ class AgentServiceTest {
   }
 
   @Test
-  void rejectsPlaceholderPlansBeforeSearchingOrComparing() {
+  void rejectsPlaceholderPlansBeforeSearching() {
     when(documents.listIndexedDocumentsForPlanning(WORKSPACE_ID, 100)).thenReturn(List.of());
     for (String placeholder : List.of("null", "none", "n/a", "/")) {
       when(planner.plan(any(), any())).thenReturn(
-          new AgentPlanner.AgentPlan(List.of(placeholder), null, null, null));
+          new AgentPlanner.AgentPlan(List.of(placeholder)));
       assertThatThrownBy(() -> service.query(
           new ApiModels.AgentQueryRequest("question", null, null, null), WORKSPACE_ID))
           .isInstanceOf(ResponseStatusException.class).hasMessageContaining("invalid search query");
     }
     verify(coordinator, Mockito.times(4)).validateQuestion("question");
     Mockito.verifyNoMoreInteractions(coordinator);
-    Mockito.verifyNoInteractions(comparison);
   }
 
   @Test
   void rejectsOversizedPlannerSearchQueriesBeforeRunningTools() {
     when(documents.listIndexedDocumentsForPlanning(WORKSPACE_ID, 100)).thenReturn(List.of());
     when(planner.plan(any(), any())).thenReturn(
-        new AgentPlanner.AgentPlan(List.of("x".repeat(501)), null, null, null));
+        new AgentPlanner.AgentPlan(List.of("x".repeat(501))));
 
     assertThatThrownBy(() -> service.query(
         new ApiModels.AgentQueryRequest("question", null, null, null), WORKSPACE_ID))
@@ -283,60 +212,9 @@ class AgentServiceTest {
 
     verify(coordinator).validateQuestion("question");
     Mockito.verifyNoMoreInteractions(coordinator);
-    Mockito.verifyNoInteractions(comparison);
   }
 
-  @Test
-  void rejectsComparisonWhenPlannerInventsAnUnknownDocumentIdBeforeSearching() {
-    when(documents.listIndexedDocumentsForPlanning(WORKSPACE_ID, 100)).thenReturn(List.of(
-        new DocumentStore.IndexedDocument("known", "uploads/" + WORKSPACE_ID + "/known.txt", 1, 10)));
-    when(planner.plan(any(), any())).thenReturn(
-        new AgentPlanner.AgentPlan(List.of("question"), "known", "invented", "compare"));
 
-    assertThatThrownBy(() -> service.query(
-        new ApiModels.AgentQueryRequest("question", null, null, null), WORKSPACE_ID))
-        .isInstanceOf(ResponseStatusException.class)
-        .hasMessageContaining("invalid workspace document IDs");
 
-    verify(coordinator).validateQuestion("question");
-    Mockito.verifyNoMoreInteractions(coordinator);
-    Mockito.verifyNoInteractions(comparison);
-  }
 
-  @Test
-  void rejectsIncompleteComparisonIdsBeforeSearching() {
-    when(documents.listIndexedDocumentsForPlanning(WORKSPACE_ID, 100)).thenReturn(List.of(
-        new DocumentStore.IndexedDocument("known", "uploads/" + WORKSPACE_ID + "/known.txt", 1, 10)));
-    when(planner.plan(any(), any())).thenReturn(
-        new AgentPlanner.AgentPlan(List.of("question"), "known", null, null));
-
-    assertThatThrownBy(() -> service.query(
-        new ApiModels.AgentQueryRequest("question", null, null, null), WORKSPACE_ID))
-        .isInstanceOf(ResponseStatusException.class)
-        .hasMessageContaining("invalid workspace document IDs");
-
-    verify(coordinator).validateQuestion("question");
-    Mockito.verifyNoMoreInteractions(coordinator);
-    Mockito.verifyNoInteractions(comparison);
-  }
-
-  @Test
-  void rejectsComparisonIdsOutsideTheBoundedPlannerDocumentList() {
-    List<DocumentStore.IndexedDocument> indexedDocuments = java.util.stream.IntStream.range(0, 101)
-        .mapToObj(index -> new DocumentStore.IndexedDocument(
-            "doc-" + index, "uploads/" + WORKSPACE_ID + "/document-" + index + ".txt", 1, 10))
-        .toList();
-    when(documents.listIndexedDocumentsForPlanning(WORKSPACE_ID, 100)).thenReturn(indexedDocuments);
-    when(planner.plan(eq("question"), any())).thenReturn(
-        new AgentPlanner.AgentPlan(List.of("question"), "doc-0", "doc-100", "compare"));
-
-    assertThatThrownBy(() -> service.query(
-        new ApiModels.AgentQueryRequest("question", null, null, null), WORKSPACE_ID))
-        .isInstanceOf(ResponseStatusException.class)
-        .hasMessageContaining("invalid workspace document IDs");
-
-    verify(coordinator).validateQuestion("question");
-    Mockito.verifyNoMoreInteractions(coordinator);
-    Mockito.verifyNoInteractions(comparison);
-  }
 }

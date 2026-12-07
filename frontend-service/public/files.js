@@ -14,9 +14,9 @@ const typeFilter = document.getElementById("type-filter");
 const bulkToolbar = document.getElementById("bulk-toolbar");
 const selectedKeys = new Set();
 const activeStatuses = new Set(["QUEUED", "PROCESSING", "RETRY_WAIT"]);
-const maxIndexFileBytes = 100 * 1024 * 1024;
-const maxUploadBatchFiles = 100;
-const maxUploadBatchBytes = 500 * 1024 * 1024;
+const maxIndexFileBytes = 50 * 1024 * 1024;
+const maxUploadBatchFiles = 50;
+const maxUploadBatchBytes = 250 * 1024 * 1024;
 const storageLimitBytes = 1_000_000_000;
 const stageLabels = {
   QUEUED: "Waiting to start",
@@ -323,15 +323,6 @@ document.getElementById("bulk-review-cancel").addEventListener("click", () => {
 });
 document.getElementById("bulk-review-submit").addEventListener("click", () => approveBulkReviewed().catch(handleActionError));
 document.getElementById("bulk-delete-button").addEventListener("click", bulkDelete);
-document.getElementById("compare-button").addEventListener("click", compareDocuments);
-document.getElementById("compare-first").addEventListener("change", () => {
-  document.getElementById("compare-button").disabled =
-    !document.getElementById("compare-first").value || !document.getElementById("compare-second").value;
-});
-document.getElementById("compare-second").addEventListener("change", () => {
-  document.getElementById("compare-button").disabled =
-    !document.getElementById("compare-first").value || !document.getElementById("compare-second").value;
-});
 document.getElementById("file-input").addEventListener("change", event => {
   document.getElementById("folder-input").value = "";
   renderUploadQueue();

@@ -14,44 +14,27 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/** Sign-in, role and workspace-isolation suites for the Keycloak and GitHub accounts. */
+/** Sign-in and access suites for the Keycloak and GitHub accounts. */
 final class AccountEvaluation {
   private AccountEvaluation() {}
 
   /**
-   * Checks the Keycloak test accounts: each can sign in, is an ordinary user and not an administrator,
-   * owns a personal workspace, and cannot reach a workspace created by another account. No model calls.
+   * Checks full administrator access and the limited access of any configured test accounts.
    */
   static void runTestUsersEvaluation(RagEvaluationSession admin) {
     assertTrue(authorities(admin).contains("ROLE_ADMIN"), "The administrator must hold the ADMIN role.");
+    assertTrue(authorities(admin).contains("ROLE_FULL_ACCESS"), "The administrator must have full access.");
     assertBrowserLoginLifecycle(admin, "KEYCLOAK_ADMIN_USERNAME", "KEYCLOAK_ADMIN_PASSWORD", true);
-    assertTrue(admin.hasAccount("KEYCLOAK_TEST_USER_1_USERNAME", "KEYCLOAK_TEST_USER_1_PASSWORD"),
-        "Set KEYCLOAK_TEST_USER_1_USERNAME and KEYCLOAK_TEST_USER_1_PASSWORD and redeploy.");
-    assertBrowserLoginLifecycle(admin, "KEYCLOAK_TEST_USER_1_USERNAME", "KEYCLOAK_TEST_USER_1_PASSWORD", false);
-    String adminWorkspace = admin.createWorkspace("JUnit admin-only " + UUID.randomUUID());
-
-    try (RagEvaluationSession first = RagEvaluationSession.openAs(
-        "KEYCLOAK_TEST_USER_1_USERNAME", "KEYCLOAK_TEST_USER_1_PASSWORD")) {
-      String firstSubject = assertOrdinaryUser(first, admin);
-      assertEquals(403, first.apiStatus("GET", "/api/documents", adminWorkspace, null),
-          "A test user must not reach a workspace created by the administrator.");
-      String firstWorkspace = first.createWorkspace("JUnit test-user-1 " + UUID.randomUUID());
-      assertEquals(200, first.apiStatus("GET", "/api/documents", firstWorkspace, null),
-          "A test user must reach a workspace it created.");
-
-      if (!admin.hasAccount("KEYCLOAK_TEST_USER_2_USERNAME", "KEYCLOAK_TEST_USER_2_PASSWORD")) {
-        return;
-      }
-      try (RagEvaluationSession second = RagEvaluationSession.openAs(
-          "KEYCLOAK_TEST_USER_2_USERNAME", "KEYCLOAK_TEST_USER_2_PASSWORD")) {
-        assertBrowserLoginLifecycle(admin, "KEYCLOAK_TEST_USER_2_USERNAME", "KEYCLOAK_TEST_USER_2_PASSWORD", false);
-        String secondSubject = assertOrdinaryUser(second, admin);
-        assertFalse(firstSubject.equals(secondSubject), "The two test users must be different accounts.");
-        assertEquals(403, second.apiStatus("GET", "/api/documents", firstWorkspace, null),
-            "The second test user must not reach the first test user's workspace.");
-        for (JsonNode workspace : second.api("GET", "/api/workspaces", null, null, null)) {
-          assertFalse(firstWorkspace.equals(workspace.path("id").asText()),
-              "The first test user's workspace must not be listed for the second.");
+    for (int number : List.of(1, 2)) {
+      String username = "KEYCLOAK_TEST_USER_" + number + "_USERNAME";
+      String password = "KEYCLOAK_TEST_USER_" + number + "_PASSWORD";
+      if (admin.hasAccount(username, password)) {
+        assertBrowserLoginLifecycle(admin, username, password, false);
+        try (RagEvaluationSession user = RagEvaluationSession.openAs(username, password)) {
+          assertOrdinaryUser(user, admin);
+          assertEquals(200, user.apiStatus("GET", "/api/workspaces", null, null));
+          assertEquals(200, user.apiStatus("GET", "/api/documents", null, null));
+          assertEquals(403, user.apiStatus("GET", "/api/ops/metrics", null, null));
         }
       }
     }
@@ -70,7 +53,6 @@ final class AccountEvaluation {
     try (var anonymous = session.newAnonymousContext()) {
       var page = anonymous.newPage();
       page.navigate(session.baseUrl() + "/");
-      page.locator("#login-link").click();
       Locator github = page.locator("#social-github");
       github.waitFor(new Locator.WaitForOptions().setTimeout(30_000));
       String brokerLink = github.getAttribute("href");
@@ -101,14 +83,12 @@ final class AccountEvaluation {
       RagEvaluationSession settings, String usernameKey, String passwordKey, boolean administrator) {
     try (var context = settings.newAnonymousContext()) {
       Page page = context.newPage();
-      // The public application shell loads before sign-in; its API remains protected.
       page.navigate(settings.baseUrl() + "/");
-      page.locator("#login-link").waitFor();
-      assertTrue(page.locator("#login-link").isVisible(), "Signed-out visitors must be offered sign-in.");
+      page.locator("input[name='username']").waitFor();
       assertEquals(401, context.request().get(settings.baseUrl() + "/api/me").status(),
           "Anonymous browser must not access the account API");
-      page.locator("#login-link").click();
-      page.locator("input[name='username']").waitFor();
+      assertEquals(0, page.locator("#kc-registration").count(),
+          "Local self-registration must not be offered.");
       page.locator("input[name='username']").fill(settings.setting(usernameKey, ""));
       page.locator("input[name='password']").fill("invalid-synthetic-password-" + UUID.randomUUID());
       page.locator("button[type='submit'], input[type='submit']").first().click();
@@ -125,25 +105,32 @@ final class AccountEvaluation {
           async () => (await fetch('/api/workspaces', {method:'POST',
             headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'csrf must reject'})})).status
           """), "A signed-in browser still requires CSRF for mutations");
-      page.navigate(settings.baseUrl() + "/files");
+      page.locator("#question:not([disabled])").waitFor();
       page.locator("#workspace-select:not([disabled])").waitFor();
-      page.reload();
-      page.locator("#workspace-select:not([disabled])").waitFor();
+      if (administrator) {
+        page.navigate(settings.baseUrl() + "/files");
+        page.locator("#workspace-select:not([disabled])").waitFor();
+        page.reload();
+        page.locator("#workspace-select:not([disabled])").waitFor();
+      } else {
+        for (String path : List.of("/files", "/ops", "/files.html", "/ops.html")) {
+          assertEquals(403, context.request().get(settings.baseUrl() + path).status(),
+              "Limited accounts must not access " + path);
+        }
+      }
       page.navigate(settings.baseUrl() + "/");
       page.locator("#logout-button").waitFor();
       page.locator("#logout-button").click();
-      page.locator("#login-link").waitFor();
-      assertEquals(401, page.evaluate("async () => (await fetch('/api/me')).status"),
+      page.locator("input[name='username']").waitFor();
+      assertEquals(401, context.request().get(settings.baseUrl() + "/api/me").status(),
           "Logout must invalidate the application session");
       page.navigate(settings.baseUrl() + "/");
-      page.locator("#login-link").click();
       page.locator("input[name='username']").waitFor(
           new Locator.WaitForOptions().setTimeout(15_000));
     }
   }
 
-  /** Returns the account's subject after checking its roles and personal workspace. */
-  private static String assertOrdinaryUser(RagEvaluationSession user, RagEvaluationSession admin) {
+  private static void assertOrdinaryUser(RagEvaluationSession user, RagEvaluationSession admin) {
     JsonNode me = user.api("GET", "/api/me", null, null, null);
     String subject = me.path("subject").asText();
     assertFalse(subject.isBlank(), "A signed-in test user must have a subject.");
@@ -152,12 +139,7 @@ final class AccountEvaluation {
     List<String> roles = authorities(user);
     assertTrue(roles.contains("ROLE_USER"), "A test user must hold the USER role, but has " + roles);
     assertFalse(roles.contains("ROLE_ADMIN"), "A test user must not hold the ADMIN role.");
-    boolean ownsWorkspace = false;
-    for (JsonNode workspace : user.api("GET", "/api/workspaces", null, null, null)) {
-      ownsWorkspace |= "OWNER".equals(workspace.path("role").asText());
-    }
-    assertTrue(ownsWorkspace, "A test user must own a personal workspace.");
-    return subject;
+    assertFalse(roles.contains("ROLE_FULL_ACCESS"), "A test user must not have full access.");
   }
 
   private static List<String> authorities(RagEvaluationSession session) {

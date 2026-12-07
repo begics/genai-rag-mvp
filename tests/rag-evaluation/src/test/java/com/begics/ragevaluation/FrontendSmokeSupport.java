@@ -65,6 +65,8 @@ abstract class FrontendSmokeSupport {
 
   static volatile boolean signedIn;
 
+  static volatile boolean legacyWorker;
+
   static volatile String documentStatistics;
 
   static final List<ApiCall> apiCalls = new CopyOnWriteArrayList<>();
@@ -101,6 +103,7 @@ abstract class FrontendSmokeSupport {
   @BeforeEach
   void openPage() {
     signedIn = true;
+    legacyWorker = false;
     documentStatistics = """
         {"available":true,"characters":100,"letters":80,"words":15,
          "physicalPages":4,"detectedPictures":0,"detectedTables":null,"slideCount":3}
@@ -159,11 +162,20 @@ abstract class FrontendSmokeSupport {
         handleApi(exchange, path);
         return;
       }
+      if (path.equals("/sw.js") && legacyWorker) {
+        respond(exchange, 200, "text/javascript; charset=utf-8", """
+            self.addEventListener('install', event => event.waitUntil(
+              caches.open('rag-shell-legacy').then(cache => cache.add('/files'))
+                .then(() => self.skipWaiting())));
+            self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
+            """);
+        return;
+      }
       // Mirrors the rewrites in frontend-service/nginx/default.conf.
       String resource = switch (path) {
         case "/" -> "index.html";
+        case "/assistant" -> "index.html";
         case "/files" -> "files.html";
-        case "/how-it-works" -> "how-it-works.html";
         case "/ops" -> "ops.html";
         default -> path.substring(1);
       };
@@ -206,7 +218,7 @@ abstract class FrontendSmokeSupport {
     }
     String route = method + " " + path;
     switch (route) {
-      case "GET /api/me" -> json(exchange, 200, "{\"subject\":\"smoke-user\",\"authorities\":[\"ROLE_USER\"]}");
+      case "GET /api/me" -> json(exchange, 200, "{\"subject\":\"smoke-user\",\"authorities\":[\"ROLE_USER\",\"ROLE_FULL_ACCESS\"]}");
       case "GET /api/budget" -> json(exchange, 200,
           "{\"budgetChf\":1.00,\"estimatedChf\":1.250000000001,\"calls\":2,\"incompleteCalls\":1}");
       case "GET /api/budget/requests" -> json(exchange, 200,
@@ -323,16 +335,16 @@ abstract class FrontendSmokeSupport {
         "durationMillis":12},
        {"tool":"answer","status":"completed","title":"Compose answer","detail":"Answered from 1 passage.",
         "durationMillis":3}],
-      "comparison":null,"maxSteps":4
+      "maxSteps":5
       """;
 
   static final String PIPELINE_INFO = """
-      {"provider":"Offline demo mode","embeddingService":"Deterministic local embedding implementation",
-       "embeddingModel":"hash-based demo embeddings","embeddingDimensions":3584,
+      {"provider":"Offline test mode","embeddingService":"Deterministic local embedding implementation",
+       "embeddingModel":"hash-based test embeddings","embeddingDimensions":3584,
        "rerankService":"No external reranker call","rerankModel":"pass-through",
-       "chatService":"No external chat LLM call","chatModel":"canned demo response",
+       "chatService":"No external chat LLM call","chatModel":"canned test response",
        "agentPlanner":"Deterministic local single-query planner · no provider calls",
-       "agentTools":"Workspace hybrid search; indexed text/Markdown/CSV/PDF paragraph comparison",
+       "agentTools":"Workspace hybrid search",
        "maxAgentSearches":3,"chatContextTokens":null,"agentPlannerContextTokens":null,
        "transcriptionService":"Unavailable in offline mode",
        "stages":[

@@ -50,10 +50,22 @@ class IndexingControllerTest {
 
   @Test
   void rejectsOversizedIngestRequests() throws Exception {
-    String oversizedText = "x".repeat(5_000_001);
+    String oversizedText = "x".repeat(2_500_001);
     mvc.perform(post("/api/indexing-jobs").contentType(MediaType.APPLICATION_JSON)
         .content("{\"source\":\"x\",\"text\":\"" + oversizedText + "\"}"))
         .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void acceptsIngestRequestsAtTheCharacterLimit() throws Exception {
+    UUID workspace = UUID.randomUUID();
+    when(workspaces.resolve(Mockito.any(), Mockito.any())).thenReturn(workspace);
+    String text = "x".repeat(2_500_000);
+    mvc.perform(post("/api/indexing-jobs")
+        .principal(new org.springframework.security.authentication.TestingAuthenticationToken("user", ""))
+        .contentType(MediaType.APPLICATION_JSON)
+        .content("{\"source\":\"x\",\"text\":\"" + text + "\"}"))
+        .andExpect(status().isAccepted());
   }
 
   @Test

@@ -6,10 +6,9 @@ public final class SignInReturnPath {
   public static final String SESSION_ATTRIBUTE = "applicationLoginReturn";
 
   private static final Map<String, String> PATHS = Map.of(
-      "assistant", "/",
+      "assistant", "/assistant",
       "files", "/files",
-      "ops", "/ops",
-      "how-it-works", "/how-it-works");
+      "ops", "/ops");
 
   private SignInReturnPath() {}
 

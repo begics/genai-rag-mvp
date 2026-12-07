@@ -16,8 +16,6 @@ import com.begics.rag.contract.ApiModels.AgentQueryRequest;
 import com.begics.rag.contract.ApiModels.AgentQueryResponse;
 import com.begics.rag.contract.ApiModels.AnswerFeedbackRequest;
 import com.begics.rag.contract.ApiModels.AnswerFeedbackSummaryResponse;
-import com.begics.rag.contract.ApiModels.DocumentCompareRequest;
-import com.begics.rag.contract.ApiModels.DocumentCompareResponse;
 import com.begics.rag.contract.ApiModels.DocumentContentResponse;
 import com.begics.rag.contract.ApiModels.ImprovementEventResponse;
 import com.begics.rag.contract.ApiModels.IndexedDocumentResponse;
@@ -30,7 +28,6 @@ import com.begics.rag.contract.ApiModels.StorageUsageResponse;
 import com.begics.rag.preparation.StorageQuotaService;
 import com.begics.rag.service.AgentService;
 import com.begics.rag.improvement.AnswerFeedbackService;
-import com.begics.rag.document.DocumentCompareService;
 import com.begics.rag.document.DocumentContentService;
 import com.begics.rag.document.IndexedDocumentService;
 import com.begics.rag.improvement.PromptVersionService;
@@ -58,7 +55,6 @@ class WorkspaceScopedControllersTest {
 
   private final WorkspaceAccessService workspaces = mock(WorkspaceAccessService.class);
   private final DocumentContentService content = mock(DocumentContentService.class);
-  private final DocumentCompareService comparison = mock(DocumentCompareService.class);
   private final IndexedDocumentService documents = mock(IndexedDocumentService.class);
   private final StorageQuotaService storage = mock(StorageQuotaService.class);
   private final AnswerFeedbackService feedback = mock(AnswerFeedbackService.class);
@@ -72,7 +68,7 @@ class WorkspaceScopedControllersTest {
   private final com.begics.rag.service.OpsIncidentService incidents =
       mock(com.begics.rag.service.OpsIncidentService.class);
   private final MockMvc mvc = MockMvcBuilders.standaloneSetup(
-      new DocumentController(content, comparison, workspaces),
+      new DocumentController(content, workspaces),
       new WorkspaceController(workspaces, documents, storage),
       new FeedbackController(feedback, workspaces),
       new SelfImprovementController(selfImprovement, promptVersions, workspaces),
@@ -159,17 +155,10 @@ class WorkspaceScopedControllersTest {
   }
 
   @Test
-  void comparesDocumentsAndRejectsBlankKeys() throws Exception {
-    when(comparison.compare(new DocumentCompareRequest("uploads/a.txt", "uploads/b.txt"), WORKSPACE_ID))
-        .thenReturn(new DocumentCompareResponse("a.txt", "b.txt", List.of("old"), List.of("new")));
-
+  void documentComparisonEndpointIsRemoved() throws Exception {
     mvc.perform(json(post("/api/documents/compare"),
             "{\"firstKey\":\"uploads/a.txt\",\"secondKey\":\"uploads/b.txt\"}"))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.removedParagraphs[0]").value("old"))
-        .andExpect(jsonPath("$.addedParagraphs[0]").value("new"));
-    mvc.perform(json(post("/api/documents/compare"), "{\"firstKey\":\"uploads/a.txt\",\"secondKey\":\" \"}"))
-        .andExpect(status().isBadRequest());
+        .andExpect(status().isNotFound());
   }
 
   @Test
@@ -285,7 +274,7 @@ class WorkspaceScopedControllersTest {
   @Test
   void answersAgentQueriesAndRejectsBlankQuestions() throws Exception {
     when(agent.query(any(AgentQueryRequest.class), org.mockito.ArgumentMatchers.eq(WORKSPACE_ID)))
-        .thenReturn(new AgentQueryResponse("agent answer", List.of(), List.of(), null, 4));
+        .thenReturn(new AgentQueryResponse("agent answer", List.of(), List.of(), 4));
 
     mvc.perform(json(post("/api/agent/query"), "{\"question\":\"Compare the contracts\"}"))
         .andExpect(status().isOk())

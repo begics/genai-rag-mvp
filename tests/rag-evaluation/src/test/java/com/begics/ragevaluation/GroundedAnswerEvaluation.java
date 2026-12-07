@@ -1,10 +1,7 @@
 package com.begics.ragevaluation;
 
-import static com.begics.ragevaluation.EvaluationAssertions.ComparisonCheck;
 import static com.begics.ragevaluation.EvaluationAssertions.assertCompletedTool;
 import static com.begics.ragevaluation.EvaluationAssertions.assertSource;
-import static com.begics.ragevaluation.EvaluationAssertions.checkLeavePolicyComparison;
-import static com.begics.ragevaluation.EvaluationAssertions.hasStep;
 import static com.begics.ragevaluation.EvaluationAssertions.isAbstention;
 import static com.begics.ragevaluation.EvaluationCorpus.loadCorpus;
 import static com.begics.ragevaluation.EvaluationCorpus.readQuestionFile;
@@ -17,7 +14,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -92,13 +88,6 @@ final class GroundedAnswerEvaluation {
     session.indexText(CALIBRATION_SOURCE, "The telescope calibration interval is exactly 17 days.");
     Path seed = repositoryPath("tests/evaluation-cases/synthetic-planner-seed.txt");
     session.indexText(OPERATIONS_SOURCE, Files.readString(seed));
-    // Uploaded as files: document comparison reads the stored originals, which text-only jobs do not have.
-    session.uploadAndIndex(new RagEvaluationSession.Upload("leave-policy-2025.txt", "text/plain",
-        "Leave requests must be submitted at least 10 calendar days in advance. Managers approve all leave requests."
-            .getBytes(StandardCharsets.UTF_8)));
-    session.uploadAndIndex(new RagEvaluationSession.Upload("leave-policy-2026.txt", "text/plain",
-        "Leave requests must be submitted at least 5 calendar days in advance. Managers approve all leave requests."
-            .getBytes(StandardCharsets.UTF_8)));
 
     JsonNode marker = session.query("/api/agent/query", "What is the Alpine observatory test marker?");
     assertTrue(marker.path("answer").asText().contains("ORBIT-731"));
@@ -114,8 +103,7 @@ final class GroundedAnswerEvaluation {
     JsonNode interval = session.query("/api/agent/query", "How often is the telescope calibration performed?");
     assertTrue(interval.path("answer").asText().contains("17"));
     assertSource(interval, CALIBRATION_SOURCE);
-    assertTrue(hasStep(interval, "document-compare", "not-needed"),
-        "A normal factual question must not trigger document comparison.");
+    assertCompletedTool(interval, "workspace-search");
 
     // Not asked above, so the answer is generated and the agent's steps and draft are streamed.
     List<RagEvaluationSession.StreamEvent> events = session.queryStream(
@@ -127,11 +115,6 @@ final class GroundedAnswerEvaluation {
     assertTrue(events.getLast().data().path("answer").asText().toLowerCase().contains("april"),
         "Expected the project start month in the streamed agent result.");
     assertCompletedTool(events.getLast().data(), "evidence-and-answer");
-
-    JsonNode comparison = session.query("/api/agent/query",
-        "Compare the required advance notice in the two leave policies.");
-    assertEquals(ComparisonCheck.OK, checkLeavePolicyComparison(comparison),
-        "Leave policy comparison failed; the category does not include response content.");
 
     if ("agent-live".equals(System.getProperty("rag.evaluation.suite"))
         || "agent-live".equals(System.getenv("RAG_EVAL_SUITE"))) {

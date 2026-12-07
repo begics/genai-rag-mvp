@@ -4,9 +4,9 @@
 
   const returnTo = new Map([
     ["/", "assistant"],
+    ["/assistant", "assistant"],
     ["/files", "files"],
-    ["/ops", "ops"],
-    ["/how-it-works", "how-it-works"]
+    ["/ops", "ops"]
   ]).get(window.location.pathname) || "assistant";
   const notice = document.createElement("p");
   notice.setAttribute("role", "alert");

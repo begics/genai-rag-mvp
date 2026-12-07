@@ -26,7 +26,7 @@ cd "$root"
 # Suites are discovered from the compiled test classes; this map provides env-file overrides.
 eval_env_map() {
   case "$1" in
-    rag-live|agent-live|hslu-live|ragas-live|extraction-live|browser-live|test-users|github-login)
+    rag-live|agent-live|ragas-live|extraction-live|browser-live|test-users|github-login)
       echo "${RAG_EVAL_ENV_FILE:-.env.dev_test_2}";;
     offline-smoke)
       echo "${RAG_EVAL_ENV_FILE:-.env.dev_test}";;
@@ -37,22 +37,14 @@ eval_env_map() {
   esac
 }
 
-# Discover available evaluation suites by scanning test class names.
-# Suite classes end with "Evaluation.java" or "EvaluationTest.java" in com.begics.ragevaluation.
+# Keep this list aligned with the suite registry in RagEvaluationTest.
 discover_eval_suites() {
-  local test_dir="tests/rag-evaluation/src/test/java/com/begics/ragevaluation"
-  if [ ! -d "$test_dir" ]; then
-    return 0
-  fi
-  for f in "$test_dir"/*Evaluation*.java; do
-    [ -f "$f" ] || continue
-    local name
-    name=$(basename "$f" .java)
-    # Convert CamelCase to kebab-case for suite names
-    local kebab
-    kebab=$(echo "$name" | sed 's/\([a-z0-9]\)\([A-Z]\)/\1-\2/g' | tr '[:upper:]' '[:lower:]')
-    echo "$kebab"
-  done | sort -u
+  printf '%s\n' \
+    offline-smoke rag-live agent-live ragas-live preprod-smoke preprod-models \
+    preprod-model-comparison preprod-abstention preprod-pdf-abstention \
+    preprod-hslu-cas preprod-hslu-live-smoke preprod-reviewed-sources \
+    preprod-p99 preprod-prompt-comparison extraction-live browser-live \
+    test-users github-login
 }
 
 profile=${1:-}

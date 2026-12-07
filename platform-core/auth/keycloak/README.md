@@ -6,6 +6,7 @@ Identity and Access Management for the GenAI RAG MVP. Provides OIDC authenticati
 
 - `realm/rag-realm.json` — Keycloak realm export imported on startup
 - `init/admin-init.sh` — Bootstrap script that creates admin user, roles, and OIDC client config (extracted from inline compose command)
+- `Dockerfile` and `provider/` — custom image and authentication-origin protocol mapper
 - `testing/integration/` — Tests for realm import, token issuance, and OIDC flow
 
 ## Environment Variables
@@ -20,12 +21,29 @@ Identity and Access Management for the GenAI RAG MVP. Provides OIDC authenticati
 | `KEYCLOAK_TEST_USER_2_USERNAME` / `_PASSWORD` | *(unset)* | Optional second non-admin test account |
 | `KEYCLOAK_GITHUB_CLIENT_ID` / `KEYCLOAK_GITHUB_CLIENT_SECRET` | *(unset)* | Optional GitHub OAuth app for "Sign in with GitHub" |
 
-Keycloak is the identity provider for the application's OIDC login. The
-frontend shell itself is public; `rag-service` enforces authentication and
-workspace authorization for protected API operations. There is no separate
-edge proxy login gate in the current Compose configuration.
+Keycloak is the identity provider for the application's OIDC login. Nginx
+checks application HTML with `rag-service`; static assets and fallback notices
+are public. `rag-service` enforces API and workspace authorization.
+
+The custom image installs a mapper that signs `rag_authentication_origin`
+into access tokens as `local` or `broker`. Only a local session with the
+Keycloak `ADMIN` role receives full application access. Brokered sessions,
+including GitHub identities linked to an administrator, and local non-admin
+sessions can use the Assistant and their workspace-scoped document APIs but
+cannot access Files, Operations or administrative APIs. Missing
+or unrecognized origin claims do not grant full access. The mapper uses a
+Keycloak internal SPI: verify broker and local login behavior when upgrading
+Keycloak. Existing realms are configured by `admin-init.sh`; build the custom
+Keycloak image and restart `rag-service` when deploying this change so old
+application sessions cannot retain previous authorities.
 
 ## Sign in with GitHub
+
+Local username/password self-registration is disabled for new realms and is
+disabled by `init/admin-init.sh` for existing realms on deployment. An
+administrator can still create accounts. This setting does not restrict
+GitHub identity brokering: first-time GitHub sign-in can still create a
+Keycloak account, and GitHub organization membership is not checked.
 
 1. On GitHub open Settings > Developer settings > OAuth Apps > New OAuth App. Homepage URL: the
    app URL (for example `https://app.localhost:4443`). Authorization callback URL:
@@ -34,15 +52,20 @@ edge proxy login gate in the current Compose configuration.
 2. Put the client ID and a generated client secret into the ignored `.env` as
    `KEYCLOAK_GITHUB_CLIENT_ID` and `KEYCLOAK_GITHUB_CLIENT_SECRET`, then redeploy.
 3. The Keycloak login page now shows a GitHub button. On first sign-in Keycloak creates a local
-   account for the GitHub user and may ask for a missing e-mail address or name; the app then gives
-   that account its own personal workspace, like any other user.
+   account for the GitHub user and may ask for a missing e-mail address or name. That session
+   can use the Assistant with its own workspace but cannot open Files or Operations.
 
 A GitHub OAuth app has exactly one callback URL, so each environment needs its own app. Any GitHub
-account can sign in this way; GitHub users get no `ADMIN` role. `init/admin-init.sh` creates or
+account can sign in this way. Even an account linked to an administrator remains limited when
+using GitHub. `init/admin-init.sh` creates or
 updates the provider on every deploy while both values are set, and leaves an existing provider
 alone when they are not. `sh scripts/testing/test.sh eval github-login` checks that the login page
 offers GitHub and hands over to GitHub with the configured client ID and callback URL; completing
 a real GitHub sign-in is not automated.
+
+Active membership in `begic-ai` is not checked, and removal from that
+organization is not revoked within 15 minutes. Existing application sessions
+and issued tokens can remain valid until they expire or are explicitly revoked.
 
 `init/admin-init.sh` runs on every deploy. For each test account whose username and password are
 both set it creates the user if missing, sets the configured password, and makes sure the account
@@ -59,6 +82,6 @@ clients must request an access token with a Keycloak audience mapper for
 
 ```bash
 # Against a running stack: signs in as the administrator and as each configured test account,
-# and checks roles, the personal workspace and workspace isolation. Makes no model calls.
+# and checks full and limited access. Makes no model calls.
 sh scripts/testing/test.sh eval test-users
 ```

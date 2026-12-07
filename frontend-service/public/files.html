@@ -6,10 +6,10 @@
   <meta name="color-scheme" content="light">
   <meta name="theme-color" content="#f5f7fb">
   <meta name="description" content="Manage files, review screening findings, and control what is searchable in your private RAG workspace.">
-  <title>Files · RAG Assistant</title>
+  <title>Files · RAG assistant - begic.ai</title>
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="RAG Assistant">
+  <meta name="apple-mobile-web-app-title" content="RAG assistant - begic.ai">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
@@ -21,24 +21,22 @@
   <script src="/files-library.js" defer></script>
   <script src="/files-detail.js" defer></script>
   <script src="/files-bulk.js" defer></script>
-  <script src="/files-compare.js" defer></script>
   <script src="/files-upload.js" defer></script>
   <script src="/files-budget.js" defer></script>
   <script src="/files.js" defer></script>
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="/" aria-label="RAG Assistant home">
+    <a class="brand" href="/" aria-label="RAG assistant - begic.ai home">
       <span class="brand-mark" aria-hidden="true">R</span>
       <span>
-        <span class="brand-name">RAG Assistant</span>
+        <span class="brand-name">RAG assistant - begic.ai</span>
         <span class="brand-caption">Your private knowledge workspace</span>
       </span>
     </a>
     <nav class="app-nav" aria-label="Primary navigation">
-      <a href="/">Assistant</a>
+      <a href="/assistant">Document Knowledge Search</a>
       <a href="/files" aria-current="page">Files</a>
-      <a href="/how-it-works">How it works</a>
       <a href="/ops">Operations</a>
     </nav>
   </header>
@@ -128,7 +126,7 @@
           <h2 id="upload-heading">Add knowledge sources</h2>
           <p>Upload files once, then review and approve them before they can be searched.</p>
         </div>
-        <span class="limit-pill">100 MiB/file · 500 MiB/batch · 100 files</span>
+        <span class="limit-pill">50 MiB/file · 250 MiB/batch · 50 files</span>
       </div>
       <ol class="workflow-ribbon" aria-label="File processing steps">
         <li><span>1</span>Uploaded: <strong id="workflow-uploaded">—</strong></li>
@@ -252,23 +250,8 @@
       </aside>
     </section>
 
-    <details class="panel compare-panel">
-      <summary class="compare-summary">
-        <span><strong id="compare-heading">Compare documents</strong><small>Find exact paragraphs that differ between two supported documents.</small></span>
-        <span class="limit-pill">Text · Markdown · CSV · readable PDF</span>
-      </summary>
-      <div class="compare-body">
-        <div class="compare-controls">
-          <label><span class="visually-hidden">First document</span><select id="compare-first"><option value="">Choose first document…</option></select></label>
-          <span class="compare-arrow" aria-hidden="true">→</span>
-          <label><span class="visually-hidden">Second document</span><select id="compare-second"><option value="">Choose second document…</option></select></label>
-          <button id="compare-button" class="button secondary" type="button" disabled>Compare</button>
-        </div>
-        <div id="compare-results" aria-live="polite"></div>
-      </div>
-    </section>
-
     <p class="privacy-note bottom-note">All file actions and status are scoped to the active workspace. Screening findings are review cues, not a safety verdict; inspect important files and verify claims independently.</p>
+    <p class="author-credit">Author: Slaven Begic · <a href="mailto:slaven@begic.ai">slaven@begic.ai</a></p>
   </main>
 </body>
 </html>

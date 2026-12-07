@@ -1,7 +1,6 @@
 package com.begics.rag.service;
 
 import com.begics.rag.contract.ApiModels;
-import com.begics.rag.contract.FileWorkflowDocumentComparison;
 import com.begics.rag.model.AgentPlanner;
 import com.begics.rag.observability.TraceOperations;
 import com.begics.rag.observability.QueryDiagnosticContext;
@@ -11,11 +10,7 @@ import io.opentelemetry.api.trace.Span;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -25,35 +20,31 @@ import org.springframework.web.server.ResponseStatusException;
 public class AgentService {
   private static final int MAX_SEARCH_QUERIES = 3;
   private static final int MAX_WORKSPACE_DOCUMENTS_FOR_PLANNING = 100;
-  private static final int MAX_PLAN_STEPS = 6;
+  private static final int MAX_PLAN_STEPS = 5;
 
   private final AgentPlanner planner;
   private final DocumentStore documents;
   private final QueryCoordinator coordinator;
-  private final FileWorkflowDocumentComparison comparison;
   private final TraceOperations tracing;
 
   @Autowired
   public AgentService(
       AgentPlanner planner, DocumentStore documents, QueryCoordinator coordinator,
-      FileWorkflowDocumentComparison comparison,
       OpenTelemetry openTelemetry) {
     this.planner = planner;
     this.documents = documents;
     this.coordinator = coordinator;
-    this.comparison = comparison;
     this.tracing = new TraceOperations(openTelemetry);
   }
 
   public AgentService(
-      AgentPlanner planner, DocumentStore documents, RagService rag, FileWorkflowDocumentComparison comparison) {
-    this(planner, documents, new QueryCoordinator(rag), comparison, OpenTelemetry.noop());
+      AgentPlanner planner, DocumentStore documents, RagService rag) {
+    this(planner, documents, new QueryCoordinator(rag), OpenTelemetry.noop());
   }
 
   public AgentService(
-      AgentPlanner planner, DocumentStore documents, QueryCoordinator coordinator,
-      FileWorkflowDocumentComparison comparison) {
-    this(planner, documents, coordinator, comparison, OpenTelemetry.noop());
+      AgentPlanner planner, DocumentStore documents, QueryCoordinator coordinator) {
+    this(planner, documents, coordinator, OpenTelemetry.noop());
   }
 
   public ApiModels.AgentQueryResponse query(ApiModels.AgentQueryRequest request, UUID workspaceId) {
@@ -96,7 +87,7 @@ public class AgentService {
     long plannerDurationMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - plannerCallStarted);
     String plannerModelId = modelId(planner.modelId());
     QueryDiagnosticContext.plannerCompleted(plannerModelId, plannerDurationMs);
-    List<String> queries = validatePlan(plan, indexedDocuments, plannerDocuments);
+    List<String> queries = validatePlan(plan);
     List<ApiModels.AgentStepResponse> steps = new ArrayList<>() {
       @Override
       public boolean add(ApiModels.AgentStepResponse step) {
@@ -105,12 +96,9 @@ public class AgentService {
       }
     };
     steps.add(step("planner", "completed", "Plan the task",
-        "Selected " + queries.size() + (queries.size() == 1 ? " workspace search query" : " workspace search queries")
-            + " and checked whether a document comparison is needed.",
+        "Selected " + queries.size() + (queries.size() == 1 ? " workspace search query." : " workspace search queries."),
         planningStarted));
 
-    ApiModels.DocumentCompareResponse compareResult =
-        executeComparison(plan, indexedDocuments, workspaceId, steps);
     long searchStarted = System.nanoTime();
     QueryExecutionResult result = tracing.span("agent.evidence_and_answer", span -> {
       span.setAttribute("agent.search_query_count", queries.size());
@@ -145,63 +133,14 @@ public class AgentService {
         answerMetadata == null ? null : answerMetadata.diagnosticId(),
         answerMetadata == null ? null : answerMetadata.traceId());
     return new ApiModels.AgentQueryResponse(answer.answer(), answer.sources(), List.copyOf(steps),
-        compareResult, MAX_PLAN_STEPS, executionMetadata);
+        MAX_PLAN_STEPS, executionMetadata);
   }
 
   private static String modelId(String value) {
     return value == null || value.isBlank() ? null : value;
   }
 
-  private ApiModels.DocumentCompareResponse executeComparison(
-      AgentPlanner.AgentPlan plan, List<DocumentStore.IndexedDocument> indexedDocuments,
-      UUID workspaceId, List<ApiModels.AgentStepResponse> steps) {
-    if (plan.firstDocumentId() == null && plan.secondDocumentId() == null) {
-      steps.add(new ApiModels.AgentStepResponse(
-          "document-compare", "not-needed", "Compare documents",
-          "Not selected for this question.", 0));
-      return null;
-    }
-    long started = System.nanoTime();
-    Map<String, DocumentStore.IndexedDocument> byId = indexedDocuments.stream()
-        .collect(Collectors.toMap(DocumentStore.IndexedDocument::id, Function.identity(), (first, ignored) -> first));
-    DocumentStore.IndexedDocument first = byId.get(plan.firstDocumentId());
-    DocumentStore.IndexedDocument second = byId.get(plan.secondDocumentId());
-    if (first == null || second == null || first.id().equals(second.id())
-        || !isComparable(first.source()) || !isComparable(second.source())) {
-      steps.add(step("document-compare", "skipped", "Compare documents",
-          "Skipped because the plan did not identify two different indexed text, Markdown, CSV, or PDF files in this workspace.",
-          started));
-      return null;
-    }
-    ApiModels.DocumentCompareResponse result;
-    try {
-      result = tracing.span("agent.document_compare", span -> {
-        span.setAttribute("agent.compare.document_count", 2);
-        return comparison.compare(
-            new ApiModels.DocumentCompareRequest(first.source(), second.source()), workspaceId);
-      });
-    } catch (ResponseStatusException exception) {
-      if (exception.getStatusCode().value() != HttpStatus.NOT_FOUND.value()) {
-        throw exception;
-      }
-      // Documents indexed from text have no stored original to compare; the answer still uses search.
-      steps.add(step("document-compare", "skipped", "Compare documents",
-          "Skipped because the original file of a selected document is not stored.", started));
-      return null;
-    }
-    String rationale = plan.comparisonRationale() == null ? "" : plan.comparisonRationale().strip();
-    if (rationale.length() > 240) rationale = rationale.substring(0, 240);
-    steps.add(step("document-compare", "completed", "Compare documents",
-        rationale.isBlank()
-            ? "Compared exact paragraphs in the two workspace documents."
-            : rationale + " Exact paragraph comparison was used.",
-        started));
-    return result;
-  }
-
-  private static List<String> validatePlan(
-      AgentPlanner.AgentPlan plan, List<DocumentStore.IndexedDocument> indexedDocuments,
-      List<AgentPlanner.AgentDocument> plannerDocuments) {
+  private static List<String> validatePlan(AgentPlanner.AgentPlan plan) {
     if (plan == null || plan.searchQueries() == null || plan.searchQueries().isEmpty()
         || plan.searchQueries().size() > MAX_SEARCH_QUERIES) {
       throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Agent planner returned an invalid search plan");
@@ -216,44 +155,7 @@ public class AgentService {
     if (unique.isEmpty()) {
       throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Agent planner returned an empty search plan");
     }
-    validateComparison(plan, indexedDocuments, plannerDocuments);
     return List.copyOf(unique);
-  }
-
-  private static void validateComparison(
-      AgentPlanner.AgentPlan plan, List<DocumentStore.IndexedDocument> indexedDocuments,
-      List<AgentPlanner.AgentDocument> plannerDocuments) {
-    if (plan.firstDocumentId() == null && plan.secondDocumentId() == null) {
-      return;
-    }
-    if (plan.firstDocumentId() == null || plan.secondDocumentId() == null
-        || plan.firstDocumentId().equals(plan.secondDocumentId())) {
-      throw invalidComparisonPlan();
-    }
-    Map<String, DocumentStore.IndexedDocument> byId = indexedDocuments.stream()
-        .collect(Collectors.toMap(DocumentStore.IndexedDocument::id, Function.identity(), (first, ignored) -> first));
-    Set<String> plannerDocumentIds = plannerDocuments.stream()
-        .map(AgentPlanner.AgentDocument::id)
-        .collect(Collectors.toSet());
-    DocumentStore.IndexedDocument first = byId.get(plan.firstDocumentId());
-    DocumentStore.IndexedDocument second = byId.get(plan.secondDocumentId());
-    if (!plannerDocumentIds.contains(plan.firstDocumentId())
-        || !plannerDocumentIds.contains(plan.secondDocumentId())
-        || first == null || second == null || first.chunks() <= 0 || second.chunks() <= 0
-        || !isComparable(first.source()) || !isComparable(second.source())) {
-      throw invalidComparisonPlan();
-    }
-  }
-
-  private static ResponseStatusException invalidComparisonPlan() {
-    return new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-        "Agent planner returned invalid workspace document IDs for comparison");
-  }
-
-  private static boolean isComparable(String source) {
-    String lower = source.toLowerCase(java.util.Locale.ROOT);
-    return lower.endsWith(".txt") || lower.endsWith(".md")
-        || lower.endsWith(".csv") || lower.endsWith(".pdf");
   }
 
   private static String filename(String source) {

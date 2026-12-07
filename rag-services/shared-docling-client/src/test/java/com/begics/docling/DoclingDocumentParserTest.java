@@ -307,11 +307,11 @@ class DoclingDocumentParserTest {
 
     assertThatThrownBy(() -> parser.extract("report.pdf", "application/pdf", new byte[] {1}))
         .isInstanceOf(ResponseStatusException.class)
-        .hasMessageContaining("5,000,000 character");
+        .hasMessageContaining("2,500,000 character");
   }
 
   @Test
-  void acceptsExtractedTextAtTheFiveMillionCharacterLimit() {
+  void acceptsExtractedTextAtTheTwoAndAHalfMillionCharacterLimit() {
     String text = "x".repeat(DoclingDocumentParser.MAX_EXTRACTED_CHARACTERS);
     String response = "{\"status\":\"success\",\"document\":{\"md_content\":\"" + text + "\"}}";
     expectHealthy();

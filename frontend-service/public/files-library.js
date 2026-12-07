@@ -72,7 +72,7 @@ function statusDetail(file, job) {
   const status = statusOf(file);
   switch (status) {
     case "UPLOADED":
-      if (file.sizeBytes > maxIndexFileBytes) return "Too large to process (100 MiB maximum)";
+      if (file.sizeBytes > maxIndexFileBytes) return "Too large to process (50 MiB maximum)";
       if (canSubmitForScreening(file)) return "Stored · ready for screening";
       if ((classifyFile(file) === "audio" || classifyFile(file) === "video") && !file.indexable) {
         return "Transcription unavailable with the current provider";
@@ -324,5 +324,4 @@ function renderFiles() {
     selectedFileKey = undefined;
     renderDetail(null);
   }
-  updateCompareOptions(files);
 }

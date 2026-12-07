@@ -16,8 +16,17 @@ import org.junit.jupiter.api.Test;
 @Tag("frontend")
 class FrontendShellSmokeTest extends FrontendSmokeSupport {
   @Test
+  void navigationStartsWithDocumentKnowledgeSearch() {
+    for (String path : List.of("/", "/assistant", "/files", "/ops")) {
+      page.navigate(baseUrl + path,
+          new Page.NavigateOptions().setWaitUntil(com.microsoft.playwright.options.WaitUntilState.NETWORKIDLE));
+      assertThat(page.locator("nav[aria-label='Primary navigation'] a").first()).hasText("Document Knowledge Search");
+    }
+  }
+
+  @Test
   void servesPagesWithTheNginxSecurityHeaders() {
-    var response = page.navigate(baseUrl + "/demo.html");
+    var response = page.navigate(baseUrl + "/assistant");
 
     assertEquals(200, response.status());
     assertTrue(response.headerValue("content-security-policy").contains("default-src 'self'"));
@@ -26,8 +35,8 @@ class FrontendShellSmokeTest extends FrontendSmokeSupport {
   }
 
   @Test
-  void assistantAndFilesAreInstallableButTheDemoIsNot() throws IOException {
-    for (String path : List.of("/", "/files")) {
+  void applicationPagesAreInstallable() throws IOException {
+    for (String path : List.of("/", "/assistant", "/files")) {
       // Let each page finish its API calls so the next navigation does not abort them.
       page.navigate(baseUrl + path,
           new Page.NavigateOptions().setWaitUntil(com.microsoft.playwright.options.WaitUntilState.NETWORKIDLE));
@@ -36,7 +45,7 @@ class FrontendShellSmokeTest extends FrontendSmokeSupport {
     var manifestResponse = page.request().get(baseUrl + "/manifest.webmanifest");
     assertEquals(200, manifestResponse.status());
     var manifest = new ObjectMapper().readTree(manifestResponse.body());
-    assertEquals("RAG Assistant", manifest.get("name").asText());
+    assertEquals("RAG assistant - begic.ai", manifest.get("name").asText());
     assertEquals("/", manifest.get("start_url").asText());
     assertEquals("/", manifest.get("scope").asText());
     assertEquals("standalone", manifest.get("display").asText());
@@ -47,8 +56,6 @@ class FrontendShellSmokeTest extends FrontendSmokeSupport {
     }
     assertTrue(iconSizes.containsAll(List.of("192x192 any", "512x512 any", "512x512 maskable")), iconSizes.toString());
 
-    page.navigate(baseUrl + "/demo.html");
-    assertEquals(0, page.locator("link[rel=manifest]").count());
   }
 
   @Test
@@ -60,7 +67,7 @@ class FrontendShellSmokeTest extends FrontendSmokeSupport {
   }
 
   @Test
-  void serviceWorkerServesTheAppShellOfflineAndNeverStoresApiResponses() {
+  void serviceWorkerNeverStoresProtectedPagesOrApiResponses() {
     page.navigate(baseUrl + "/files");
     page.evaluate("""
         async () => {
@@ -83,17 +90,17 @@ class FrontendShellSmokeTest extends FrontendSmokeSupport {
           }
           return urls;
         }""");
-    assertTrue(cached.containsAll(List.of("/", "/files", "/offline.html", "/files.js", "/ops-guide.css", "/ops-metrics.css",
-        "/how-it-works", "/how-map.js", "/how-map.css", "/how-it-works.js", "/api-client.js",
+    assertTrue(cached.containsAll(List.of("/offline.html", "/files.js", "/ops-guide.css", "/ops-metrics.css",
+        "/how-map.js", "/how-map.css", "/api-client.js",
         "/files-library.js", "/files-budget.js", "/assistant-answers.js", "/assistant-pipeline.js")), cached.toString());
-    assertTrue(cached.stream().noneMatch(path -> path.startsWith("/api/")), cached.toString());
+    assertTrue(cached.stream().noneMatch(path -> path.startsWith("/api/") || path.equals("/")
+        || path.equals("/files") || path.equals("/index.html")), cached.toString());
 
     context.setOffline(true);
     try {
       page.navigate(baseUrl + "/files");
-      assertEquals("Files · RAG Assistant", page.title());
-      assertThat(page.locator("#pwa-banner")).containsText("You are offline");
-      page.navigate(baseUrl + "/demo.html");
+      assertThat(page.locator("h1")).hasText("You are offline");
+      page.navigate(baseUrl + "/assistant");
       assertThat(page.locator("h1")).hasText("You are offline");
     } finally {
       context.setOffline(false);
@@ -103,10 +110,52 @@ class FrontendShellSmokeTest extends FrontendSmokeSupport {
   }
 
   @Test
+  void newWorkerAutomaticallyRemovesLegacyCachedPages() {
+    legacyWorker = true;
+    page.navigate(baseUrl + "/files");
+    page.evaluate("""
+        async () => {
+          await navigator.serviceWorker.ready;
+          if (!navigator.serviceWorker.controller) {
+            await new Promise(resolve =>
+              navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }));
+          }
+        }""");
+    assertTrue((Boolean) page.evaluate("async () => (await caches.keys()).includes('rag-shell-legacy')"));
+    legacyWorker = false;
+    page.evaluate("async () => (await navigator.serviceWorker.getRegistration()).update()");
+    page.waitForFunction("""
+        async () => {
+          const registration = await navigator.serviceWorker.getRegistration();
+          return registration.active === navigator.serviceWorker.controller
+              && !(await caches.keys()).includes('rag-shell-legacy');
+        }""");
+    page.waitForLoadState(com.microsoft.playwright.options.LoadState.NETWORKIDLE);
+    context.setOffline(true);
+    try {
+      page.navigate(baseUrl + "/files");
+      assertThat(page.locator("h1")).hasText("You are offline");
+    } finally {
+      context.setOffline(false);
+    }
+    browserErrors.clear();
+  }
+
+  @Test
+  void everyPageShowsAuthorCredit() {
+    for (String path : List.of("/", "/assistant", "/files", "/ops", "/offline.html")) {
+      page.navigate(baseUrl + path,
+          new Page.NavigateOptions().setWaitUntil(com.microsoft.playwright.options.WaitUntilState.NETWORKIDLE));
+      assertThat(page.locator("body")).containsText("Slaven Begic");
+      assertThat(page.locator("a[href='mailto:slaven@begic.ai']")).isVisible();
+    }
+  }
+
+  @Test
   void everyPageMeetsTheBasicAccessibilityRules() {
     for (boolean anonymous : new boolean[] {false, true}) {
       signedIn = !anonymous;
-      for (String path : List.of("/", "/files", "/how-it-works", "/ops", "/demo.html")) {
+      for (String path : List.of("/", "/files", "/ops", "/access-denied.html")) {
         page.navigate(baseUrl + path);
         page.waitForLoadState(com.microsoft.playwright.options.LoadState.NETWORKIDLE);
 

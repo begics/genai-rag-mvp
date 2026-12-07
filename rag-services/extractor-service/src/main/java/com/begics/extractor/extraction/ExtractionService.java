@@ -25,7 +25,7 @@ import software.amazon.awssdk.services.s3.model.S3Exception;
  */
 @Service
 public class ExtractionService {
-  static final long MAX_OBJECT_BYTES = 100L * 1024 * 1024;
+  static final long MAX_OBJECT_BYTES = 50L * 1024 * 1024;
   static final int MAX_KEY_BYTES = 1024;
   private static final byte[] PDF_SIGNATURE = "%PDF-".getBytes(StandardCharsets.US_ASCII);
 
@@ -63,7 +63,7 @@ public class ExtractionService {
   }
 
   /**
-   * Rejects work beyond the configured limit so concurrent 100 MiB buffers cannot exhaust the heap.
+   * Rejects work beyond the configured limit so concurrent 50 MiB buffers cannot exhaust the heap.
    * With {@code store} false the Markdown is only returned; {@code etag} pins the object version the caller scanned.
    */
   public ExtractionResult extract(String key, boolean store, String etag) {
@@ -87,7 +87,7 @@ public class ExtractionService {
   private ExtractionResult extractPermitted(String key, String outputKey, String etag) {
     long size = objectSize(key);
     if (size > MAX_OBJECT_BYTES) {
-      throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE, "Object exceeds the 100 MiB extraction limit");
+      throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE, "Object exceeds the 50 MiB extraction limit");
     }
     byte[] content = read(key, etag);
     if (content.length == 0) {
@@ -132,7 +132,7 @@ public class ExtractionService {
     try (InputStream stream = s3.getObject(GetObjectRequest.builder().bucket(bucket).key(key).ifMatch(etag).build())) {
       byte[] content = stream.readNBytes((int) MAX_OBJECT_BYTES + 1);
       if (content.length > MAX_OBJECT_BYTES) {
-        throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE, "Object exceeds the 100 MiB extraction limit");
+        throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE, "Object exceeds the 50 MiB extraction limit");
       }
       return content;
     } catch (NoSuchKeyException exception) {

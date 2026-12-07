@@ -22,16 +22,17 @@ current deployment status is recorded in [HANDOFF.md](../HANDOFF.md).
 | Load regression | `RagServiceLoadTest`, tag `load` | `-Pload` / `-Pall`, CI | Concurrent queries with stubbed adapters |
 | Authenticated evaluations | `RagEvaluationTest` (suite dispatcher; suites in `GroundedAnswerEvaluation`, `AccountEvaluation`, `PreprodSmokeEvaluation`, `BrowserEvaluation` and the golden-set classes), tag `external-evaluation` | `test.sh eval <suite>`, manual | Offline routing smoke or real Infomaniak quality, browser login, RAGAS; Tier 1–3 below |
 
-Not covered automatically: the real Traefik/Nginx routing rules, live OIDC
-login, and answer quality with real models. Those remain Tier 1–3 checks.
+CI checks Nginx authentication routing with a stub backend, but does not check
+the full live Traefik deployment, live OIDC login, or answer quality with real
+models. Those remain Tier 1–3 checks.
 
 ### Authentication boundary
 
-The frontend shell is public; a successful response for `/` does not prove
-that API data is public. `rag-service` owns OIDC sessions, API authentication,
-CSRF and workspace authorization. For a deployed-stack check, verify that a
-signed-out browser can load the UI shell and is sent to Keycloak when starting
-sign-in, that signed-out requests to `/api/me` and `/api/workspaces` receive
+Application HTML requires authentication; static assets and fallback notices
+are public. `rag-service` owns OIDC sessions, API authentication, CSRF and
+workspace authorization. For a deployed-stack check, verify that a signed-out
+browser is redirected to sign-in when requesting the assistant, that signed-out
+requests to `/api/me` and `/api/workspaces` receive
 `401`, and that authenticated users cannot access another user's workspace.
 Run `sh scripts/testing/test.sh eval test-users` for the authenticated account,
 role and workspace-isolation checks; it makes no model calls. This suite does
@@ -54,7 +55,7 @@ failed tests, change checksum policy, or apply to Docker image builds.
   Single-group profiles such as `-Pintegration` report coverage without
   enforcing the floors.
 - Run `sh scripts/testing/test.sh frontend` for the browser smoke test of the
-  demo, Files, and Assistant pages. It serves the static files with the Nginx
+  Assistant, Files, and Operations pages. It serves the static files with the Nginx
   security headers and a stubbed `/api/`, so it needs only a Playwright
   Chromium (`sh scripts/testing/install-playwright-browser.sh`), not a running
   stack. CI runs it in a job parallel to the Maven suite.
@@ -81,8 +82,6 @@ failed tests, change checksum policy, or apply to Docker image builds.
   Start with `./mvnw -B -Pload test`: the query load regression uses 256
   distinct synthetic questions at concurrency 16 with stubbed adapters. It is
   a correctness and completion-bound check, not a provider latency benchmark.
-  The checked-in k6 scripts are not an authenticated RAG baseline: they use an
-  obsolete `/api/rag/query` path and do not establish a workspace session.
 
   For any approved provider-backed comparison, record the application commit,
   environment, synthetic fixture and model versions, sample count, concurrency,
@@ -185,21 +184,16 @@ routing before creating test data:
 
 | Area | Command |
 | --- | --- |
-| Document ingestion, Docling, OCR, screening | `sh scripts/testing/test.sh eval hslu-live` |
+| Document ingestion, Docling, OCR, screening | `sh scripts/testing/test.sh eval extraction-live` |
 | Retrieval and answer quality with local MLX RAGAS scoring | `sh scripts/testing/run-local-hslu-ragas.sh` |
-| Agent planning and document comparison | `sh scripts/testing/test.sh eval agent-live` |
+| Agent planning and workspace search | `sh scripts/testing/test.sh eval agent-live` |
 
-The agent comparison question does not specify a document order, so the
-evaluation accepts either order while checking that removed and added
-paragraphs match that direction. A failure reports a fixed category, not
-filenames or document text. Previously recorded filename assertion failures
-did not capture the response, so their cause remains unknown.
-
-The HSLU corpus uses the checked-in manifest under
-`tests/evaluation-documents/hslu/`. The RAGAS command also includes synthetic
-error cases, makes paid Infomaniak application calls, writes results under
-ignored `tests/results/ragas/`, and requires the optional local MLX RAGAS
-evaluator setup. It may take several minutes.
+The RAGAS command uses the legacy five-file corpus under
+`tests/evaluation-documents/hslu/` and also includes synthetic error cases. It
+makes paid Infomaniak application calls, writes results under ignored
+`tests/results/ragas/`, and requires the optional local MLX RAGAS evaluator
+setup. It may take several minutes. This is separate from the staged
+400-question course golden set.
 
 `RAG_ALLOW_DEV_TEST=1 sh scripts/testing/pre-push-dev-test.sh` selects baseline,
 offline smoke, and stubbed frontend checks based on changed paths. It warns
@@ -226,7 +220,7 @@ VM's services. Provider usage is bounded but billable.
 
 Additional opt-in JUnit suites are selected with
 `sh scripts/testing/test.sh eval <suite>`: `rag-live`, `agent-live`,
-`hslu-live`, `preprod-smoke`, `preprod-models`, `preprod-model-comparison`,
+`ragas-live`, `preprod-smoke`, `preprod-models`, `preprod-model-comparison`,
 and `preprod-abstention`. Review their target environment and possible provider
 cost before running.
 
@@ -249,8 +243,7 @@ latency and may be absent on cache hits; this is not a p95/SLA benchmark.
 The suite stops when usage/cost is unknown, calls or jobs remain unfinished, or
 observed cumulative cost reaches CHF 0.05. This is a between-request stop guard,
 not a provider-enforced monetary cap. Valid planner JSON alone is insufficient:
-also verify repeated workspace-only search, exact comparison IDs, and missing-
-file null-field cases. Golden suites run with the deployment-assigned answer
+also verify repeated workspace-only searches and bounded plans. Golden suites run with the deployment-assigned answer
 model; request count is cases x two passes. Historical provider price entries
 remain for accurate accounting of past usage.
 
@@ -643,14 +636,14 @@ separately when deciding whether to change a model.
 
 ### DevOps, MLOps and LLMOps operational integration
 
-The private assistant and public demo expose a visible **Ops guide**, with
+The assistant exposes a visible **Ops guide**, with
 three practice cards and a model-change-to-release walkthrough. It explains
 repository evidence, where to inspect configured models and source feedback,
 and the boundaries: no training/retraining pipeline, no live status dashboard,
 no deployment implied by CI, and no quality pass implied by offline tests.
 The guide is static, works without JavaScript, stacks on mobile and never
-fetches private evaluation or usage reports. The demo makes no provider calls.
-Frontend smoke tests check both pages, disclosure interaction and mobile layout.
+fetches private evaluation or usage reports. Frontend smoke tests check the
+guide, disclosure interaction and mobile layout.
 
 For a bounded real-provider check, run the opt-in `preprod-hslu-live-smoke`
 suite on preprod. It reuses one hash-verified HSLU teaching note with two

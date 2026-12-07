@@ -1,7 +1,7 @@
 {
   "realm": "rag",
   "enabled": true,
-  "registrationAllowed": true,
+  "registrationAllowed": false,
   "registrationEmailAsUsername": false,
   "loginWithEmailAllowed": true,
   "duplicateEmailsAllowed": false,
@@ -44,6 +44,15 @@
       },
       "defaultClientScopes": ["profile", "email", "roles", "web-origins"],
       "protocolMappers": [
+        {
+          "name": "rag-authentication-origin",
+          "protocol": "openid-connect",
+          "protocolMapper": "rag-authentication-origin",
+          "consentRequired": false,
+          "config": {
+            "access.token.claim": "true"
+          }
+        },
         {
           "name": "rag-api-audience",
           "protocol": "openid-connect",

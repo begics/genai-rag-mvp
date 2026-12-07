@@ -166,7 +166,6 @@
         const completed = agentResult.steps.filter(step => step.status === "completed").length;
         summary.textContent = `How this answer was found · ${completed} completed step${completed === 1 ? "" : "s"}`;
         const searchSteps = agentResult.steps.filter(step => step.tool === "workspace-search");
-        const comparisonStep = agentResult.steps.find(step => step.tool === "document-compare");
         const planSummary = document.createElement("p");
         planSummary.className = "agent-summary";
         const planLabel = document.createElement("strong");
@@ -176,9 +175,6 @@
           .replace(/\. Executed in the bounded combined search run\.$/, ""));
         planSummary.append(planLabel, document.createTextNode(
           queries.length ? `searched the workspace for ${queries.join("; ")}` : "no workspace searches were run"));
-        if (comparisonStep?.status === "completed") {
-          planSummary.append(document.createTextNode(" and compared the selected workspace documents"));
-        }
         planSummary.append(document.createTextNode("."));
 
         const evidenceSummary = document.createElement("p");
@@ -210,11 +206,6 @@
           steps.append(item);
         }
         trace.append(summary, planSummary, evidenceSummary, steps);
-        if (agentResult.comparison) {
-          const diff = renderComparison(agentResult.comparison);
-          diff.classList.add("agent-comparison");
-          trace.append(diff);
-        }
         message.append(trace);
       }
       if (sources && sources.length) {

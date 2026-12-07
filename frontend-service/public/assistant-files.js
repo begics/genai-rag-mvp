@@ -1,4 +1,4 @@
-// Assistant page: the file panel, storage usage, invoices and comparison. Declarations only; assistant.js holds the shared state, wires the events and starts the page.
+// Assistant page: the file panel, storage usage and invoices. Declarations only; assistant.js holds the shared state, wires the events and starts the page.
 
     function updateFileSelection() {
       const files = selectedFiles;
@@ -8,9 +8,9 @@
       const exceedsBatch = files.length > maxUploadBatchFiles || selectedBytes > maxUploadBatchBytes;
       uploadButton.disabled = !isAuthenticated || files.length === 0 || exceedsQuota || exceedsFileLimit || exceedsBatch;
       uploadButton.textContent = exceedsQuota ? "Over storage limit"
-        : exceedsFileLimit ? "A file exceeds 100 MiB"
-          : files.length > maxUploadBatchFiles ? "Select at most 100 files"
-            : selectedBytes > maxUploadBatchBytes ? "Batch exceeds 500 MiB"
+        : exceedsFileLimit ? "A file exceeds 50 MiB"
+          : files.length > maxUploadBatchFiles ? "Select at most 50 files"
+            : selectedBytes > maxUploadBatchBytes ? "Batch exceeds 250 MiB"
               : files.length
         ? `Upload ${files.length} selected file${files.length === 1 ? "" : "s"}`
         : "Choose files first";
@@ -81,7 +81,6 @@
 
     function renderStorage(storage) {
       currentStorage = storage;
-      updateCompareOptions(storage.files);
       s3UsageLabel.textContent = `${formatBytes(storage.s3UsedBytes)} / 1 GB`;
       s3UsageBar.value = storage.s3UsedBytes;
       indexUsageLabel.textContent = `${formatBytes(storage.indexUsedBytes)} / 1 GB`;
@@ -116,10 +115,10 @@
           details.textContent = "Awaiting approval · review the quoted findings and uncertainty";
         } else if (file.indexed) {
           details.textContent = `Indexed · ${file.chunks} chunks · ${formatBytes(file.indexedBytes)} index data`
-            + (file.sizeBytes > maxIndexFileBytes ? " · re-indexing unavailable above 100 MiB" : "");
+            + (file.sizeBytes > maxIndexFileBytes ? " · re-indexing unavailable above 50 MiB" : "");
         } else if (file.indexable) {
           details.textContent = file.sizeBytes > maxIndexFileBytes
-            ? "Stored in S3 · too large to index (100 MiB maximum)"
+            ? "Stored in S3 · too large to index (50 MiB maximum)"
             : "Stored in S3 · ready to index";
         } else if (isTranscribableName(file.filename)) {
           details.textContent = "Stored in S3 · audio/video transcription is not configured in this mode";
@@ -242,52 +241,6 @@
       }
     }
 
-    function updateCompareOptions(files) {
-      const firstSelect = document.getElementById("compare-first");
-      const secondSelect = document.getElementById("compare-second");
-      for (const [select, label] of [[firstSelect, "First document…"], [secondSelect, "Second document…"]]) {
-        const selected = select.value;
-        select.replaceChildren(new Option(label, ""));
-        for (const file of files.filter(item =>
-          item.indexable && item.sizeBytes <= maxIndexFileBytes && /\.(txt|md|csv|pdf|docx|xlsx|pptx)$/i.test(item.filename))) {
-          select.add(new Option(file.filename, file.key));
-        }
-        if (Array.from(select.options).some(option => option.value === selected)) select.value = selected;
-      }
-      document.getElementById("compare-button").disabled =
-        !isAuthenticated || files.filter(item =>
-          item.indexable && item.sizeBytes <= maxIndexFileBytes && /\.(txt|md|csv|pdf|docx|xlsx|pptx)$/i.test(item.filename)).length < 2;
-    }
-
-    function renderComparison(comparison) {
-      const panel = document.createElement("section");
-      panel.className = "compare-results";
-      const heading = document.createElement("strong");
-      heading.textContent = `${comparison.firstFilename} → ${comparison.secondFilename}`;
-      panel.append(heading);
-      for (const [label, entries] of [
-        ["Only in first document", comparison.removedParagraphs],
-        ["Only in second document", comparison.addedParagraphs]
-      ]) {
-        const title = document.createElement("p");
-        title.textContent = label;
-        panel.append(title);
-        const list = document.createElement("ul");
-        for (const text of entries) {
-          const item = document.createElement("li");
-          item.textContent = text;
-          list.append(item);
-        }
-        if (!entries.length) {
-          const item = document.createElement("li");
-          item.textContent = "No differences";
-          list.append(item);
-        }
-        panel.append(list);
-      }
-      return panel;
-    }
-
     function addFileRow(file) {
       const row = document.createElement("li");
       row.className = "file-row";
@@ -324,7 +277,7 @@
           const status = rows[index].status;
           status.textContent = `Stored in private storage · ${(uploaded.sizeBytes / 1024 / 1024).toFixed(2)} MiB`;
           if (uploaded.indexable && uploaded.sizeBytes > maxIndexFileBytes) {
-            status.textContent += " · Files over 100 MiB cannot be indexed.";
+            status.textContent += " · Files over 50 MiB cannot be indexed.";
           } else if (!uploaded.indexable) {
             status.textContent += isTranscribableName(uploaded.filename)
               ? " · Audio/video transcription is not configured in this mode."

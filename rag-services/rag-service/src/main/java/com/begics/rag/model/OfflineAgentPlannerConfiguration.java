@@ -25,7 +25,7 @@ class OfflineAgentPlannerConfiguration {
           int boundary = query.lastIndexOf(' ', 500);
           query = query.substring(0, boundary > 0 ? boundary : 500);
         }
-        return new AgentPlan(List.of(query), null, null, null);
+        return new AgentPlan(List.of(query));
       }
     };
   }

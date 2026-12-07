@@ -37,9 +37,9 @@ function renderUploadQueue() {
   uploadPanel.setAttribute("aria-busy", String(isUploading));
   button.disabled = !canUpload;
   button.textContent = isUploading ? "Uploading…" : quotaExceeded ? "Over storage limit"
-    : tooManyFiles ? "Select at most 100 files"
-      : batchTooLarge ? "Batch exceeds 500 MiB"
-        : oversizedCount ? `${oversizedCount} file(s) exceed 100 MiB`
+    : tooManyFiles ? "Select at most 50 files"
+      : batchTooLarge ? "Batch exceeds 250 MiB"
+        : oversizedCount ? `${oversizedCount} file(s) exceed 50 MiB`
           : `Upload ${files.length} file${files.length === 1 ? "" : "s"}`;
 }
 

@@ -157,7 +157,7 @@ function renderCapabilities(file) {
   const list = document.createElement("p");
   const type = classifyFile(file);
   if (type === "document") {
-    list.textContent = "Text extraction and document screening are available. PDF, Office, and image files are parsed locally by Docling. You can compare documents or extract invoice fields.";
+    list.textContent = "Text extraction and document screening are available. PDF, Office, and image files are parsed locally by Docling. You can extract invoice fields.";
   } else if (type === "image") {
     list.textContent = "Docling locally extracts text from images. Screening and your approval are required before indexing.";
   } else if (type === "audio" || type === "video") {

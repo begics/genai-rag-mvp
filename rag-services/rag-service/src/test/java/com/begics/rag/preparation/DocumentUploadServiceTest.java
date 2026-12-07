@@ -112,24 +112,24 @@ class DocumentUploadServiceTest {
   }
 
   @Test
-  void acceptsFilesAtTheHundredMebibyteUploadLimit() throws IOException {
-    MultipartFile file = textFile("large.txt", 100L * 1024 * 1024);
+  void acceptsFilesAtTheFiftyMebibyteUploadLimit() throws IOException {
+    MultipartFile file = textFile("large.txt", 50L * 1024 * 1024);
 
     var uploaded = service.upload(file, WORKSPACE, SUBJECT);
 
-    assertThat(uploaded.sizeBytes()).isEqualTo(100L * 1024 * 1024);
+    assertThat(uploaded.sizeBytes()).isEqualTo(50L * 1024 * 1024);
     verify(objectWriter).write(uploaded.key(), uploaded.contentType(), file);
   }
 
   @Test
-  void rejectsFilesOverTheHundredMebibyteLimitForEveryFileType() {
-    MultipartFile textFile = textFile("large.txt", 100L * 1024 * 1024 + 1);
-    MultipartFile audioFile = textFile("large.mp3", 100L * 1024 * 1024 + 1);
+  void rejectsFilesOverTheFiftyMebibyteLimitForEveryFileType() {
+    MultipartFile textFile = textFile("large.txt", 50L * 1024 * 1024 + 1);
+    MultipartFile audioFile = textFile("large.mp3", 50L * 1024 * 1024 + 1);
 
     for (MultipartFile file : new MultipartFile[] {textFile, audioFile}) {
       assertThatThrownBy(() -> service.upload(file, WORKSPACE, SUBJECT))
           .isInstanceOf(ResponseStatusException.class)
-          .hasMessageContaining("Files must be 100 MiB or smaller")
+          .hasMessageContaining("Files must be 50 MiB or smaller")
           .extracting(error -> ((ResponseStatusException) error).getStatusCode())
           .isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
     }
@@ -140,25 +140,26 @@ class DocumentUploadServiceTest {
   void enforcesBatchCountAndAggregateSizeBeforeWritingAnyObject() {
     var file = new MockMultipartFile("files", "one.txt", "text/plain", "x".getBytes(StandardCharsets.UTF_8));
     assertThatThrownBy(() -> service.uploadBatch(
-        java.util.Collections.nCopies(101, file), null,
+        java.util.Collections.nCopies(51, file), null,
         WORKSPACE, "subject", null))
         .isInstanceOf(ResponseStatusException.class)
-        .hasMessageContaining("at most 100 files");
+        .hasMessageContaining("at most 50 files");
 
     List<MultipartFile> overLimit = java.util.stream.IntStream.range(0, 6)
-        .mapToObj(index -> textFile("large-" + index + ".txt", 100L * 1024 * 1024))
+        .mapToObj(index -> textFile("large-" + index + ".txt",
+            index == 5 ? 1 : 50L * 1024 * 1024))
         .toList();
     assertThatThrownBy(() -> service.uploadBatch(
         overLimit, null, WORKSPACE, "subject", null))
         .isInstanceOf(ResponseStatusException.class)
-        .hasMessageContaining("cannot exceed 500 MiB");
+        .hasMessageContaining("cannot exceed 250 MiB");
     verifyNoInteractions(objectWriter);
   }
 
   @Test
-  void acceptsAnAggregateBatchAtTheFiveHundredMebibyteLimit() {
+  void acceptsAnAggregateBatchAtTheTwoHundredFiftyMebibyteLimit() {
     List<MultipartFile> files = java.util.stream.IntStream.range(0, 5)
-        .mapToObj(index -> textFile("large-" + index + ".txt", 100L * 1024 * 1024))
+        .mapToObj(index -> textFile("large-" + index + ".txt", 50L * 1024 * 1024))
         .toList();
 
     var uploaded = service.uploadBatch(
@@ -166,7 +167,16 @@ class DocumentUploadServiceTest {
 
     assertThat(uploaded).hasSize(5);
     assertThat(uploaded.stream().map(item -> item.sizeBytes()).toList())
-        .containsOnly(100L * 1024 * 1024);
+        .containsOnly(50L * 1024 * 1024);
+  }
+
+  @Test
+  void acceptsBatchAtTheFiftyFileLimit() {
+    List<MultipartFile> files = java.util.stream.IntStream.range(0, 50)
+        .mapToObj(index -> textFile("file-" + index + ".txt", 1))
+        .toList();
+
+    assertThat(service.uploadBatch(files, null, WORKSPACE, SUBJECT, null)).hasSize(50);
   }
 
   @Test

@@ -16,7 +16,7 @@ public class HomeController {
     String defaultReturnTo = filesSignInPath.equals(request.getRequestURI()) ? "files" : "assistant";
     String requestedReturnTo = returnTo == null ? defaultReturnTo : returnTo;
     String returnKey = switch (requestedReturnTo) {
-      case "files", "ops", "how-it-works" -> requestedReturnTo;
+      case "assistant", "files", "ops" -> requestedReturnTo;
       default -> "assistant";
     };
     request.getSession(true).setAttribute(SignInReturnPath.SESSION_ATTRIBUTE, returnKey);

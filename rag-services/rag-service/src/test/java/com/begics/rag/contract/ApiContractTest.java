@@ -5,7 +5,6 @@ import com.begics.rag.api.DocumentController;
 import com.begics.rag.api.RagController;
 import com.begics.rag.api.WorkspaceController;
 import com.begics.rag.api.IndexingController;
-import com.begics.rag.document.DocumentCompareService;
 import com.begics.rag.document.DocumentContentService;
 import com.begics.rag.document.IndexedDocumentService;
 import com.begics.rag.document.InvoiceExtractionService;
@@ -61,9 +60,6 @@ class ApiContractTest {
 
   @MockitoBean
   private DocumentContentService documentContent;
-
-  @MockitoBean
-  private DocumentCompareService documentCompare;
 
   @MockitoBean
   private IndexedDocumentService indexedDocuments;

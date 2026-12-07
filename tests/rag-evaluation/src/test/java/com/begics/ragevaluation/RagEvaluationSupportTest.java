@@ -372,51 +372,6 @@ class RagEvaluationSupportTest {
   }
 
   @ParameterizedTest
-  @MethodSource("leavePolicyComparisonCases")
-  void checksEitherComparisonOrderWithoutExposingResponseContent(
-      JsonNode response, EvaluationAssertions.ComparisonCheck expected) {
-    assertEquals(expected, EvaluationAssertions.checkLeavePolicyComparison(response));
-  }
-
-  static Stream<Arguments> leavePolicyComparisonCases() throws IOException {
-    return Stream.of(
-        Arguments.of(JSON.readTree("""
-            {"comparison":{"firstFilename":"leave-policy-2025.txt","secondFilename":"leave-policy-2026.txt",
-              "removedParagraphs":["10 calendar days"],"addedParagraphs":["5 calendar days"]}}
-            """), EvaluationAssertions.ComparisonCheck.OK),
-        Arguments.of(JSON.readTree("""
-            {"comparison":{"firstFilename":"leave-policy-2026.txt","secondFilename":"leave-policy-2025.txt",
-              "removedParagraphs":["5 calendar days"],"addedParagraphs":["10 calendar days"]}}
-            """), EvaluationAssertions.ComparisonCheck.OK),
-        Arguments.of(JSON.readTree("""
-            {"comparison":{"firstFilename":"leave-policy-2026.txt","secondFilename":"leave-policy-2025.txt",
-              "removedParagraphs":["10 calendar days"],"addedParagraphs":["5 calendar days"]}}
-            """), EvaluationAssertions.ComparisonCheck.WRONG_DIRECTIONAL_DIFF),
-        Arguments.of(JSON.readTree("""
-            {"comparison":{"firstFilename":"leave-policy-2025.txt","secondFilename":"leave-policy-2026.txt",
-              "removedParagraphs":["10 calendar days","5 calendar days"],
-              "addedParagraphs":["5 calendar days","10 calendar days"]}}
-            """), EvaluationAssertions.ComparisonCheck.WRONG_DIRECTIONAL_DIFF),
-        Arguments.of(JSON.readTree("""
-            {"comparison":{"firstFilename":"wrong.txt","secondFilename":"leave-policy-2025.txt",
-              "removedParagraphs":["5 calendar days"],"addedParagraphs":["10 calendar days"]}}
-            """), EvaluationAssertions.ComparisonCheck.WRONG_DOCUMENTS),
-        Arguments.of(JSON.readTree("""
-            {"comparison":null,"steps":[{"tool":"document-compare","status":"not-needed"}]}
-            """), EvaluationAssertions.ComparisonCheck.NOT_SELECTED),
-        Arguments.of(JSON.readTree("""
-            {"comparison":null,"steps":[{"tool":"document-compare","status":"skipped",
-              "detail":"Skipped because the original file of a selected document is not stored."}]}
-            """), EvaluationAssertions.ComparisonCheck.ORIGINAL_MISSING),
-        Arguments.of(JSON.readTree("""
-            {"comparison":null,"steps":[{"tool":"document-compare","status":"skipped","detail":"other"}]}
-            """), EvaluationAssertions.ComparisonCheck.SKIPPED),
-        Arguments.of(JSON.readTree("""
-            {"comparison":null,"steps":[{"tool":"document-compare","status":"completed"}]}
-            """), EvaluationAssertions.ComparisonCheck.MISSING_RESULT));
-  }
-
-  @ParameterizedTest
   @ValueSource(strings = {
       "https://example.com",
       "http://127.0.0.2:8080",
@@ -462,7 +417,7 @@ class RagEvaluationSupportTest {
 
   @Test
   void acceptsOfflineSmokeWithoutClaimingAnswerQuality() {
-    JsonNode pipeline = pipeline("Offline demo mode", "Deterministic local embedding implementation",
+    JsonNode pipeline = pipeline("Offline test mode", "Deterministic local embedding implementation",
         "No external chat LLM call", "No external reranker call",
         "Deterministic local single-query planner · no provider calls");
     EvaluationAssertions.assertProvider("offline-smoke", pipeline);
@@ -480,19 +435,19 @@ class RagEvaluationSupportTest {
             pipeline("Infomaniak AI", "Deterministic local embedding implementation", "No external chat LLM call",
                 "No external reranker call", "Deterministic local single-query planner · no provider calls")),
         Arguments.of("remote reranker",
-            pipeline("Offline demo mode", "Deterministic local embedding implementation", "No external chat LLM call",
+            pipeline("Offline test mode", "Deterministic local embedding implementation", "No external chat LLM call",
                 "Cohere-compatible Rerank API", "Deterministic local single-query planner · no provider calls")),
         Arguments.of("remote planner",
-            pipeline("Offline demo mode", "Deterministic local embedding implementation", "No external chat LLM call",
+            pipeline("Offline test mode", "Deterministic local embedding implementation", "No external chat LLM call",
                 "No external reranker call", "Infomaniak planner")),
         Arguments.of("Infomaniak route in pipeline metadata",
-            pipeline("Offline demo mode", "Deterministic local embedding implementation", "No external chat LLM call",
+            pipeline("Offline test mode", "Deterministic local embedding implementation", "No external chat LLM call",
                 "No external reranker call", "Deterministic local single-query planner · no provider calls",
                 "infomaniak endpoint")));
   }
 
   @ParameterizedTest(name = "accepts Infomaniak suite: {0}")
-  @ValueSource(strings = {"rag-live", "agent-live", "hslu-live", "ragas-live", "preprod-smoke",
+  @ValueSource(strings = {"rag-live", "agent-live", "ragas-live", "preprod-smoke",
       "test-users", "github-login"})
   void acceptsExpectedProviderRoutesForLiveSuites(String suite) {
     JsonNode pipeline = pipeline("Infomaniak AI", "OpenAI-compatible Embeddings API",
@@ -502,7 +457,7 @@ class RagEvaluationSupportTest {
   }
 
   @ParameterizedTest(name = "rejects incorrect provider for live suite: {0}")
-  @ValueSource(strings = {"rag-live", "agent-live", "hslu-live", "ragas-live", "preprod-smoke",
+  @ValueSource(strings = {"rag-live", "agent-live", "ragas-live", "preprod-smoke",
       "test-users", "github-login"})
   void rejectsIncorrectProviderRoutesForLiveSuites(String suite) {
     JsonNode pipeline = pipeline("Local Ollama", "Ollama embeddings API",

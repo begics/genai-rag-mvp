@@ -100,8 +100,7 @@ tests/
     (`rag.improvement.settings-cache-ttl`, default 30s). Local writes evict
     the entry immediately and again when the transaction completes, so other
     replicas see changes within the TTL. `document` holds read-side document features
-    (`DocumentContentService`, `DocumentCompareService`,
-    `InvoiceExtractionService`, and the `RagDocumentAccessService` adapter
+    (`DocumentContentService`, `InvoiceExtractionService`, and the `RagDocumentAccessService` adapter
     behind the `FileWorkflowDocumentAccess` port).
   - Plus OIDC login, workspace authorization, model providers, the shared
     two-level query/answer `cache` package, and the Flyway-managed schema. `EmbeddingModel` and
@@ -112,13 +111,16 @@ tests/
     depend on `preparation` or `generation`; `generation` must not depend on
     `preparation`. No stage may depend on `improvement` or `document`, and
     those two feature packages depend neither on each other nor on a stage. `/api/pipeline-info` returns a `stages` list that groups the
-    active components by stage and package for the UI and demo.
-- `frontend-service` serves the static Assistant, Files, and public demo pages.
+    active components by stage and package for the UI.
+- `frontend-service` serves the Assistant and Files pages. Nginx checks
+  Assistant HTML via `/api/me` and restricted pages via `/api/page-access`,
+  and fails closed
+  if the backend is unavailable.
   It reverse-proxies same-origin API and OIDC routes to `rag-service`, which
   is responsible for sessions, authentication, and workspace-scoped
   authorization. This keeps browser cookies and CSRF behavior same-origin
-  without moving application security into the static server. Static UI
-  assets are not an authentication boundary and can load before sign-in.
+  while workspace data authorization remains in the backend. Static UI assets
+  and offline/sign-in failure notices can load before sign-in.
 - PostgreSQL/pgvector is owned by `rag-service` (sole Flyway migration owner);
   RustFS remains the original-object and staging store.
 
@@ -146,9 +148,17 @@ Traefik routes traffic but does not enforce a separate sign-in session. Every
 query, agent, feedback, self-improvement, and file call resolves the
 authenticated user's workspace in-process; there is no service-to-service
 token and no `/internal/**` route. Only `frontend-service` may reach
-`rag-service`, and it publishes no host port. The static UI may be fetched
-without signing in, while protected API operations require application
-authentication and authorization.
+`rag-service`, and it publishes no host port. Static assets are public, but
+application HTML and API operations require authentication. The custom
+Keycloak protocol mapper emits a signed authentication-origin claim.
+`rag-service` grants full access only to local `ADMIN` sessions; brokered
+sessions, including linked administrators, and local non-admin sessions can
+can use the Assistant and its explicitly allowed workspace-scoped APIs, but
+cannot access Files, Operations, or administrative APIs. Missing origin claims
+fail closed for full access. Restart
+`rag-service` when deploying this change to invalidate old in-memory sessions.
+GitHub organization membership and 15-minute removal enforcement are not
+implemented; sessions and tokens can outlive a membership change.
 
 `IndexingJobWorker` depends on the shared `IndexingTarget` contract, which
 `LocalDocumentIndexer` implements. The worker reads, scans, parses, screens,
@@ -190,10 +200,13 @@ are not independently verified. Legacy artifacts have unknown counts and
 locations. Both temporary artifacts remain
 available across bounded retries and are deleted after completion or terminal
 failure. This keeps document text and chunks out of the job table.
-Uploads accept up to 100 files per batch, 100 MiB per file, 500 MiB total, and
-5 million extracted characters per document. Screening uses overlapping
+Uploads accept up to 50 files per batch, 50 MiB per file, 250 MiB total, and
+2.5 million extracted characters per document. Screening uses overlapping
 100,000-character requests. Jobs remain in the `CHUNKING` stage until embedding and
 storage complete.
+Existing indexed chunks remain searchable, but oversized stored originals cannot
+be reprocessed or used for invoice extraction through the shared reader.
+Existing staged artifacts retain their prior read ceiling for in-flight jobs.
 
 This follows Microsoft's logical separation of a document data pipeline from
 the query-serving/orchestration flow; it does not require each pipeline stage
@@ -206,9 +219,7 @@ questions resolved by one search.
 
 File workflows depend on the `FileWorkflowDocumentAccess` contract for
 document listing, source-chunk reads, deletion, and indexed-usage accounting;
-`rag-service` implements it with its document store. The agent's
-exact-paragraph comparison reads originals in-process, so the former
-bidirectional runtime dependency is gone.
+`rag-service` implements it with its document store.
 
 ## Repository and deployment topology
 

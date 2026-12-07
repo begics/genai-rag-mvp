@@ -26,7 +26,10 @@ services:
         aliases:
           - auth.localhost
   keycloak:
-    image: quay.io/keycloak/keycloak:26.8@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
+    image: ${KEYCLOAK_IMAGE:-rag-keycloak:local}
+    build:
+      context: .
+      dockerfile: platform-core/auth/keycloak/Dockerfile
     restart: unless-stopped
     mem_limit: 1g
     command: ["start-dev", "--import-realm"]
@@ -155,8 +158,8 @@ services:
     restart: unless-stopped
     mem_limit: 6g
     environment:
-      DOCLING_SERVE_MAX_NUM_PAGES: "200"
-      DOCLING_SERVE_MAX_FILE_SIZE: "104857600"
+      DOCLING_SERVE_MAX_NUM_PAGES: "100"
+      DOCLING_SERVE_MAX_FILE_SIZE: "52428800"
       DOCLING_SERVE_MAX_SYNC_WAIT: "300"
       DOCLING_SERVE_ENG_LOC_NUM_WORKERS: "1"
       DOCLING_SERVE_ENABLE_CALLBACKS: "false"
@@ -313,7 +316,7 @@ services:
       rag-service:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:8080/"]
+      test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:8080/offline.html"]
       interval: 5s
       timeout: 5s
       retries: 3
