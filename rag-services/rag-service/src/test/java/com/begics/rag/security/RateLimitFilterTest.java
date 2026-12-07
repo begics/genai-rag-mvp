@@ -29,7 +29,28 @@ class RateLimitFilterTest {
 
     assertThat(limited.getStatus()).isEqualTo(429);
     assertThat(limited.getHeader("Retry-After")).isEqualTo("60");
+    assertThat(limited.getContentType()).startsWith("application/problem+json");
+    assertThat(limited.getContentAsString()).contains("Wait 60 seconds, then try again");
     verify(chain, times(30)).doFilter(
+        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+  }
+
+  @Test
+  void limitsBatchUploadsAndExplainsHowToRetry() throws Exception {
+    RateLimitFilter filter = new RateLimitFilter(
+        Clock.fixed(Instant.parse("2026-11-25T18:00:00Z"), ZoneOffset.UTC));
+    FilterChain chain = mock(FilterChain.class);
+
+    for (int i = 0; i < 10; i++) {
+      filter.doFilter(request("/api/uploads/batch", "192.0.2.1"), new MockHttpServletResponse(), chain);
+    }
+    MockHttpServletResponse limited = new MockHttpServletResponse();
+    filter.doFilter(request("/api/uploads/batch", "192.0.2.1"), limited, chain);
+
+    assertThat(limited.getStatus()).isEqualTo(429);
+    assertThat(limited.getHeader("Retry-After")).isEqualTo("60");
+    assertThat(limited.getContentAsString()).contains("Wait 60 seconds, then try again");
+    verify(chain, times(10)).doFilter(
         org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
   }
 

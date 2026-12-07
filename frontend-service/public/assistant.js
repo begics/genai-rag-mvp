@@ -59,9 +59,9 @@
     const screeningPrivacyDescription = document.getElementById("screening-privacy-description");
     const transcriptionPrivacyDescription = document.getElementById("transcription-privacy-description");
     const modelDataRouteDescription = document.getElementById("model-data-route-description");
-    const maxIndexFileBytes = 50 * 1024 * 1024;
-    const maxUploadBatchFiles = 50;
-    const maxUploadBatchBytes = 250 * 1024 * 1024;
+    let maxIndexFileBytes = 50 * 1024 * 1024;
+    let maxUploadBatchFiles = 50;
+    let maxUploadBatchBytes = 250 * 1024 * 1024;
     let activeWorkspaceId = sessionStorage.getItem("rag-workspace-id");
     let isAuthenticated = false;
     let indexingRefreshTimer;
@@ -332,6 +332,12 @@
     async function loadAccount() {
       try {
         const account = await responseJson(await apiFetch("/api/me"));
+        const limits = await responseJson(await apiFetch("/api/limits"));
+        maxIndexFileBytes = limits.fileBytes;
+        maxUploadBatchFiles = limits.batchFiles;
+        maxUploadBatchBytes = limits.batchBytes;
+        document.getElementById("upload-limit").textContent =
+          `Upload up to ${limits.batchFiles} files per batch, ${formatBytes(limits.fileBytes)} per file, and ${formatBytes(limits.batchBytes)} per batch. Extracted text is limited to ${limits.extractedCharacters.toLocaleString()} characters. Supported formats: text, Markdown, CSV, PDF, Office, PNG/JPEG and supported audio/video.`;
         const fullAccess = Array.isArray(account.authorities) && account.authorities.includes("ROLE_FULL_ACCESS");
         accountName.textContent = account.displayName || account.subject;
         accountName.title = accountName.textContent;

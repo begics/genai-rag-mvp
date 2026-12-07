@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.begics.rag.domain.SpeechTranscription;
 import com.begics.rag.domain.DocumentParser;
+import com.begics.rag.failure.DemoLimits;
 import com.begics.rag.storage.S3ObjectWriter;
 import com.begics.rag.store.UploadedObjectStore;
 import org.springframework.http.HttpStatus;
@@ -129,7 +130,7 @@ class DocumentUploadServiceTest {
     for (MultipartFile file : new MultipartFile[] {textFile, audioFile}) {
       assertThatThrownBy(() -> service.upload(file, WORKSPACE, SUBJECT))
           .isInstanceOf(ResponseStatusException.class)
-          .hasMessageContaining("Files must be 50 MiB or smaller")
+          .hasMessageContaining("52428800 byte limit")
           .extracting(error -> ((ResponseStatusException) error).getStatusCode())
           .isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
     }
@@ -152,7 +153,7 @@ class DocumentUploadServiceTest {
     assertThatThrownBy(() -> service.uploadBatch(
         overLimit, null, WORKSPACE, "subject", null))
         .isInstanceOf(ResponseStatusException.class)
-        .hasMessageContaining("cannot exceed 250 MiB");
+        .hasMessageContaining("exceeds 262144000 bytes");
     verifyNoInteractions(objectWriter);
   }
 
@@ -177,6 +178,22 @@ class DocumentUploadServiceTest {
         .toList();
 
     assertThat(service.uploadBatch(files, null, WORKSPACE, SUBJECT, null)).hasSize(50);
+  }
+
+  @Test
+  void enforcesConfiguredFileCountAndBatchLimitsBeforeStorage() {
+    var configured = new DocumentUploadService(objectWriter, uploadedObjects, storageQuota, transcription,
+        documentParser, org.springframework.transaction.support.TransactionOperations.withoutTransaction(),
+        new DemoLimits(4, 2, 6, 100, 100, 20));
+    var small = textFile("small.txt", 3);
+    var large = textFile("large.txt", 5);
+    assertThatThrownBy(() -> configured.upload(large, WORKSPACE, SUBJECT))
+        .hasMessageContaining("4 byte limit").hasMessageContaining("retry");
+    assertThatThrownBy(() -> configured.uploadBatch(List.of(small, small, small), null, WORKSPACE, SUBJECT, null))
+        .hasMessageContaining("at most 2 files");
+    assertThatThrownBy(() -> configured.uploadBatch(List.of(small, textFile("other.txt", 4)),
+        null, WORKSPACE, SUBJECT, null)).hasMessageContaining("exceeds 6 bytes");
+    verifyNoInteractions(objectWriter);
   }
 
   @Test

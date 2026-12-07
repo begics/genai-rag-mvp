@@ -24,9 +24,9 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
         {"50", "1", "Upload 50 selected files"},
         {"51", "1", "Select at most 50 files"},
         {"1", "52428800", "Upload 1 selected file"},
-        {"1", "52428801", "A file exceeds 50 MiB"},
+        {"1", "52428801", "A file exceeds 52.4 MB"},
         {"5", "52428800", "Upload 5 selected files"},
-        {"6", "52428800", "Batch exceeds 250 MiB"}
+        {"6", "52428800", "Batch exceeds 262.1 MB"}
     }) {
       page.evaluate("""
           ([count, size]) => {
@@ -34,9 +34,23 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
               ({name: `file-${i}.txt`, size: Number(count) === 6 && i === 5 ? 1 : Number(size)}));
             updateFileSelection();
           }
+
           """, java.util.List.of(scenario[0], scenario[1]));
       assertThat(page.locator("#upload-button")).hasText(scenario[2]);
     }
+  }
+
+  @Test
+  void displaysAndEnforcesConfiguredUploadLimits() {
+    page.route("**/api/limits", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("{\"fileBytes\":4,\"batchFiles\":2,\"batchBytes\":6,"
+                + "\"storageBytes\":100,\"indexBytes\":100,\"extractedCharacters\":5}")));
+    page.navigate(baseUrl + "/assistant");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage");
+    assertThat(page.locator("#upload-limit")).containsText("2 files per batch, 4 bytes per file");
+    page.evaluate("() => { selectedFiles = [{name: 'big.txt', size: 5}]; updateFileSelection(); }");
+    assertThat(page.locator("#upload-button")).hasText("A file exceeds 4 bytes");
   }
 
   @Test
@@ -108,6 +122,8 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
   void assistantPutsChatBeforeExplanatorySectionsInVisualAndDocumentOrder() {
     page.setViewportSize(1280, 800);
     page.navigate(baseUrl + "/assistant");
+    assertThat(page.locator(".page-heading")).containsText(
+        "Upload your documents in Your knowledge, screen and approve them, then ask questions and check the sources.");
     assertThat(page.locator("#question")).isVisible();
     assertTrue((Boolean) page.evaluate("""
         () => {
@@ -313,5 +329,36 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
         .hasText("The model stopped responding.");
     assertThat(page.locator("#chat-log")).not().containsText("Unverified draft text");
     assertThat(page.locator("#question")).hasValue("When does the maintenance window start?");
+  }
+
+  @Test
+  void showsDemoCapacityAdviceWhenWorkspacesCannotBeLoaded() {
+    page.route("**/api/workspaces", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setStatus(503)
+            .setContentType("application/problem+json")
+            .setBody("{\"detail\":\"The demo is full. Wait and refresh the page.\"}")));
+    page.navigate(baseUrl + "/assistant");
+    assertThat(page.locator("#chat-status")).containsText("The demo is full. Wait and refresh the page.");
+    assertThat(page.locator("#logout-button")).isVisible();
+    assertThat(page.locator("#question")).isDisabled();
+    browserErrors.removeIf(error -> error.equals("HTTP 503: " + baseUrl + "/api/workspaces")
+        || error.contains("status of 503"));
+  }
+
+  @Test
+  void showsQuestionLimitAdviceAndKeepsTheQuestion() {
+    page.route("**/api/agent/query/stream", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setStatus(429)
+            .setContentType("application/problem+json")
+            .setBody("{\"detail\":\"Wait 20 seconds, then try again.\"}")));
+    page.navigate(baseUrl + "/assistant");
+    assertThat(page.locator("#question")).isEnabled();
+    page.locator("#question").fill("What is in my document?");
+    page.locator("#ask-button").click();
+    assertThat(page.locator("#chat-log .message.assistant.error .message-body"))
+        .containsText("Wait 20 seconds, then try again.");
+    assertThat(page.locator("#question")).hasValue("What is in my document?");
+    browserErrors.removeIf(error -> error.equals("HTTP 429: " + baseUrl + "/api/agent/query/stream")
+        || error.contains("status of 429"));
   }
 }

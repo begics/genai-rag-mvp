@@ -15,8 +15,9 @@ const bulkToolbar = document.getElementById("bulk-toolbar");
 const selectedKeys = new Set();
 const activeStatuses = new Set(["QUEUED", "PROCESSING", "RETRY_WAIT"]);
 const maxIndexFileBytes = 50 * 1024 * 1024;
-const maxUploadBatchFiles = 50;
-const maxUploadBatchBytes = 250 * 1024 * 1024;
+let maxUploadFileBytes = maxIndexFileBytes;
+let maxUploadBatchFiles = 50;
+let maxUploadBatchBytes = 250 * 1024 * 1024;
 const storageLimitBytes = 1_000_000_000;
 const stageLabels = {
   QUEUED: "Waiting to start",
@@ -228,10 +229,16 @@ async function loadWorkspaces() {
   fileRows.setAttribute("aria-busy", "true");
   showNotice("Loading your workspaces…");
   try {
-    const [workspaces, user] = await Promise.all([
+    const [workspaces, user, limits] = await Promise.all([
       apiRequest("/api/workspaces"),
-      apiRequest("/api/me")
+      apiRequest("/api/me"),
+      apiRequest("/api/limits")
     ]);
+    maxUploadFileBytes = limits.fileBytes;
+    maxUploadBatchFiles = limits.batchFiles;
+    maxUploadBatchBytes = limits.batchBytes;
+    document.getElementById("upload-limits").textContent =
+      `${formatBytes(maxUploadFileBytes)}/file · ${formatBytes(maxUploadBatchBytes)}/batch · ${maxUploadBatchFiles} files`;
     if (!workspaces.length) throw new Error("No workspace is assigned to this account.");
     workspaceSelect.replaceChildren();
     for (const workspace of workspaces) {

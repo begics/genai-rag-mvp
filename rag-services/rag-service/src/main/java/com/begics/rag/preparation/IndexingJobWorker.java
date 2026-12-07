@@ -1,6 +1,7 @@
 package com.begics.rag.preparation;
 
 import com.begics.rag.contract.IndexingTarget;
+import com.begics.rag.admission.DemoAdmission;
 import com.begics.rag.contract.IndexingTarget.IndexingChunkArtifact;
 import com.begics.rag.domain.DocumentLayout;
 import com.begics.rag.domain.DocumentParser;
@@ -50,13 +51,15 @@ public class IndexingJobWorker {
   private final IndexingJobDispatchTracker dispatchTracker;
   private final TraceOperations tracing;
   private final IndexingLeaseKeeper leases;
+  private final org.springframework.beans.factory.ObjectProvider<DemoAdmission> admission;
 
   @Autowired
   public IndexingJobWorker(
       IndexingJobStore jobs, IndexingTarget indexingTarget, S3DocumentReader documents,
       S3ObjectWriter approvedTextObjects, DocumentRiskScreening screening,
       ObjectMapper objectMapper, IndexingJobDispatchTracker dispatchTracker,
-      TextChunker chunker, OpenTelemetry openTelemetry, IndexingLeaseKeeper leases) {
+      TextChunker chunker, OpenTelemetry openTelemetry, IndexingLeaseKeeper leases,
+      org.springframework.beans.factory.ObjectProvider<DemoAdmission> admission) {
     this.jobs = jobs;
     this.leases = leases;
     this.indexingTarget = indexingTarget;
@@ -67,6 +70,16 @@ public class IndexingJobWorker {
     this.objectMapper = objectMapper;
     this.dispatchTracker = dispatchTracker;
     this.tracing = new TraceOperations(openTelemetry);
+    this.admission = admission;
+  }
+
+  public IndexingJobWorker(
+      IndexingJobStore jobs, IndexingTarget indexingTarget, S3DocumentReader documents,
+      S3ObjectWriter approvedTextObjects, DocumentRiskScreening screening,
+      ObjectMapper objectMapper, IndexingJobDispatchTracker dispatchTracker,
+      TextChunker chunker, OpenTelemetry openTelemetry, IndexingLeaseKeeper leases) {
+    this(jobs, indexingTarget, documents, approvedTextObjects, screening, objectMapper, dispatchTracker,
+        chunker, openTelemetry, leases, null);
   }
 
   public IndexingJobWorker(
@@ -107,6 +120,25 @@ public class IndexingJobWorker {
 
   private Void processWithinTrace(UUID id, Span span) {
     span.setAttribute("indexing.job_id", id.toString());
+    DemoAdmission guard = admission == null ? null : admission.getIfAvailable();
+    if (guard != null) {
+      IndexingJob job = jobs.get(id).orElse(null);
+      if (job == null) return null;
+      String subject = job.submittedBy() == null || job.submittedBy().isBlank() ? "system" : job.submittedBy();
+      try (var ignored = guard.acquire(subject, false)) {
+        return processAdmitted(id, span);
+      } catch (DemoAdmission.Rejected rejected) {
+        logger.debug("Indexing job {} is waiting for demo capacity", id);
+        return null;
+      } catch (java.sql.SQLException | org.springframework.dao.DataAccessException exception) {
+        logger.error("Indexing job {} cannot check demo capacity; it will be retried", id, exception);
+        return null;
+      }
+    }
+    return processAdmitted(id, span);
+  }
+
+  private Void processAdmitted(UUID id, Span span) {
     Claim claim = jobs.claim(id).orElse(null);
     if (claim == null) {
       span.setAttribute("indexing.outcome", "not_dispatched");

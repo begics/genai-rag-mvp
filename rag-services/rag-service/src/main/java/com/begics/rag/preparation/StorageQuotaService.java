@@ -6,6 +6,7 @@ import com.begics.rag.contract.ApiModels.StorageFileResponse;
 import com.begics.rag.contract.ApiModels.StorageUsageResponse;
 import com.begics.rag.contract.FileWorkflowDocumentAccess;
 import com.begics.rag.domain.StorageLimits;
+import com.begics.rag.failure.DemoLimits;
 import com.begics.rag.domain.SpeechTranscription;
 import com.begics.rag.storage.S3ObjectWriter;
 import com.begics.rag.store.IndexingJobStore;
@@ -26,15 +27,24 @@ public class StorageQuotaService {
   private final FileWorkflowDocumentAccess documents;
   private final IndexingJobStore jobs;
   private final SpeechTranscription transcription;
+  private final DemoLimits limits;
 
+  @org.springframework.beans.factory.annotation.Autowired
   public StorageQuotaService(
       JdbcTemplate jdbc, S3ObjectWriter objects, FileWorkflowDocumentAccess documents, IndexingJobStore jobs,
-      SpeechTranscription transcription) {
+      SpeechTranscription transcription, DemoLimits limits) {
     this.jdbc = jdbc;
     this.objects = objects;
     this.documents = documents;
     this.jobs = jobs;
     this.transcription = transcription;
+    this.limits = limits;
+  }
+
+  public StorageQuotaService(
+      JdbcTemplate jdbc, S3ObjectWriter objects, FileWorkflowDocumentAccess documents, IndexingJobStore jobs,
+      SpeechTranscription transcription) {
+    this(jdbc, objects, documents, jobs, transcription, DemoLimits.defaults());
   }
 
   @Transactional
@@ -42,9 +52,10 @@ public class StorageQuotaService {
     lockUser(subject);
     requireOwnedWorkspace(subject, workspaceId);
     long used = s3Usage(ownedWorkspaces(subject));
-    if (incomingBytes > StorageLimits.USER_LIMIT_BYTES - used) {
+    if (incomingBytes > limits.storageBytes() - used) {
       throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE,
-          "Your S3 storage limit is 1 GB. Current usage is " + StorageLimits.formatBytes(used)
+          "Your S3 storage limit is " + StorageLimits.formatBytes(limits.storageBytes())
+              + ". Current usage is " + StorageLimits.formatBytes(used)
               + "; this upload needs " + StorageLimits.formatBytes(incomingBytes)
               + ". Delete old files to make room.");
     }
@@ -79,8 +90,8 @@ public class StorageQuotaService {
         })
         .sorted(java.util.Comparator.comparing(StorageFileResponse::filename, String.CASE_INSENSITIVE_ORDER))
         .toList();
-    return new StorageUsageResponse(s3Bytes, StorageLimits.USER_LIMIT_BYTES,
-        indexBytes, StorageLimits.USER_LIMIT_BYTES, files);
+    return new StorageUsageResponse(s3Bytes, limits.storageBytes(),
+        indexBytes, limits.indexBytes(), files);
   }
 
   private boolean isIndexable(String filename) {

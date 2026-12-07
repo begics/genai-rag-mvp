@@ -6,6 +6,7 @@ import com.begics.rag.domain.SpeechTranscription;
 import com.begics.rag.domain.DocumentParser;
 import com.begics.rag.domain.IdempotencyConflictException;
 import com.begics.rag.domain.IdempotencyKeys;
+import com.begics.rag.failure.DemoLimits;
 import com.begics.rag.storage.S3ObjectWriter;
 import com.begics.rag.store.UploadedObjectStore;
 import java.io.IOException;
@@ -71,16 +72,26 @@ public class DocumentUploadService {
   private final SpeechTranscription transcription;
   private final DocumentParser documentParser;
   private final TransactionOperations transactions;
+  private final DemoLimits limits;
 
+  @org.springframework.beans.factory.annotation.Autowired
   public DocumentUploadService(
       S3ObjectWriter objectWriter, UploadedObjectStore uploadedObjects, StorageQuotaService storageQuota,
-      SpeechTranscription transcription, DocumentParser documentParser, TransactionOperations transactions) {
+      SpeechTranscription transcription, DocumentParser documentParser, TransactionOperations transactions,
+      DemoLimits limits) {
     this.objectWriter = objectWriter;
     this.uploadedObjects = uploadedObjects;
     this.storageQuota = storageQuota;
     this.transcription = transcription;
     this.documentParser = documentParser;
     this.transactions = transactions;
+    this.limits = limits;
+  }
+
+  public DocumentUploadService(
+      S3ObjectWriter objectWriter, UploadedObjectStore uploadedObjects, StorageQuotaService storageQuota,
+      SpeechTranscription transcription, DocumentParser documentParser, TransactionOperations transactions) {
+    this(objectWriter, uploadedObjects, storageQuota, transcription, documentParser, transactions, DemoLimits.defaults());
   }
 
   public ApiModels.UploadResponse upload(MultipartFile file, UUID workspaceId, String subject) {
@@ -107,8 +118,9 @@ public class DocumentUploadService {
     if (files == null || files.isEmpty()) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose at least one file to upload");
     }
-    if (files.size() > MAX_BATCH_FILES) {
-      throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "An upload batch can contain at most 50 files");
+    if (files.size() > limits.batchFiles()) {
+      throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE,
+          "An upload batch can contain at most " + limits.batchFiles() + " files. Select fewer files and retry.");
     }
     if (relativePaths != null && relativePaths.size() != files.size()) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Each uploaded file must have one relative path");
@@ -123,13 +135,15 @@ public class DocumentUploadService {
       if (file == null || file.isEmpty()) {
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose non-empty files to upload");
       }
-      if (file.getSize() > MAX_FILE_BYTES) {
-        throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Files must be 50 MiB or smaller");
+      if (file.getSize() > limits.fileBytes()) {
+        throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE,
+            "A file exceeds the " + limits.fileBytes() + " byte limit. Choose a smaller file and retry.");
       }
       totalBytes = Math.addExact(totalBytes, file.getSize());
-      if (totalBytes > MAX_BATCH_BYTES) {
+      if (totalBytes > limits.batchBytes()) {
         throw new ResponseStatusException(
-            HttpStatus.PAYLOAD_TOO_LARGE, "An upload batch cannot exceed 250 MiB in total");
+            HttpStatus.PAYLOAD_TOO_LARGE,
+            "The batch exceeds " + limits.batchBytes() + " bytes. Select fewer or smaller files and retry.");
       }
     }
 
@@ -155,8 +169,9 @@ public class DocumentUploadService {
     if (file.isEmpty()) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a non-empty file to upload");
     }
-    if (file.getSize() > MAX_FILE_BYTES) {
-      throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Files must be 50 MiB or smaller");
+    if (file.getSize() > limits.fileBytes()) {
+      throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE,
+          "The file exceeds the " + limits.fileBytes() + " byte limit. Choose a smaller file and retry.");
     }
 
     String requestedFilename = file.getOriginalFilename() == null

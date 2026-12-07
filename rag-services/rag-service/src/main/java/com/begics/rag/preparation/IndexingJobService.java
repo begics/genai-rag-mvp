@@ -5,6 +5,7 @@ import com.begics.rag.service.WorkspaceAccessService;
 import com.begics.rag.contract.ApiModels;
 import com.begics.rag.domain.IdempotencyConflictException;
 import com.begics.rag.domain.IdempotencyKeys;
+import com.begics.rag.failure.DemoLimits;
 import com.begics.rag.observability.TraceOperations;
 import com.begics.rag.store.IndexingJobStore;
 import com.begics.rag.store.IndexingJobStore.IndexingJob;
@@ -32,18 +33,26 @@ public class IndexingJobService {
   private final S3ObjectWriter approvedTextObjects;
   private final IndexingJobDispatchTracker dispatchTracker;
   private final TraceOperations tracing;
+  private final DemoLimits limits;
   private volatile boolean recoveryComplete;
 
   @Autowired
   public IndexingJobService(
       IndexingJobStore jobs, IndexingJobWorker worker, S3DocumentReader documents, S3ObjectWriter approvedTextObjects,
-      IndexingJobDispatchTracker dispatchTracker, OpenTelemetry openTelemetry) {
+      IndexingJobDispatchTracker dispatchTracker, OpenTelemetry openTelemetry, DemoLimits limits) {
     this.jobs = jobs;
     this.worker = worker;
     this.documents = documents;
     this.approvedTextObjects = approvedTextObjects;
     this.dispatchTracker = dispatchTracker;
     this.tracing = new TraceOperations(openTelemetry);
+    this.limits = limits;
+  }
+
+  public IndexingJobService(
+      IndexingJobStore jobs, IndexingJobWorker worker, S3DocumentReader documents, S3ObjectWriter approvedTextObjects,
+      IndexingJobDispatchTracker dispatchTracker, OpenTelemetry openTelemetry) {
+    this(jobs, worker, documents, approvedTextObjects, dispatchTracker, openTelemetry, DemoLimits.defaults());
   }
 
   public IndexingJobService(
@@ -73,6 +82,11 @@ public class IndexingJobService {
 
   public ApiModels.IndexingJobResponse enqueueText(
       ApiModels.IngestRequest request, UUID workspaceId, String submittedBy, String idempotencyKey) {
+    if (request.text() != null && request.text().length() > limits.extractedCharacters()) {
+      throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE,
+          "Text exceeds the " + limits.extractedCharacters()
+              + " character limit. Split or shorten it, then submit it again.");
+    }
     return tracing.span("indexing.enqueue", span -> {
       span.setAttribute("indexing.source_type", "text");
       try {
@@ -255,7 +269,7 @@ public class IndexingJobService {
         if (!jobs.failQueued(id, message)) {
           throw exception;
         }
-        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, message, exception);
+        throw new com.begics.rag.failure.CapacityExceededException(message, exception);
       }
     });
   }

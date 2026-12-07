@@ -3,6 +3,7 @@ package com.begics.rag.api;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import com.begics.rag.failure.CapacityExceededException;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -35,8 +36,19 @@ class ApiExceptionHandlerTest {
       if ("unavailable".equals(request.get("kind"))) {
         throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "private-provider-token");
       }
+      if ("busy".equals(request.get("kind"))) {
+        throw new CapacityExceededException("The AI service is busy. Wait a moment, then try again.");
+      }
       throw new IllegalStateException("jdbc:postgresql://private-host password=secret");
     }
+  }
+
+  @Test
+  void providesSafeRecoveryAdviceForCapacityRejections() throws Exception {
+    mvc.perform(post("/api/failure").contentType(MediaType.APPLICATION_JSON).content("{\"kind\":\"busy\"}"))
+        .andExpect(status().isServiceUnavailable())
+        .andExpect(jsonPath("$.detail").value("The AI service is busy. Wait a moment, then try again."))
+        .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"));
   }
 
   @Test

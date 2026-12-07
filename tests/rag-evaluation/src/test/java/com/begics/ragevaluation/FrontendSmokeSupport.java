@@ -219,6 +219,9 @@ abstract class FrontendSmokeSupport {
     String route = method + " " + path;
     switch (route) {
       case "GET /api/me" -> json(exchange, 200, "{\"subject\":\"smoke-user\",\"authorities\":[\"ROLE_USER\",\"ROLE_FULL_ACCESS\"]}");
+      case "GET /api/limits" -> json(exchange, 200,
+          "{\"fileBytes\":52428800,\"batchFiles\":50,\"batchBytes\":262144000,"
+              + "\"storageBytes\":1000000000,\"indexBytes\":1000000000,\"extractedCharacters\":2500000}");
       case "GET /api/budget" -> json(exchange, 200,
           "{\"budgetChf\":1.00,\"estimatedChf\":1.250000000001,\"calls\":2,\"incompleteCalls\":1}");
       case "GET /api/budget/requests" -> json(exchange, 200,

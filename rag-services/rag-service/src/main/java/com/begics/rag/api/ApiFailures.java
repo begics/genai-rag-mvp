@@ -1,5 +1,6 @@
 package com.begics.rag.api;
 
+import com.begics.rag.failure.CapacityExceededException;
 import io.opentelemetry.api.trace.Span;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -36,7 +37,8 @@ final class ApiFailures {
           ? "The request could not be completed. Check the operation status and report the error reference."
           : "The request could not be completed.";
     };
-    if (status < 500 && exception instanceof ResponseStatusException described
+    if ((status < 500 || exception instanceof CapacityExceededException)
+        && exception instanceof ResponseStatusException described
         && described.getReason() != null) message = described.getReason();
     Map<String, Object> detail = new LinkedHashMap<>();
     String errorId = UUID.randomUUID().toString();

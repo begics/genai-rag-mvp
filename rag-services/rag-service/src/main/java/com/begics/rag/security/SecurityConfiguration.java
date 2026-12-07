@@ -38,6 +38,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
@@ -56,7 +57,8 @@ public class SecurityConfiguration {
   SecurityFilterChain securityFilterChain(
       HttpSecurity http, RateLimitFilter rateLimitFilter, ClientRegistrationRepository registrations,
       @Qualifier("apiJwtDecoder") JwtDecoder apiJwtDecoder,
-      @Qualifier("oidcAccessTokenDecoder") JwtDecoder oidcAccessTokenDecoder)
+      @Qualifier("oidcAccessTokenDecoder") JwtDecoder oidcAccessTokenDecoder,
+      org.springframework.beans.factory.ObjectProvider<com.begics.rag.admission.DemoAdmission> demoAdmission)
       throws Exception {
     CookieCsrfTokenRepository csrfTokenRepository = CookieCsrfTokenRepository.withHttpOnlyFalse();
     csrfTokenRepository.setCookieCustomizer(cookie -> cookie.path("/").sameSite("Strict"));
@@ -82,7 +84,7 @@ public class SecurityConfiguration {
         .authorizeHttpRequests(authorize -> authorize
             .requestMatchers("/sign-in", "/files/sign-in", "/actuator/health", "/actuator/health/**", "/oauth2/**", "/login/**")
             .permitAll()
-            .requestMatchers(HttpMethod.GET, "/api/me", "/api/pipeline-info", "/api/csrf",
+            .requestMatchers(HttpMethod.GET, "/api/me", "/api/pipeline-info", "/api/csrf", "/api/limits",
                 "/api/workspaces", "/api/documents", "/api/storage", "/api/indexing-jobs",
                 "/api/indexing-jobs/*", "/api/documents/*/content", "/api/query-diagnostics/*",
                 "/api/feedback/summary").authenticated()
@@ -118,6 +120,7 @@ public class SecurityConfiguration {
         .addFilterBefore(rateLimitFilter, UsernamePasswordAuthenticationFilter.class)
         .addFilterAfter(new UsageContextFilter(), AnonymousAuthenticationFilter.class)
         .addFilterAfter(new BudgetUserFilter(), AnonymousAuthenticationFilter.class)
+        .addFilterAfter(new DemoAdmissionFilter(demoAdmission), AuthorizationFilter.class)
         .build();
   }
 

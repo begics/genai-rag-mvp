@@ -1,5 +1,6 @@
 package com.begics.rag.model;
 
+import com.begics.rag.failure.CapacityExceededException;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -7,8 +8,6 @@ import io.micrometer.core.instrument.Timer;
 import java.util.Locale;
 import java.util.concurrent.Semaphore;
 import java.util.function.Supplier;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 public final class ProviderCallLimiter {
   private final MeterRegistry meters;
@@ -35,8 +34,8 @@ public final class ProviderCallLimiter {
           .tag("operation", operationName)
           .register(meters)
           .increment();
-      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-          "AI provider is at its concurrency limit; retry shortly");
+      throw new CapacityExceededException(
+          "The AI service is busy. Wait a moment, then try your question or operation again.");
     }
 
     Timer timer = Timer.builder("rag.provider.calls")

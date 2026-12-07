@@ -9,6 +9,8 @@ import static org.mockito.Mockito.when;
 
 import com.begics.rag.domain.DocumentParser;
 import com.begics.rag.domain.SpeechTranscription;
+import com.begics.rag.failure.DemoLimits;
+import com.begics.rag.observability.TraceOperations;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -44,6 +46,33 @@ class S3DocumentReaderTest {
 
     assertThat(reader.read("notes.txt")).isEqualTo("hello RustFS");
     verify(s3).getObject(GetObjectRequest.builder().bucket("rag-documents").key("notes.txt").build());
+  }
+
+  @Test
+  void rejectsTextAboveTheConfiguredExtractionLimit() {
+    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream("abcdef".getBytes(StandardCharsets.UTF_8)));
+    var limited = new S3DocumentReader(s3, "rag-documents", transcription, malwareScanner, documentParser,
+        null, TraceOperations.noop(), new DemoLimits(10, 2, 20, 100, 100, 5));
+
+    assertThatThrownBy(() -> limited.read("notes.txt"))
+        .isInstanceOf(ResponseStatusException.class)
+        .hasMessageContaining("5 character extraction limit")
+        .hasMessageContaining("Split or shorten");
+  }
+
+  @Test
+  void rejectsDoclingAndTranscriptionAboveTheConfiguredExtractionLimit() {
+    byte[] pdf = "%PDF-1.7 fixture".getBytes(StandardCharsets.US_ASCII);
+    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(pdf), stream(new byte[] {1}));
+    when(documentParser.available()).thenReturn(true);
+    when(documentParser.extract("report.pdf", "application/pdf", pdf)).thenReturn("abcdef");
+    when(transcription.available()).thenReturn(true);
+    when(transcription.transcribe("clip.mp3", new byte[] {1})).thenReturn("abcdef");
+    var limited = new S3DocumentReader(s3, "rag-documents", transcription, malwareScanner, documentParser,
+        null, TraceOperations.noop(), new DemoLimits(10, 2, 20, 100, 100, 5));
+
+    assertThatThrownBy(() -> limited.read("report.pdf")).hasMessageContaining("5 character extraction limit");
+    assertThatThrownBy(() -> limited.read("clip.mp3")).hasMessageContaining("5 character extraction limit");
   }
 
   @Test

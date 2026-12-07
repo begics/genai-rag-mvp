@@ -11,6 +11,7 @@ import com.begics.rag.contract.ApiModels.StorageFileResponse;
 import com.begics.rag.contract.FileWorkflowDocumentAccess;
 import com.begics.rag.domain.SpeechTranscription;
 import com.begics.rag.domain.StorageLimits;
+import com.begics.rag.failure.DemoLimits;
 import com.begics.rag.storage.S3ObjectWriter;
 import com.begics.rag.storage.S3ObjectWriter.StoredObject;
 import com.begics.rag.store.IndexingJobStore;
@@ -66,6 +67,19 @@ class StorageQuotaServiceIntegrationTest {
           assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
           assertThat(exception.getReason()).contains("Delete old files");
         });
+  }
+
+  @Test
+  void usesConfiguredQuotasForChecksAndUsageResponses() {
+    quota = new StorageQuotaService(jdbc, objects, documents, jobs, transcription,
+        new DemoLimits(10, 2, 20, 100, 80, 5));
+    when(objects.list(prefix(workspaceId))).thenReturn(List.of(new StoredObject(key("a.txt"), 90)));
+    quota.checkS3Upload("owner", workspaceId, 10);
+    assertThatThrownBy(() -> quota.checkS3Upload("owner", workspaceId, 11))
+        .isInstanceOf(ResponseStatusException.class).hasMessageContaining("Delete old files");
+    var usage = quota.usage("owner", workspaceId);
+    assertThat(usage.s3LimitBytes()).isEqualTo(100);
+    assertThat(usage.indexLimitBytes()).isEqualTo(80);
   }
 
   @Test

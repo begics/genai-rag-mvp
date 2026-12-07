@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.begics.rag.contract.ApiModels;
+import com.begics.rag.failure.DemoLimits;
 import com.begics.rag.storage.S3DocumentReader;
 import com.begics.rag.store.IndexingJobStore;
 import com.begics.rag.store.IndexingJobStore.IndexingJob;
@@ -34,6 +35,18 @@ class IndexingJobServiceTest {
   private final IndexingJobWorker worker = mock(IndexingJobWorker.class);
   private final S3DocumentReader documents = mock(S3DocumentReader.class);
   private final IndexingJobService service = new IndexingJobService(jobs, worker, documents);
+
+  @Test
+  void rejectsDirectTextAboveTheConfiguredLimitBeforeCreatingAJob() {
+    var limited = new IndexingJobService(jobs, worker, documents, null, new IndexingJobDispatchTracker(),
+        io.opentelemetry.api.OpenTelemetry.noop(), new DemoLimits(10, 2, 20, 100, 100, 5));
+    assertThatThrownBy(() -> limited.enqueueText(
+        new ApiModels.IngestRequest("abcdef", "notes"), UUID.randomUUID()))
+        .isInstanceOf(ResponseStatusException.class)
+        .hasMessageContaining("5 character limit")
+        .hasMessageContaining("Split or shorten");
+    verifyNoInteractions(jobs, worker);
+  }
 
   @Test
   void cancelsOnlyWorkspaceJobsAndDoesNotDispatchThemAgain() {

@@ -8,9 +8,9 @@
       const exceedsBatch = files.length > maxUploadBatchFiles || selectedBytes > maxUploadBatchBytes;
       uploadButton.disabled = !isAuthenticated || files.length === 0 || exceedsQuota || exceedsFileLimit || exceedsBatch;
       uploadButton.textContent = exceedsQuota ? "Over storage limit"
-        : exceedsFileLimit ? "A file exceeds 50 MiB"
-          : files.length > maxUploadBatchFiles ? "Select at most 50 files"
-            : selectedBytes > maxUploadBatchBytes ? "Batch exceeds 250 MiB"
+        : exceedsFileLimit ? `A file exceeds ${formatBytes(maxIndexFileBytes)}`
+          : files.length > maxUploadBatchFiles ? `Select at most ${maxUploadBatchFiles} files`
+            : selectedBytes > maxUploadBatchBytes ? `Batch exceeds ${formatBytes(maxUploadBatchBytes)}`
               : files.length
         ? `Upload ${files.length} selected file${files.length === 1 ? "" : "s"}`
         : "Choose files first";
@@ -18,7 +18,9 @@
         storageMessage.textContent = "These files exceed your remaining S3 space. Delete stored files before uploading.";
         storageMessage.classList.add("error");
       } else {
-        storageMessage.textContent = "Each limit is 1 GB across all your workspaces.";
+        storageMessage.textContent = currentStorage
+          ? `Storage and index limits are ${formatBytes(currentStorage.s3LimitBytes)} and ${formatBytes(currentStorage.indexLimitBytes)} across your workspaces.`
+          : "Loading storage limits…";
         storageMessage.classList.remove("error");
       }
       folderButton.disabled = !isAuthenticated || exceedsQuota;
@@ -81,9 +83,11 @@
 
     function renderStorage(storage) {
       currentStorage = storage;
-      s3UsageLabel.textContent = `${formatBytes(storage.s3UsedBytes)} / 1 GB`;
+      s3UsageLabel.textContent = `${formatBytes(storage.s3UsedBytes)} / ${formatBytes(storage.s3LimitBytes)}`;
+      s3UsageBar.max = storage.s3LimitBytes;
       s3UsageBar.value = storage.s3UsedBytes;
-      indexUsageLabel.textContent = `${formatBytes(storage.indexUsedBytes)} / 1 GB`;
+      indexUsageLabel.textContent = `${formatBytes(storage.indexUsedBytes)} / ${formatBytes(storage.indexLimitBytes)}`;
+      indexUsageBar.max = storage.indexLimitBytes;
       indexUsageBar.value = storage.indexUsedBytes;
       fileCount.textContent = String(storage.files.length);
       fileCount.setAttribute("aria-label", `${storage.files.length} stored file${storage.files.length === 1 ? "" : "s"}`);
@@ -115,9 +119,9 @@
           details.textContent = "Awaiting approval · review the quoted findings and uncertainty";
         } else if (file.indexed) {
           details.textContent = `Indexed · ${file.chunks} chunks · ${formatBytes(file.indexedBytes)} index data`
-            + (file.sizeBytes > maxIndexFileBytes ? " · re-indexing unavailable above 50 MiB" : "");
+            + (file.sizeBytes > 50 * 1024 * 1024 ? " · re-indexing unavailable above 50 MiB" : "");
         } else if (file.indexable) {
-          details.textContent = file.sizeBytes > maxIndexFileBytes
+          details.textContent = file.sizeBytes > 50 * 1024 * 1024
             ? "Stored in S3 · too large to index (50 MiB maximum)"
             : "Stored in S3 · ready to index";
         } else if (isTranscribableName(file.filename)) {
@@ -127,7 +131,7 @@
         }
         const actions = document.createElement("div");
         const extractionSupported = /\.(txt|md|csv|pdf|docx|xlsx|pptx)$/i.test(file.filename);
-        if (file.indexable && file.sizeBytes <= maxIndexFileBytes) {
+        if (file.indexable && file.sizeBytes <= 50 * 1024 * 1024) {
           const indexButton = document.createElement("button");
           const idempotencyKey = crypto.randomUUID();
           indexButton.type = "button";
@@ -151,7 +155,7 @@
           });
           actions.append(indexButton);
         }
-        if (extractionSupported && file.sizeBytes <= maxIndexFileBytes) {
+        if (extractionSupported && file.sizeBytes <= 50 * 1024 * 1024) {
           const extractButton = document.createElement("button");
           extractButton.type = "button";
           extractButton.className = "row-action";
@@ -276,7 +280,7 @@
         uploadedFiles.forEach((uploaded, index) => {
           const status = rows[index].status;
           status.textContent = `Stored in private storage · ${(uploaded.sizeBytes / 1024 / 1024).toFixed(2)} MiB`;
-          if (uploaded.indexable && uploaded.sizeBytes > maxIndexFileBytes) {
+          if (uploaded.indexable && uploaded.sizeBytes > 50 * 1024 * 1024) {
             status.textContent += " · Files over 50 MiB cannot be indexed.";
           } else if (!uploaded.indexable) {
             status.textContent += isTranscribableName(uploaded.filename)

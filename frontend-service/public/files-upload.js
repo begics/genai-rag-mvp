@@ -14,7 +14,7 @@ function renderUploadQueue() {
     const name = document.createElement("span");
     name.textContent = file.webkitRelativePath || file.name;
     const size = document.createElement("span");
-    size.textContent = file.size > maxIndexFileBytes
+    size.textContent = file.size > maxUploadFileBytes
       ? `${formatBytes(file.size)} · over limit` : formatBytes(file.size);
     item.append(name, size);
     list.append(item);
@@ -25,11 +25,11 @@ function renderUploadQueue() {
   const totalBytes = files.reduce((total, file) => total + file.size, 0);
   const batchTooLarge = totalBytes > maxUploadBatchBytes;
   const tooManyFiles = files.length > maxUploadBatchFiles;
-  const uploadableBytes = files.filter(file => file.size <= maxIndexFileBytes)
+  const uploadableBytes = files.filter(file => file.size <= maxUploadFileBytes)
     .reduce((total, file) => total + file.size, 0);
   const quotaExceeded = currentStorage
     && currentStorage.s3UsedBytes + uploadableBytes > currentStorage.s3LimitBytes;
-  const oversizedCount = files.filter(file => file.size > maxIndexFileBytes).length;
+  const oversizedCount = files.filter(file => file.size > maxUploadFileBytes).length;
   const canUpload = files.length > 0 && !oversizedCount && !tooManyFiles && !batchTooLarge
     && !quotaExceeded && !isUploading && isAuthenticated;
   const button = document.getElementById("upload-button");
@@ -37,9 +37,9 @@ function renderUploadQueue() {
   uploadPanel.setAttribute("aria-busy", String(isUploading));
   button.disabled = !canUpload;
   button.textContent = isUploading ? "Uploading…" : quotaExceeded ? "Over storage limit"
-    : tooManyFiles ? "Select at most 50 files"
-      : batchTooLarge ? "Batch exceeds 250 MiB"
-        : oversizedCount ? `${oversizedCount} file(s) exceed 50 MiB`
+    : tooManyFiles ? `Select at most ${maxUploadBatchFiles} files`
+      : batchTooLarge ? `Batch exceeds ${formatBytes(maxUploadBatchBytes)}`
+        : oversizedCount ? `${oversizedCount} file(s) exceed ${formatBytes(maxUploadFileBytes)}`
           : `Upload ${files.length} file${files.length === 1 ? "" : "s"}`;
 }
 
@@ -49,7 +49,7 @@ async function uploadSelectedFiles() {
   const files = Array.from(folderInput.files || []).length
     ? Array.from(folderInput.files) : Array.from(fileInput.files || []);
   if (!files.length || files.length > maxUploadBatchFiles || isUploading
-      || files.some(file => file.size > maxIndexFileBytes)
+      || files.some(file => file.size > maxUploadFileBytes)
       || files.reduce((total, file) => total + file.size, 0) > maxUploadBatchBytes) return;
   isUploading = true;
   renderUploadQueue();

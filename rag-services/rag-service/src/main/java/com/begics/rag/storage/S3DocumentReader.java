@@ -4,6 +4,7 @@ import com.begics.docling.DoclingDocumentParser;
 import com.begics.rag.domain.DocumentParser;
 import com.begics.rag.domain.SpeechTranscription;
 import com.begics.rag.domain.TranscriptionFormats;
+import com.begics.rag.failure.DemoLimits;
 import com.begics.rag.observability.TraceOperations;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
@@ -45,6 +46,7 @@ public class S3DocumentReader {
   private final DocumentParser documentParser;
   private final ExtractorClient extractor;
   private final TraceOperations tracing;
+  private final DemoLimits limits;
 
   @org.springframework.beans.factory.annotation.Autowired
   public S3DocumentReader(
@@ -54,7 +56,8 @@ public class S3DocumentReader {
       FileMalwareScanner malwareScanner,
       DocumentParser documentParser,
       ExtractorClient extractor,
-      TraceOperations tracing) {
+      TraceOperations tracing,
+      DemoLimits limits) {
     this.s3 = s3;
     this.bucket = bucket;
     this.transcription = transcription;
@@ -62,6 +65,13 @@ public class S3DocumentReader {
     this.documentParser = documentParser;
     this.extractor = extractor;
     this.tracing = tracing;
+    this.limits = limits;
+  }
+
+  public S3DocumentReader(
+      S3Client s3, String bucket, SpeechTranscription transcription, FileMalwareScanner malwareScanner,
+      DocumentParser documentParser, ExtractorClient extractor, TraceOperations tracing) {
+    this(s3, bucket, transcription, malwareScanner, documentParser, extractor, tracing, DemoLimits.defaults());
   }
 
   S3DocumentReader(
@@ -131,9 +141,9 @@ public class S3DocumentReader {
         if (text == null || text.isBlank()) {
           throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Transcription returned no text");
         }
-        if (text.length() > MAX_EXTRACTED_CHARACTERS) {
+        if (text.length() > limits.extractedCharacters()) {
           throw new ResponseStatusException(
-              HttpStatus.PAYLOAD_TOO_LARGE, "Document exceeds the 2,500,000 character extraction limit");
+              HttpStatus.PAYLOAD_TOO_LARGE, extractionLimitMessage());
         }
         return new DocumentParser.Result(text, null);
       });
@@ -167,9 +177,9 @@ public class S3DocumentReader {
           throw new ResponseStatusException(
               HttpStatus.UNPROCESSABLE_ENTITY, "Docling returned no readable document text");
         }
-        if (text.length() > MAX_EXTRACTED_CHARACTERS) {
+        if (text.length() > limits.extractedCharacters()) {
           throw new ResponseStatusException(
-              HttpStatus.PAYLOAD_TOO_LARGE, "Document exceeds the 2,500,000 character extraction limit");
+              HttpStatus.PAYLOAD_TOO_LARGE, extractionLimitMessage());
         }
         span.setAttribute("document.extracted_character_count", text.length());
         return result;
@@ -182,15 +192,20 @@ public class S3DocumentReader {
           .onUnmappableCharacter(CodingErrorAction.REPORT)
           .decode(ByteBuffer.wrap(content))
           .toString();
-      if (text.length() > MAX_EXTRACTED_CHARACTERS) {
+      if (text.length() > limits.extractedCharacters()) {
         throw new ResponseStatusException(
-            HttpStatus.PAYLOAD_TOO_LARGE, "Document exceeds the 2,500,000 character extraction limit");
+            HttpStatus.PAYLOAD_TOO_LARGE, extractionLimitMessage());
       }
       return new DocumentParser.Result(text, null);
     } catch (CharacterCodingException e) {
       throw new ResponseStatusException(
           HttpStatus.BAD_REQUEST, "S3 object must be UTF-8 text or a supported Docling document", e);
     }
+  }
+
+  private String extractionLimitMessage() {
+    return "Document exceeds the " + limits.extractedCharacters()
+        + " character extraction limit. Split or shorten it, then submit it again.";
   }
 
   public void validateIndexableSize(String key) {

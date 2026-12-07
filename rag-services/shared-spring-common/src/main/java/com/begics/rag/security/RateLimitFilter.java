@@ -59,9 +59,14 @@ public class RateLimitFilter extends OncePerRequestFilter {
             client + ':' + request.getMethod().toUpperCase(java.util.Locale.ROOT)
                 + ':' + routeTemplate,
             windowStart, limit))) {
-      response.setHeader("Retry-After", Long.toString(Math.max(
-          1, (windowStart + WINDOW_MILLIS - now + 999) / 1000)));
-      response.sendError(HttpStatus.TOO_MANY_REQUESTS.value(), "Too many requests; try again shortly.");
+      long retrySeconds = Math.max(1, (windowStart + WINDOW_MILLIS - now + 999) / 1000);
+      response.setHeader("Retry-After", Long.toString(retrySeconds));
+      response.setHeader("Cache-Control", "no-store");
+      response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
+      response.setContentType("application/problem+json");
+      response.setCharacterEncoding("UTF-8");
+      response.getWriter().write("{\"status\":429,\"code\":\"RATE_LIMITED\","
+          + "\"detail\":\"Too many requests. Wait " + retrySeconds + " seconds, then try again.\"}");
       return;
     }
     chain.doFilter(request, response);
@@ -115,6 +120,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
       return 2;
     }
     if ("POST".equalsIgnoreCase(method) && ("/api/uploads".equals(path)
+        || "/api/uploads/batch".equals(path)
         || path.equals("/api/indexing-jobs")
         || path.equals("/api/indexing-jobs/s3"))) {
       return 10;

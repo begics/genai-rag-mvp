@@ -18,8 +18,8 @@ public class IndexingConfiguration {
   @Bean("indexingTaskExecutor")
   // A bounded platform pool (not virtual threads) caps concurrent DB and provider load and exposes queue metrics.
   ThreadPoolTaskExecutor indexingTaskExecutor(MeterRegistry meters,
-      @Value("${app.indexing.worker-threads:2}") int workerThreads,
-      @Value("${app.indexing.queue-capacity:100}") int queueCapacity) {
+      @Value("${rag.indexing.worker-threads:2}") int workerThreads,
+      @Value("${rag.indexing.queue-capacity:100}") int queueCapacity) {
     if (workerThreads < 1 || queueCapacity < 1) {
       throw new IllegalStateException("Indexing worker-threads and queue-capacity must be positive");
     }

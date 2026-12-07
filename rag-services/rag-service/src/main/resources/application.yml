@@ -94,6 +94,20 @@ management.tracing.sampling.probability: ${RAG_TRACING_SAMPLING_PROBABILITY:1.0}
 management.otlp.metrics.export.enabled: false
 server.forward-headers-strategy: framework
 rag:
+  demo:
+    enabled: ${RAG_DEMO_ENABLED:false}
+    max-users: ${RAG_DEMO_MAX_USERS:3}
+    idle-timeout: ${RAG_DEMO_IDLE_TIMEOUT:15m}
+    questions-per-minute: ${RAG_DEMO_QUESTIONS_PER_MINUTE:10}
+    concurrent-questions: ${RAG_DEMO_CONCURRENT_QUESTIONS:1}
+    max-active-requests: ${RAG_DEMO_MAX_ACTIVE_REQUESTS:6}
+  limits:
+    file-bytes: ${RAG_LIMITS_FILE_BYTES:52428800}
+    batch-files: ${RAG_LIMITS_BATCH_FILES:50}
+    batch-bytes: ${RAG_LIMITS_BATCH_BYTES:262144000}
+    storage-bytes: ${RAG_LIMITS_STORAGE_BYTES:1000000000}
+    index-bytes: ${RAG_LIMITS_INDEX_BYTES:1000000000}
+    extracted-characters: ${RAG_LIMITS_EXTRACTED_CHARACTERS:2500000}
   security:
     api-audience: ${RAG_API_AUDIENCE:rag-api}
   provider: infomaniak

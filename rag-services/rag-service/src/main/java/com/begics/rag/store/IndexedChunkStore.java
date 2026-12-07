@@ -3,6 +3,7 @@ package com.begics.rag.store;
 import com.begics.rag.domain.TextStatistics;
 import com.begics.rag.domain.DocumentLayout;
 import com.begics.rag.domain.StorageLimits;
+import com.begics.rag.failure.DemoLimits;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -20,9 +21,16 @@ import org.springframework.web.server.ResponseStatusException;
 @Repository
 public class IndexedChunkStore {
   private final JdbcTemplate jdbc;
+  private final DemoLimits limits;
 
   public IndexedChunkStore(JdbcTemplate jdbc) {
+    this(jdbc, DemoLimits.defaults());
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public IndexedChunkStore(JdbcTemplate jdbc, DemoLimits limits) {
     this.jdbc = jdbc;
+    this.limits = limits;
   }
 
   public record ChunkToEmbed(long id, String content) {}
@@ -172,10 +180,11 @@ public class IndexedChunkStore {
          where m.subject = ?
         """, Long.class, owner);
     long indexedBytes = bytes == null ? 0 : bytes;
-    if (indexedBytes > StorageLimits.USER_LIMIT_BYTES) {
+    if (indexedBytes > limits.indexBytes()) {
       throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE,
           operation + " would increase indexed data to " + StorageLimits.formatBytes(indexedBytes)
-              + ", above your 1 GB limit. Delete indexed files to free space, then try again.");
+              + ", above your " + StorageLimits.formatBytes(limits.indexBytes())
+              + " limit. Delete indexed files to free space, then try again.");
     }
   }
 

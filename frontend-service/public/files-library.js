@@ -204,9 +204,9 @@ function renderStats(storage) {
   document.getElementById("indexed-tab-count").textContent =
     storage ? String(files.filter(file => file.indexed).length) : "—";
   document.getElementById("s3-usage-label").textContent = storage
-    ? `${formatBytes(storage.s3UsedBytes)} / 1 GB` : "—";
+    ? `${formatBytes(storage.s3UsedBytes)} / ${formatBytes(storage.s3LimitBytes)}` : "—";
   document.getElementById("index-usage-label").textContent = storage
-    ? `${formatBytes(storage.indexUsedBytes)} / 1 GB` : "—";
+    ? `${formatBytes(storage.indexUsedBytes)} / ${formatBytes(storage.indexLimitBytes)}` : "—";
   document.getElementById("s3-usage-bar").value = storage?.s3UsedBytes || 0;
   document.getElementById("index-usage-bar").value = storage?.indexUsedBytes || 0;
 }

@@ -23,9 +23,9 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
         {"50", "1", "Upload 50 files"},
         {"51", "1", "Select at most 50 files"},
         {"1", "52428800", "Upload 1 file"},
-        {"1", "52428801", "1 file(s) exceed 50 MiB"},
+        {"1", "52428801", "1 file(s) exceed 52.4 MB"},
         {"5", "52428800", "Upload 5 files"},
-        {"6", "52428800", "Batch exceeds 250 MiB"}
+        {"6", "52428800", "Batch exceeds 262.1 MB"}
     }) {
       page.evaluate("""
           ([count, size]) => {
@@ -36,9 +36,30 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
             });
             renderUploadQueue();
           }
+
           """, List.of(scenario[0], scenario[1]));
       assertThat(page.locator("#upload-button")).hasText(scenario[2]);
     }
+  }
+
+  @Test
+  void displaysAndEnforcesConfiguredUploadLimits() {
+    page.route("**/api/limits", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("{\"fileBytes\":4,\"batchFiles\":2,\"batchBytes\":6,"
+                + "\"storageBytes\":100,\"indexBytes\":100,\"extractedCharacters\":5}")));
+    page.navigate(baseUrl + "/files");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage");
+    assertThat(page.locator("#upload-limits")).containsText("4 B/file · 6 B/batch · 2 files");
+    page.evaluate("""
+        () => {
+          Object.defineProperty(document.getElementById('file-input'), 'files', {
+            configurable: true, value: [{name: 'big.txt', size: 5}]
+          });
+          renderUploadQueue();
+        }
+        """);
+    assertThat(page.locator("#upload-button")).hasText("1 file(s) exceed 4 B");
   }
 
   @Test

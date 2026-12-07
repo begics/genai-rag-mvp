@@ -44,7 +44,7 @@
     <div class="page-heading">
       <div class="eyebrow">Document Knowledge Search</div>
       <h1>Ask your documents.</h1>
-      <p>Ask a question about files you have indexed. Each question is searched on its own, and answers include passages you can check.</p>
+      <p>Upload your documents in Your knowledge, screen and approve them, then ask questions and check the sources.</p>
     </div>
     <div class="workspace">
       <section class="panel chat-panel" aria-labelledby="chat-title">
@@ -153,7 +153,7 @@
                  aria-label="Choose a directory to upload">
           <button class="upload-button" id="upload-button" type="button" disabled>Choose files first</button>
           <button class="folder-button" id="folder-button" type="button" disabled>Choose folder</button>
-          <p class="upload-limit">Upload up to 50 files per batch, 50 MiB per file, and 250 MiB total. Supported formats: text, Markdown, CSV, PDF, DOCX/XLSX/PPTX, PNG/JPEG, and supported Whisper media. PDF, Office, and image extraction requires the local Docling service. Extracted text is limited to 2.5 million characters. Storage and indexed data each have a 1 GB limit.</p>
+          <p class="upload-limit" id="upload-limit">Loading upload limits…</p>
         </div>
         <section class="storage-usage" aria-label="Storage usage">
           <div class="storage-meter">
@@ -164,7 +164,7 @@
             <div class="storage-meter-label"><strong>Search index · PostgreSQL</strong><span id="index-usage-label">Loading…</span></div>
             <progress id="index-usage-bar" max="1000000000" value="0" aria-label="Indexed data used"></progress>
           </div>
-          <p class="storage-message" id="storage-message" role="status" aria-live="polite">Each limit is 1 GB across all your workspaces.</p>
+          <p class="storage-message" id="storage-message" role="status" aria-live="polite">Loading storage limits…</p>
         </section>
         <ul class="file-list" id="file-list" aria-live="polite"></ul>
         <h3 class="indexed-heading">Files in this workspace</h3>
@@ -439,7 +439,7 @@
             <li><strong>Answer grounding:</strong> Infomaniak answers receive a second structured model check and abstain when support is not confirmed; offline test mode uses a deterministic passage-membership check.</li>
             <li><strong>Completion length:</strong> Infomaniak chat calls have a configurable completion-token ceiling (default 512, maximum 8,192); it does not cap input, embeddings, reranking, transcription, or total cost.</li>
             <li><strong>Invoice extraction:</strong> structured output is checked for allowed fields and valid types, dates, amounts, and source quotations; review extracted values before use.</li>
-            <li><strong>Upload validation:</strong> batches allow up to 50 files, 50 MiB per file, and 250 MiB total; file signatures or strict UTF-8 are checked rather than trusting the supplied MIME type. Each user has 1 GB object and indexed-data quotas aggregated across workspaces.</li>
+            <li><strong>Upload validation:</strong> file and batch limits are shown above; file signatures or strict UTF-8 are checked rather than trusting the supplied MIME type. Object and indexed-data quotas apply per user across workspaces.</li>
             <li><strong>Not implemented:</strong> comprehensive PII detection, general-purpose moderation, distributed rate limits, and a monetary cost cap.</li>
             <li><strong>Document review:</strong> findings include exact quotations, validated extracted-text locations, indicator categories, and uncertainty or missing context; the model does not issue a fraud/safety verdict, and workspace-owner approval is required.</li>
             <li><strong>Malware:</strong> ClamAV scans original uploaded bytes before extraction or transcription; detections and scanner outages block further processing. A clean scan does not prove a file is safe.</li>
