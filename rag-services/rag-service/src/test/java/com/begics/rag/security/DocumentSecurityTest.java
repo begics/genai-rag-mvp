@@ -112,7 +112,7 @@ class DocumentSecurityTest {
                 .andExpect(redirectedUrl("/oauth2/authorization/keycloak"))
                 .andReturn();
         org.assertj.core.api.Assertions.assertThat(signIn.getRequest().getSession(false)
-                .getAttribute("workspaceFilesLoginReturn")).isEqualTo(Boolean.TRUE);
+                .getAttribute(SignInReturnPath.SESSION_ATTRIBUTE)).isEqualTo("files");
     }
 
     @Test
