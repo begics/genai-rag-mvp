@@ -1,16 +1,29 @@
 # GenAI RAG MVP
 
-The assistant's advanced options support per-question answer and agent-planner
-model selection from an authenticated, operator-curated catalog. Other users
-and document indexes are unaffected. See
-[request-scoped model selection](docs/architecture.md#request-scoped-model-selection)
-for configuration, compatibility checks, and fixed pipeline roles.
+Model and provider assignments are deployment-fixed: production uses Infomaniak
+for each model role, and query requests cannot select a model or provider. The
+assistant continues to show configured model IDs in response diagnostics.
 
 **Deployment and verification:** see the [handoff](HANDOFF.md) for the latest
 recorded preprod state, pending rollout and cost-accounting limitations.
 Testing remains preprod-only.
 
-This repository builds one Spring Boot 4.2 application, `rag-service`, from a Maven reactor with shared libraries and a standalone JUnit evaluation module, plus a separate Nginx frontend. `rag-service` follows the three RAG stages in one process: Data Preparation (`preparation` package: uploads, malware scanning, extraction/transcription, screening, review, indexing-job orchestration, chunking, embedding, and writing chunks/vectors to pgvector), Retrieval (query preparation, embedding, hybrid search with metadata filters, dedup, rerank), and Generation (context augmentation, answer, grounding, sources), plus agent planning and the Flyway-owned schema. The former `file-service` was merged into it (Phase 4A), so there is no service-to-service token or internal API. The `shared-libs-and-api` module contains shared API DTOs, service ports, and pure domain types; `shared-spring-common` contains common Spring HTTP, security, observability, and workspace components; `shared-docling-client` contains the shared, auto-configured Docling client used by rag-service and extractor-service. Traefik routes browser traffic to the frontend, which serves the Assistant and Files pages and proxies same-origin API/OIDC requests to rag-service, the authentication and workspace-authorization edge. RAG has no published host port. Compose host ports remain loopback-bound.
+For the current [architecture and UML component diagram](docs/architecture.md)
+and user-oriented workflows, see [business use cases](docs/business-use-cases.md).
+
+This repository builds one Spring Boot 4.2 application, `rag-service`, from a Maven reactor with shared libraries and a standalone JUnit evaluation module, plus a separate Nginx frontend. `rag-service` follows the three RAG stages in one process: Data Preparation (`preparation` package: uploads, malware scanning, extraction/transcription, screening, review, indexing-job orchestration, chunking, embedding, and writing chunks/vectors to pgvector), Retrieval (query preparation, embedding, hybrid search with metadata filters, dedup, rerank), and Generation (context augmentation, answer, grounding, sources), plus agent planning and the Flyway-owned schema. The former `file-service` was merged into it (Phase 4A), so there is no service-to-service token or internal API. The `shared-libs-and-api` module contains shared API DTOs, service ports, and pure domain types; `shared-spring-common` contains common Spring HTTP, security, observability, and workspace components; `shared-docling-client` contains the shared, auto-configured Docling client used by rag-service and extractor-service. Traefik routes browser traffic to the frontend, which serves the Assistant and Files pages and proxies same-origin API/OIDC requests to `rag-service`, the application's OIDC and workspace-authorization boundary. RAG has no published host port. Compose host ports remain loopback-bound.
+
+## Authentication and access model
+
+Traefik terminates TLS and routes `app.localhost` to the frontend; it does not
+require a separate proxy sign-in session. Nginx serves the static UI and
+forwards same-origin API and OIDC requests to `rag-service`. The app uses
+Keycloak for sign-in and enforces authentication, CSRF protection, roles, and
+workspace ownership on protected operations. Consequently, a signed-out
+visitor may load the UI shell, but must sign in before using protected APIs or
+workspace data. Keycloak's `auth.localhost` route remains separate from the app
+route. See the [Keycloak setup](platform-core/auth/keycloak/README.md) and
+[Traefik configuration](platform-core/proxy/traefik/README.md).
 
 ## Repository layout
 
@@ -18,7 +31,7 @@ This repository builds one Spring Boot 4.2 application, `rag-service`, from a Ma
 platform-core/                 Shared infrastructure configuration and assets
   auth/ proxy/ data/ storage/  Keycloak, Traefik, PostgreSQL, Redis, RustFS
   processing/ security/        Docling and ClamAV
-  models/                       Local model configuration (Ollama, Whisper, and llama.cpp run as Compose containers)
+  models/                       Optional local model infrastructure (not wired as an application provider)
 frontend-service/              Nginx image, installable Assistant/Files PWA, and same-origin API/OIDC proxy
 rag-services/
   shared-libs-and-api/         Shared API DTOs, service ports, and domain types
@@ -66,7 +79,7 @@ For release inventory and recovery checklists, see
 [docs/operations.md](docs/operations.md). These are manual procedures;
 backup automation and end-to-end restore verification remain outstanding.
 
-The system ingests text, PDF, DOCX/XLSX/PPTX, PNG/JPEG, and supported audio/video files from RustFS, retrieves stored chunks with hybrid PostgreSQL full-text and pgvector search, and returns answers with source passages. Docling locally parses PDF, Office, and image uploads; Infomaniak AI Services provides chat, embeddings, reranking, and Whisper transcription through its APIs, while local Ollama mode (`dev_test`) uses the containerized faster-whisper service for transcription.
+The system ingests text, PDF, DOCX/XLSX/PPTX, PNG/JPEG, and supported audio/video files from RustFS, retrieves stored chunks with hybrid PostgreSQL full-text and pgvector search, and returns answers with source passages. Docling locally parses PDF, Office, and image uploads; production model roles (chat, planning, embeddings, reranking, screening, grounding, and transcription) use deployment-assigned Infomaniak AI Services models. The offline provider is reserved for tests and demos.
 
 The Files library supports individual checkboxes and **Select all visible**
 (respecting search/status/type filters), including folder-uploaded files.
@@ -81,28 +94,28 @@ The assistant receives these statistics for documents whose passages were retrie
 
 ## Local document extraction with Docling
 
-PDFBox and Tesseract have been removed. The private CPU-only `docling-serve` service converts PDF (including scanned pages), DOCX, XLSX, PPTX, and PNG/JPEG uploads to Markdown locally. It receives original bytes only after ClamAV approves them; the application sends the returned text to its configured document-screening provider, then still requires explicit workspace-owner approval before indexing. This does not change chat, embedding, reranking, or screening provider selection.
+PDFBox and Tesseract have been removed. The private CPU-only `docling-serve` service converts PDF (including scanned pages), DOCX, XLSX, PPTX, and PNG/JPEG uploads to Markdown locally. It receives original bytes only after ClamAV approves them; the application sends the returned text to the deployment-assigned Infomaniak screening model, then still requires explicit workspace-owner approval before indexing. Model assignments are not request-selectable.
 
 Start Docling with `docker compose --profile docling up -d`. Before storing a PDF, Office, or image upload, rag-service probes Docling's `/health` endpoint; an unconfigured or unavailable service returns `503` without storing the file. The Compose service has no published host port, runs one conversion worker, and limits input to 100 MiB and 200 PDF pages. Callback and remote-service features are disabled. The CPU image is about 4.4 GB and may download model artifacts on first startup; allow extra startup time and local disk/RAM. The first PDF conversion can also take several minutes while CPU models initialize; Compose allows 300 seconds for synchronous conversion and the application allows 310 seconds. When running Spring Boot outside Compose, set `DOCLING_BASE_URL=http://localhost:5001`. The app accepts up to 5 million extracted characters and caps the Docling JSON response at 40 MiB. Parsing still occurs in a service container, not a hardened per-document sandbox; resource limits should be added for production deployments.
 
 ## Local audio/video transcription on Apple Silicon
 
-With `RAG_PROVIDER=ollama`, set `RAG_OLLAMA_TRANSCRIPTION_PROVIDER=mlx-whisper` to use the Whisper-compatible local route. `dev_test` points it at the `whisper` container (`http://whisper:18766`, `local-models` profile), which serves the same API with faster-whisper on CPU; set `RAG_MLX_WHISPER_API_TOKEN` (at least 32 characters) in `.env`. The host-side MLX helper below remains an optional alternative for natively run setups at `http://host.docker.internal:18766`. To use it, run `./scripts/local-models/setup-mlx-whisper.sh` once, then start `./scripts/local-models/run-mlx-whisper.sh` in a separate terminal before submitting audio/video. The setup creates a Python 3.12 virtual environment, installs FFmpeg and `mlx-whisper`, generates an API token in the ignored `.env`, and pre-downloads the default `mlx-community/whisper-large-v3-turbo` checkpoint into the ignored `.mlx-whisper-cache`. Set `RAG_MLX_WHISPER_MODEL` before setup to choose another MLX checkpoint, or set `RAG_MLX_WHISPER_LANGUAGE=de` to pin German. Transcription supports the same audio/video extensions as the upload flow and accepts files up to 100 MiB; the five-minute duration ceiling remains.
+Production audio/video transcription uses the deployment-assigned Infomaniak Whisper API. The offline test/demo provider does not transcribe audio or video. The standalone host-side MLX helper is not wired into application model selection; to use that helper independently, run `./scripts/local-models/setup-mlx-whisper.sh` once, then start `./scripts/local-models/run-mlx-whisper.sh`. The setup creates a Python 3.12 virtual environment, installs FFmpeg and `mlx-whisper`, generates an API token in the ignored `.env`, and pre-downloads the default `mlx-community/whisper-large-v3-turbo` checkpoint into the ignored `.mlx-whisper-cache`.
 
-The helper binds only to Mac loopback, requires the generated bearer token, writes temporary media to a temporary file, does not persist transcripts, and handles one inference at a time. MLX frees its temporary Metal cache after each request to reduce competition with the Ollama chat, embedding, and vision models. The default Turbo checkpoint is selected to keep transcription practical alongside the other local models on this 24 GB Apple Silicon notebook; local model workloads still share unified memory, so avoid simultaneous large vision/chat requests during long transcriptions. Video support here means extracting and transcribing its audio track, not interpreting video frames. If `RAG_PROVIDER=infomaniak` is selected, the existing Infomaniak Whisper integration remains in effect instead.
+The helper binds only to Mac loopback, requires the generated bearer token, writes temporary media to a temporary file, does not persist transcripts, and handles one inference at a time. Video support here means extracting and transcribing its audio track, not interpreting video frames; this standalone helper does not affect application provider configuration.
 
 ## Local RAGAS evaluation with MLX Qwen3
 
-The separate host-side evaluator uses `mlx-community/Qwen3-8B-4bit` through MLX-LM and RAGAS; it does not change the application's Ollama or Infomaniak routing. Run `./scripts/local-models/setup-mlx-ragas.sh` once to create an isolated Python 3.12 environment and download the model into ignored `.mlx-ragas-cache`. Run `./scripts/local-models/run-mlx-ragas-eval.sh` to start the OpenAI-compatible MLX-LM server on `127.0.0.1:18800`, evaluate the synthetic fixture, write metric-only scores to ignored `tests/results/ragas/evaluation.json`, and stop the server. RAGAS telemetry and model-hub telemetry are disabled for the run. The initial setup downloads packages and model weights; evaluation requests are local.
+The separate host-side evaluator uses `mlx-community/Qwen3-8B-4bit` through MLX-LM and RAGAS; it does not change the application's deployment-assigned Infomaniak models. Run `./scripts/local-models/setup-mlx-ragas.sh` once to create an isolated Python 3.12 environment and download the model into ignored `.mlx-ragas-cache`. Run `./scripts/local-models/run-mlx-ragas-eval.sh` to start the OpenAI-compatible MLX-LM server on `127.0.0.1:18800`, evaluate the synthetic fixture, write metric-only scores to ignored `tests/results/ragas/evaluation.json`, and stop the server. RAGAS telemetry and model-hub telemetry are disabled for the run. The initial setup downloads packages and model weights; evaluation requests are local.
 
 To evaluate your own RAG runs, pass a local JSON file with a non-empty array of records containing `user_input`, `response`, `retrieved_contexts` (a non-empty array of passage strings), and `reference`, for example: `./scripts/local-models/run-mlx-ragas-eval.sh --dataset path/to/eval.json --output tests/results/ragas/my-run.json`. The evaluator reports faithfulness, context recall, context precision, and factual correctness. This evaluates the supplied records; it does not itself query the application or collect its retrieved passages. Use synthetic data for the initial check and keep private document contents in ignored local files. The 8B model shares the notebook's 24 GB unified memory with Ollama and Whisper, so avoid running large local model workloads concurrently.
 
-The authenticated JUnit/Playwright flow is run with
-`sh scripts/testing/test.sh eval local-model-browser`. The HSLU RAGAS suite
-collects real local application responses and retrieved passages into the
+The authenticated browser evaluation runs against `dev_test_2` with
+`sh scripts/testing/test.sh eval browser-live` (paid Infomaniak calls). The HSLU
+RAGAS suite collects Infomaniak-backed answers and retrieved passages into the
 ignored `tests/results/ragas/hslu-live-dataset.json`; score it with
-`sh scripts/testing/run-local-hslu-ragas.sh`. Both require the local app stack
-and local Ollama routing; the separate RAGAS evaluator runs on loopback.
+`sh scripts/testing/run-local-hslu-ragas.sh`. Only the separate RAGAS evaluator
+runs locally; the application must be running on `dev_test_2`.
 
 ## IntelliJ and local startup
 
@@ -118,13 +131,13 @@ commit populated environment files.
 
 | File | Purpose |
 |---|---|
-| `compose.yaml` | Shared infrastructure and both application services; provider defaults to offline. |
-| `compose.dev_test.yaml` | Local development overrides: Ollama and local model routing. |
+| `compose.yaml` | Shared infrastructure and both application services; production model assignments use Infomaniak. |
+| `compose.dev_test.yaml` | Deactivated local test override: deterministic offline model doubles. |
 | `compose.dev_test_2.yaml` | Isolated local Docker project with Infomaniak model routing and separate data volumes. |
 | `compose.preprod_test.yaml` | Pre-production overrides: Infomaniak routing, required model settings, and Keycloak in production mode (`start`, 2 GiB limit) with its own PostgreSQL database (`keycloak-db`, `KEYCLOAK_DB_PASSWORD`). |
 | `compose.langfuse.yaml` | Langfuse tracing services and app exporter settings, combined with either environment. |
 | `.env.example` → `.env` | Template for common configuration and local shared secrets. |
-| `.env.dev_test.example` → `.env.dev_test` | Local-only provider/model settings. |
+| `.env.dev_test.example` → `.env.dev_test` | Offline test settings; no remote model calls. |
 | `.env.dev_test_2.example` → `.env.dev_test_2` | Local Infomaniak test credentials and model settings; this environment can incur provider charges. |
 | `.env.preprod_test.example` → `.env.preprod_test` | Pre-production VM settings; do not copy to a developer machine. |
 
@@ -141,18 +154,16 @@ sh scripts/testing/live-gate.sh                     # deploy, then rag/agent/ext
 
 The deploy script starts the `docling` profile, routes PDF, Office and image conversion through extractor-service (`EXTRACTOR_BASE_URL=` empty calls Docling directly), sets the denied-topic marker the `agent-live` guardrail check uses, and turns trace sampling off because this stack has no Langfuse. It refuses to start while the `dev_test` stack is running, because both bind the same loopback ports.
 
-`dev_test` (local models in Docker) is deactivated: its gate scripts and the `*-local` evaluation suites stop with a message unless `RAG_ALLOW_DEV_TEST=1` is set. To start it anyway, create `.env.dev_test` from `.env.dev_test.example`, then run:
+`dev_test` (offline test doubles) is deactivated: its gate scripts and `offline-smoke` stop unless `RAG_ALLOW_DEV_TEST=1` is set. To start it anyway, create `.env.dev_test` from `.env.dev_test.example`, then run:
 
 ```sh
 docker compose --env-file .env --env-file .env.dev_test \
   --profile docling \
-  --profile llama-reranker \
-  --profile local-models \
   -f compose.yaml -f compose.langfuse.yaml -f compose.dev_test.yaml \
   up -d --build
 ```
 
-The local override forces Ollama for chat, embeddings, planner, screening, and grounding; llama.cpp for reranking; and faster-whisper for transcription. All three run as Docker containers; nothing runs on the host OS. The `local-models` profile starts `ollama` (`ollama/ollama`, models in the `ollama-models` volume), the one-shot `ollama-init` that pulls `gemma4:e2b-it-qat` and `embeddinggemma:300m`, and `whisper` (faster-whisper `small`, int8, CPU, port 18766 on the internal network only, bearer token `RAG_MLX_WHISPER_API_TOKEN` required, 60-second socket timeout per request). The `llama-reranker` profile must be enabled for the local reranker service. Inference is CPU-only inside Docker Desktop, so it is slower than the former Metal/MLX host route. Give Docker Desktop about 16 GB of memory. The `docling` profile also starts `extractor-service` (see below). It does not select Infomaniak models, even if Infomaniak credentials exist in `.env`. Use the local browser E2E and RAGAS commands documented above. Local services, `.env`, the dev profile, and local model endpoints belong on the developer machine only.
+The override uses deterministic offline doubles for application models; document extraction still uses `extractor-service` from the `docling` profile. Run `RAG_ALLOW_DEV_TEST=1 sh scripts/testing/test.sh eval offline-smoke` to check authenticated routing, not answer quality. Ollama/llama.cpp application suites and Compose services are retired; use `*-live` against `dev_test_2` for quality. The local environment and `.env` belong on the developer machine only.
 
 #### Extractor service
 
@@ -173,11 +184,10 @@ sh scripts/testing/environment-test.sh all
 ```
 
 `dev_test` is deactivated and only runs with `RAG_ALLOW_DEV_TEST=1`; `all`
-skips it otherwise. When allowed, it starts the local-model Compose overlay,
-runs the small synthetic JUnit evaluation, then stops the stack.
+skips it otherwise. When allowed, it starts the offline Compose overlay,
+checks authenticated routing without inference, then stops the stack.
 Before `dev_test_2` starts, the runner always tears down the `dev_test` Compose
-project and verifies Ollama has no loaded models, including when `dev_test`
-was started outside the runner. `dev_test_2` uses its own Compose project and
+project. `dev_test_2` uses its own Compose project and
 PostgreSQL/RustFS volumes, validates Infomaniak routes before making provider
 calls, and removes its temporary upload and workspace records on completion.
 It runs `scripts/testing/live-gate.sh`, so every live suite is executed.
@@ -301,7 +311,7 @@ credentials in workflow inputs or logs.
 
 Each user has a 1 GB (1,000,000,000-byte) S3 object quota and a separate 1 GB indexed-data quota, aggregated across all owned workspaces. The UI shows both totals and lets users delete stored files (including their index) or submit supported files for AI screening and human approval before indexing. Indexed-data usage counts persisted chunk text, embeddings, and full-text search vectors; it does not include PostgreSQL table, WAL, or vector-index overhead.
 
-Copy `.env.example` to `.env` for local development and replace its placeholder credentials. Langfuse is part of both `dev_test` and `preprod_test` through `compose.langfuse.yaml`; it runs Langfuse with dedicated PostgreSQL, Redis, and ClickHouse storage, and stores event/media objects in separate buckets on the existing RustFS service. Keep Langfuse credentials unique to each environment: use `.env` for local `dev_test`, and `.env.preprod_test` on the pre-production VM. The project API keys and their Basic authorization header must match; the encryption key must be 64 hex characters. In local development, start the `dev_test` stack as documented above, then open `http://localhost:3000` and sign in with the local `LANGFUSE_INIT_USER_EMAIL` and `LANGFUSE_INIT_USER_PASSWORD`. On preprod, include `compose.langfuse.yaml` in the Compose commands shown above and reach the Langfuse UI through an SSH tunnel to loopback port 3000. The Langfuse UI remains loopback-bound in both environments. Langfuse does not select or override the AI provider; `compose.dev_test.yaml` selects local Ollama, while `compose.preprod_test.yaml` selects Infomaniak.
+Copy `.env.example` to `.env` for local development and replace its placeholder credentials. Langfuse is part of both `dev_test` and `preprod_test` through `compose.langfuse.yaml`; it runs Langfuse with dedicated PostgreSQL, Redis, and ClickHouse storage, and stores event/media objects in separate buckets on the existing RustFS service. Keep Langfuse credentials unique to each environment: use `.env` for local `dev_test`, and `.env.preprod_test` on the pre-production VM. The project API keys and their Basic authorization header must match; the encryption key must be 64 hex characters. In local development, start the `dev_test` stack as documented above, then open `http://localhost:3000` and sign in with the local `LANGFUSE_INIT_USER_EMAIL` and `LANGFUSE_INIT_USER_PASSWORD`. On preprod, include `compose.langfuse.yaml` in the Compose commands shown above and reach the Langfuse UI through an SSH tunnel to loopback port 3000. The Langfuse UI remains loopback-bound in both environments. Langfuse is independent of the deployment-fixed Infomaniak model assignments.
 
 Install `mkcert` (`brew install mkcert` on macOS), then run `./scripts/local-development/setup-local-tls.sh` once to create a locally trusted certificate for `app.localhost` and `auth.localhost`. Open `https://app.localhost:4443/` on `dev_test_2` or `dev_test`; sign-in uses `https://auth.localhost:4443/`. The local stacks publish the app on loopback ports 4443 (HTTPS) and 4080 (HTTP, redirects to HTTPS), set by `RAG_HTTPS_PORT`/`RAG_HTTP_PORT` in their env files; `preprod_test` keeps 443/80, so an SSH tunnel to preprod can use 443 on the same machine. Examples below that use `https://app.localhost` without a port apply to preprod; add `:4443` locally. Traefik is the only published app/identity entry point and binds HTTPS on loopback; the app and Keycloak have no direct host-published ports. Local certificates and private keys live under ignored `platform-core/certs/`. Keycloak self-registration is enabled for local development. Compose seeds a `ROLE_ADMIN` account in the `rag` realm using `KEYCLOAK_ADMIN_USERNAME` (default `admin`), `KEYCLOAK_ADMIN_PASSWORD`, `KEYCLOAK_ADMIN_EMAIL`, `KEYCLOAK_ADMIN_FIRST_NAME`, and `KEYCLOAK_ADMIN_LAST_NAME`; use the configured username and password to sign in to the app and Keycloak's admin console. The realm admin account is created on first startup and is not reset when its password is changed later.
 
@@ -311,13 +321,13 @@ Set your Infomaniak AI Services API token, product ID, available chat model ID, 
 
 The configured embedding dimension must match both the selected model's vector output and the PostgreSQL `halfvec` column. This pgvector halfvec HNSW index supports at most 4,000 dimensions. Changing dimensions requires a compatible schema migration, followed by re-embedding indexed chunks; changing the embedding model also makes vectors recorded under the previous model stale. Embedding reindex updates vectors without changing chunk boundaries. Approved-text chunking is configurable in `.env` with `RAG_CHUNK_SIZE` (default 800 estimated CL100K tokens) and `RAG_CHUNK_OVERLAP` (default 100); overlap must be smaller than chunk size. Choose values within the selected embedding provider's per-input token limit. RAG also enforces at most 10,000 chunks, 10 million total chunk characters, and a 32 MiB staged chunk-artifact limit, so high overlap or unusually large chunks can still make a document exceed indexing limits. Changes apply to newly processed documents; reprocess existing documents to change their chunk boundaries.
 
-The private GUI keeps a workflow-grouped **Models in use** disclosure above the separate **System details** map. It lists configured provider/model routing for indexing, search and answer, agent planning, and audio/video transcription; local Ollama chat and planner entries also show the configured context-token limit. Its expanded/collapsed state is remembered for the browser session. Signed-out, loading, and error states are explicit, and a failed configuration load offers retry instead of leaving stale model values visible. A single note clarifies that availability is not live-checked. Data-destination and privacy details remain in **System details**. The system map explains the full text path: extracted text is screened before approval; rag-service splits approved text into chunks using the configured CL100K token limit and overlap and stages the ordered chunk artifact in RustFS, then embeds each chunk in-process and stores its text, vector, and model ID in PostgreSQL/pgvector and the full-text index, while the original upload remains in RustFS. At query time the same embedding model vectorizes the question, PostgreSQL combines lexical and vector retrieval, a reranker receives the question and candidate passage text, and the answer model receives the question plus selected passages. The grounding checker receives the question, draft answer, and passages. Agent planning receives the question and up to 100 workspace document IDs/names/types, not document contents. Optional invoice extraction receives the selected document text.
+The private GUI keeps a workflow-grouped **Models in use** disclosure above the separate **System details** map. It lists the deployment-configured model roles for indexing, search and answer, agent planning, and audio/video transcription; no per-request model controls are offered. Its expanded/collapsed state is remembered for the browser session. Signed-out, loading, and error states are explicit, and a failed configuration load offers retry instead of leaving stale model values visible. A single note clarifies that availability is not live-checked. Data-destination and privacy details remain in **System details**. The system map explains the full text path: extracted text is screened before approval; rag-service splits approved text into chunks using the configured CL100K token limit and overlap and stages the ordered chunk artifact in RustFS, then embeds each chunk in-process and stores its text, vector, and model ID in PostgreSQL/pgvector and the full-text index, while the original upload remains in RustFS. At query time the same embedding model vectorizes the question, PostgreSQL combines lexical and vector retrieval, a reranker receives the question and candidate passage text, and the answer model receives the question plus selected passages. The grounding checker receives the question, draft answer, and passages. Agent planning receives the question and up to 100 workspace document IDs/names/types, not document contents. Optional invoice extraction receives the selected document text.
 
-The same GUI section identifies the configured provider and its data destination. Infomaniak text-provider calls use limited pattern masking for detected emails, phone numbers, and Luhn-valid payment-card numbers; this is not comprehensive anonymization, and media sent to Infomaniak Whisper is not redacted. Local Ollama requests go to the configured Ollama URL; most text inputs (including embeddings and answers) are sent without PII masking, while document screening applies only the same limited pattern masking. When `RAG_OLLAMA_TRANSCRIPTION_PROVIDER=mlx-whisper`, original media is sent to the local MLX Whisper service on the Mac host, not Infomaniak. If `RAG_OLLAMA_RERANK_PROVIDER=infomaniak`, reranking questions and passages are sent to Infomaniak with the same limited pattern masking. Offline mode uses deterministic demo components and makes no model calls for ordinary indexing, search, or chat; if the optional local Ollama planner is enabled, it receives the question and document metadata only.
+The same GUI section identifies the configured provider and its data destination. Infomaniak text-provider calls use limited pattern masking for detected emails, phone numbers, and Luhn-valid payment-card numbers; this is not comprehensive anonymization, and media sent to Infomaniak Whisper is not redacted. Offline mode uses deterministic demo components and makes no external model calls.
 
-With `RAG_PROVIDER=infomaniak`, agent planning uses the separately configurable `INFOMANIAK_AI_AGENT_PLANNER_MODEL` (default `google/gemma-4-31B-it`); answer generation and invoice extraction continue using `INFOMANIAK_AI_CHAT_MODEL`. The planner model must be available to the AI product and support JSON Schema structured output. Change the planner model independently if needed; the application does not silently fall back to the answer model if planning fails.
+Agent planning uses the deployment-configured `INFOMANIAK_AI_AGENT_PLANNER_MODEL` (default `google/gemma-4-31B-it`); answer generation and invoice extraction use `INFOMANIAK_AI_CHAT_MODEL`. Both assignments are deployment-fixed and may be changed only by operators through deployment configuration. The planner model must be available to the AI product and support JSON Schema structured output; the application does not silently fall back to the answer model if planning fails.
 
-Infomaniak provider calls have configurable bounded concurrency and timeouts: `RAG_PROVIDER_MAX_CONCURRENT_CALLS` defaults to 8 per application process across chat, structured chat, embeddings, reranking, and transcription HTTP requests; saturation fails fast with HTTP 503 rather than queueing more provider work. `INFOMANIAK_AI_REQUEST_TIMEOUT_MS` (60,000), `INFOMANIAK_AI_CONNECT_TIMEOUT_MS` (10,000), and `INFOMANIAK_AI_READ_TIMEOUT_MS` (60,000) bound provider requests; `INFOMANIAK_AI_MAX_RETRIES` defaults to 1 (allowed 0–5). OpenAI-compatible chat/embedding use the request timeout for connect/read/write/call; reranking and transcription use the separate connect/read limits. Whisper's `INFOMANIAK_AI_TRANSCRIPTION_TIMEOUT_MS` (300,000) is an overall deadline for submit, polling, and download; each transcription HTTP request is capped by the remaining time. Authenticated users can inspect low-cardinality provider and indexing executor metrics at `/actuator/metrics`, including call latency/counts, provider errors/rejections, worker queue depth/capacity, and completed queries by outcome (`rag.query.outcomes` tagged `no_evidence`, `ungrounded`, `answered`, `cached`). The JDBC pool is sized explicitly with `RAG_DB_POOL_MAX_SIZE` (default 20 per replica) to cover parallel retrieval searches, the indexing workers, and uploads that hold a connection while writing to S3; keep replicas × pool size below PostgreSQL `max_connections`. The indexing executor remains bounded at two workers and 100 queued tasks; when full, a newly submitted job is recorded as failed and the API returns `503 Service Unavailable` instead of claiming acceptance. Persisted queued jobs that do not fit during startup recovery remain queued and are retried as executor capacity becomes available. Recovery fetches bounded batches while excluding already-dispatched job IDs, avoiding a full-backlog load or repeated scans of accepted tasks. Synchronized dispatch reservations serialize concurrent recovery and API submissions so an API request cannot mistake an in-progress rejected dispatch for acceptance.
+Infomaniak provider calls have configurable bounded concurrency and timeouts: `RAG_PROVIDER_MAX_CONCURRENT_CALLS` defaults to 20 per application process across chat, structured chat, embeddings, reranking, and transcription HTTP requests; saturation fails fast with HTTP 503 rather than queueing more provider work. This application-side limit is not Infomaniak's own rate limit and applies independently to each replica. `INFOMANIAK_AI_REQUEST_TIMEOUT_MS` (60,000), `INFOMANIAK_AI_CONNECT_TIMEOUT_MS` (10,000), and `INFOMANIAK_AI_READ_TIMEOUT_MS` (60,000) bound provider requests; `INFOMANIAK_AI_MAX_RETRIES` defaults to 1 (allowed 0–5). OpenAI-compatible chat/embedding use the request timeout for connect/read/write/call; reranking and transcription use the separate connect/read limits. Whisper's `INFOMANIAK_AI_TRANSCRIPTION_TIMEOUT_MS` (300,000) is an overall deadline for submit, polling, and download; each transcription HTTP request is capped by the remaining time. Authenticated users can inspect low-cardinality provider and indexing executor metrics at `/actuator/metrics`, including call latency/counts, provider errors/rejections, worker queue depth/capacity, and completed queries by outcome (`rag.query.outcomes` tagged `no_evidence`, `ungrounded`, `answered`, `cached`). The JDBC pool is sized explicitly with `RAG_DB_POOL_MAX_SIZE` (default 20 per replica) to cover parallel retrieval searches, the indexing workers, and uploads that hold a connection while writing to S3; keep replicas × pool size below PostgreSQL `max_connections`. The indexing executor remains bounded at two workers and 100 queued tasks; when full, a newly submitted job is recorded as failed and the API returns `503 Service Unavailable` instead of claiming acceptance. Persisted queued jobs that do not fit during startup recovery remain queued and are retried as executor capacity becomes available. Recovery fetches bounded batches while excluding already-dispatched job IDs, avoiding a full-backlog load or repeated scans of accepted tasks. Synchronized dispatch reservations serialize concurrent recovery and API submissions so an API request cannot mistake an in-progress rejected dispatch for acceptance.
 
 Compose exports OpenTelemetry traces over authenticated OTLP/HTTP to `http://langfuse-web:3000/api/public/otel/v1/traces` in both `dev_test` and `preprod_test`. Traces include HTTP requests and nested agent planning, retrieval, reranking, answer/grounding, and indexing spans. Indexing jobs persist their W3C trace context so asynchronous reading/parsing, screening, owner approval, and post-approval indexing remain in the originating trace, including after application restarts. Custom span attributes contain operation names, outcomes, and counts, not query/document text or workspace IDs; do not add sensitive content to spans. Langfuse persists data in its dedicated PostgreSQL and ClickHouse volumes and uses separate event/media buckets in RustFS. Its self-hosted services add resource overhead and may compete for memory with Ollama and MLX models in local development. Sampling defaults to 100%; adjust `RAG_TRACING_SAMPLING_PROBABILITY` between 0 and 1 for higher-volume deployments. A natively run application should enable the `langfuse` Spring profile, set `LANGFUSE_OTEL_AUTHORIZATION` to its Langfuse project authorization value, and use `RAG_OTLP_TRACING_ENDPOINT=http://localhost:3000/api/public/otel/v1/traces`.
 
@@ -352,9 +362,7 @@ Indexing retries are persisted in PostgreSQL. Transient network failures and pro
 
 Uploads and text/S3 indexing endpoints accept an optional `Idempotency-Key` header (1–200 visible ASCII characters). Keys are scoped to workspace and caller; a repeated key with the same request replays the prior upload/job, while reusing it for different input returns `409 Conflict`. Only a SHA-256 hash of the key and a request fingerprint are stored. If S3 accepts an upload but its database registration or surrounding transaction fails, the app attempts to delete the newly written object and preserves the original database error; a cleanup failure is logged and attached to that error.
 
-The local model provider defaults to `offline` when no `.env` is loaded, so automated tests need no credentials or provider calls. Its hash-based embeddings, pass-through reranker, and canned chat response are a smoke-test fallback, not semantic retrieval. With the example `.env` configured, `RAG_PROVIDER=infomaniak` selects Infomaniak for chat, embeddings, and reranking. Offline mode keeps deterministic planning unless `RAG_OFFLINE_AGENT_PLANNER=ollama` explicitly enables a local Ollama model for agent planning only; chat, embeddings, and reranking remain deterministic. Configure `RAG_OFFLINE_AGENT_PLANNER_BASE_URL` (default `http://host.docker.internal:11434` for the Compose app), `RAG_OFFLINE_AGENT_PLANNER_MODEL` (default `gemma4:31b`), and `RAG_OFFLINE_AGENT_PLANNER_TIMEOUT_MS` (default `180000`). Planner generation is capped at 512 tokens. Pull that model in Ollama first. For a natively run app, set the base URL to `http://localhost:11434`; in Docker, use an address reachable from the app container and ensure Ollama accepts connections from it. The planner sends the question and indexed filenames/types—not document contents—to the configured Ollama endpoint. A selected Ollama endpoint failure returns `503 Service Unavailable`; it never silently falls back to deterministic planning.
-
-For local chat, embeddings, and reranking, `dev_test` sets `RAG_PROVIDER=ollama`, `RAG_OLLAMA_CHAT_MODEL=gemma4:e2b-it-qat`, `RAG_OLLAMA_EMBEDDING_MODEL=embeddinggemma:300m`, `RAG_OLLAMA_RERANK_PROVIDER=llamacpp`, and `RAG_EMBEDDING_DIMENSIONS=768`. Reranking uses the Hugging Face `paulalesius/Qwen3-Reranker-0.6B-GGUF` Q6_K GGUF served locally by the private `llama.cpp` Compose service; no reranking query or passage is sent to Infomaniak. Gemma handles local chat generation, agent planning, document screening, invoice extraction, and evidence-grounding checks. The local Ollama Qwen tag is not supported by the `/api/generate` scoring implementation; do not download or use it for reranking. Both models run on CPU in the `ollama` container; dev_test sets `RAG_OLLAMA_CONTEXT_TOKENS=8192` to bound memory. EmbeddingGemma produces 768-dimensional vectors. Ollama chat, grounding, screening, and planning requests use `RAG_OLLAMA_CONTEXT_TOKENS` (default 32,768; allowed 1,024–131,072); actual usable context depends on the selected model and available system memory. The app caps answer generation at 1,024 tokens and structured planner output at 512 tokens. In `dev_test`, the app uses `http://ollama:11434`; for a natively run app use `http://localhost:11434`. Changing embedding models or dimensions invalidates existing vectors; submit the workspace's embedding-reindex job before expecting existing documents in semantic search. Existing chunk boundaries are retained by embedding reindex; to apply the 800-token limit to already indexed content, reprocess those documents. In `dev_test`, audio/video uses the `whisper` container (`http://whisper:18766`); other Ollama configurations can disable transcription, in which case media uploads requiring transcription fail explicitly.
+The application defaults to the Infomaniak provider and requires its product ID and API key at startup. Tests and demos can explicitly select the offline double; its hash-based embeddings, pass-through reranker, and canned chat response are for smoke checks, not semantic retrieval. `RAG_EMBEDDING_DIMENSIONS` defaults to 3,584 to match the deployment-configured BGE Multilingual Gemma2 embedding model and the fresh database schema. Changing dimensions requires a schema migration and re-embedding; changing the embedding model also makes existing vectors stale. Embedding reindex updates vectors without changing chunk boundaries; reprocess documents to apply different chunking settings.
 
 After signing in, each user receives a private personal workspace. Create additional private workspaces in the UI; workspaces are accessible only to their owner. Indexed documents are listed persistently for the selected workspace, including each document’s indexed chunk count. All document retrieval, embedding reindexing, uploads, and job status lookups are scoped to the selected workspace. The UI handles browser session security and CSRF automatically. API clients can authenticate with Keycloak-issued Bearer access tokens and select a workspace with `X-Workspace-ID`; workspace ownership is checked on every request.
 
@@ -419,7 +427,7 @@ curl -X POST -H "Authorization: Bearer $ACCESS_TOKEN" \
   https://app.localhost/api/documents/reindex-embeddings
 ```
 
-The response contains a job ID; poll `GET /api/indexing-jobs/{id}` with the same Bearer and workspace headers until `COMPLETED` or `FAILED`. Reindex jobs only process chunks in the selected workspace with missing or stale model versions and are safe to retry. Reindexing can switch models only at the same vector size. The `chunks.embedding` `halfvec` column gets its dimension from `RAG_EMBEDDING_DIMENSIONS` at the first Flyway migration (default 3584 for Infomaniak BGE; set 768 for Ollama EmbeddingGemma before the first start). At startup, rag-service compares the stored dimension with the active provider (`RAG_OLLAMA_EMBEDDING_DIMENSIONS` for Ollama, otherwise `RAG_EMBEDDING_DIMENSIONS`). If they differ, it refuses to start. To change the dimension, recreate the database volume and reindex. Requests are validated; blank and oversized input is rejected.
+The response contains a job ID; poll `GET /api/indexing-jobs/{id}` with the same Bearer and workspace headers until `COMPLETED` or `FAILED`. Reindex jobs only process chunks in the selected workspace with missing or stale model versions and are safe to retry. Reindexing can switch models only at the same vector size. The `chunks.embedding` `halfvec` column gets its dimension from `RAG_EMBEDDING_DIMENSIONS` at the first Flyway migration (default 3584 for Infomaniak BGE). At startup, rag-service compares the stored dimension with the configured embedding model's dimensions; if they differ, it refuses to start. To change the dimension, recreate the database volume and reindex. Requests are validated; blank and oversized input is rejected.
 
 Run tests with `./mvnw test`, or use the friendly wrapper `./scripts/testing/test.sh` to
 select a suite by tag. Tests are grouped with JUnit 5 `@Tag` annotations and
@@ -485,49 +493,24 @@ deterministic retrieval evaluation corpus is in
 Recall@5 ≥ 1.0 and MRR ≥ 0.75. It exercises lexical and vector retrieval only,
 not live model answer quality.
 
-For an end-to-end evaluation with **local models only** (deactivated; prefix
-the commands with `RAG_ALLOW_DEV_TEST=1`), start the local
-`dev_test` Compose stack as documented above. Install the Playwright browser
-once with `sh scripts/testing/install-playwright-browser.sh` when running
-browser suites, then invoke JUnit through the test wrapper:
+For authenticated, **paid Infomaniak-backed** end-to-end quality checks, start
+`dev_test_2` and install Chromium with
+`sh scripts/testing/install-playwright-browser.sh`, then run
+`sh scripts/testing/live-gate.sh` (RAG, agent, extraction, browser, and HSLU).
+The evaluation checks the API pipeline before creating test data and cleans up
+temporary workspaces and uploads. `extraction-live` indexes a generated one-page
+PDF through extractor-service; `browser-live` checks the browser workflow.
+Set `-Drag.evaluation.agentic=false` on `browser-live` for direct queries. The
+`agent-live` guardrail check needs `RAG_GUARDRAILS_DENIED_TOPICS="synthetic blocked marker"`.
+The old `*-local`, `ollama-context`, and `local-model-browser` suites are retired;
+the offline provider cannot measure real answer quality.
 
-```sh
-sh scripts/testing/test.sh eval rag-local
-sh scripts/testing/test.sh eval agent-local
-sh scripts/testing/test.sh eval local-model-browser
-sh scripts/testing/test.sh eval extraction-local
-```
-
-`extraction-local` (and `extraction-live` on `dev_test_2`) indexes a generated one-page PDF, which goes through extractor-service when `EXTRACTOR_BASE_URL` is set. `browser-live` runs the same browser workflow as `local-model-browser` against `dev_test_2`. Add `-Drag.evaluation.agentic=false` to `local-model-browser` to ask without the agent planner. The `agent-live` guardrail check needs rag-service started with `RAG_GUARDRAILS_DENIED_TOPICS="synthetic blocked marker"` in the shell environment.
-
-The runner checks the API pipeline before creating evaluation data and aborts
-if any route is Infomaniak or offline demo mode. It requires
-`KEYCLOAK_ADMIN_PASSWORD` in `.env`, cleans up temporary workspaces and uploads,
-and does not require Infomaniak credentials. This local Ollama path is distinct
-from deterministic `RAG_PROVIDER=offline` mode, which makes no model calls.
-
-The local agent evaluation checks answer/source grounding, abstention, avoiding
-an unnecessary comparison, and comparing two synthetic policy versions. It is
-available as `sh scripts/testing/test.sh eval agent-local` but is not part of
-the manual local gate because inference can take several minutes. Infomaniak
-backed RAG and agent evaluations are opt-in as `rag-live` and `agent-live` and
-may incur provider usage. To evaluate the curated multi-format HSLU course
-corpus using local models, start Docling and the reranker with
-`docker compose --profile docling --profile llama-reranker up -d`, then run
-`sh scripts/testing/test.sh eval hslu-local`. No external HSLU checkout or path
-is needed; the checked-in manifest uploads the corpus through the normal upload
-and indexing workflow.
-
-To run the HSLU reference cases through the app and score their actual
-responses and retrieved passages with local RAGAS, start Docling and the
-reranker with `docker compose --profile docling --profile llama-reranker up -d`,
-then use `sh scripts/testing/run-local-hslu-ragas.sh`. It checks local
-Ollama/llama.cpp routing, indexes the manifested HSLU and error-case documents,
-captures answers and retrieved excerpts, cleans up the temporary workspace and
-uploaded objects, then starts the loopback-only MLX Qwen3 RAGAS evaluator.
-Results are saved under ignored `tests/results/ragas/`; both app calls and
-scoring use local models only. This requires the local `dev_test` app stack and
-the MLX RAGAS model setup described above.
+To score actual HSLU responses and retrieved passages with local RAGAS, run
+`sh scripts/testing/run-local-hslu-ragas.sh` against `dev_test_2`. This uses
+Infomaniak for the application and MLX Qwen3 locally for scoring; it indexes
+the manifested HSLU and synthetic error-case documents, cleans up its workspace,
+and saves scores under ignored `tests/results/ragas/`. It requires the MLX RAGAS
+model setup above and makes paid Infomaniak calls.
 
 The same RAGAS command also indexes four synthetic error-case documents from `tests/evaluation-documents/rag-error-cases/`: conflicting approved values, a superseded policy version, a missing response deadline, and an ambiguous OCR amount. Their reference cases expect conflict recognition, current-version selection, abstention, and explicit uncertainty respectively. Deliberately malformed PDF/PNG/JPEG files live separately under `tests/upload-validation/invalid-files/`; the upload unit test checks they are rejected before storage, since malformed binary files cannot be meaningfully evaluated by RAGAS.
 
@@ -536,9 +519,9 @@ Six additional observatory QA cases were generated with Meta's [Synthetic Data K
 The Infomaniak-backed HSLU suite is available through
 `sh scripts/testing/test.sh eval hslu-live` and requires the Infomaniak
 configuration described above. It is optional and may incur provider usage.
-Both local and live HSLU suites create a temporary workspace, ingest only
-files listed in `tests/evaluation-documents/hslu/manifest.json`, and remove
-uploaded objects and workspace records afterward.
+It creates a temporary workspace, ingests files listed in
+`tests/evaluation-documents/hslu/manifest.json`, and removes uploaded objects
+and workspace records afterward.
 
 GitHub Actions runs the Maven test suite, validates the base Compose file, and
 builds the `rag-service` and `frontend` images on pull requests
@@ -564,14 +547,11 @@ requires completion within 20 seconds. This is a deterministic application
 concurrency regression with stubbed providers and storage, not a production
 capacity benchmark; it makes no network or paid AI calls.
 
-For a full local-only browser smoke test against the running Mac/Docker stack,
-run `sh scripts/testing/test.sh eval local-model-browser`. It requires the
-Playwright Chromium browser, Keycloak admin credentials in the ignored `.env`,
-`RAG_PROVIDER=ollama`, and the local MLX Whisper route. The test refuses Infomaniak model routing,
-requires an existing empty owner workspace, uploads a unique synthetic text
-file, screens and approves only that test file, verifies a cited local RAG
-answer, and removes the test file and index after waiting for any active job.
-It does not delete workspaces or volumes and does not make Infomaniak calls.
+For a full browser workflow test against the running Infomaniak-backed stack,
+run `sh scripts/testing/test.sh eval browser-live`. It requires Playwright
+Chromium and Keycloak admin credentials, uploads a unique synthetic text file,
+screens and approves it, checks a cited answer, and removes the file and index
+after any active job finishes. This test makes paid provider calls.
 
 Local RustFS stores original files; the application reads UTF-8 text and sends PDF, Office, and PNG/JPEG originals to the private Docling service for Markdown extraction. Other binary formats, distributed workers, ingress/DNS/TLS and backup automation are intentionally deferred from this MVP. Configure TLS at the ingress or reverse proxy before exposing the API beyond a trusted private network.
 

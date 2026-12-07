@@ -1,0 +1,68 @@
+@startuml
+title Current source architecture - RAG MVP
+left to right direction
+skinparam componentStyle rectangle
+
+actor "Workspace owner\n(browser)" as User
+actor "API client" as Client
+
+rectangle "Docker Compose application stack" {
+  component "Traefik\nHTTPS routing" as Proxy
+  component "Nginx frontend\nAssistant, Files, Operations" as Frontend
+  component "Keycloak\nOIDC identity provider" as Keycloak
+
+  rectangle "rag-service - one Spring Boot application" {
+    component "Authentication and\nworkspace authorization" as Auth
+    component "Data preparation\nupload, scan, review,\nindexing jobs, chunk, embed" as Prep
+    component "Retrieval\nhybrid search, dedup, rerank" as Retrieval
+    component "Generation and agent\nplanning, answer, grounding" as Generation
+    component "Document and operations\nfeatures" as Features
+  }
+
+  component "Extractor service\noptional private delegation" as Extractor
+  component "Docling\nlocal document conversion" as Docling
+  component "ClamAV\nmalware scanning" as ClamAV
+  database "PostgreSQL + pgvector\nworkspaces, jobs, chunks,\nvectors, feedback" as Postgres
+  database "RustFS / S3\noriginals and staging artifacts" as RustFS
+  database "Redis\nshared cache" as Redis
+}
+
+cloud "Infomaniak AI Services\nfixed deployment model roles" as AI
+cloud "Langfuse or LangSmith\noptional tracing" as Tracing
+
+User --> Proxy : HTTPS
+Client --> Proxy : HTTPS API
+Proxy --> Frontend : app route
+Proxy --> Keycloak : identity route
+Frontend --> Auth : same-origin API / OIDC proxy
+Auth --> Keycloak : OIDC
+Auth --> Postgres : workspace access
+Auth --> Prep
+Auth --> Generation
+Auth --> Features
+Prep --> ClamAV : scan original
+Prep --> RustFS : originals and artifacts
+Prep --> Postgres : persisted jobs and index
+Prep --> Extractor : optional; scanned object + ETag
+Extractor --> RustFS : read original
+Extractor --> Docling : convert
+Prep --> Docling : direct alternative
+Prep --> AI : screening, transcription, embeddings
+Generation --> Retrieval : search evidence
+Retrieval --> Postgres : hybrid search
+Retrieval --> AI : embeddings and reranking
+Generation --> AI : planning, answer, grounding
+Features --> Postgres : document and operations data
+Features --> RustFS : document access
+Features --> AI : invoice extraction
+Retrieval --> Redis : shared cache
+Generation --> Redis : shared cache
+Generation ..> Tracing : optional telemetry
+Prep ..> Tracing : optional telemetry
+
+note bottom of Prep
+  Indexing workers run in rag-service.
+  PostgreSQL persists job state; owner approval
+  is required before indexing.
+end note
+@enduml

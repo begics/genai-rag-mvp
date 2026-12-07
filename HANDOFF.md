@@ -1,6 +1,23 @@
 # GenAI RAG MVP Handoff
 
-## Fresh preprod deployment (2026-12-05)
+## Authentication configuration update (2026-12-07)
+
+The current working tree removes OAuth2 Proxy and its `rag-proxy` Keycloak
+client/bootstrap configuration. Traefik now routes app traffic directly to the
+frontend; same-origin OIDC and API requests are handled by `rag-service`, which
+authenticates users through Keycloak and enforces API and workspace
+authorization. Static frontend assets can be loaded before sign-in; this is not
+an edge sign-in gate.
+
+This is a source/configuration change only. No local or preprod services were
+restarted or redeployed for it. A running deployment may still have an old
+OAuth2 Proxy container, environment secrets, or a persisted `rag-proxy` client
+in Keycloak. Recheck the target's active release and containers before treating
+it as updated; remove old runtime resources only as a separate, approved
+operation. The deployment snapshot immediately below records the earlier
+topology, not the current source configuration.
+
+## Fresh preprod deployment (2026-12-05; historical deployment snapshot)
 
 At the user's request, preprod was rebuilt from scratch: all old containers,
 project volumes (RAG database, RustFS objects, Keycloak database, Langfuse),
@@ -21,13 +38,14 @@ model volume was removed. The archived RAG dump in
   plain Spring AI call (GitHub Models' inference API was retired on 30 July
   2026). Set the three `PREPROD_RAG_EXTERNAL_ANSWER_*` variables to enable an
   OpenAI-compatible endpoint.
-- **State:** all services healthy; Flyway V34 (advisory budgets V33 and
-  cost-per-query attribution V34) on an empty database. Browsers are redirected
-  to Keycloak by the access proxy, API calls without a session get 401.
+- **State at the time of this deployment snapshot:** all services healthy;
+  Flyway V34 (advisory budgets V33 and cost-per-query attribution V34) on an
+  empty database. Browsers were redirected to Keycloak by OAuth2 Proxy, and
+  API calls without a session got 401.
 - **Verified on preprod:** `./mvnw -Pall verify` and 48 frontend tests on the
   source tree, and the live `test-users` suite (administrator and two test
-  users sign in through the proxy, roles and workspace isolation). No paid
-  model call was made; answer quality on the new stack is not yet checked.
+  users signed in through OAuth2 Proxy; roles and workspace isolation checked).
+  No paid model call was made; answer quality on the new stack was not checked.
 - Access: `https://app.localhost/` through SSH loopback forwarding to remote 443.
 
 ## Preprod operations GUI rollout
@@ -71,16 +89,19 @@ failures may include an observed planner, search or rerank stage. New settings
 changes record old and new values atomically, while older history is incomplete.
 Per-query cost attribution remains unavailable.
 
-## Request-scoped model choices
+## Deployment-fixed model assignments
 
-Answer and planner models can be selected in the GUI for the next question.
-`GET /api/models` lists only operator-enabled provider/role IDs; omitted choices
-use server defaults and unsupported choices return 400 before model work.
-Embedding, reranking, grounding, screening and invoice models remain fixed.
-See `docs/architecture.md` for the four allowlist variables and preprod
-overrides, and `docs/test-plan.md` for the `preprod-models` test/retest gate.
-Provider inventory alone is not compatibility evidence. No web-search fallback
-or real-record ingestion is enabled by this feature.
+Production model execution uses Infomaniak. Answer, planner, embedding,
+reranking, grounding, screening and invoice model assignments are fixed by
+deployment configuration; query requests cannot select a provider or model.
+The assistant displays model provenance for diagnostics but has no model
+catalog or selection controls. Offline deterministic models are for tests and
+demo use only. No web-search fallback or real-record ingestion is enabled.
+Historical instructions below for external-answer overrides and Ollama/llama.cpp
+Compose profiles or `*-local` quality suites describe older releases; they no
+longer apply to this source tree. Use `RAG_ALLOW_DEV_TEST=1 sh scripts/testing/test.sh eval offline-smoke`
+for authenticated offline routing (not quality) or deploy `dev_test_2` and run
+`sh scripts/testing/live-gate.sh` for paid Infomaniak-backed quality checks.
 
 ## Current state (2026-12-05)
 

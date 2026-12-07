@@ -1,53 +1,32 @@
 # Architecture
 
-## Request-scoped model selection
+## Current architecture diagram and business use cases
 
-The authenticated `GET /api/models` catalog exposes only operator-enabled answer
-and planner IDs for the configured provider. In the GUI's advanced options, users
-can select either role for their next question; direct RAG disables the planner.
-`chatModel` is optional on direct and agent query requests, and `plannerModel` is
-optional on agent requests, including their streaming endpoints. Omitted values
-retain server defaults. Invalid or unlisted IDs fail with HTTP 400 before
-retrieval or provider work.
+The [current component diagram](architecture-current.puml) is PlantUML source
+for the topology in this working tree. It shows the three RAG stages and
+indexing worker inside `rag-service`; the extractor is a separate, optional
+private service. The [business use cases](business-use-cases.md) describe the
+user outcomes, workflows, and limitations.
 
-`RagService` passes the answer choice into `generation`; `AgentService` chooses
-its planner independently. Immutable provider adapter registries are selected
-per request, never by mutating singleton state. Answer cache keys include the
-effective answer model, so cached answers cannot cross model choices. Provider
-usage attribution retains the selected adapter's actual model ID. Embeddings,
-reranking, grounding, screening, invoice extraction, and existing indexes are
-not changed by the GUI. No new service, database migration, or inter-service
-boundary is introduced.
+The `architecture-option-*` diagrams describe earlier proposals, not the
+current implementation. A running environment may differ from this source;
+see [HANDOFF.md](../HANDOFF.md) for the recorded deployment state.
+
+## Deployment-fixed model roles
+
+Production model execution uses Infomaniak AI Services. The deployment configures
+fixed assignments for answer generation, agent planning, embeddings, reranking,
+screening, grounding, invoice extraction, and transcription; query requests and
+the client UI do not select a provider or model. The offline provider is retained
+only for tests and demos. No production model catalog or external answer-provider
+override is exposed.
 
 Completed query responses include optional typed execution metadata for the
-effective answer, planner, and grounding model IDs and whether the answer cache
-was hit. The assistant displays those returned values beside the answer, so
-changing a selector later does not rewrite provenance. Cached answers retain the
-model ID of the generation that created them; legacy cache entries disclose the
-cache hit without guessing a model ID.
-
-Configure comma-separated additional IDs with `INFOMANIAK_AI_CHAT_MODELS` and
-`INFOMANIAK_AI_PLANNER_MODELS`, or `RAG_OLLAMA_CHAT_MODELS` and
-`RAG_OLLAMA_PLANNER_MODELS`. Defaults are always included, with at most 16 IDs
-per role. Preprod uses the `PREPROD_INFOMANIAK_AI_CHAT_MODELS` and
-`PREPROD_INFOMANIAK_AI_PLANNER_MODELS` overrides. Changing operator allowlists
-requires restarting the app; choosing an enabled model does not. These lists
-are curated, not automatically populated from the provider inventory: an ID
-alone does not demonstrate streaming or strict JSON-schema compatibility.
-Verify both protocols on preprod with synthetic inputs before enabling a model
-for the corresponding role. Model availability and pricing remain provider
-dependent.
-
-An optional stronger answer model can run on any OpenAI-compatible https endpoint
-through the same Spring AI client: set `RAG_EXTERNAL_ANSWER_BASE_URL`,
-`RAG_EXTERNAL_ANSWER_API_KEY` and `RAG_EXTERNAL_ANSWER_MODEL` together (preprod:
-the `PREPROD_` variants). It becomes the default answer model as
-`external/<model>`; Infomaniak answer models stay selectable per request. It only
-answers: embeddings, reranking, planning, screening and grounding checks stay on
-Infomaniak. Questions and retrieved passages are sent there after the same
-limited masking, and its calls have no CHF price, so they count as unpriced in
-cost-per-query reports. GitHub Copilot offers no supported endpoint for this:
-GitHub Models' inference API was retired on 30 July 2026.
+configured answer, planner, and grounding model IDs and whether the answer cache
+was hit. The assistant displays returned IDs beside the answer for provenance.
+Cached responses preserve the configured model identity of the generation that
+created them; legacy cache entries disclose the cache hit without guessing a
+model ID. Usage attribution and diagnostics use the same deployment assignments.
 
 ## Current state: two Spring services, six Maven modules
 
@@ -138,7 +117,8 @@ tests/
   It reverse-proxies same-origin API and OIDC routes to `rag-service`, which
   is responsible for sessions, authentication, and workspace-scoped
   authorization. This keeps browser cookies and CSRF behavior same-origin
-  without moving application security into the static server.
+  without moving application security into the static server. Static UI
+  assets are not an authentication boundary and can load before sign-in.
 - PostgreSQL/pgvector is owned by `rag-service` (sole Flyway migration owner);
   RustFS remains the original-object and staging store.
 
@@ -161,11 +141,14 @@ automatically. Notes are visible to workspace members and persist with the works
 
 ## Trust boundary and pipeline
 
-`rag-service` is the OIDC and workspace-authorization edge. Every query,
-agent, feedback, self-improvement, and file call resolves the authenticated
-user's workspace in-process; there is no service-to-service token and no
-`/internal/**` route. Only `frontend-service` may reach `rag-service`, and
-it publishes no host port.
+`rag-service` is the application's OIDC and workspace-authorization boundary;
+Traefik routes traffic but does not enforce a separate sign-in session. Every
+query, agent, feedback, self-improvement, and file call resolves the
+authenticated user's workspace in-process; there is no service-to-service
+token and no `/internal/**` route. Only `frontend-service` may reach
+`rag-service`, and it publishes no host port. The static UI may be fetched
+without signing in, while protected API operations require application
+authentication and authorization.
 
 `IndexingJobWorker` depends on the shared `IndexingTarget` contract, which
 `LocalDocumentIndexer` implements. The worker reads, scans, parses, screens,
