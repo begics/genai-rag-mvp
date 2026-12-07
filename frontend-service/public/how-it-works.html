@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light">
   <meta name="theme-color" content="#f5f7fb">
   <meta name="description" content="One map of how a file becomes searchable and how a question becomes a checked answer.">
-  <title>How it works · RAG Assistant</title>
+  <title>How it works · RAG assistant - begic.ai</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
@@ -20,15 +20,15 @@
 </head>
 <body class="how-page">
   <header class="topbar">
-    <a class="brand" href="/" aria-label="RAG Assistant home">
+    <a class="brand" href="/" aria-label="RAG assistant - begic.ai home">
       <span class="brand-mark" aria-hidden="true">R</span>
       <span>
-        <span class="brand-name">RAG Assistant</span>
+        <span class="brand-name">RAG assistant - begic.ai</span>
         <span class="brand-caption">Your private knowledge workspace</span>
       </span>
     </a>
     <nav class="app-nav" aria-label="Primary navigation">
-      <a href="/">Assistant</a>
+      <a href="/assistant">Assistant</a>
       <a href="/files">Files</a>
       <a href="/how-it-works" aria-current="page">How it works</a>
       <a href="/ops">Operations</a>
@@ -38,11 +38,14 @@
   <main>
     <div class="page-heading">
       <div>
-        <div class="eyebrow">System map</div>
+        <div class="eyebrow">Your knowledge workspace</div>
         <h1>How it works</h1>
-        <p>Select a step to see what happens there, what can go wrong and how you would notice.</p>
+        <p>Find answers in approved documents, review invoices with evidence, and compare document versions.
+          <a href="#invoice-demo">Try the fictional invoice workflow</a>.</p>
+        <p>Select a map step to see what happens, what can go wrong and how you would notice.</p>
       </div>
       <p class="how-status" id="how-status" role="status">Loading the configured components…</p>
+      <button id="how-retry" type="button" hidden>Retry loading model configuration</button>
     </div>
 
     <div id="how-map"></div>
@@ -55,6 +58,43 @@
 
     <p class="how-note">This conceptual map shows how this installation is configured, not recorded events.
       It does not check whether each service is running right now.</p>
+
+    <details class="how-note" open>
+      <summary>Business use cases and invoice demonstration</summary>
+      <h2>What can this help with?</h2>
+      <ul>
+        <li>Find answers in approved documents and check the supporting passages.</li>
+        <li>Review invoice details, including supplier, dates and total, against quoted evidence.</li>
+        <li>Compare document versions and see exact textual changes.</li>
+      </ul>
+      <h2>Choose a demonstration</h2>
+      <p><a href="#invoice-demo">Invoice review and document questions</a></p>
+      <section id="invoice-demo" aria-labelledby="invoice-demo-title">
+        <h3 id="invoice-demo-title">Invoice review and document questions</h3>
+        <p>Use a fictional invoice to explore the real workflow. Sign in before working
+          with files and select the workspace you want to use.</p>
+        <ol>
+          <li>Download the <a href="/samples/example-invoice.txt" download>fictional invoice</a>.</li>
+          <li>Open <a href="/files">Files</a>, select a workspace, and upload the downloaded invoice.</li>
+          <li>Select the uploaded file and choose <strong>Screen and request approval</strong>.
+            Wait for scanning, extraction and screening to complete; inspect any findings.</li>
+          <li>As workspace owner, choose <strong>Approve and index</strong> only after reviewing
+            the file. Wait until it is searchable. A failed or rejected job must be resolved
+            before proceeding.</li>
+          <li>In the file details, choose <strong>Extract invoice data</strong> and compare the
+            fields and quotations with the original invoice.</li>
+          <li>Open the <a href="/assistant">Assistant</a>, select the same workspace and ask
+            “What is the total and due date of invoice DEMO-2026-001?”
+            Inspect the returned source passages.</li>
+        </ol>
+        <p>Processing and questions use the configured services and may incur costs.
+          Check extracted fields and answers against the original; screening and citations
+          do not guarantee correctness. AI screening and invoice extraction require a
+          supported configured provider; offline mode cannot complete those steps.
+          Nothing is uploaded or approved automatically.</p>
+      </section>
+    </details>
+    <p class="how-note">Author: Slaven Begic · <a href="mailto:slaven@begic.ai">slaven@begic.ai</a></p>
   </main>
 </body>
 </html>

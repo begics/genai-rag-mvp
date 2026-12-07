@@ -166,6 +166,17 @@ class S3DocumentReaderTest {
   }
 
   @Test
+  void acceptsDoclingResultsAtTheExtractionCharacterLimit() {
+    byte[] pdf = "%PDF-1.7 fixture".getBytes(StandardCharsets.US_ASCII);
+    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(pdf));
+    when(documentParser.available()).thenReturn(true);
+    when(documentParser.extract("large.pdf", "application/pdf", pdf))
+        .thenReturn("a".repeat(S3DocumentReader.MAX_EXTRACTED_CHARACTERS));
+
+    assertThat(reader.read("large.pdf")).hasSize(2_500_000);
+  }
+
+  @Test
   void rejectsObjectsDeclaredOversizedWithoutReadingTheBody() throws IOException {
     java.io.InputStream body = mock(java.io.InputStream.class);
     when(s3.getObject(any(GetObjectRequest.class))).thenReturn(new ResponseInputStream<>(
@@ -194,11 +205,11 @@ class S3DocumentReaderTest {
   @Test
   void rejectsOversizedObjectsBeforeCreatingAnIndexingJob() {
     when(s3.headObject(any(HeadObjectRequest.class))).thenReturn(
-        HeadObjectResponse.builder().contentLength(100L * 1024 * 1024 + 1).build());
+        HeadObjectResponse.builder().contentLength(50L * 1024 * 1024 + 1).build());
 
     assertThatThrownBy(() -> reader.validateIndexableSize("large.txt"))
         .isInstanceOf(ResponseStatusException.class)
-        .hasMessageContaining("Only files up to 100 MiB can be indexed")
+        .hasMessageContaining("Only files up to 50 MiB can be indexed")
         .extracting(error -> ((ResponseStatusException) error).getStatusCode())
         .isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
   }
@@ -206,7 +217,7 @@ class S3DocumentReaderTest {
   @Test
   void acceptsObjectsAtTheIndexingLimitBeforeCreatingAnIndexingJob() {
     when(s3.headObject(any(HeadObjectRequest.class))).thenReturn(
-        HeadObjectResponse.builder().contentLength(100L * 1024 * 1024).build());
+        HeadObjectResponse.builder().contentLength(50L * 1024 * 1024).build());
 
     reader.validateIndexableSize("limit.txt");
 

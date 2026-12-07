@@ -17,8 +17,31 @@ import org.junit.jupiter.api.Test;
 @Tag("frontend")
 class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
   @Test
+  void enforcesUploadBoundaries() {
+    page.navigate(baseUrl + "/assistant");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage");
+    for (String[] scenario : new String[][] {
+        {"50", "1", "Upload 50 selected files"},
+        {"51", "1", "Select at most 50 files"},
+        {"1", "52428800", "Upload 1 selected file"},
+        {"1", "52428801", "A file exceeds 50 MiB"},
+        {"5", "52428800", "Upload 5 selected files"},
+        {"6", "52428800", "Batch exceeds 250 MiB"}
+    }) {
+      page.evaluate("""
+          ([count, size]) => {
+            selectedFiles = Array.from({length: Number(count)}, (_, i) =>
+              ({name: `file-${i}.txt`, size: Number(count) === 6 && i === 5 ? 1 : Number(size)}));
+            updateFileSelection();
+          }
+          """, java.util.List.of(scenario[0], scenario[1]));
+      assertThat(page.locator("#upload-button")).hasText(scenario[2]);
+    }
+  }
+
+  @Test
   void profiledRequestMeasuresFinalResponseAndHonorsExplicitTimeout() throws IOException {
-    page.navigate(baseUrl + "/");
+    page.navigate(baseUrl + "/assistant");
     String response = (String) page.evaluate(RagEvaluationSession.REQUEST_SCRIPT,
         Map.of("method", "POST", "path", "/api/query/stream", "workspaceId", WORKSPACE_ID,
             "payload", Map.of("question", "Fixture question"), "profileStream", true, "timeoutMillis", 1000));
@@ -44,7 +67,7 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void modelAssignmentsAreDeploymentFixedAndNoCatalogIsRequested() {
-    page.navigate(baseUrl + "/");
+    page.navigate(baseUrl + "/assistant");
     page.locator("details.advanced-settings summary").click();
     assertThat(page.locator(".advanced-options")).containsText("fixed by deployment configuration");
     assertThat(page.locator("#chat-model")).hasCount(0);
@@ -66,7 +89,7 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
       route.fulfill(new com.microsoft.playwright.Route.FulfillOptions()
           .setContentType("text/html").setBody("<html><body>Signed out</body></html>"));
     });
-    page.navigate(baseUrl + "/");
+    page.navigate(baseUrl + "/assistant");
     page.locator("#logout-button").click();
     page.waitForURL("https://identity.example/signed-out");
   }
@@ -75,16 +98,16 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
   void logoutMissingDestinationReportsFailureInsteadOfClaimingSuccess() {
     page.route("**/logout", route -> route.fulfill(
         new com.microsoft.playwright.Route.FulfillOptions().setStatus(204)));
-    page.navigate(baseUrl + "/");
+    page.navigate(baseUrl + "/assistant");
     page.locator("#logout-button").click();
     assertThat(page.locator("#chat-status")).containsText("Logout failed:");
-    assertEquals(baseUrl + "/", page.url());
+    assertEquals(baseUrl + "/assistant", page.url());
   }
 
   @Test
   void assistantPutsChatBeforeExplanatorySectionsInVisualAndDocumentOrder() {
     page.setViewportSize(1280, 800);
-    page.navigate(baseUrl + "/");
+    page.navigate(baseUrl + "/assistant");
     assertThat(page.locator("#question")).isVisible();
     assertTrue((Boolean) page.evaluate("""
         () => {
@@ -108,7 +131,7 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
   void assistantDisablesTheChatForAnonymousVisitors() {
     signedIn = false;
 
-    page.navigate(baseUrl + "/");
+    page.navigate(baseUrl + "/assistant");
 
     assertThat(page.locator("#login-link")).isVisible();
     assertThat(page.locator("#question")).isDisabled();
@@ -118,7 +141,7 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void assistantUsesDeploymentFixedModelsForAgentAndDirectQuestions() throws IOException {
-    page.navigate(baseUrl + "/");
+    page.navigate(baseUrl + "/assistant");
     page.locator("details.advanced-settings summary").click();
     assertThat(page.locator(".advanced-options")).containsText("fixed by deployment configuration");
     page.locator("#question").fill("Selected models?");
@@ -138,7 +161,7 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void assistantLoadsTheWorkspaceAndAnswersThroughTheAgentByDefault() {
-    page.navigate(baseUrl + "/");
+    page.navigate(baseUrl + "/assistant");
 
     assertThat(page.locator("#account-name")).hasText("smoke-user");
     assertThat(page.locator("#login-link")).isHidden();
@@ -169,7 +192,7 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void assistantAnswersADirectQuestionWithItsSourcesWhenTheAgentIsSwitchedOff() throws IOException {
-    page.navigate(baseUrl + "/");
+    page.navigate(baseUrl + "/assistant");
     assertThat(page.locator("#account-name")).hasText("smoke-user");
 
     page.locator("details.advanced-settings summary").click();
@@ -224,7 +247,7 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void assistantShowsDocumentStatisticsAndUnknownValuesWithTheSource() {
-    page.navigate(baseUrl + "/");
+    page.navigate(baseUrl + "/assistant");
     assertThat(page.locator("#account-name")).hasText("smoke-user");
     page.locator("#question").fill("How many pages?");
     page.locator("#ask-button").click();
@@ -246,7 +269,7 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
   @Test
   void assistantShowsSourceStatisticsOnANarrowScreen() {
     page.setViewportSize(375, 812);
-    page.navigate(baseUrl + "/");
+    page.navigate(baseUrl + "/assistant");
     assertThat(page.locator("#account-name")).hasText("smoke-user");
     page.locator("#question").fill("How many pages?");
     page.locator("#ask-button").click();
@@ -260,7 +283,7 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void assistantReplacesTheDraftWithTheErrorWhenTheStreamFailsAndKeepsTheQuestion() {
-    page.navigate(baseUrl + "/");
+    page.navigate(baseUrl + "/assistant");
     assertThat(page.locator("#account-name")).hasText("smoke-user");
     page.route("**/api/agent/query/stream", route -> route.resume(
         new com.microsoft.playwright.Route.ResumeOptions().setUrl(baseUrl + "/api/query/stream-failure")));

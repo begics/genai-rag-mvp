@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light">
   <meta name="theme-color" content="#f5f7fb">
-  <title>RAG Assistant</title>
+  <title>RAG assistant - begic.ai</title>
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="RAG Assistant">
+  <meta name="apple-mobile-web-app-title" content="RAG assistant - begic.ai">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
@@ -24,18 +24,18 @@
     <div class="brand">
       <div class="brand-mark" aria-hidden="true">R</div>
       <div>
-        <div class="brand-name">RAG Assistant</div>
+        <div class="brand-name">RAG assistant - begic.ai</div>
         <div class="brand-caption">Your private knowledge workspace</div>
       </div>
     </div>
     <div class="account-actions">
       <nav class="app-nav" aria-label="Primary navigation">
-        <a class="account-link" href="/" aria-current="page">Assistant</a>
+        <a class="account-link" href="/assistant" aria-current="page">Assistant</a>
         <a class="account-link" href="/files">Files</a>
         <a class="account-link" href="/how-it-works">How it works</a>
         <a class="account-link" href="/ops">Operations</a>
       </nav>
-      <a class="account-link" href="/demo.html">Public demo</a>
+      <a class="account-link" href="/how-it-works#invoice-demo">Invoice demonstration</a>
       <a class="account-link" href="#ops-guide">Ops guide</a>
       <span class="account-name" id="account-name"></span>
       <a class="account-link" id="login-link" href="/sign-in?returnTo=assistant">Sign in</a>
@@ -155,7 +155,7 @@
                  aria-label="Choose a directory to upload">
           <button class="upload-button" id="upload-button" type="button" disabled>Choose files first</button>
           <button class="folder-button" id="folder-button" type="button" disabled>Choose folder</button>
-          <p class="upload-limit">Upload up to 100 files per batch, 100 MiB per file, and 500 MiB total. Supported formats: text, Markdown, CSV, PDF, DOCX/XLSX/PPTX, PNG/JPEG, and supported Whisper media. PDF, Office, and image extraction requires the local Docling service. Extracted text is limited to 5 million characters. Storage and indexed data each have a 1 GB limit.</p>
+          <p class="upload-limit">Upload up to 50 files per batch, 50 MiB per file, and 250 MiB total. Supported formats: text, Markdown, CSV, PDF, DOCX/XLSX/PPTX, PNG/JPEG, and supported Whisper media. PDF, Office, and image extraction requires the local Docling service. Extracted text is limited to 2.5 million characters. Storage and indexed data each have a 1 GB limit.</p>
         </div>
         <section class="storage-usage" aria-label="Storage usage">
           <div class="storage-meter">
@@ -453,7 +453,7 @@
             <li><strong>Answer grounding:</strong> Infomaniak answers receive a second structured model check and abstain when support is not confirmed; offline test mode uses a deterministic passage-membership check.</li>
             <li><strong>Completion length:</strong> Infomaniak chat calls have a configurable completion-token ceiling (default 512, maximum 8,192); it does not cap input, embeddings, reranking, transcription, or total cost.</li>
             <li><strong>Invoice extraction:</strong> structured output is checked for allowed fields and valid types, dates, amounts, and source quotations; review extracted values before use.</li>
-            <li><strong>Upload validation:</strong> batches allow up to 100 files, 100 MiB per file, and 500 MiB total; file signatures or strict UTF-8 are checked rather than trusting the supplied MIME type. Each user has 1 GB object and indexed-data quotas aggregated across workspaces.</li>
+            <li><strong>Upload validation:</strong> batches allow up to 50 files, 50 MiB per file, and 250 MiB total; file signatures or strict UTF-8 are checked rather than trusting the supplied MIME type. Each user has 1 GB object and indexed-data quotas aggregated across workspaces.</li>
             <li><strong>Not implemented:</strong> comprehensive PII detection, general-purpose moderation, distributed rate limits, and a monetary cost cap.</li>
             <li><strong>Document review:</strong> findings include exact quotations, validated extracted-text locations, indicator categories, and uncertainty or missing context; the model does not issue a fraud/safety verdict, and workspace-owner approval is required.</li>
             <li><strong>Malware:</strong> ClamAV scans original uploaded bytes before extraction or transcription; detections and scanner outages block further processing. A clean scan does not prove a file is safe.</li>
@@ -496,6 +496,7 @@
       <p class="pipeline-note"><strong>Structured extraction is a different task from RAG.</strong> Invoice extraction returns typed fields with quotations and deterministic plausibility warnings. It does not reconcile tax or line items; review consequential results.</p>
     </section>
     </details>
+    <p class="author-credit">Author: Slaven Begic · <a href="mailto:slaven@begic.ai">slaven@begic.ai</a></p>
   </main>
   <script src="/auth-status.js" defer></script>
   <script src="/how-map.js"></script>

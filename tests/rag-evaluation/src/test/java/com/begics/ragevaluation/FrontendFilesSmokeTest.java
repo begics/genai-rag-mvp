@@ -16,6 +16,32 @@ import org.junit.jupiter.api.Test;
 @Tag("frontend")
 class FrontendFilesSmokeTest extends FrontendSmokeSupport {
   @Test
+  void enforcesUploadBoundaries() {
+    page.navigate(baseUrl + "/files");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage");
+    for (String[] scenario : new String[][] {
+        {"50", "1", "Upload 50 files"},
+        {"51", "1", "Select at most 50 files"},
+        {"1", "52428800", "Upload 1 file"},
+        {"1", "52428801", "1 file(s) exceed 50 MiB"},
+        {"5", "52428800", "Upload 5 files"},
+        {"6", "52428800", "Batch exceeds 250 MiB"}
+    }) {
+      page.evaluate("""
+          ([count, size]) => {
+            Object.defineProperty(document.getElementById('file-input'), 'files', {
+              configurable: true,
+              value: Array.from({length: Number(count)}, (_, i) =>
+                ({name: `file-${i}.txt`, size: Number(count) === 6 && i === 5 ? 1 : Number(size)}))
+            });
+            renderUploadQueue();
+          }
+          """, List.of(scenario[0], scenario[1]));
+      assertThat(page.locator("#upload-button")).hasText(scenario[2]);
+    }
+  }
+
+  @Test
   void filesShowsAdvisoryBudgetAndSubmitsAnApprovalRequest() {
     page.navigate(baseUrl + "/files");
     assertThat(page.locator("#budget-amount")).hasText("CHF 1.00");

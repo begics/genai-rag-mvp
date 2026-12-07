@@ -6,7 +6,7 @@ public final class SignInReturnPath {
   public static final String SESSION_ATTRIBUTE = "applicationLoginReturn";
 
   private static final Map<String, String> PATHS = Map.of(
-      "assistant", "/",
+      "assistant", "/assistant",
       "files", "/files",
       "ops", "/ops",
       "how-it-works", "/how-it-works");
@@ -14,6 +14,6 @@ public final class SignInReturnPath {
   private SignInReturnPath() {}
 
   public static String pathFor(String key) {
-    return PATHS.getOrDefault(key, PATHS.get("assistant"));
+    return PATHS.getOrDefault(key, PATHS.get("how-it-works"));
   }
 }

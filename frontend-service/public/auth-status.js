@@ -3,7 +3,8 @@
   if (url.searchParams.get("login") !== "failed") return;
 
   const returnTo = new Map([
-    ["/", "assistant"],
+    ["/", "how-it-works"],
+    ["/assistant", "assistant"],
     ["/files", "files"],
     ["/ops", "ops"],
     ["/how-it-works", "how-it-works"]

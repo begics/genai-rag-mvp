@@ -57,6 +57,7 @@
     .current-models { order: 3; }
     .ops-guide { order: 4; }
     .pipeline-disclosure { order: 5; }
+    main > .author-credit { order: 6; }
     .diagnostic-trace { margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
     .diagnostic-trace > summary { cursor: pointer; font-weight: 650; }
     .diagnostic-trace .how-map-steps { display: block; }

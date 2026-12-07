@@ -26,7 +26,7 @@ These are not a reactive rewrite and do not reduce provider latency. A query sti
 2. The indexing job extracts text and persists it temporarily so the worker can recover without repeating extraction unnecessarily.
 3. Before extraction, the S3 reader sends the original file bytes to the private ClamAV daemon using its INSTREAM protocol. It continues only for a clean scanner response; a detection or communication/protocol failure blocks the workflow.
 4. The screening adapter sends extracted text through the existing provider PII redactor. It requests a bounded JSON result with at most eight evidence-based findings and no verdict or risk score.
-5. Text up to 5 million characters is split into overlapping windows of at most 100,000 characters. Before storing a finding, the app checks that its evidence is an exact quotation from the submitted window and preserves the excerpt's source offset and local line/page position. Large documents can trigger roughly 50 model calls. Invalid model output and offline screening fail closed.
+5. Text up to 2.5 million characters is split into overlapping windows of at most 100,000 characters. Before storing a finding, the app checks that its evidence is an exact quotation from the submitted window and preserves the excerpt's source offset and local line/page position. Large documents can trigger at least 25 model calls. Invalid model output and offline screening fail closed.
 6. The job enters `AWAITING_APPROVAL`. The owner can approve or reject it. Approval queues the job for indexing; rejection clears its text.
 7. The job records submitter, upload, screen, reviewer, and indexing metadata for later review.
 
@@ -70,6 +70,9 @@ Existing Java tests cover evidence and location validation, prompt-injection han
 - A timeout checked only between polling requests is not an end-to-end deadline. Carry one deadline through submit, each bounded request, sleeps, and final download.
 
 ## Learning note: showing token generation inside RAG
+
+This historical note describes the former public demo; that demo has since
+been replaced by the authenticated invoice walkthrough.
 
 The linked LinkedIn post explains that a language model processes a prompt, scores possible next tokens, chooses a token, and repeats until it has an answer. That is a useful model-internals lesson, but it is not the whole story for this application: a RAG system first checks workspace access and retrieves passages, then supplies a selection of those passages alongside the question. Once the model has drafted its answer, application logic checks grounding and returns source references. The distinction matters because a fluent model response and a relevant-looking citation do not independently prove a claim.
 

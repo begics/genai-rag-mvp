@@ -27,7 +27,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 public class DoclingDocumentParser implements DocumentParser {
   static final int MAX_RESPONSE_BYTES = 40 * 1024 * 1024;
-  static final int MAX_EXTRACTED_CHARACTERS = 5_000_000;
+  static final int MAX_EXTRACTED_CHARACTERS = 2_500_000;
   private final String baseUrl;
   private final RestClient restClient;
   private final RestClient healthClient;
@@ -191,7 +191,7 @@ public class DoclingDocumentParser implements DocumentParser {
     }
     if (markdown.length() > MAX_EXTRACTED_CHARACTERS) {
       throw new ResponseStatusException(
-          HttpStatus.PAYLOAD_TOO_LARGE, "Document exceeds the 5,000,000 character extraction limit");
+          HttpStatus.PAYLOAD_TOO_LARGE, "Document exceeds the 2,500,000 character extraction limit");
     }
     JsonNode json = root.path("document").path("json_content");
     Integer pages = null;

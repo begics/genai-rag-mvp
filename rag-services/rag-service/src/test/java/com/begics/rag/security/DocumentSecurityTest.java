@@ -122,6 +122,47 @@ class DocumentSecurityTest {
     }
 
     @Test
+    void signInOnlyAcceptsKnownDestinations() throws Exception {
+        for (String key : List.of("assistant", "files", "ops", "how-it-works")) {
+            var result = mvc.perform(get("/sign-in").param("returnTo", key))
+                    .andExpect(redirectedUrl("/oauth2/authorization/keycloak")).andReturn();
+            org.assertj.core.api.Assertions.assertThat(result.getRequest().getSession(false)
+                    .getAttribute(SignInReturnPath.SESSION_ATTRIBUTE)).isEqualTo(key);
+        }
+        var result = mvc.perform(get("/sign-in").param("returnTo", "https://evil.example/"))
+                .andExpect(redirectedUrl("/oauth2/authorization/keycloak")).andReturn();
+        org.assertj.core.api.Assertions.assertThat(result.getRequest().getSession(false)
+                .getAttribute(SignInReturnPath.SESSION_ATTRIBUTE)).isEqualTo("how-it-works");
+        org.assertj.core.api.Assertions.assertThat(SignInReturnPath.pathFor("assistant")).isEqualTo("/assistant");
+        org.assertj.core.api.Assertions.assertThat(SignInReturnPath.pathFor("https://evil.example/"))
+                .isEqualTo("/how-it-works");
+    }
+
+    @Test
+    void failedAuthenticationGoesToPublicFailurePageAndClearsReturnPath() throws Exception {
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.getSession().setAttribute(SignInReturnPath.SESSION_ATTRIBUTE, "files");
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+        new ApplicationAuthenticationFailureHandler().onAuthenticationFailure(request, response,
+                new org.springframework.security.authentication.BadCredentialsException("failed"));
+        org.assertj.core.api.Assertions.assertThat(response.getRedirectedUrl()).isEqualTo("/login-failed.html");
+        org.assertj.core.api.Assertions.assertThat(request.getSession()
+                .getAttribute(SignInReturnPath.SESSION_ATTRIBUTE)).isNull();
+    }
+
+    @Test
+    void successfulAuthenticationReturnsToAnAllowlistedPage() throws Exception {
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.getSession().setAttribute(SignInReturnPath.SESSION_ATTRIBUTE, "assistant");
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+        new ApplicationAuthenticationSuccessHandler().onAuthenticationSuccess(
+                request, response, org.mockito.Mockito.mock(org.springframework.security.core.Authentication.class));
+        org.assertj.core.api.Assertions.assertThat(response.getRedirectedUrl()).isEqualTo("/assistant");
+        org.assertj.core.api.Assertions.assertThat(request.getSession()
+                .getAttribute(SignInReturnPath.SESSION_ATTRIBUTE)).isNull();
+    }
+
+    @Test
     void returnsPipelineConfigurationOnlyToAuthenticatedUsers() throws Exception {
         when(pipelineInfo.current()).thenReturn(new PipelineInfoResponse(
                 "Offline", "No embeddings", "offline", 2, "Pass-through", "offline",

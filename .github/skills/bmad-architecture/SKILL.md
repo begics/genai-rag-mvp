@@ -51,6 +51,8 @@ store), Retrieval, and Generation.
   comprehensive graphics counts or independently verified page references.
 - `frontend-service`, `platform-core` (Keycloak, Traefik, ClamAV, Docling,
   reranker, storage), PostgreSQL/pgvector, RustFS, and Redis via Compose.
+  The frontend checks application HTML requests with an internal `/api/me`
+  subrequest to `rag-service`; API authorization remains in `rag-service`.
   On `preprod_test` Keycloak runs in production mode with its own PostgreSQL
   (`keycloak-db`); local stacks use Keycloak's development mode.
   The working local environment is `dev_test_2` (Infomaniak only, deployed with

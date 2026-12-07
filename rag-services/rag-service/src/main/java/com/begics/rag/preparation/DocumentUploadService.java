@@ -37,9 +37,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @Service
 public class DocumentUploadService {
   private static final Logger logger = LoggerFactory.getLogger(DocumentUploadService.class);
-  public static final long MAX_FILE_BYTES = 100L * 1024 * 1024;
-  public static final int MAX_BATCH_FILES = 100;
-  public static final long MAX_BATCH_BYTES = 500L * 1024 * 1024;
+  public static final long MAX_FILE_BYTES = 50L * 1024 * 1024;
+  public static final int MAX_BATCH_FILES = 50;
+  public static final long MAX_BATCH_BYTES = 250L * 1024 * 1024;
   private static final Map<String, FileType> ALLOWED_TYPES = Map.ofEntries(
       Map.entry("txt", new FileType("text/plain", true)),
       Map.entry("md", new FileType("text/markdown", true)),
@@ -108,7 +108,7 @@ public class DocumentUploadService {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose at least one file to upload");
     }
     if (files.size() > MAX_BATCH_FILES) {
-      throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "An upload batch can contain at most 100 files");
+      throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "An upload batch can contain at most 50 files");
     }
     if (relativePaths != null && relativePaths.size() != files.size()) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Each uploaded file must have one relative path");
@@ -124,12 +124,12 @@ public class DocumentUploadService {
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose non-empty files to upload");
       }
       if (file.getSize() > MAX_FILE_BYTES) {
-        throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Files must be 100 MiB or smaller");
+        throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Files must be 50 MiB or smaller");
       }
       totalBytes = Math.addExact(totalBytes, file.getSize());
       if (totalBytes > MAX_BATCH_BYTES) {
         throw new ResponseStatusException(
-            HttpStatus.PAYLOAD_TOO_LARGE, "An upload batch cannot exceed 500 MiB in total");
+            HttpStatus.PAYLOAD_TOO_LARGE, "An upload batch cannot exceed 250 MiB in total");
       }
     }
 
@@ -156,7 +156,7 @@ public class DocumentUploadService {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a non-empty file to upload");
     }
     if (file.getSize() > MAX_FILE_BYTES) {
-      throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Files must be 100 MiB or smaller");
+      throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Files must be 50 MiB or smaller");
     }
 
     String requestedFilename = file.getOriginalFilename() == null

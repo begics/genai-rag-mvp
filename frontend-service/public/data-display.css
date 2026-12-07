@@ -1,4 +1,6 @@
 body { font-variant-numeric: tabular-nums; }
+.author-credit { margin: 24px 0 0; color: #43536b; font-size: .85rem; line-height: 1.5; }
+.author-credit a { color: #244bc2; }
 .status-badge, .ops-metric-status {
   display: inline-flex; align-items: center; padding: 5px 8px; border: 1px solid transparent;
   border-radius: 999px; font-size: .68rem; font-weight: 700;

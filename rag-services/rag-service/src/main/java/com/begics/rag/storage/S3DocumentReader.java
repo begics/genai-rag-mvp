@@ -33,8 +33,8 @@ import software.amazon.awssdk.services.s3.model.S3Exception;
 
 @Component
 public class S3DocumentReader {
-  public static final int MAX_INDEX_DOCUMENT_BYTES = 100 * 1024 * 1024;
-  public static final int MAX_EXTRACTED_CHARACTERS = 5_000_000;
+  public static final int MAX_INDEX_DOCUMENT_BYTES = 50 * 1024 * 1024;
+  public static final int MAX_EXTRACTED_CHARACTERS = 2_500_000;
   private static final long MAX_IMAGE_PIXELS = 20_000_000;
   private static final byte[] PDF_SIGNATURE = "%PDF-".getBytes(StandardCharsets.US_ASCII);
 
@@ -133,7 +133,7 @@ public class S3DocumentReader {
         }
         if (text.length() > MAX_EXTRACTED_CHARACTERS) {
           throw new ResponseStatusException(
-              HttpStatus.PAYLOAD_TOO_LARGE, "Document exceeds the 5,000,000 character extraction limit");
+              HttpStatus.PAYLOAD_TOO_LARGE, "Document exceeds the 2,500,000 character extraction limit");
         }
         return new DocumentParser.Result(text, null);
       });
@@ -169,7 +169,7 @@ public class S3DocumentReader {
         }
         if (text.length() > MAX_EXTRACTED_CHARACTERS) {
           throw new ResponseStatusException(
-              HttpStatus.PAYLOAD_TOO_LARGE, "Document exceeds the 5,000,000 character extraction limit");
+              HttpStatus.PAYLOAD_TOO_LARGE, "Document exceeds the 2,500,000 character extraction limit");
         }
         span.setAttribute("document.extracted_character_count", text.length());
         return result;
@@ -184,7 +184,7 @@ public class S3DocumentReader {
           .toString();
       if (text.length() > MAX_EXTRACTED_CHARACTERS) {
         throw new ResponseStatusException(
-            HttpStatus.PAYLOAD_TOO_LARGE, "Document exceeds the 5,000,000 character extraction limit");
+            HttpStatus.PAYLOAD_TOO_LARGE, "Document exceeds the 2,500,000 character extraction limit");
       }
       return new DocumentParser.Result(text, null);
     } catch (CharacterCodingException e) {
@@ -256,7 +256,7 @@ public class S3DocumentReader {
 
   private static ResponseStatusException tooLargeToIndex() {
     return new ResponseStatusException(
-        HttpStatus.PAYLOAD_TOO_LARGE, "Only files up to 100 MiB can be indexed.");
+        HttpStatus.PAYLOAD_TOO_LARGE, "Only files up to 50 MiB can be indexed.");
   }
 
   private static ResponseStatusException invalidImage() {

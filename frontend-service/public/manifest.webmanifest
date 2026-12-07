@@ -1,6 +1,6 @@
 {
   "id": "/",
-  "name": "RAG Assistant",
+  "name": "RAG assistant - begic.ai",
   "short_name": "RAG Assistant",
   "description": "Ask questions about your private documents and manage your knowledge workspace.",
   "start_url": "/",
@@ -18,7 +18,7 @@
     { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ],
   "shortcuts": [
-    { "name": "Ask the assistant", "url": "/", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Ask the assistant", "url": "/assistant", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
     { "name": "Manage files", "url": "/files", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
   ]
 }

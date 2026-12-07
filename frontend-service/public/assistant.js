@@ -59,9 +59,9 @@
     const screeningPrivacyDescription = document.getElementById("screening-privacy-description");
     const transcriptionPrivacyDescription = document.getElementById("transcription-privacy-description");
     const modelDataRouteDescription = document.getElementById("model-data-route-description");
-    const maxIndexFileBytes = 100 * 1024 * 1024;
-    const maxUploadBatchFiles = 100;
-    const maxUploadBatchBytes = 500 * 1024 * 1024;
+    const maxIndexFileBytes = 50 * 1024 * 1024;
+    const maxUploadBatchFiles = 50;
+    const maxUploadBatchBytes = 250 * 1024 * 1024;
     let activeWorkspaceId = sessionStorage.getItem("rag-workspace-id");
     let isAuthenticated = false;
     let indexingRefreshTimer;

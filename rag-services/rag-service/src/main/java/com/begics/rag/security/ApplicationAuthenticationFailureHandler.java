@@ -13,14 +13,9 @@ public class ApplicationAuthenticationFailureHandler implements AuthenticationFa
       HttpServletRequest request, HttpServletResponse response, AuthenticationException exception)
       throws IOException, ServletException {
     var session = request.getSession(false);
-    String returnPath = "/";
     if (session != null) {
-      Object returnKey = session.getAttribute(SignInReturnPath.SESSION_ATTRIBUTE);
-      if (returnKey instanceof String key) {
-        returnPath = SignInReturnPath.pathFor(key);
-      }
       session.removeAttribute(SignInReturnPath.SESSION_ATTRIBUTE);
     }
-    response.sendRedirect(request.getContextPath() + returnPath + "?login=failed");
+    response.sendRedirect(request.getContextPath() + "/login-failed.html");
   }
 }

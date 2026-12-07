@@ -10,8 +10,8 @@ spring:
     timeout: ${RAG_CACHE_REDIS_TIMEOUT:500ms}
   servlet:
     multipart:
-      max-file-size: 100MB
-      max-request-size: 520MB
+      max-file-size: 50MB
+      max-request-size: 260MB
   datasource:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/rag}
     username: ${DATABASE_USERNAME:rag}
@@ -79,8 +79,8 @@ app:
     chunk-overlap: ${RAG_CHUNK_OVERLAP:100}
 server:
   tomcat:
-    max-http-form-post-size: 520MB
-    max-swallow-size: 520MB
+    max-http-form-post-size: 260MB
+    max-swallow-size: 260MB
   servlet:
     session:
       cookie:
@@ -108,8 +108,8 @@ rag:
     lease-renewal-interval: ${RAG_INDEXING_LEASE_RENEWAL_INTERVAL:30s}
     lease-recovery-interval: ${RAG_INDEXING_LEASE_RECOVERY_INTERVAL:30s}
     # Each worker holds a DB connection; raise RAG_DB_POOL_MAX_SIZE together with this.
-    # Each worker also buffers the original (up to 100 MiB) plus its Docling request and extracted text,
-    # roughly 300 MiB of heap in the worst case; raise the container memory limit together with this.
+    # Each worker also buffers the original (up to 50 MiB) plus its Docling request and extracted text;
+    # size the container memory limit accordingly.
     worker-threads: ${RAG_INDEXING_WORKER_THREADS:2}
     queue-capacity: ${RAG_INDEXING_QUEUE_CAPACITY:100}
   provider-limits:

@@ -65,6 +65,8 @@ abstract class FrontendSmokeSupport {
 
   static volatile boolean signedIn;
 
+  static volatile boolean legacyWorker;
+
   static volatile String documentStatistics;
 
   static final List<ApiCall> apiCalls = new CopyOnWriteArrayList<>();
@@ -101,6 +103,7 @@ abstract class FrontendSmokeSupport {
   @BeforeEach
   void openPage() {
     signedIn = true;
+    legacyWorker = false;
     documentStatistics = """
         {"available":true,"characters":100,"letters":80,"words":15,
          "physicalPages":4,"detectedPictures":0,"detectedTables":null,"slideCount":3}
@@ -159,9 +162,19 @@ abstract class FrontendSmokeSupport {
         handleApi(exchange, path);
         return;
       }
+      if (path.equals("/sw.js") && legacyWorker) {
+        respond(exchange, 200, "text/javascript; charset=utf-8", """
+            self.addEventListener('install', event => event.waitUntil(
+              caches.open('rag-shell-legacy').then(cache => cache.add('/files'))
+                .then(() => self.skipWaiting())));
+            self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
+            """);
+        return;
+      }
       // Mirrors the rewrites in frontend-service/nginx/default.conf.
       String resource = switch (path) {
-        case "/" -> "index.html";
+        case "/", "/demo.html" -> "how-it-works.html";
+        case "/assistant" -> "index.html";
         case "/files" -> "files.html";
         case "/how-it-works" -> "how-it-works.html";
         case "/ops" -> "ops.html";

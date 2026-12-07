@@ -14,9 +14,9 @@ const typeFilter = document.getElementById("type-filter");
 const bulkToolbar = document.getElementById("bulk-toolbar");
 const selectedKeys = new Set();
 const activeStatuses = new Set(["QUEUED", "PROCESSING", "RETRY_WAIT"]);
-const maxIndexFileBytes = 100 * 1024 * 1024;
-const maxUploadBatchFiles = 100;
-const maxUploadBatchBytes = 500 * 1024 * 1024;
+const maxIndexFileBytes = 50 * 1024 * 1024;
+const maxUploadBatchFiles = 50;
+const maxUploadBatchBytes = 250 * 1024 * 1024;
 const storageLimitBytes = 1_000_000_000;
 const stageLabels = {
   QUEUED: "Waiting to start",
