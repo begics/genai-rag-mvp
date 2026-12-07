@@ -57,18 +57,6 @@
       "category": "evaluation-documents"
     },
     {
-      "path": "tests/evaluation-documents/synthetic-epstein/manifest.json",
-      "sha256": "643944f09e2abdb3d6afc6dd57506042ba71cac703347507509c56bb593a5d46",
-      "description": "Synthetic Epstein manifest (fictional records only)",
-      "category": "evaluation-documents"
-    },
-    {
-      "path": "tests/evaluation-documents/synthetic-epstein/ragas-questions.json",
-      "sha256": "baa902eeb562f4adb11a9a26d699c2e08b136dafd573d12dbf1c257778070d20",
-      "description": "RAGAS questions for synthetic Epstein evaluation",
-      "category": "evaluation-documents"
-    },
-    {
       "path": "tests/rag-evaluation/src/test/resources/golden/grounding-v1.json",
       "sha256": "3eb28ad3b7af1ebd30f7b019f262b2cde9da70070d1cef01a40d77ca09b14fbe",
       "description": "200-case synthetic golden corpus for abstention/grounding evaluation",

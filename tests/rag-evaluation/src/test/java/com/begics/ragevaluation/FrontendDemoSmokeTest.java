@@ -180,7 +180,7 @@ class FrontendDemoSmokeTest extends FrontendSmokeSupport {
     page.navigate(baseUrl + "/how-it-works",
         new Page.NavigateOptions().setWaitUntil(com.microsoft.playwright.options.WaitUntilState.NETWORKIDLE));
     assertThat(page.locator("#how-status")).containsText("Showing the general map.");
-    assertThat(page.locator("#how-status a")).hasAttribute("href", "/oauth2/authorization/keycloak");
+    assertThat(page.locator("#how-status a")).hasAttribute("href", "/sign-in?returnTo=how-it-works");
     assertThat(page.locator("[data-step=answer] .how-map-component")).hasText("Answer model");
     assertThat(page.locator(".how-map-step")).hasCount(15);
     for (String path : List.of("/", "/files")) {

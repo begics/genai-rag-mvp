@@ -58,7 +58,8 @@ class FixtureIntegrityTest {
       String path = fixture.get("path").asText();
       String expectedHash = fixture.has("sha256") ? fixture.get("sha256").asText() : null;
 
-      Path fixturePath = Path.of(path);
+      Path projectRoot = MANIFEST.toAbsolutePath().normalize().getParent().getParent().getParent();
+      Path fixturePath = projectRoot.resolve(path);
       if (!Files.isRegularFile(fixturePath)) {
         System.err.println("MISSING fixture: " + path);
         failures++;

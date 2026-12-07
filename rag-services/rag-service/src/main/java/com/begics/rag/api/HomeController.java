@@ -12,7 +12,8 @@ public class HomeController {
   public String signIn(
       @RequestParam(name = "returnTo", required = false) String returnTo,
       HttpServletRequest request) {
-    String defaultReturnTo = "/files/sign-in".equals(request.getServletPath()) ? "files" : "assistant";
+    String filesSignInPath = request.getContextPath() + "/files/sign-in";
+    String defaultReturnTo = filesSignInPath.equals(request.getRequestURI()) ? "files" : "assistant";
     String requestedReturnTo = returnTo == null ? defaultReturnTo : returnTo;
     String returnKey = switch (requestedReturnTo) {
       case "files", "ops", "how-it-works" -> requestedReturnTo;
