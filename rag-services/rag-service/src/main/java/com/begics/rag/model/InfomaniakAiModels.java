@@ -285,13 +285,16 @@ public class InfomaniakAiModels {
   }
 
   static OpenAiEmbeddingOptions embeddingOptions(InfomaniakAiProperties properties) {
-    return OpenAiEmbeddingOptions.builder()
+    var builder = OpenAiEmbeddingOptions.builder()
         .model(properties.embeddingModel())
         .baseUrl(properties.baseUrl())
         .apiKey(properties.apiKey())
         .timeout(properties.requestTimeout())
-        .maxRetries(properties.maxRetries())
-        .build();
+        .maxRetries(properties.maxRetries());
+    if ("Qwen/Qwen3-Embedding-8B".equals(properties.embeddingModel())) {
+      builder.dimensions(properties.embeddingDimensions());
+    }
+    return builder.build();
   }
 
   static OpenAiChatOptions chatOptions(InfomaniakAiProperties properties) {

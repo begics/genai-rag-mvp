@@ -109,6 +109,14 @@ class ModelConfigurationTest {
   }
 
   @Test
+  void requestsConfiguredDimensionsForQwen() {
+    var properties = new InfomaniakAiModels.InfomaniakAiProperties(
+        1, "test-key", "chat", "planner", "Qwen/Qwen3-Embedding-8B", "reranker", 800, 512);
+
+    assertThat(InfomaniakAiModels.embeddingOptions(properties).getDimensions()).isEqualTo(800);
+  }
+
+  @Test
   void applicationConfigurationDefaultsProviderConcurrencyToTwentyAndAllowsOverride() throws Exception {
     var environment = new MockEnvironment();
     for (var source : new YamlPropertySourceLoader().load("application", new ClassPathResource("application.yml"))) {

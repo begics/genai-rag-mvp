@@ -24,9 +24,9 @@ spring:
     enabled: true
     placeholders:
       embeddingDimensions: 1536
-      # Sizes chunks.embedding once. 3584 matches the configured Infomaniak embedding model.
+      # Sizes chunks.embedding once; the Qwen example requests 800 dimensions.
       # EmbeddingDimensionCheck fails startup when the column and active provider disagree.
-      targetEmbeddingDimensions: ${RAG_EMBEDDING_DIMENSIONS:3584}
+      targetEmbeddingDimensions: ${RAG_EMBEDDING_DIMENSIONS:800}
   security:
     oauth2:
       client:
@@ -130,8 +130,8 @@ rag:
     max-concurrent-calls: ${RAG_PROVIDER_MAX_CONCURRENT_CALLS:20}
   rate-limits:
     agent-query-per-minute: ${RAG_AGENT_QUERY_RATE_LIMIT_PER_MINUTE:30}
-  # Infomaniak bge_multilingual_gemma2 vector size.
-  embedding-dimensions: ${RAG_EMBEDDING_DIMENSIONS:3584}
+  # Must match the selected embedding model's output and the database column.
+  embedding-dimensions: ${RAG_EMBEDDING_DIMENSIONS:800}
   guardrails:
     denied-topics: ${RAG_GUARDRAILS_DENIED_TOPICS:}
     max-completion-tokens: ${RAG_GUARDRAILS_MAX_COMPLETION_TOKENS:512}

@@ -19,6 +19,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
@@ -41,6 +42,33 @@ class InfomaniakSdkTransportTest {
       {"object":"list","model":"model","data":[{"object":"embedding","index":0,"embedding":[0.1,0.2,0.3]}],
        "usage":{"prompt_tokens":2,"total_tokens":2}}
       """;
+
+  @Test
+  void sendsConfiguredDimensionsInQwenEmbeddingRequest() throws Exception {
+    AtomicReference<String> requestBody = new AtomicReference<>();
+    HttpServer server = server(exchange -> {
+      requestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+      String vector = String.join(",", java.util.Collections.nCopies(800, "0.1"));
+      respond(exchange, 200, "{\"object\":\"list\",\"model\":\"model\",\"data\":["
+          + "{\"object\":\"embedding\",\"index\":0,\"embedding\":[" + vector + "]}],"
+          + "\"usage\":{\"prompt_tokens\":2,\"total_tokens\":2}}", "application/json");
+    });
+    ProviderUsageRecorder recorder = Mockito.mock(ProviderUsageRecorder.class);
+    when(recorder.start("embeddings", "Qwen/Qwen3-Embedding-8B", false)).thenReturn(UUID.randomUUID());
+    var properties = new InfomaniakAiModels.InfomaniakAiProperties(
+        1, "test-key", "model", "model", "Qwen/Qwen3-Embedding-8B", "model", 800, 512);
+    try (var sdk = sdk(server, 0)) {
+      var tracing = new DefaultListableBeanFactory().getBeanProvider(TraceOperations.class);
+      var model = new InfomaniakAiModels().infomaniakEmbeddingModel(properties,
+          new ProviderTextRedactor(), new ProviderCallLimiter(new SimpleMeterRegistry(), 4),
+          tracing, recorder, sdk);
+      assertThat(model.embed("text")).hasSize(800);
+      assertThat(new tools.jackson.databind.ObjectMapper().readTree(requestBody.get())
+          .path("dimensions").asInt()).isEqualTo(800);
+    } finally {
+      server.stop(0);
+    }
+  }
 
   @Test
   void countsSynchronousRetriesAndEmbeddingCallsWithoutSendingCorrelationHeaders() throws Exception {

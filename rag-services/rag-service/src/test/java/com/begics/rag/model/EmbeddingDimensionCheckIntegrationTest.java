@@ -42,10 +42,10 @@ class EmbeddingDimensionCheckIntegrationTest {
 
   @Test
   void cleanSchemaStartsWithTheDeploymentConfiguredEmbeddingDimension() {
-    jdbc = new JdbcTemplate(MigratedDatabase.reset(POSTGRES, 3_584));
+    jdbc = new JdbcTemplate(MigratedDatabase.reset(POSTGRES, 800));
     var environment = new MockEnvironment()
         .withProperty("rag.provider", "infomaniak")
-        .withProperty("rag.embedding-dimensions", "3584");
+        .withProperty("rag.embedding-dimensions", "800");
 
     assertThatCode(() -> new EmbeddingDimensionCheck(jdbc, environment).afterPropertiesSet())
         .doesNotThrowAnyException();

@@ -8,7 +8,7 @@ final class EmbeddingDimensions {
   private EmbeddingDimensions() {}
 
   static int configured(Environment environment) {
-    return validated(environment.getProperty("rag.embedding-dimensions", Integer.class, 1_536));
+    return validated(environment.getProperty("rag.embedding-dimensions", Integer.class, 800));
   }
 
   static int active(Environment environment) {
