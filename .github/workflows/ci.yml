@@ -77,7 +77,20 @@ jobs:
           DATABASE_PASSWORD: rag
         run: |
           echo "CI_TEST_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-          ./mvnw -B -Pall verify
+          set -o pipefail
+          log=$(mktemp)
+          trap 'rm -f "$log"' EXIT
+          for attempt in 1 2 3; do
+            if ./mvnw -B -Pall verify 2>&1 | tee "$log"; then
+              exit 0
+            fi
+            if ! grep -Eq '^\[ERROR\].*Could not transfer artifact.*HTTP Status: 429' "$log" \
+                || [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            echo "Maven Central rate limited artifact resolution; retrying verify (attempt $((attempt + 1))/3)."
+            sleep "$((attempt * 30))"
+          done
 
       - name: Publish test and gate summary
         if: always()

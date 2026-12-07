@@ -18,7 +18,7 @@ current deployment status is recorded in [HANDOFF.md](../HANDOFF.md).
 | Retrieval quality | `JdbcDocumentStoreIntegrationTest` with `retrieval-evaluation.json` | `-Pintegration` / `-Pall`, CI | Recall@5 and MRR floors on a five-case deterministic corpus |
 | Coverage gate | JaCoCo in `verify` | `./mvnw verify`, CI | `rag-service` line and branch coverage stays above the floors in the root `pom.xml` |
 | Frontend smoke | `Frontend*SmokeTest` (one class per page area, shared base `FrontendSmokeSupport`), tag `frontend` | `test.sh frontend`, CI | Pages render under the deployed CSP and send CSRF and workspace headers; the PWA manifest, icons, and offline shell work without caching API responses; backend is stubbed |
-| Frontend image permissions | `scripts/testing/test-frontend-image-permissions.sh` | local Docker, CI image job | An unprivileged Nginx can read its configuration and serve shell assets even when the source archive uses restrictive file modes |
+| Frontend image permissions | `scripts/testing/test-frontend-image-permissions.sh` | local Docker, CI image job | An unprivileged Nginx can read its configuration and serve authenticated shell assets with a stub backend even when the source archive uses restrictive file modes |
 | Load regression | `RagServiceLoadTest`, tag `load` | `-Pload` / `-Pall`, CI | Concurrent queries with stubbed adapters |
 | Authenticated evaluations | `RagEvaluationTest` (suite dispatcher; suites in `GroundedAnswerEvaluation`, `AccountEvaluation`, `PreprodSmokeEvaluation`, `BrowserEvaluation` and the golden-set classes), tag `external-evaluation` | `test.sh eval <suite>`, manual | Offline routing smoke or real Infomaniak quality, browser login, RAGAS; Tier 1–3 below |
 
@@ -39,8 +39,10 @@ role and workspace-isolation checks; it makes no model calls. This suite does
 not replace testing the signed-out API responses and live browser OIDC flow.
 
 CI configures Maven Resolver to retry transient repository downloads up to
-three times, with each retry wait capped at 30 seconds. It does not rerun
-failed tests, change checksum policy, or apply to Docker image builds.
+three times, with each retry wait capped at 30 seconds. If artifact resolution
+still fails with HTTP 429, the Maven verify step retries up to twice after
+30 and 60 seconds. Other failures are not retried. This does not change checksum
+policy or apply to Docker image builds.
 
 ## Tiers
 
