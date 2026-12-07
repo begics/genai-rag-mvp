@@ -1,0 +1,68 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Golden Dataset Schema",
+  "description": "Schema for RAG golden evaluation datasets (grounding-v1, DOJ, HSLU CAS, etc.)",
+  "type": "object",
+  "required": ["version", "description", "documents", "cases"],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "description": "Dataset schema version. Increment when the structure changes."
+    },
+    "datasetVersion": {
+      "type": "string",
+      "description": "Human-readable dataset version/commit identifier for drift detection."
+    },
+    "description": {
+      "type": "string",
+      "description": "Human-readable description of the corpus."
+    },
+    "documents": {
+      "type": "array",
+      "description": "Source documents referenced by case evidence.",
+      "items": {
+        "type": "object",
+        "required": ["id", "content"],
+        "properties": {
+          "id": { "type": "string", "description": "Unique document identifier referenced by case evidence." },
+          "content": { "type": "string", "description": "Document text content." },
+          "hash": { "type": "string", "description": "Optional SHA-256 of the source document for integrity verification." }
+        },
+        "additionalProperties": false
+      },
+      "uniqueItems": true
+    },
+    "cases": {
+      "type": "array",
+      "description": "Evaluation cases with expected answers or abstentions.",
+      "items": {
+        "type": "object",
+        "required": ["id", "category", "question", "required", "negative", "evidence", "rationale"],
+        "properties": {
+          "id": { "type": "string", "description": "Unique case identifier." },
+          "category": { "type": "string", "description": "Case category (e.g., missing-fact, exact-fact, conflicting-evidence, etc.)." },
+          "question": { "type": "string", "description": "The question to ask the RAG system." },
+          "required": {
+            "type": "array",
+            "description": "Expected answer values in order (empty for negative/abstention cases).",
+            "items": { "type": "string" }
+          },
+          "negative": {
+            "type": "boolean",
+            "description": "True if the case requires faithful abstention (no supported answer)."
+          },
+          "evidence": {
+            "type": "array",
+            "description": "Document IDs that contain the supporting evidence.",
+            "items": { "type": "string" },
+            "uniqueItems": true
+          },
+          "rationale": { "type": "string", "description": "Explanation of the expected answer or abstention." }
+        },
+        "additionalProperties": false
+      },
+      "uniqueItems": true
+    }
+  },
+  "additionalProperties": false
+}

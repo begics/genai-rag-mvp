@@ -69,7 +69,8 @@ final class AccountEvaluation {
     String keycloakUrl = session.setting("KEYCLOAK_PUBLIC_URL", "https://auth.localhost");
     try (var anonymous = session.newAnonymousContext()) {
       var page = anonymous.newPage();
-      page.navigate(session.baseUrl() + "/oauth2/authorization/keycloak");
+      page.navigate(session.baseUrl() + "/");
+      page.locator("#login-link").click();
       Locator github = page.locator("#social-github");
       github.waitFor(new Locator.WaitForOptions().setTimeout(30_000));
       String brokerLink = github.getAttribute("href");
@@ -100,12 +101,14 @@ final class AccountEvaluation {
       RagEvaluationSession settings, String usernameKey, String passwordKey, boolean administrator) {
     try (var context = settings.newAnonymousContext()) {
       Page page = context.newPage();
-      // The access proxy sends anonymous visitors to Keycloak before any application page loads.
+      // The public application shell loads before sign-in; its API remains protected.
       page.navigate(settings.baseUrl() + "/");
-      page.locator("input[name='username']").waitFor();
+      page.locator("#login-link").waitFor();
+      assertTrue(page.locator("#login-link").isVisible(), "Signed-out visitors must be offered sign-in.");
       assertEquals(401, context.request().get(settings.baseUrl() + "/api/me").status(),
           "Anonymous browser must not access the account API");
-      page.navigate(settings.baseUrl() + "/oauth2/authorization/keycloak");
+      page.locator("#login-link").click();
+      page.locator("input[name='username']").waitFor();
       page.locator("input[name='username']").fill(settings.setting(usernameKey, ""));
       page.locator("input[name='password']").fill("invalid-synthetic-password-" + UUID.randomUUID());
       page.locator("button[type='submit'], input[type='submit']").first().click();
@@ -132,7 +135,8 @@ final class AccountEvaluation {
       page.locator("#login-link").waitFor();
       assertEquals(401, page.evaluate("async () => (await fetch('/api/me')).status"),
           "Logout must invalidate the application session");
-      page.navigate(settings.baseUrl() + "/oauth2/authorization/keycloak");
+      page.navigate(settings.baseUrl() + "/");
+      page.locator("#login-link").click();
       page.locator("input[name='username']").waitFor(
           new Locator.WaitForOptions().setTimeout(15_000));
     }

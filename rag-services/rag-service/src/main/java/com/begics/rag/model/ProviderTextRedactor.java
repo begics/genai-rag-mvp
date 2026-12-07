@@ -9,6 +9,8 @@ public final class ProviderTextRedactor {
       "(?i)(?<![\\w.+-])[\\w.+-]+@[\\w.-]+\\.[a-z]{2,}(?![\\w-])");
   private static final Pattern PHONE = Pattern.compile(
       "(?<!\\w)(?:\\+\\d{1,3}[ .-]?)?(?:\\(?\\d{2,4}\\)?[ .-]){1,3}\\d{2,4}(?!\\w)");
+  private static final Pattern ISO_DATE = Pattern.compile(
+      "(?<!\\d)(?:19|20)\\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01])(?!\\d)");
   private static final Pattern CARD = Pattern.compile(
       "(?<!\\d)(?:\\d[ -]?){13,19}(?!\\d)");
 
@@ -109,7 +111,8 @@ public final class ProviderTextRedactor {
       String candidate = phones.group();
       long digitCount = candidate.chars().filter(Character::isDigit).count();
       phones.appendReplacement(result, Matcher.quoteReplacement(
-          digitCount >= 7 && digitCount <= 15 ? "[REDACTED_PHONE]" : candidate));
+          !ISO_DATE.matcher(candidate).matches() && digitCount >= 7 && digitCount <= 15
+              ? "[REDACTED_PHONE]" : candidate));
     }
     phones.appendTail(result);
     return result.toString();

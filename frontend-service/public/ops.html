@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="/ops-metrics.css">
   <link rel="stylesheet" href="/how-map.css">
   <script src="/pwa.js" defer></script>
+  <script src="/auth-status.js" defer></script>
   <script src="/how-map.js" defer></script>
   <script src="/api-client.js" defer></script>
   <script src="/ops-incidents.js" defer></script>
@@ -41,7 +42,7 @@
       <select id="ops-period"><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></select>
     </div>
     <p id="ops-status" role="status" aria-live="polite">Loading workspace metrics…</p>
-    <a id="ops-login" href="/oauth2/authorization/keycloak" hidden>Sign in</a>
+    <a id="ops-login" href="/sign-in?returnTo=ops" hidden>Sign in</a>
     <div class="ops-metrics-grid" id="ops-tiles" hidden>
       <article class="ops-metric"><h2>Helpful feedback</h2><p class="ops-metric-value not-measured" id="ops-feedback">Not measured</p><p class="ops-metric-note" id="ops-feedback-note"></p><span class="ops-metric-status">Not a correctness test</span></article>
       <article class="ops-metric"><h2>Cost per query</h2><p class="ops-metric-value not-measured" id="ops-cost">Not measured</p><p class="ops-metric-note" id="ops-cost-note"></p><span class="ops-metric-status">Estimate, not an invoice</span></article>

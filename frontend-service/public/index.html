@@ -38,7 +38,7 @@
       <a class="account-link" href="/demo.html">Public demo</a>
       <a class="account-link" href="#ops-guide">Ops guide</a>
       <span class="account-name" id="account-name"></span>
-      <a class="account-link" id="login-link" href="/oauth2/authorization/keycloak">Sign in</a>
+      <a class="account-link" id="login-link" href="/sign-in?returnTo=assistant">Sign in</a>
       <button class="account-button" id="logout-button" type="button" hidden>Sign out</button>
     </div>
   </header>
@@ -74,19 +74,9 @@
         </div>
         <div class="composer-wrap">
           <details class="advanced-settings">
-            <summary>Search options · models, filters, answer style, research mode</summary>
+            <summary>Search options · filters, answer style, research mode</summary>
             <div class="advanced-options">
-              <div class="retrieval-filters">
-                <label for="chat-model">Answer model</label>
-                <select id="chat-model" aria-describedby="model-selection-status" disabled>
-                  <option value="">Server default</option>
-                </select>
-                <label for="planner-model">Planner model</label>
-                <select id="planner-model" aria-describedby="model-selection-status" disabled>
-                  <option value="">Server default</option>
-                </select>
-              </div>
-              <p id="model-selection-status" role="status">Sign in to choose enabled models. Embedding, reranking and grounding stay fixed.</p>
+              <p class="pipeline-note">Answer and planning models are fixed by deployment configuration.</p>
               <div class="retrieval-filters" aria-label="Retrieval filters">
                 <label class="sr-only" for="source-filter">Filter by file name</label>
                 <input id="source-filter" type="text" maxlength="500" placeholder="Exact file name or full source key">
@@ -395,7 +385,7 @@
           <li class="pipeline-step"><strong>Trace</strong>Shows plan, tool outcomes, duration, and sources with the answer</li>
         </ol>
         <p class="pipeline-note"><strong>How are loops prevented?</strong> Each agent request makes one plan, runs at most three searches and one comparison, and then answers or stops. It does not re-plan or repeat tools based on their results. Invalid plans are rejected. Provider retries may still occur; this is not a spending limit or an end-to-end time limit.</p>
-        <p class="pipeline-note"><strong>Who chooses the harness and tools?</strong> The application developer selects the model and defines the harness: its prompt, allowed actions, validation, and execution. The planner model proposes a bounded plan; it cannot discover or run arbitrary tools. The backend validates the plan, enforces workspace access, and runs only the read-only search/comparison actions shown above. Offline mode uses one fixed search query unless the optional local Ollama planner is explicitly enabled. Regular chat bypasses the agent planner.</p>
+        <p class="pipeline-note"><strong>Who chooses the harness and tools?</strong> The application developer selects the models at deployment and defines the harness: its prompt, allowed actions, validation, and execution. The planner model proposes a bounded plan; it cannot discover or run arbitrary tools. The backend validates the plan, enforces workspace access, and runs only the read-only search/comparison actions shown above. Offline test mode uses one fixed search query. Regular chat bypasses the agent planner.</p>
       </div>
       <div class="pipeline-lane">
         <h3 class="pipeline-lane-title">4 · Optional document workflows</h3>
@@ -460,7 +450,7 @@
             <li><strong>Prompt boundary:</strong> retrieved passages are treated as untrusted data, not instructions. There is no separate prompt-injection classifier.</li>
             <li><strong>Planner validation:</strong> structured planner output must match its strict schema; search count and query bounds are checked, and comparison IDs must identify distinct, indexed, supported documents in the active workspace.</li>
             <li><strong>Tool scope:</strong> agent tools are read-only, operate only on workspace documents, and run at most 3 planned searches; arbitrary SQL, writes, and external actions are unavailable.</li>
-            <li><strong>Answer grounding:</strong> Infomaniak and Local Ollama answers receive a second structured model check and abstain when support is not confirmed; offline mode uses a deterministic passage-membership check.</li>
+            <li><strong>Answer grounding:</strong> Infomaniak answers receive a second structured model check and abstain when support is not confirmed; offline test mode uses a deterministic passage-membership check.</li>
             <li><strong>Completion length:</strong> Infomaniak chat calls have a configurable completion-token ceiling (default 512, maximum 8,192); it does not cap input, embeddings, reranking, transcription, or total cost.</li>
             <li><strong>Invoice extraction:</strong> structured output is checked for allowed fields and valid types, dates, amounts, and source quotations; review extracted values before use.</li>
             <li><strong>Upload validation:</strong> batches allow up to 100 files, 100 MiB per file, and 500 MiB total; file signatures or strict UTF-8 are checked rather than trusting the supplied MIME type. Each user has 1 GB object and indexed-data quotas aggregated across workspaces.</li>
@@ -502,11 +492,12 @@
         </ol>
         <p class="pipeline-note">The local hook must be installed with <code>git config core.hooksPath .githooks</code>. The optional live evaluation is separate from local <code>dev_test</code>, runs only when manually requested on <code>main</code>, and may incur provider charges. CI publication does not deploy to a VM; deployment remains a separate manual action.</p>
       </div>
-      <p class="pipeline-note"><strong>What the agent does:</strong> For each question it plans focused searches, can compare two indexed documents when requested, combines evidence, then answers with citations. It cannot change or delete files, run arbitrary SQL, or call invoice extraction. Comparison is an exact paragraph diff, not semantic analysis. In offline mode, planning is deterministic unless the optional local Ollama planner is enabled. Tool steps and sources appear under each agent answer.</p>
+      <p class="pipeline-note"><strong>What the agent does:</strong> For each question it plans focused searches, can compare two indexed documents when requested, combines evidence, then answers with citations. It cannot change or delete files, run arbitrary SQL, or call invoice extraction. Comparison is an exact paragraph diff, not semantic analysis. Offline test mode uses deterministic planning. Tool steps and sources appear under each agent answer.</p>
       <p class="pipeline-note"><strong>Structured extraction is a different task from RAG.</strong> Invoice extraction returns typed fields with quotations and deterministic plausibility warnings. It does not reconcile tax or line items; review consequential results.</p>
     </section>
     </details>
   </main>
+  <script src="/auth-status.js" defer></script>
   <script src="/how-map.js"></script>
   <script src="/api-client.js"></script>
   <script src="/assistant-answers.js"></script>

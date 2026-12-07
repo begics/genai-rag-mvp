@@ -7,7 +7,7 @@
     if (response.status === 401) {
       status.textContent = "Showing the general map. ";
       const link = document.createElement("a");
-      link.href = "/oauth2/authorization/keycloak";
+      link.href = "/sign-in?returnTo=how-it-works";
       link.textContent = "Sign in to see the configured models.";
       status.append(link);
       return;

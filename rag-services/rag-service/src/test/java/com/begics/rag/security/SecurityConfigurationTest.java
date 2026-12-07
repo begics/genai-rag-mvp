@@ -32,7 +32,8 @@ import com.begics.rag.improvement.AnswerFeedbackService;
 import com.begics.rag.service.PipelineInfoService;
 import com.begics.rag.improvement.PromptVersionService;
 import com.begics.rag.document.RagDocumentAccessService;
-import com.begics.rag.service.RagService;
+import com.begics.rag.service.QueryCommand;
+import com.begics.rag.service.QueryCoordinator;
 import com.begics.rag.service.ProviderUsageReportService;
 import com.begics.rag.improvement.SelfImprovementService;
 import com.begics.rag.service.WorkspaceAccessService;
@@ -44,6 +45,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.security.core.GrantedAuthority;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.junit.jupiter.api.Tag;
@@ -62,7 +64,7 @@ import org.springframework.web.server.ResponseStatusException;
 @WebMvcTest(controllers = {
         RagController.class, AgentController.class, FeedbackController.class,
         PipelineInfoController.class, SelfImprovementController.class, ProviderUsageController.class,
-        com.begics.rag.api.ModelCatalogController.class, com.begics.rag.api.OpsMetricsController.class,
+        com.begics.rag.api.OpsMetricsController.class,
         com.begics.rag.api.OpsIncidentController.class, com.begics.rag.api.UserBudgetController.class
 }, properties = {
         "spring.security.oauth2.client.registration.keycloak.client-id=test-client",
@@ -83,7 +85,7 @@ class SecurityConfigurationTest {
     private ClientRegistrationRepository clientRegistrations;
 
     @MockitoBean
-    private RagService ragService;
+    private QueryCoordinator queryCoordinator;
 
     @MockitoBean
     private com.begics.rag.store.OpsMetricsStore opsMetricsStore;
@@ -112,8 +114,6 @@ class SecurityConfigurationTest {
     @MockitoBean
     private PipelineInfoService pipelineInfoService;
 
-    @MockitoBean
-    private com.begics.rag.service.ModelCatalogService modelCatalogService;
 
     @MockitoBean
     private PromptVersionService promptVersionService;
@@ -122,7 +122,12 @@ class SecurityConfigurationTest {
     private SelfImprovementService selfImprovementService;
 
     @MockitoBean
+    @Qualifier("oidcAccessTokenDecoder")
     private JwtDecoder jwtDecoder;
+
+    @MockitoBean
+    @Qualifier("apiJwtDecoder")
+    private JwtDecoder apiJwtDecoder;
 
     @MockitoBean
     private RagDocumentAccessService ragDocumentAccessService;
@@ -139,16 +144,6 @@ class SecurityConfigurationTest {
     @MockitoBean
     private EmbeddingModel embeddingModel;
 
-    @Test
-    void modelCatalogRequiresAuthenticationAndListsOnlyEnabledIds() throws Exception {
-        mvc.perform(get("/api/models")).andExpect(status().isUnauthorized());
-        when(modelCatalogService.current()).thenReturn(new com.begics.rag.contract.ApiModels.ModelCatalogResponse(
-            List.of("answer-a", "answer-b"), "answer-a", List.of("planner-a"), "planner-a"));
-        mvc.perform(get("/api/models").with(oidcLogin()))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.chatModels[1]").value("answer-b"))
-            .andExpect(jsonPath("$.defaultPlannerModel").value("planner-a"));
-    }
 
     @Test
     void rejectsUnauthenticatedApiRequests() throws Exception {
@@ -203,7 +198,7 @@ class SecurityConfigurationTest {
     @Test
     void acceptsAuthenticatedOidcQueryAndAppliesSecurityHeaders() throws Exception {
         when(workspaces.resolve(any(), any())).thenReturn(WORKSPACE_ID);
-        when(ragService.query(any(QueryRequest.class), eq(WORKSPACE_ID)))
+        when(queryCoordinator.answer(any(QueryCommand.class)))
                 .thenReturn(new QueryResponse("answer", List.of()));
 
         mvc.perform(withCsrf(post("/api/query")
@@ -235,12 +230,13 @@ class SecurityConfigurationTest {
     @Test
     void acceptsBearerApiRequestsWithoutBrowserCsrfTokens() throws Exception {
         when(workspaces.resolve(any(), any())).thenReturn(WORKSPACE_ID);
-        when(ragService.query(any(QueryRequest.class), eq(WORKSPACE_ID)))
+        when(queryCoordinator.answer(any(QueryCommand.class)))
                 .thenReturn(new QueryResponse("answer", List.of()));
         Instant now = Instant.now();
-        when(jwtDecoder.decode("test-token")).thenReturn(Jwt.withTokenValue("test-token")
+        when(apiJwtDecoder.decode("test-token")).thenReturn(Jwt.withTokenValue("test-token")
                 .header("alg", "none")
                 .claim("sub", "agent-sub")
+                .claim("aud", List.of("rag-api"))
                 .issuedAt(now)
                 .expiresAt(now.plusSeconds(60))
                 .build());

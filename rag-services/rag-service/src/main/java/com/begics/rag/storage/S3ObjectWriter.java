@@ -49,6 +49,9 @@ public class S3ObjectWriter {
   }
 
   public void write(String key, String contentType, MultipartFile file) {
+    if (key == null || key.isBlank()) {
+      throw new IllegalArgumentException("S3 object key must not be blank");
+    }
     try (var input = file.getInputStream()) {
       s3.putObject(PutObjectRequest.builder()
               .bucket(bucket)

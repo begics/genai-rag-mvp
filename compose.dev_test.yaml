@@ -1,41 +1,14 @@
 services:
-  oauth2-proxy:
-    volumes:
-      - "./platform-core/certs/local-ca.pem:/etc/oauth2-proxy/local-ca.pem:ro"
-    environment:
-      OAUTH2_PROXY_PROVIDER_CA_FILES: /etc/oauth2-proxy/local-ca.pem
-      OAUTH2_PROXY_USE_SYSTEM_TRUST_STORE: "true"
   rag-service:
     env_file:
       - .env.dev_test
     depends_on:
-      ollama-init:
-        condition: service_completed_successfully
-      whisper:
-        condition: service_healthy
-      llama-reranker:
-        condition: service_healthy
       extractor-service:
         condition: service_healthy
     environment:
       RAG_TEST_ENVIRONMENT: dev_test
       EXTRACTOR_BASE_URL: http://extractor-service:8080
-      RAG_PROVIDER: ollama
-      RAG_OLLAMA_BASE_URL: http://ollama:11434
-      RAG_OLLAMA_CHAT_MODEL: ${DEV_TEST_CHAT_MODEL:-gemma4:e2b-it-qat}
-      RAG_OLLAMA_CONTEXT_TOKENS: ${OLLAMA_CONTEXT_LENGTH:-8192}
-      RAG_OLLAMA_REQUEST_TIMEOUT_MS: "600000"
-      RAG_LLAMACPP_RERANK_TIMEOUT_MS: "600000"
-      RAG_OLLAMA_EMBEDDING_MODEL: ${DEV_TEST_EMBEDDING_MODEL:-embeddinggemma:300m}
+      RAG_PROVIDER: offline
       RAG_EMBEDDING_DIMENSIONS: "768"
-      RAG_OLLAMA_RERANK_PROVIDER: llamacpp
-      RAG_OLLAMA_TRANSCRIPTION_PROVIDER: mlx-whisper
-      RAG_LLAMACPP_RERANK_BASE_URL: http://llama-reranker:8081
-      RAG_LLAMACPP_RERANK_MODEL: paulalesius/Qwen3-Reranker-0.6B-GGUF:Q6_K
-      RAG_MLX_WHISPER_BASE_URL: http://whisper:18766
-      RAG_DOCUMENT_VISION_MODEL: ${DEV_TEST_CHAT_MODEL:-gemma4:e2b-it-qat}
-      RAG_DOCUMENT_REVIEW_MODEL: ${DEV_TEST_CHAT_MODEL:-gemma4:e2b-it-qat}
-      RAG_OFFLINE_AGENT_PLANNER_BASE_URL: http://ollama:11434
-      RAG_OFFLINE_AGENT_PLANNER_MODEL: ${DEV_TEST_CHAT_MODEL:-gemma4:e2b-it-qat}
     healthcheck:
       start_period: 360s

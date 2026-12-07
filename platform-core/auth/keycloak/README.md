@@ -16,10 +16,14 @@ Identity and Access Management for the GenAI RAG MVP. Provides OIDC authenticati
 | `KEYCLOAK_ADMIN_PASSWORD` | *(required)* | Bootstrap admin password |
 | `KEYCLOAK_ADMIN_EMAIL` | `admin@localhost` | Admin email |
 | `KEYCLOAK_PUBLIC_URL` | `https://auth.localhost` | Public Keycloak URL |
-| `KEYCLOAK_PROXY_CLIENT_SECRET` | *(required)* | Confidential `rag-proxy` client secret used by the reverse-proxy login |
 | `KEYCLOAK_TEST_USER_1_USERNAME` / `_PASSWORD` | *(unset)* | Optional first non-admin test account |
 | `KEYCLOAK_TEST_USER_2_USERNAME` / `_PASSWORD` | *(unset)* | Optional second non-admin test account |
 | `KEYCLOAK_GITHUB_CLIENT_ID` / `KEYCLOAK_GITHUB_CLIENT_SECRET` | *(unset)* | Optional GitHub OAuth app for "Sign in with GitHub" |
+
+Keycloak is the identity provider for the application's OIDC login. The
+frontend shell itself is public; `rag-service` enforces authentication and
+workspace authorization for protected API operations. There is no separate
+edge proxy login gate in the current Compose configuration.
 
 ## Sign in with GitHub
 
@@ -44,9 +48,12 @@ a real GitHub sign-in is not automated.
 both set it creates the user if missing, sets the configured password, and makes sure the account
 does not hold the `ADMIN` role. Setting only one of the two values fails the deploy.
 
-The bootstrap also creates or updates the confidential `rag-proxy` OIDC client used by Traefik's
-`oauth2-proxy`, including an audience mapper and the callback derived from `RAG_APP_URL`. The app
-still performs its own OIDC login and authorization after the proxy gate.
+The app uses its own `rag-assistant` OIDC client for sign-in. Keycloak adds the
+`rag-api` audience to its access tokens, and `rag-service` requires that
+audience for bearer-token API requests; browser OIDC sessions use the same
+client and are not subject to the resource-server audience check. Other bearer
+clients must request an access token with a Keycloak audience mapper for
+`rag-api`. The bootstrap adds the mapper idempotently to existing realms.
 
 ## Testing
 

@@ -24,6 +24,13 @@ class ProviderTextRedactorTest {
   }
 
   @Test
+  void preservesIsoDatesWithoutDisablingPhoneRedaction() {
+    String text = "Delivery date 2040-05-12; phone 079 123 45 67.";
+
+    assertThat(redactor.redact(text)).isEqualTo("Delivery date 2040-05-12; phone [REDACTED_PHONE].");
+  }
+
+  @Test
   void handlesNullAndEmptyInput() {
     assertThat(redactor.redact(null)).isNull();
     assertThat(redactor.redact("")).isEmpty();
@@ -51,6 +58,7 @@ class ProviderTextRedactorTest {
         "Contact orbit.synthetic@example.test. Reach at +41 79 123 45 67. Card: 4111 1111 1111 1111.",
         "Card 4111 1111 1111 1111 and then 4111-1111-1111-1111\nnext line 079 123 45 67",
         "(079) 123 45 67 is the desk; a.b+c@mail.example.org,\tthen (see below) 044 123 45 67.",
+        "Delivery date 2040-05-12, phone 079 123 45 67.",
         "Project ORBIT-731, release 2024, reference 4111 1111 1111 1112 and 17 days.",
         "Numbers 12 34 56 78 90 12 34 56 78 run on, a@b.co ends",
         "  leading spaces, 4111 1111 1111 1111 trailing space ",

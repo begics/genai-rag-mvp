@@ -64,8 +64,6 @@ services:
       KEYCLOAK_ADMIN_EMAIL: ${KEYCLOAK_ADMIN_EMAIL:-admin@localhost}
       KEYCLOAK_ADMIN_FIRST_NAME: ${KEYCLOAK_ADMIN_FIRST_NAME:-RAG}
       KEYCLOAK_ADMIN_LAST_NAME: ${KEYCLOAK_ADMIN_LAST_NAME:-Administrator}
-      KEYCLOAK_PROXY_CLIENT_SECRET: ${KEYCLOAK_PROXY_CLIENT_SECRET:?set KEYCLOAK_PROXY_CLIENT_SECRET}
-      RAG_APP_URL: ${RAG_APP_URL:-https://app.localhost}
       # Optional non-admin test accounts; each is created only when its username and password are set.
       KEYCLOAK_TEST_USER_1_USERNAME: ${KEYCLOAK_TEST_USER_1_USERNAME:-}
       KEYCLOAK_TEST_USER_1_PASSWORD: ${KEYCLOAK_TEST_USER_1_PASSWORD:-}
@@ -74,43 +72,6 @@ services:
       # Optional GitHub sign-in; both values come from a GitHub OAuth app.
       KEYCLOAK_GITHUB_CLIENT_ID: ${KEYCLOAK_GITHUB_CLIENT_ID:-}
       KEYCLOAK_GITHUB_CLIENT_SECRET: ${KEYCLOAK_GITHUB_CLIENT_SECRET:-}
-    networks:
-      - rag-network
-  oauth2-proxy:
-    image: quay.io/oauth2-proxy/oauth2-proxy:v7.12.0@sha256:786bed0f000c0f8a7b31619244ebab02406a8856a4faf3f5fb1df61fbd6c30ed
-    restart: unless-stopped
-    mem_limit: 128m
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    read_only: true
-    tmpfs:
-      - /tmp
-    depends_on:
-      keycloak-admin-init:
-        condition: service_completed_successfully
-    environment:
-      OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
-      OAUTH2_PROXY_PROVIDER: keycloak-oidc
-      OAUTH2_PROXY_OIDC_ISSUER_URL: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag
-      OAUTH2_PROXY_CLIENT_ID: rag-proxy
-      OAUTH2_PROXY_CLIENT_SECRET: ${KEYCLOAK_PROXY_CLIENT_SECRET:?set KEYCLOAK_PROXY_CLIENT_SECRET}
-      OAUTH2_PROXY_COOKIE_SECRET: ${OAUTH2_PROXY_COOKIE_SECRET:?set OAUTH2_PROXY_COOKIE_SECRET}
-      OAUTH2_PROXY_REDIRECT_URL: ${RAG_APP_URL:-https://app.localhost}/proxy-auth/callback
-      OAUTH2_PROXY_PROXY_PREFIX: /proxy-auth
-      OAUTH2_PROXY_UPSTREAMS: static://200
-      OAUTH2_PROXY_EMAIL_DOMAINS: "*"
-      OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"
-      OAUTH2_PROXY_API_ROUTES: "^/api/"
-      OAUTH2_PROXY_CODE_CHALLENGE_METHOD: S256
-      OAUTH2_PROXY_REVERSE_PROXY: "true"
-      OAUTH2_PROXY_COOKIE_SECURE: "true"
-      OAUTH2_PROXY_COOKIE_HTTPONLY: "true"
-      OAUTH2_PROXY_COOKIE_SAMESITE: lax
-      OAUTH2_PROXY_COOKIE_PATH: /
-      OAUTH2_PROXY_COOKIE_NAME: _rag_proxy
-      OAUTH2_PROXY_USE_SYSTEM_TRUST_STORE: "true"
     networks:
       - rag-network
   postgres:
@@ -234,96 +195,6 @@ services:
       retries: 10
     networks:
       - rag-network
-  llama-reranker:
-    image: ghcr.io/ggml-org/llama.cpp:server-b12826@sha256:472fde764c6c0d48d76f6563aeef68fedb7bb3514b2e2b5b71997cae26412ccb
-    profiles: ["llama-reranker"]
-    restart: unless-stopped
-    command:
-      - --hf-repo
-      - paulalesius/Qwen3-Reranker-0.6B-GGUF
-      - --hf-file
-      - Qwen3-Reranker-0.6B.Q6_K.gguf
-      - --alias
-      - paulalesius/Qwen3-Reranker-0.6B-GGUF:Q6_K
-      - --reranking
-      - --host
-      - 0.0.0.0
-      - --port
-      - "8081"
-      - --ctx-size
-      - "8192"
-      - --parallel
-      - "2"
-    volumes:
-      # This llama.cpp server image caches --hf-repo downloads in the Hugging Face hub layout.
-      - "llama-reranker-cache:/root/.cache/huggingface"
-    healthcheck:
-      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:8081/health"]
-      interval: 15s
-      timeout: 5s
-      retries: 4
-      start_period: 600s
-    networks:
-      - rag-network
-  ollama:
-    image: ollama/ollama:0.40.21@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
-    profiles: ["local-models"]
-    restart: unless-stopped
-    mem_limit: ${OLLAMA_MEM_LIMIT:-8g}
-    environment:
-      OLLAMA_HOST: 0.0.0.0:11434
-      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-30m}
-      OLLAMA_MAX_LOADED_MODELS: ${OLLAMA_MAX_LOADED_MODELS:-2}
-      OLLAMA_NUM_PARALLEL: ${OLLAMA_NUM_PARALLEL:-1}
-      OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH:-8192}
-    volumes:
-      - "ollama-models:/root/.ollama"
-    healthcheck:
-      test: ["CMD", "ollama", "list"]
-      interval: 15s
-      timeout: 10s
-      retries: 5
-      start_period: 30s
-    networks:
-      - rag-network
-  ollama-init:
-    image: ollama/ollama:0.40.21@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
-    profiles: ["local-models"]
-    restart: "no"
-    depends_on:
-      ollama:
-        condition: service_healthy
-    environment:
-      OLLAMA_HOST: ollama:11434
-      OLLAMA_PULL_MODELS: ${OLLAMA_PULL_MODELS:-gemma4:e2b-it-qat embeddinggemma:300m}
-    entrypoint: ["/bin/sh", "-ec", "for model in $$OLLAMA_PULL_MODELS; do ollama pull \"$$model\"; done"]
-    volumes:
-      - "ollama-models:/root/.ollama"
-    networks:
-      - rag-network
-  whisper:
-    image: ${WHISPER_IMAGE:-genai-whisper:local}
-    build:
-      context: scripts/local-models/whisper
-    profiles: ["local-models"]
-    restart: unless-stopped
-    mem_limit: ${WHISPER_MEM_LIMIT:-2g}
-    environment:
-      RAG_MLX_WHISPER_API_TOKEN: ${RAG_MLX_WHISPER_API_TOKEN:-}
-      RAG_MLX_WHISPER_LANGUAGE: ${RAG_MLX_WHISPER_LANGUAGE:-}
-      WHISPER_MODEL: ${WHISPER_MODEL:-small}
-      WHISPER_COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE:-int8}
-      WHISPER_CPU_THREADS: ${WHISPER_CPU_THREADS:-4}
-    volumes:
-      - "whisper-models:/models"
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:18766/healthz', timeout=3)"]
-      interval: 15s
-      timeout: 5s
-      retries: 4
-      start_period: 20s
-    networks:
-      - rag-network
   rag-service:
     image: ${RAG_IMAGE:-genai-rag-mvp:local}
     build:
@@ -374,14 +245,7 @@ services:
       EXTRACTOR_API_TOKEN: ${EXTRACTOR_API_TOKEN:-}
       RAG_CHUNK_SIZE: ${RAG_CHUNK_SIZE:-800}
       RAG_CHUNK_OVERLAP: ${RAG_CHUNK_OVERLAP:-100}
-      RAG_PROVIDER: ${RAG_PROVIDER:-offline}
-      INFOMANIAK_AI_CHAT_MODELS: ${INFOMANIAK_AI_CHAT_MODELS:-}
-      INFOMANIAK_AI_PLANNER_MODELS: ${INFOMANIAK_AI_PLANNER_MODELS:-}
-      RAG_EXTERNAL_ANSWER_BASE_URL: ${RAG_EXTERNAL_ANSWER_BASE_URL:-}
-      RAG_EXTERNAL_ANSWER_API_KEY: ${RAG_EXTERNAL_ANSWER_API_KEY:-}
-      RAG_EXTERNAL_ANSWER_MODEL: ${RAG_EXTERNAL_ANSWER_MODEL:-}
-      RAG_OLLAMA_CHAT_MODELS: ${RAG_OLLAMA_CHAT_MODELS:-}
-      RAG_OLLAMA_PLANNER_MODELS: ${RAG_OLLAMA_PLANNER_MODELS:-}
+      RAG_PROVIDER: infomaniak
       RAG_GUARDRAILS_DENIED_TOPICS: ${RAG_GUARDRAILS_DENIED_TOPICS:-}
       RAG_EMBEDDING_DIMENSIONS: ${RAG_EMBEDDING_DIMENSIONS:-3584}
       RAG_CACHE_REDIS_HOST: redis
@@ -472,9 +336,6 @@ networks:
 
 volumes:
   keycloak-data:
-  llama-reranker-cache:
-  ollama-models:
-  whisper-models:
   rag-data:
   rustfs-data:
   portainer-data:

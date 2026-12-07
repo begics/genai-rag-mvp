@@ -278,8 +278,8 @@
       }
     });
 
-    async function loadWorkspaces() {
-      const workspaces = await responseJson(await apiFetch("/api/workspaces"));
+    async function loadWorkspaces(availableWorkspaces) {
+      const workspaces = availableWorkspaces || await responseJson(await apiFetch("/api/workspaces"));
       workspaceSelect.replaceChildren();
       for (const workspace of workspaces) {
         const option = document.createElement("option");
@@ -296,54 +296,13 @@
       sessionStorage.setItem("rag-workspace-id", selected);
       workspaceSelect.disabled = false;
       document.getElementById("workspace-create").disabled = false;
-      await loadStorage();
-      await refreshIndexingJobs();
-      await loadPipelineInfo();
-      await loadModelChoices();
-      await loadFeedbackSummary();
+      await Promise.all([
+        loadStorage(),
+        refreshIndexingJobs(),
+        loadPipelineInfo(),
+        loadFeedbackSummary()
+      ]);
     }
-
-    async function loadModelChoices() {
-      const status = document.getElementById("model-selection-status");
-      const chat = document.getElementById("chat-model");
-      const planner = document.getElementById("planner-model");
-      chat.disabled = true;
-      planner.disabled = true;
-      status.textContent = "Loading enabled models…";
-      try {
-        const catalog = await responseJson(await apiFetch("/api/models"));
-        for (const [select, ids, defaultId] of [
-          [chat, catalog.chatModels, catalog.defaultChatModel],
-          [planner, catalog.plannerModels, catalog.defaultPlannerModel]
-        ]) {
-          if (!Array.isArray(ids) || !ids.every(id => typeof id === "string")) {
-            throw new Error("The server returned an invalid model catalog.");
-          }
-          const previous = select.value;
-          select.replaceChildren(new Option(defaultId ? `Server default · ${defaultId}` : "Server default", ""));
-          for (const id of ids) select.add(new Option(id, id));
-          select.value = ids.includes(previous) ? previous : "";
-          select.disabled = ids.length === 0;
-        }
-        planner.disabled = planner.disabled || !document.getElementById("agentic-enabled").checked;
-        const external = catalog.chatModels.some(id => id.startsWith("external/"));
-        status.textContent = "Applies to your next question only; does not change other users. Only operator-enabled models are listed. Availability is not live-checked. Embedding, reranking and grounding stay fixed."
-          + (external ? " Models starting with external/ send your question and the retrieved passages to an operator-configured endpoint outside Infomaniak, after the same limited masking; their cost is not priced." : "");
-        status.classList.remove("error");
-      } catch (error) {
-        chat.disabled = true;
-        planner.disabled = true;
-        chat.replaceChildren(new Option("Server default", ""));
-        planner.replaceChildren(new Option("Server default", ""));
-        status.textContent = `Model selection unavailable: ${error.message} Using server defaults.`;
-        status.classList.add("error");
-      }
-    }
-
-    document.getElementById("agentic-enabled").addEventListener("change", event => {
-      document.getElementById("planner-model").disabled = !event.target.checked
-        || document.getElementById("planner-model").options.length <= 1;
-    });
 
     async function loadStorage() {
       try {
@@ -372,15 +331,18 @@
 
     async function loadAccount() {
       try {
-        const account = await responseJson(await apiFetch("/api/me"));
+        const [account, workspaces] = await Promise.all([
+          apiFetch("/api/me").then(responseJson),
+          apiFetch("/api/workspaces").then(responseJson)
+        ]);
         setAuthenticated(true);
         accountName.textContent = account.displayName || account.subject;
         accountName.title = accountName.textContent;
         loginLink.hidden = true;
         document.getElementById("logout-button").hidden = false;
-        await loadWorkspaces();
+        await loadWorkspaces(workspaces);
       } catch (error) {
-        if (error.message.includes("(401)")) {
+        if (error.status === 401) {
           setAuthenticated(false);
           loginLink.hidden = false;
           accountName.textContent = "";
@@ -425,9 +387,7 @@
           question,
           source: sourceFilter || null,
           documentType: documentTypeFilter || null,
-          assistantMode: document.getElementById("assistant-mode").value,
-          chatModel: document.getElementById("chat-model").value || null,
-          ...(agentic ? { plannerModel: document.getElementById("planner-model").value || null } : {})
+          assistantMode: document.getElementById("assistant-mode").value
         }, {
           onStep: step => {
             if (step.tool === "planner") chatStatus.textContent = "Plan ready · searching your knowledge…";
@@ -457,7 +417,7 @@
         if (authenticationRequired) {
           const signIn = document.createElement("a");
           signIn.className = "chat-auth-link";
-          signIn.href = "/oauth2/authorization/keycloak";
+          signIn.href = "/sign-in?returnTo=assistant";
           signIn.textContent = "Sign in again";
           signIn.addEventListener("click", () => {
             sessionStorage.setItem(pendingQuestionKey, question);

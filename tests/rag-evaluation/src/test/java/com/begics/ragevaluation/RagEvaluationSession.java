@@ -455,8 +455,18 @@ final class RagEvaluationSession implements AutoCloseable {
       } else if ("COMPLETED".equals(value)) {
         return;
       } else if (List.of("FAILED", "DEAD_LETTER", "REJECTED").contains(value)) {
+        String error = status.path("errorMessage").asText("");
+        String screeningPrefix = "The AI provider returned document screening results that failed validation: invalid ";
+        String diagnostic = "";
+        if (error.startsWith(screeningPrefix)) {
+          String field = error.substring(screeningPrefix.length());
+          if (List.of("JSON", "structure", "findings", "finding structure", "category", "evidence",
+              "uncertainty").contains(field)) {
+            diagnostic = " (screening response invalid " + field + ")";
+          }
+        }
         fail("Indexing failed for " + source + " with status " + value
-            + " at stage " + status.path("stage").asText("unknown") + ".");
+            + " at stage " + status.path("stage").asText("unknown") + diagnostic + ".");
       }
       page.waitForTimeout(1_000);
     }
@@ -538,8 +548,10 @@ final class RagEvaluationSession implements AutoCloseable {
     readEnvFile(root.resolve(".env"), result);
     String selected = System.getenv("RAG_EVAL_ENV_FILE");
     if (selected != null && !selected.isBlank()) {
-      if (!List.of(".env.dev_test", ".env.dev_test_2").contains(Path.of(selected).getFileName().toString())) {
-        throw new IllegalArgumentException("RAG_EVAL_ENV_FILE must name .env.dev_test or .env.dev_test_2.");
+      if (!List.of(".env.dev_test", ".env.dev_test_2", ".env.preprod_test")
+          .contains(Path.of(selected).getFileName().toString())) {
+        throw new IllegalArgumentException(
+            "RAG_EVAL_ENV_FILE must name .env.dev_test, .env.dev_test_2, or .env.preprod_test.");
       }
       readEnvFile(root.resolve(selected), result);
     }

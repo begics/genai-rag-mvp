@@ -33,9 +33,7 @@
         pipelineModels.agentPlanner.textContent = info.agentPlanner;
         const documentScreening = info.provider === "Infomaniak AI"
           ? info.agentPlanner
-          : info.provider === "Local Ollama"
-            ? info.chatModel
-            : "Unavailable in offline mode; screening fails closed";
+          : "Unavailable in offline mode; screening fails closed";
         pipelineModels.documentScreeningStep.textContent = documentScreening;
         pipelineModels.documentScreeningSummary.textContent = info.provider === "Offline demo mode"
           ? documentScreening

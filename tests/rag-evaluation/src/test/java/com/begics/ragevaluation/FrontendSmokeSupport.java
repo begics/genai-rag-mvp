@@ -234,10 +234,6 @@ abstract class FrontendSmokeSupport {
           "[{\"id\":\"doc-1\",\"source\":\"" + UPLOADS + "handbook.pdf\",\"chunks\":4}]");
       case "GET /api/documents/doc-1/statistics" -> json(exchange, 200, documentStatistics);
       case "GET /api/pipeline-info" -> json(exchange, 200, PIPELINE_INFO);
-      case "GET /api/models" -> json(exchange, 200, """
-          {"chatModels":["chat-default","chat-alternative"],"defaultChatModel":"chat-default",
-           "plannerModels":["planner-default","planner-alternative"],"defaultPlannerModel":"planner-default"}
-          """);
       case "GET /api/feedback/summary" -> json(exchange, 200,
           "{\"totalResponses\":4,\"helpfulResponses\":3,\"unhelpfulResponses\":1,\"helpfulRatePercent\":75.0}");
       case "POST /api/indexing-jobs/s3" -> json(exchange, 202, QUEUED_JOB);

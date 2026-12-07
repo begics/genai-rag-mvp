@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -27,6 +28,8 @@ import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.SecurityFilterChain;
@@ -51,7 +54,8 @@ public class SecurityConfiguration {
   @Bean
   SecurityFilterChain securityFilterChain(
       HttpSecurity http, RateLimitFilter rateLimitFilter, ClientRegistrationRepository registrations,
-      JwtDecoder jwtDecoder)
+      @Qualifier("apiJwtDecoder") JwtDecoder apiJwtDecoder,
+      @Qualifier("oidcAccessTokenDecoder") JwtDecoder oidcAccessTokenDecoder)
       throws Exception {
     CookieCsrfTokenRepository csrfTokenRepository = CookieCsrfTokenRepository.withHttpOnlyFalse();
     csrfTokenRepository.setCookieCustomizer(cookie -> cookie.path("/").sameSite("Strict"));
@@ -67,7 +71,7 @@ public class SecurityConfiguration {
         new org.springframework.security.web.DefaultRedirectStrategy().sendRedirect(request, response, url);
       }
     });
-    AuthenticationSuccessHandler loginSuccessHandler = new WorkspaceFilesAuthenticationSuccessHandler();
+    AuthenticationSuccessHandler loginSuccessHandler = new ApplicationAuthenticationSuccessHandler();
     return http
         .csrf(csrf -> csrf
             .csrfTokenRepository(csrfTokenRepository)
@@ -75,7 +79,7 @@ public class SecurityConfiguration {
             .ignoringRequestMatchers(SecurityConfiguration::isBearerRequest))
         .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
         .authorizeHttpRequests(authorize -> authorize
-            .requestMatchers("/files/sign-in", "/actuator/health", "/actuator/health/**", "/oauth2/**", "/login/**")
+            .requestMatchers("/sign-in", "/files/sign-in", "/actuator/health", "/actuator/health/**", "/oauth2/**", "/login/**")
             .permitAll()
             .requestMatchers("/api/admin/provider-usage/**", "/api/admin/provider-usage").hasRole("ADMIN")
             .requestMatchers("/api/admin/budgets/**", "/api/admin/budgets").hasRole("ADMIN")
@@ -92,11 +96,12 @@ public class SecurityConfiguration {
             .permissionsPolicy(permissions -> permissions.policy(
                 "camera=(), microphone=(), geolocation=()")))
         .oauth2Login(oauth2 -> oauth2
-            .userInfoEndpoint(userInfo -> userInfo.oidcUserService(oidcUserService(jwtDecoder)))
-            .successHandler(loginSuccessHandler))
+            .userInfoEndpoint(userInfo -> userInfo.oidcUserService(oidcUserService(oidcAccessTokenDecoder)))
+            .successHandler(loginSuccessHandler)
+            .failureHandler(new ApplicationAuthenticationFailureHandler()))
         .oauth2Client(Customizer.withDefaults())
         .oauth2ResourceServer(resource -> resource.jwt(jwt ->
-            jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())))
+            jwt.decoder(apiJwtDecoder).jwtAuthenticationConverter(jwtAuthenticationConverter())))
         .logout(logout -> logout
             .logoutSuccessHandler(logoutSuccessHandler)
             .invalidateHttpSession(true).clearAuthentication(true))
@@ -104,6 +109,26 @@ public class SecurityConfiguration {
         .addFilterAfter(new UsageContextFilter(), AnonymousAuthenticationFilter.class)
         .addFilterAfter(new BudgetUserFilter(), AnonymousAuthenticationFilter.class)
         .build();
+  }
+
+  @Bean("oidcAccessTokenDecoder")
+  JwtDecoder oidcAccessTokenDecoder(
+      @Value("${spring.security.oauth2.resourceserver.jwt.jwk-set-uri}") String jwkSetUri,
+      @Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri}") String issuer) {
+    NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(jwkSetUri).build();
+    decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(issuer));
+    return decoder;
+  }
+
+  @Bean("apiJwtDecoder")
+  JwtDecoder apiJwtDecoder(
+      @Value("${spring.security.oauth2.resourceserver.jwt.jwk-set-uri}") String jwkSetUri,
+      @Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri}") String issuer,
+      @Value("${rag.security.api-audience:rag-api}") String audience) {
+    NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(jwkSetUri).build();
+    decoder.setJwtValidator(new org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator<>(
+        JwtValidators.createDefaultWithIssuer(issuer), new ApiAudienceValidator(audience)));
+    return decoder;
   }
 
   @Bean

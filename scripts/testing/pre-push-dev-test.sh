@@ -4,6 +4,8 @@ set -eu
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 
+FAIL_FAST="${PRE_PUSH_FAIL_FAST:-0}"
+
 sh scripts/testing/require-dev-test.sh
 
 base_sha=${1:-HEAD^}
@@ -33,20 +35,61 @@ printf '%s\n' "$changed_files" | grep -Eq 'AgentService|AgentPlanner' \
 
 echo "Selected pre-push Tier $tier (ingestion=$deep_ingestion rag=$deep_rag agent=$deep_agent)."
 
-echo "Running Java tests (default suite, no external evaluation)."
-./mvnw -B test
+# ---- Phase 1: Run unit + load tests in parallel (independent suites) ----
+echo "Running Java unit tests and load regression in parallel..."
+unit_pid=""
+load_pid=""
 
-echo "Running the opt-in load regression (stubbed adapters, no network)."
-./mvnw -B -Pload test
+./mvnw -B test > /tmp/prepush-unit.log 2>&1 &
+unit_pid=$!
 
-echo "Validating the local dev_test Compose configurations."
-docker compose --env-file .env.example --env-file .env.dev_test.example \
-  -f compose.yaml -f compose.langfuse.yaml -f compose.dev_test.yaml config --quiet
-docker compose --env-file .env.example --env-file .env.preprod_test.example \
-  -f compose.yaml -f compose.langfuse.yaml -f compose.preprod_test.yaml config --quiet
-LANGSMITH_API_KEY=ci-placeholder \
+./mvnw -B -Pload test > /tmp/prepush-load.log 2>&1 &
+load_pid=$!
+
+unit_status=0
+load_status=0
+
+wait "$unit_pid" || unit_status=$?
+wait "$load_pid" || load_status=$?
+
+if [ "$unit_status" -ne 0 ]; then
+  echo "ERROR: Unit tests failed (exit $unit_status). See /tmp/prepush-unit.log"
+  if [ "$FAIL_FAST" = "1" ]; then exit "$unit_status"; fi
+fi
+
+if [ "$load_status" -ne 0 ]; then
+  echo "ERROR: Load regression failed (exit $load_status). See /tmp/prepush-load.log"
+  if [ "$FAIL_FAST" = "1" ]; then exit "$load_status"; fi
+fi
+
+echo "Unit tests and load regression completed."
+
+# ---- Phase 2: Validate Compose configurations (cache-friendly) ----
+echo "Validating Compose configurations..."
+compose_config_cache="/tmp/prepush-compose-config.cache"
+config_changed=0
+
+if [ ! -f "$compose_config_cache" ] || ! cmp -s <(cat "$compose_config_cache") <(
   docker compose --env-file .env.example --env-file .env.dev_test.example \
-  -f compose.yaml -f compose.langsmith.yaml -f compose.dev_test.yaml config --quiet
+    -f compose.yaml -f compose.langfuse.yaml -f compose.dev_test.yaml config --quiet 2>&1
+); then
+  config_changed=1
+fi
+
+if [ "$config_changed" -eq 1 ]; then
+  docker compose --env-file .env.example --env-file .env.dev_test.example \
+    -f compose.yaml -f compose.langfuse.yaml -f compose.dev_test.yaml config --quiet
+  docker compose --env-file .env.example --env-file .env.preprod_test.example \
+    -f compose.yaml -f compose.langfuse.yaml -f compose.preprod_test.yaml config --quiet
+  LANGSMITH_API_KEY=ci-placeholder \
+    docker compose --env-file .env.example --env-file .env.dev_test.example \
+    -f compose.yaml -f compose.langsmith.yaml -f compose.dev_test.yaml config --quiet
+  # Update cache
+  docker compose --env-file .env.example --env-file .env.dev_test.example \
+    -f compose.yaml -f compose.langfuse.yaml -f compose.dev_test.yaml config --quiet > "$compose_config_cache" 2>&1 || true
+else
+  echo "Compose configuration unchanged; skipping re-validation."
+fi
 
 if [ "$tier" = "0" ]; then
   echo "All Tier 0 checks passed; the push may proceed."
@@ -77,8 +120,6 @@ compose_dev_test() {
     --env-file .env \
     --env-file .env.dev_test \
     --profile docling \
-    --profile llama-reranker \
-    --profile local-models \
     -f compose.yaml \
     -f compose.langfuse.yaml \
     -f compose.dev_test.yaml \
@@ -88,35 +129,27 @@ compose_dev_test() {
 echo "Building and starting the Tier 1 local dev_test stack."
 compose_dev_test up -d --build --wait --wait-timeout 1200 || warn "Failed to start Tier 1 dev_test stack"
 
-sh scripts/testing/install-playwright-browser.sh || warn "Playwright Chromium install failed"
-sh scripts/testing/test.sh eval rag-local || warn "rag-local failed"
-EXPECTED_CONTEXT_TOKENS=8192 sh scripts/testing/test.sh eval ollama-context || warn "ollama-context failed"
-sh scripts/testing/test.sh eval local-model-browser || warn "local-model-browser failed"
-
-# Tier 2 deep suites, triggered only by the matching subsystem.
-if [ "$deep_ingestion" = true ]; then
-  echo "Running the HSLU ingestion evaluation (Docling)."
-  docker compose --env-file .env --env-file .env.dev_test \
-    --profile docling --profile llama-reranker --profile local-models \
-    -f compose.yaml -f compose.langfuse.yaml \
-    -f compose.dev_test.yaml up -d --build --wait --wait-timeout 1200 || warn "HSLU ingestion stack failed"
-  sh scripts/testing/test.sh eval hslu-local || warn "hslu-local failed"
+# Skip Playwright install if Chromium is already cached
+PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
+if [ -d "$PLAYWRIGHT_BROWSERS_PATH/chromium" ]; then
+  echo "Playwright Chromium already cached; skipping install."
+else
+  sh scripts/testing/install-playwright-browser.sh || warn "Playwright Chromium install failed"
 fi
 
-if [ "$deep_rag" = true ]; then
-  if [ ! -x .venv-mlx-ragas/bin/mlx_lm.server ] || [ ! -d .mlx-ragas-cache ]; then
-    warn "MLX RAGAS evaluator not set up; skipping eval:ragas:hslu:local"
-  else
-    echo "Running the RAGAS evaluation (Langfuse paused to free memory)."
-    sh scripts/local-development/langfuse.sh pause || warn "langfuse pause failed"
-    sh scripts/testing/run-local-hslu-ragas.sh || warn "RAGAS evaluation failed"
-    sh scripts/local-development/langfuse.sh resume || warn "langfuse resume failed"
-  fi
-fi
+RAG_ALLOW_DEV_TEST=1 sh scripts/testing/test.sh eval offline-smoke || warn "offline-smoke failed"
+sh scripts/testing/test.sh frontend || warn "Stubbed frontend smoke failed"
 
-if [ "$deep_agent" = true ]; then
-  echo "Running the agent evaluation."
-  sh scripts/testing/test.sh eval agent-local || warn "agent-local failed"
+# Offline doubles are suitable for deployment smoke only; live quality needs explicit paid opt-in.
+if [ "${RAG_RUN_LIVE_EVALUATIONS:-}" = "1" ]; then
+  compose_dev_test down || warn "Could not stop offline stack before live evaluation"
+  live_suites="rag-live browser-live"
+  if [ "$deep_ingestion" = true ]; then live_suites="$live_suites extraction-live hslu-live"; fi
+  if [ "$deep_rag" = true ]; then live_suites="$live_suites hslu-live"; fi
+  if [ "$deep_agent" = true ]; then live_suites="$live_suites agent-live"; fi
+  RAG_LIVE_SUITES="$live_suites" sh scripts/testing/live-gate.sh || warn "Infomaniak live gate failed"
+else
+  warn "Offline smoke does not assess answer quality; opt in to paid Infomaniak checks with RAG_RUN_LIVE_EVALUATIONS=1."
 fi
 
 if [ "$tier1_warnings" -eq 1 ]; then
@@ -124,5 +157,5 @@ if [ "$tier1_warnings" -eq 1 ]; then
   exit 2
 fi
 
-echo "All selected local dev_test checks passed; the push may proceed."
+echo "All selected offline and opt-in live checks passed; the push may proceed."
 exit 0

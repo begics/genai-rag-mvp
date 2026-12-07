@@ -67,9 +67,8 @@ final class PromptComparisonEvaluation {
               "instruction", sourceVersions.candidateInstruction())), null);
       versions = resolvePromptVersions(
           session.api("GET", "/api/self-improvement/prompts", evaluationWorkspace, null, null), candidateVersion);
-      JsonNode catalog = session.api("GET", "/api/models", null, null, null);
-      answerModel = catalog.path("defaultChatModel").asText();
-      if (answerModel.isBlank()) throw new IllegalStateException("Prompt comparison requires a default answer model");
+      answerModel = session.pipeline().path("chatModel").asText();
+      if (answerModel.isBlank()) throw new IllegalStateException("Prompt comparison requires a deployment answer model");
 
       phase = "fixture-indexing";
       for (AbstentionEvaluation.Document document : AbstentionEvaluation.documents(project)) {
@@ -92,8 +91,7 @@ final class PromptComparisonEvaluation {
           if (++requests > MAX_REQUESTS) throw new IllegalStateException("Prompt comparison request ceiling exceeded");
           lastAttempt = Map.of("scenarioId", scenario.id(), "promptRole", prompt.getKey(),
               "promptVersion", prompt.getValue());
-          var payload = JSON.createObjectNode().put("question", evaluationQuestion(scenario.question()))
-              .put("chatModel", answerModel);
+          var payload = JSON.createObjectNode().put("question", evaluationQuestion(scenario.question()));
           if ("candidate".equals(prompt.getKey())) payload.put("promptVersion", prompt.getValue());
           JsonNode profile = session.profiledStream("/api/query/stream", payload);
           JsonNode answer = ModelComparisonEvaluation.streamResult(profile.path("text").asText());
@@ -224,7 +222,7 @@ final class PromptComparisonEvaluation {
     record.put("scenario", scenario);
     record.put("promptRole", promptRole);
     record.put("promptVersion", promptVersion);
-    record.put("requestedModel", answerModel);
+    record.put("deploymentModel", answerModel);
     boolean elapsedValid = validMillis(profile.path("elapsedMillis"));
     boolean draftValid = validMillis(profile.path("firstDraftMillis"));
     String invocation = !answer.path("executionMetadata").isObject() ? "no-generation"

@@ -1,7 +1,9 @@
 package com.begics.rag.api;
 
 import com.begics.rag.contract.ApiModels;
-import com.begics.rag.service.RagService;
+import com.begics.rag.service.QueryCoordinator;
+import com.begics.rag.service.QueryCommand;
+import com.begics.rag.service.AnswerProgress;
 import com.begics.rag.service.OpsQueryRecorder;
 import com.begics.rag.service.WorkspaceAccessService;
 import jakarta.servlet.http.HttpServletResponse;
@@ -18,14 +20,14 @@ import tools.jackson.databind.ObjectMapper;
 @RestController
 @RequestMapping("/api")
 public class RagController {
-  private final RagService service;
+  private final QueryCoordinator coordinator;
   private final WorkspaceAccessService workspaces;
   private final ObjectMapper objectMapper;
   private final OpsQueryRecorder recorder;
 
-  public RagController(RagService service, WorkspaceAccessService workspaces, ObjectMapper objectMapper,
+  public RagController(QueryCoordinator coordinator, WorkspaceAccessService workspaces, ObjectMapper objectMapper,
       OpsQueryRecorder recorder) {
-    this.service = service;
+    this.coordinator = coordinator;
     this.workspaces = workspaces;
     this.objectMapper = objectMapper;
     this.recorder = recorder;
@@ -36,7 +38,8 @@ public class RagController {
       @RequestHeader(name = "X-Workspace-ID", required = false) String workspace,
       @Valid @RequestBody ApiModels.QueryRequest request) {
     UUID workspaceId = workspaces.resolve(authentication, workspace);
-    return recorder.measure(workspaceId, () -> service.query(request, workspaceId));
+    return recorder.measure(workspaceId,
+        () -> coordinator.answer(QueryCommand.direct(request, workspaceId, AnswerProgress.NONE)));
   }
 
   /** Same query as server-sent events: draft text while it is generated, then the verified result. */
@@ -46,6 +49,7 @@ public class RagController {
       @Valid @RequestBody ApiModels.QueryRequest request, HttpServletResponse response) {
     UUID workspaceId = workspaces.resolve(authentication, workspace);
     AnswerEventStream events = new AnswerEventStream(response, objectMapper);
-    events.run(() -> recorder.measure(workspaceId, () -> service.query(request, workspaceId, events)));
+    events.run(() -> recorder.measure(workspaceId,
+        () -> coordinator.answer(QueryCommand.direct(request, workspaceId, events))));
   }
 }

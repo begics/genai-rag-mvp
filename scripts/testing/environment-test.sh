@@ -20,8 +20,6 @@ compose_dev_test() {
   docker compose \
     --env-file .env \
     --env-file .env.dev_test \
-    --profile llama-reranker \
-    --profile local-models \
     --profile docling \
     -f compose.yaml \
     -f compose.dev_test.yaml \
@@ -38,39 +36,12 @@ compose_dev_test_2() {
     "$@"
 }
 
-stop_ollama_models() {
-  if ! command -v ollama >/dev/null 2>&1; then
-    return
-  fi
-  if ! ollama list >/dev/null 2>&1; then
-    if pgrep -f '[o]llama (serve|runner)|[o]llama_llama_server' >/dev/null 2>&1; then
-      echo "Ollama is running but its API is unavailable; refusing to assume model memory is free." >&2
-      return 1
-    fi
-    return
-  fi
-  models=$(ollama ps | awk 'NR > 1 { print $1 }')
-  for model in $models; do
-    ollama stop "$model" >/dev/null
-  done
-  remaining=$(ollama ps | awk 'NR > 1 { print $1 }')
-  if [ -n "$remaining" ]; then
-    echo "Local Ollama models are still loaded; refusing to start dev_test_2." >&2
-    return 1
-  fi
-  if [ -n "$models" ]; then
-    echo "Stopped local Ollama models."
-  fi
-}
-
 stop_dev_test() {
   if [ -f .env.dev_test ]; then
     docker compose \
       --env-file .env \
       --env-file .env.dev_test \
       --profile docling \
-      --profile llama-reranker \
-      --profile local-models \
       -f compose.yaml \
       -f compose.langfuse.yaml \
       -f compose.dev_test.yaml \
@@ -79,7 +50,6 @@ stop_dev_test() {
     docker compose -f compose.yaml -f compose.dev_test.yaml down
   fi
   dev_test_running=false
-  stop_ollama_models
 }
 
 cleanup() {
@@ -100,7 +70,6 @@ cleanup() {
   if [ "$dev_test_2_running" = true ]; then
     compose_dev_test_2 down || true
   fi
-  stop_ollama_models || true
   if [ "$cleanup_failed" = true ]; then
     exit 1
   fi
@@ -125,10 +94,10 @@ run_dev_test() {
   dev_test_running=true
   compose_dev_test up -d --build --wait --wait-timeout 1200
 
-  echo "Running synthetic local-model RAG evaluation."
-  RAG_EVAL_ENV_FILE=.env.dev_test sh scripts/testing/test.sh eval rag-local
+  echo "Checking authenticated offline deployment routing (not answer quality)."
+  RAG_EVAL_ENV_FILE=.env.dev_test sh scripts/testing/test.sh eval offline-smoke
 
-  echo "Stopping dev_test containers and unloading Ollama models before continuing."
+  echo "Stopping dev_test containers before continuing."
   stop_dev_test
 }
 

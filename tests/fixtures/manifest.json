@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "description": "Manifest of test fixtures used across unit, integration, and evaluation tests. SHA-256 hashes detect accidental modification of test documents.",
+  "fixtures": [
+    {
+      "path": "tests/upload-validation/invalid-files/invalid-pdf.pdf",
+      "sha256": "86169294dc6e8922549389120fb1811090cf968ec822fc0f36482263f431abad",
+      "description": "Malformed PDF used to verify upload validation rejects bad PDF inputs",
+      "category": "upload-validation"
+    },
+    {
+      "path": "tests/upload-validation/invalid-files/invalid-png.png",
+      "sha256": "c804a588b087875d2a6e0f19fd8260f5d400cf42b6301607d2e220d72a591ca2",
+      "description": "Malformed PNG used to verify upload validation rejects bad PNG inputs",
+      "category": "upload-validation"
+    },
+    {
+      "path": "tests/upload-validation/invalid-files/invalid-jpeg.jpg",
+      "sha256": "b4a65dbc808f551709328d2492688f13e1c99f728b013f9cfaa970f126accb87",
+      "description": "Malformed JPEG used to verify upload validation rejects bad JPEG inputs",
+      "category": "upload-validation"
+    },
+    {
+      "path": "tests/evaluation-cases/synthetic-planner-qa.json",
+      "sha256": "347b83182e7cc2b9f7ccd4f5d2e72c91a020ee795d2aefacc5c8a90fdce2bcfa",
+      "description": "Synthetic Q&A pairs used by the agent planner evaluation",
+      "category": "evaluation"
+    },
+    {
+      "path": "tests/evaluation-cases/synthetic-planner-seed.txt",
+      "sha256": "335311dfb1d4c02c77b5099503f263fd8770bc53f19d6ed4fb83bd3d0a2ba2f0",
+      "description": "Seed document used by the synthetic planner evaluation",
+      "category": "evaluation"
+    },
+    {
+      "path": "tests/evaluation-documents/hslu/manifest.json",
+      "sha256": "f61709f12b962b184c76d674a2506e60aee638cc9769f1fbafd0710bb02cdf69",
+      "description": "HSLU corpus manifest listing all course documents and RAGAS questions",
+      "category": "evaluation-documents"
+    },
+    {
+      "path": "tests/evaluation-documents/hslu/ragas-questions.json",
+      "sha256": "eca4cfd8f256036952b5c0c77ca43e0686247983a981bffafee7b4513752bd8b",
+      "description": "RAGAS evaluation questions for the HSLU corpus",
+      "category": "evaluation-documents"
+    },
+    {
+      "path": "tests/evaluation-documents/rag-error-cases/manifest.json",
+      "sha256": "c8b8948d15ac129374f274a6daccd10a6549e306f2a4f3b794195848277480f4",
+      "description": "RAG error cases manifest for conflict handling, stale versions, missing facts",
+      "category": "evaluation-documents"
+    },
+    {
+      "path": "tests/evaluation-documents/rag-error-cases/ragas-questions.json",
+      "sha256": "d474cc665a16a5b755c07d8d92365259fc0f577a1947fc47bcf12155032e5818",
+      "description": "RAGAS questions for error case evaluation",
+      "category": "evaluation-documents"
+    },
+    {
+      "path": "tests/rag-evaluation/src/test/resources/golden/grounding-v1.json",
+      "sha256": "3eb28ad3b7af1ebd30f7b019f262b2cde9da70070d1cef01a40d77ca09b14fbe",
+      "description": "200-case synthetic golden corpus for abstention/grounding evaluation",
+      "category": "golden-dataset"
+    },
+    {
+      "path": "tests/rag-evaluation/src/test/resources/golden/doj-pdf-grounding-v1.json",
+      "sha256": "84930a2247905de095d63eff3562621b0083ea79d9e9aec2a71e73cdc46ebdbe",
+      "description": "200-case DOJ PDF-derived golden corpus for identifier grounding",
+      "category": "golden-dataset"
+    },
+    {
+      "path": "tests/rag-evaluation/src/test/resources/golden/hslu-cas-grounding-v1.json",
+      "sha256": "bddd2a72fd6756cec1ac1b2cca35039b803afc66fe554aa87d9510b2d01bc295",
+      "description": "100-case HSLU CAS golden corpus for teaching-fact grounding",
+      "category": "golden-dataset"
+    },
+    {
+      "path": "tests/rag-evaluation/src/test/resources/golden/doj-pdf-seed-v1.json",
+      "sha256": "def5a9d04225eb3ec990a04a05f375d7cae6f97a57a4d941474849d7e18ea6c5",
+      "description": "DOJ PDF seed data for golden corpus generation",
+      "category": "golden-dataset"
+    }
+  ]
+}

@@ -14,11 +14,10 @@ import org.junit.jupiter.api.Test;
 @Tag("external-evaluation")
 class RagEvaluationTest {
   private static final Set<String> SUITES = Set.of(
-      "rag", "rag-local", "rag-live", "agent", "agent-local", "agent-live",
-      "hslu", "hslu-local", "hslu-live", "ragas", "ragas-local", "preprod-smoke", "preprod-models",
+      "offline-smoke", "rag-live", "agent-live", "hslu-live", "ragas-live", "preprod-smoke", "preprod-models",
       "preprod-model-comparison", "preprod-abstention", "preprod-pdf-abstention", "preprod-hslu-cas",
       "preprod-hslu-live-smoke", "preprod-reviewed-sources", "preprod-p99", "preprod-prompt-comparison",
-      "local-model-browser", "ollama-context", "extraction-local", "extraction-live", "browser-live",
+      "extraction-live", "browser-live",
       "test-users", "github-login");
 
   @Test
@@ -26,9 +25,8 @@ class RagEvaluationTest {
     String suite = System.getProperty("rag.evaluation.suite",
         System.getenv().getOrDefault("RAG_EVAL_SUITE", "")).trim();
     assertFalse(suite.isBlank(),
-        "Set -Drag.evaluation.suite to rag-local, rag-live, agent-local, agent-live, hslu-local, "
-            + "hslu-live, ragas-local, preprod-smoke, local-model-browser, ollama-context, "
-            + "extraction-local, extraction-live, browser-live, test-users, or github-login.");
+        "Set -Drag.evaluation.suite to offline-smoke, rag-live, agent-live, hslu-live, "
+            + "ragas-live, preprod-smoke, extraction-live, browser-live, test-users, or github-login.");
     assertTrue(SUITES.contains(suite), "Unsupported evaluation suite: " + suite);
     if (Set.of("preprod-abstention", "preprod-pdf-abstention", "preprod-hslu-cas", "preprod-prompt-comparison",
         "preprod-hslu-live-smoke", "preprod-reviewed-sources").contains(suite)) {
@@ -50,14 +48,8 @@ class RagEvaluationTest {
     try (RagEvaluationSession session = RagEvaluationSession.open()) {
       JsonNode pipeline = session.pipeline();
       EvaluationAssertions.assertProvider(suite, pipeline);
-      if ("ollama-context".equals(suite)) {
-        BrowserEvaluation.runOllamaContextBrowserEvaluation(session, pipeline);
-        return;
-      }
-      if ("local-model-browser".equals(suite)) {
-        assertEquals("Local Apple MLX Whisper", pipeline.path("transcriptionService").asText(),
-            "The browser workflow requires local MLX Whisper routing.");
-        BrowserEvaluation.runBrowserEvaluation(session);
+      if ("offline-smoke".equals(suite)) {
+        // This checks authenticated deployment routing only, not answer quality from the offline doubles.
         return;
       }
       if ("browser-live".equals(suite)) {
@@ -74,13 +66,13 @@ class RagEvaluationTest {
       }
       String workspace = session.createWorkspace("JUnit evaluation " + UUID.randomUUID());
       switch (suite) {
-        case "rag", "rag-local", "rag-live" -> GroundedAnswerEvaluation.runRagEvaluation(session);
-        case "agent", "agent-local", "agent-live" -> GroundedAnswerEvaluation.runAgentEvaluation(session);
-        case "extraction-local", "extraction-live" -> GroundedAnswerEvaluation.runExtractionEvaluation(session);
-        case "hslu", "hslu-local", "hslu-live" -> GroundedAnswerEvaluation.runHsluEvaluation(session, false);
-        case "ragas", "ragas-local" -> GroundedAnswerEvaluation.runHsluEvaluation(session, true);
+        case "rag-live" -> GroundedAnswerEvaluation.runRagEvaluation(session);
+        case "agent-live" -> GroundedAnswerEvaluation.runAgentEvaluation(session);
+        case "extraction-live" -> GroundedAnswerEvaluation.runExtractionEvaluation(session);
+        case "hslu-live" -> GroundedAnswerEvaluation.runHsluEvaluation(session, false);
+        case "ragas-live" -> GroundedAnswerEvaluation.runHsluEvaluation(session, true);
         case "preprod-smoke" -> PreprodSmokeEvaluation.runPreproductionSmoke(session, pipeline);
-        case "preprod-models" -> PreprodSmokeEvaluation.runPreproductionModelSelection(session);
+        case "preprod-models" -> PreprodSmokeEvaluation.runPreproductionFixedModels(session, pipeline);
         case "preprod-model-comparison" -> new ModelComparisonEvaluation(session).run();
         case "preprod-abstention" -> new AbstentionEvaluation().run(session);
         case "preprod-pdf-abstention" -> new AbstentionEvaluation().run(session, pdfCorpus);

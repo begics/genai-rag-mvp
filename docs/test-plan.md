@@ -20,10 +20,22 @@ current deployment status is recorded in [HANDOFF.md](../HANDOFF.md).
 | Frontend smoke | `Frontend*SmokeTest` (one class per page area, shared base `FrontendSmokeSupport`), tag `frontend` | `test.sh frontend`, CI | Pages render under the deployed CSP and send CSRF and workspace headers; the PWA manifest, icons, and offline shell work without caching API responses; backend is stubbed |
 | Frontend image permissions | `scripts/testing/test-frontend-image-permissions.sh` | local Docker, CI image job | An unprivileged Nginx can read its configuration and serve shell assets even when the source archive uses restrictive file modes |
 | Load regression | `RagServiceLoadTest`, tag `load` | `-Pload` / `-Pall`, CI | Concurrent queries with stubbed adapters |
-| Live evaluations | `RagEvaluationTest` (suite dispatcher; suites in `GroundedAnswerEvaluation`, `AccountEvaluation`, `PreprodSmokeEvaluation`, `BrowserEvaluation` and the golden-set classes), tag `external-evaluation` | `test.sh eval <suite>`, manual | Real models, browser login, RAGAS; Tier 1–3 below |
+| Authenticated evaluations | `RagEvaluationTest` (suite dispatcher; suites in `GroundedAnswerEvaluation`, `AccountEvaluation`, `PreprodSmokeEvaluation`, `BrowserEvaluation` and the golden-set classes), tag `external-evaluation` | `test.sh eval <suite>`, manual | Offline routing smoke or real Infomaniak quality, browser login, RAGAS; Tier 1–3 below |
 
-Not covered automatically: the real Nginx proxy rules, live OIDC login, and
-answer quality with real models. Those remain Tier 1–3 checks.
+Not covered automatically: the real Traefik/Nginx routing rules, live OIDC
+login, and answer quality with real models. Those remain Tier 1–3 checks.
+
+### Authentication boundary
+
+The frontend shell is public; a successful response for `/` does not prove
+that API data is public. `rag-service` owns OIDC sessions, API authentication,
+CSRF and workspace authorization. For a deployed-stack check, verify that a
+signed-out browser can load the UI shell and is sent to Keycloak when starting
+sign-in, that signed-out requests to `/api/me` and `/api/workspaces` receive
+`401`, and that authenticated users cannot access another user's workspace.
+Run `sh scripts/testing/test.sh eval test-users` for the authenticated account,
+role and workspace-isolation checks; it makes no model calls. This suite does
+not replace testing the signed-out API responses and live browser OIDC flow.
 
 CI configures Maven Resolver to retry transient repository downloads up to
 three times, with each retry wait capped at 30 seconds. It does not rerun
@@ -154,36 +166,28 @@ failed tests, change checksum policy, or apply to Docker image builds.
   operation, currency, per-million rates, applicable date and source; never
   overwrite historical rows. Calls snapshot the rate selected when they start.
 
-  ### Tier 1: local `dev_test` smoke
+### Tier 1: offline deployment smoke
 
-Start the local `dev_test` stack with its Ollama/llama.cpp configuration, then
-run:
+Start the opt-in `dev_test` stack with `RAG_ALLOW_DEV_TEST=1` as described in
+the README, install Playwright Chromium, then run
+`RAG_ALLOW_DEV_TEST=1 sh scripts/testing/test.sh eval offline-smoke`.
+This authenticates, checks that every model route is a deterministic offline
+double, and makes no inference requests. It cannot validate answer quality.
+Default evaluation-module tests exercise corpus/question validation, provider
+routing guards, and loopback URL restrictions without a running stack.
+Obsolete `*-local`, `ollama-context` and `local-model-browser` suites have been
+retired; do not interpret offline smoke as a substitute for them.
 
-```sh
-sh scripts/testing/install-playwright-browser.sh
-sh scripts/testing/test.sh eval rag-local
-sh scripts/testing/test.sh eval ollama-context
-sh scripts/testing/test.sh eval local-model-browser
-```
+### Tier 2: Infomaniak-backed deep evaluations (paid opt-in)
 
-These authenticated suites check local provider routing before creating test
-data, and clean up their temporary workspaces and uploads. The context-browser
-suite does not make an inference request; the browser smoke does. Avoid
-concurrent use of the local models because they share Apple Silicon memory.
-The RAG smoke checks direct and paraphrased fact retrieval, answers that need
-evidence from multiple documents, source citations, and abstention without
-unrelated citations. Default offline evaluation tests also exercise corpus and
-question-data validation, provider-routing guards, and loopback URL restrictions.
-
-### Tier 2: local deep evaluations
-
-Select the suite that matches the changed subsystem:
+Deploy `dev_test_2` before selecting a suite; the evaluator checks Infomaniak
+routing before creating test data:
 
 | Area | Command |
 | --- | --- |
-| Document ingestion, Docling, OCR, screening | `sh scripts/testing/test.sh eval hslu-local` |
-| Retrieval and answer quality with RAGAS | `sh scripts/testing/run-local-hslu-ragas.sh` |
-| Agent planning and document comparison | `sh scripts/testing/test.sh eval agent-local` |
+| Document ingestion, Docling, OCR, screening | `sh scripts/testing/test.sh eval hslu-live` |
+| Retrieval and answer quality with local MLX RAGAS scoring | `sh scripts/testing/run-local-hslu-ragas.sh` |
+| Agent planning and document comparison | `sh scripts/testing/test.sh eval agent-live` |
 
 The agent comparison question does not specify a document order, so the
 evaluation accepts either order while checking that removed and added
@@ -193,12 +197,16 @@ did not capture the response, so their cause remains unknown.
 
 The HSLU corpus uses the checked-in manifest under
 `tests/evaluation-documents/hslu/`. The RAGAS command also includes synthetic
-error cases, writes results under ignored `tests/results/ragas/`, and requires
-the optional local MLX RAGAS setup. It may take several minutes.
+error cases, makes paid Infomaniak application calls, writes results under
+ignored `tests/results/ragas/`, and requires the optional local MLX RAGAS
+evaluator setup. It may take several minutes.
 
-`sh scripts/testing/pre-push-dev-test.sh` selects baseline, smoke, and matching
-deep suites based on changed paths. Tier 1+ environment/inference checks are
-best-effort warnings; this script does not enforce a Git push.
+`RAG_ALLOW_DEV_TEST=1 sh scripts/testing/pre-push-dev-test.sh` selects baseline,
+offline smoke, and stubbed frontend checks based on changed paths. It warns
+that offline doubles cannot check answer quality. Add
+`RAG_RUN_LIVE_EVALUATIONS=1` for explicit paid Infomaniak live checks matched
+to changed paths. Tier 1+ checks are best-effort warnings; the script does not
+enforce a Git push.
 
 ### Tier 3: provider-backed and pre-production smoke
 
@@ -219,50 +227,32 @@ VM's services. Provider usage is bounded but billable.
 Additional opt-in JUnit suites are selected with
 `sh scripts/testing/test.sh eval <suite>`: `rag-live`, `agent-live`,
 `hslu-live`, `preprod-smoke`, `preprod-models`, `preprod-model-comparison`,
-and `preprod-abstention`.
-Review their target environment and possible
-provider cost before running.
+and `preprod-abstention`. Review their target environment and possible provider
+cost before running.
 
-For model selection, run **only on preprod**. `preprod-models` requires one
-previously protocol-verified alternative answer model and planner model in the
-operator allowlists. It creates a unique synthetic reference, verifies cited
-answers with the alternate models through direct and agent APIs and the
-streaming GUI, checks rejection of unlisted choices, and confirms that global
-defaults are unchanged. Run it twice after deployment for the test/retest gate;
-retain both evaluation and provider-usage reports. This does not ingest the
-downloaded real-record corpus. The wrapper accepts this suite only in the
-preprod evaluation path; running inside the VM avoids external callback changes.
+Production answer and planner models are fixed by deployment configuration;
+requests and evaluation clients do not select models. Run `preprod-models`
+only on preprod with `RAG_EVAL_TARGET=preprod_test`: it verifies direct and
+agent answers, citations, and answer/planner provenance using synthetic data.
+Run it twice after deployment for the test/retest gate; retain evaluation and
+provider-usage reports. It does not ingest the downloaded real-record corpus.
 
-`preprod-model-comparison` is a separate preprod-only paired quality/cost suite.
-Set `RAG_EVAL_TARGET=preprod_test` explicitly and enable one or two answer models;
-keep the default planner. Two fresh synthetic fixtures exercise English/German
-facts, multi-fact answers, missing evidence, and conflicting drafts. Each query
-is repeated to observe cache behavior; agent answers use the default planner.
-It makes 44 bounded streaming answer requests (absolute ceiling 60), records
-time to the first **draft event** and stream completion separately, and retains
-the verified final result and usage snapshots in `model-comparison-<id>.json`.
-First-draft latency is not raw provider token latency and can be absent on a
-cache hit. Results are a small paired sample, not a p95/SLA benchmark.
+`preprod-model-comparison` is a preprod-only fixed-model quality/cost suite.
+Two fresh synthetic fixtures exercise English/German facts, multi-fact answers,
+missing evidence, and conflicting drafts. Queries repeat to observe cache
+behavior; agent answers verify configured planner provenance. It makes 22
+bounded streaming requests (absolute ceiling 60), records first-draft and
+completion times separately, and retains results in
+`model-comparison-<id>.json`. First-draft latency is not raw provider token
+latency and may be absent on cache hits; this is not a p95/SLA benchmark.
 
 The suite stops when usage/cost is unknown, calls or jobs remain unfinished, or
 observed cumulative cost reaches CHF 0.05. This is a between-request stop guard,
-not a provider-enforced monetary cap: the current request can cross the ceiling.
-The candidate needs the new model price migration before live evaluation;
-previously unpriced historical calls are deliberately not backfilled.
-Valid JSON alone does not qualify a planner: require repeated workspace-only
-search, exact comparison IDs, and missing-file null-field cases.
-
-**Ministral is no longer used (decision of 2026-12-05).** It failed the
-planner semantic checks and 2 of 4 live HSLU positives. Leave
-`PREPROD_INFOMANIAK_AI_CHAT_MODELS` empty so Gemma is the only answer model.
-Until a preprod release drops it from the operator overlay, run golden suites
-with `RAG_EVAL_EXCLUDED_ANSWER_MODELS=mistralai/Ministral-3-14B-Instruct-2512`;
-excluded models receive no evaluation requests and are listed in the report
-as `excludedAnswerModels`. Golden suites accept one or two answer models:
-requests are cases x models x two passes. The `preprod-model-comparison` and
-`preprod-models` suites compare two models by design and still need a second
-enabled model. The Ministral price entry (Flyway V26) stays so past usage
-remains priced.
+not a provider-enforced monetary cap. Valid planner JSON alone is insufficient:
+also verify repeated workspace-only search, exact comparison IDs, and missing-
+file null-field cases. Golden suites run with the deployment-assigned answer
+model; request count is cases x two passes. Historical provider price entries
+remain for accurate accounting of past usage.
 
 Long golden suites can exceed the provider's rate limit. Set
 `RAG_EVAL_QUERY_INTERVAL_MILLIS` (0 to 60000,

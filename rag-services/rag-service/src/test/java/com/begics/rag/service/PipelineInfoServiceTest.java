@@ -9,7 +9,7 @@ class PipelineInfoServiceTest {
   private static final String DEFAULT_PLANNER_MODEL = "google/gemma-4-31B-it";
 
   @Test
-  void reportsTheDefaultSmallPlannerAndKeepsTheAnswerModelVisible() {
+  void reportsTheDefaultPlannerAndKeepsTheAnswerModelVisible() {
     var environment = new MockEnvironment()
         .withProperty("rag.provider", "infomaniak")
         .withProperty("rag.infomaniak.chat-model", "google/gemma-4-31B-it");
@@ -23,97 +23,39 @@ class PipelineInfoServiceTest {
   }
 
   @Test
-  void reportsAPlannerModelOverrideSeparatelyFromTheAnswerModel() {
+  void reportsDeploymentFixedPlannerSeparatelyFromTheAnswerModel() {
     var environment = new MockEnvironment()
         .withProperty("rag.provider", "infomaniak")
         .withProperty("rag.infomaniak.chat-model", "answer-model")
-        .withProperty("rag.infomaniak.agent-planner-model", "planner-override");
+        .withProperty("rag.infomaniak.agent-planner-model", "planner-model");
 
     var result = new PipelineInfoService(environment).current();
 
     assertThat(result.chatModel()).isEqualTo("answer-model");
-    assertThat(result.agentPlanner()).contains("planner-override");
-    assertThat(result.agentPlanner()).doesNotContain(DEFAULT_PLANNER_MODEL);
+    assertThat(result.agentPlanner()).contains("planner-model");
   }
 
   @Test
-  void reportsAnEmptyPlannerOverrideAsTheDefaultModel() {
+  void reportsAnEmptyPlannerAssignmentAsTheDeploymentDefault() {
     var environment = new MockEnvironment()
         .withProperty("rag.provider", "infomaniak")
         .withProperty("rag.infomaniak.agent-planner-model", "");
 
-    var result = new PipelineInfoService(environment).current();
-
-    assertThat(result.agentPlanner()).contains(DEFAULT_PLANNER_MODEL);
+    assertThat(new PipelineInfoService(environment).current().agentPlanner())
+        .contains(DEFAULT_PLANNER_MODEL);
   }
 
   @Test
-  void reportsTheLocalOllamaEmbeddingAndChatModels() {
+  void doesNotAdvertiseAnUnsupportedProviderAsAnAvailableModelRoute() {
     var environment = new MockEnvironment()
         .withProperty("rag.provider", "ollama")
-        .withProperty("rag.ollama.rerank-provider", "ollama")
-        .withProperty("rag.ollama.rerank-model", "AuditAid/Qwen3_Reranker:0.6B_Q8");
+        .withProperty("rag.ollama.chat-model", "request-selectable-model");
 
     var result = new PipelineInfoService(environment).current();
 
-    assertThat(result.embeddingModel()).isEqualTo("embeddinggemma:300m");
-    assertThat(result.embeddingDimensions()).isEqualTo(768);
-    assertThat(result.chatModel()).isEqualTo("gemma4:12b-mlx");
-    assertThat(result.chatContextTokens()).isEqualTo(32_768);
-    assertThat(result.agentPlannerContextTokens()).isEqualTo(32_768);
-    assertThat(result.rerankService()).isEqualTo("Local Ollama cross-encoder reranking API");
-    assertThat(result.rerankModel()).isEqualTo("AuditAid/Qwen3_Reranker:0.6B_Q8");
-    assertThat(result.transcriptionService()).contains("not configured");
-  }
-
-  @Test
-  void reportsLocalMlxWhisperWhenConfiguredWithOllama() {
-    var environment = new MockEnvironment()
-        .withProperty("rag.provider", "ollama")
-        .withProperty("rag.ollama.transcription.provider", "mlx-whisper");
-
-    var result = new PipelineInfoService(environment).current();
-
-    assertThat(result.transcriptionService()).isEqualTo("Local Apple MLX Whisper");
-  }
-
-  @Test
-  void reportsTheConfiguredOllamaContextForChatAndPlanning() {
-    var environment = new MockEnvironment()
-        .withProperty("rag.provider", "ollama")
-        .withProperty("rag.ollama.context-tokens", "65536");
-
-    var result = new PipelineInfoService(environment).current();
-
-    assertThat(result.chatContextTokens()).isEqualTo(65_536);
-    assertThat(result.agentPlannerContextTokens()).isEqualTo(65_536);
-  }
-
-  @Test
-  void reportsTheInfomaniakRerankerAlongsideLocalOllamaModels() {
-    var environment = new MockEnvironment()
-        .withProperty("rag.provider", "ollama")
-        .withProperty("rag.ollama.rerank-provider", "infomaniak")
-        .withProperty("rag.infomaniak.rerank-model", "Qwen/Qwen3-Reranker-0.6B");
-
-    var result = new PipelineInfoService(environment).current();
-
-    assertThat(result.embeddingService()).isEqualTo("Ollama embeddings API");
-    assertThat(result.chatService()).isEqualTo("Ollama chat API");
-    assertThat(result.rerankService()).isEqualTo("Infomaniak Cohere-compatible Rerank API");
-    assertThat(result.rerankModel()).isEqualTo("Qwen/Qwen3-Reranker-0.6B");
-  }
-
-  @Test
-  void reportsTheHuggingFaceLlamaCppRerankerAlongsideLocalOllamaModels() {
-    var environment = new MockEnvironment()
-        .withProperty("rag.provider", "ollama")
-        .withProperty("rag.ollama.rerank-provider", "llamacpp");
-
-    var result = new PipelineInfoService(environment).current();
-
-    assertThat(result.rerankService()).isEqualTo("Local llama.cpp reranking API");
-    assertThat(result.rerankModel()).isEqualTo("paulalesius/Qwen3-Reranker-0.6B-GGUF:Q6_K");
+    assertThat(result.provider()).isEqualTo("Offline demo mode");
+    assertThat(result.chatModel()).isEqualTo("canned demo response");
+    assertThat(result.chatModel()).doesNotContain("request-selectable-model");
   }
 
   @Test
@@ -128,17 +70,18 @@ class PipelineInfoServiceTest {
   }
 
   @Test
-  void reportsTheOptionalOfflineOllamaPlannerSeparatelyFromTheOfflineChatModel() {
+  void keepsTheOfflinePlannerDeterministicEvenWhenLegacyProviderSettingsArePresent() {
     var environment = new MockEnvironment()
         .withProperty("rag.provider", "offline")
         .withProperty("rag.offline-agent-planner.provider", "ollama")
-        .withProperty("rag.offline-agent-planner.ollama.model", "gemma4:31b");
+        .withProperty("rag.offline-agent-planner.ollama.model", "legacy-model");
 
     var result = new PipelineInfoService(environment).current();
 
-    assertThat(result.agentPlanner()).contains("Local Ollama planner · gemma4:31b");
+    assertThat(result.agentPlanner()).contains("Deterministic local single-query planner");
+    assertThat(result.agentPlanner()).doesNotContain("legacy-model");
     assertThat(result.chatContextTokens()).isNull();
-    assertThat(result.agentPlannerContextTokens()).isEqualTo(32_768);
+    assertThat(result.agentPlannerContextTokens()).isNull();
     assertThat(result.chatModel()).isEqualTo("canned demo response");
   }
 

@@ -19,6 +19,20 @@ jobs:
     name: maven
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+        env:
+          POSTGRES_DB: rag
+          POSTGRES_USER: rag
+          POSTGRES_PASSWORD: rag
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U rag -d rag"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     env:
       MAVEN_OPTS: "-Daether.transport.http.retryHandler.count=3 -Daether.transport.http.retryHandler.intervalMax=30000"
     steps:
@@ -39,7 +53,7 @@ jobs:
       - name: Validate Docker Compose configuration
         run: |
           docker compose config --quiet
-          profiles="--profile docling --profile llama-reranker --profile local-models"
+          profiles="--profile docling"
           cp .env.dev_test.example .env.dev_test
           docker compose $profiles -f compose.yaml config --quiet
           docker compose $profiles -f compose.yaml -f compose.langfuse.yaml config --quiet
@@ -56,6 +70,11 @@ jobs:
       # The golden, abstention and p99 gate contracts in tests/rag-evaluation run as part of this
       # reactor build; the summary step lists them separately.
       - name: Run Maven test suite
+        env:
+          RAG_PROVIDER: offline
+          DATABASE_URL: jdbc:postgresql://localhost:5432/rag
+          DATABASE_USERNAME: rag
+          DATABASE_PASSWORD: rag
         run: |
           echo "CI_TEST_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
           ./mvnw -B -Pall verify

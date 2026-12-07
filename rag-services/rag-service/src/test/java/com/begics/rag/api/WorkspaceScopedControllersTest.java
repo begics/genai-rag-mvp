@@ -297,10 +297,14 @@ class WorkspaceScopedControllersTest {
 
   @Test
   void remembersTheFilesReturnTargetBeforeRedirectingToSignIn() throws Exception {
+    mvc.perform(get("/sign-in").param("returnTo", "files"))
+        .andExpect(status().is3xxRedirection())
+        .andExpect(redirectedUrl("/oauth2/authorization/keycloak"))
+        .andExpect(request().sessionAttribute("applicationLoginReturn", "files"));
     mvc.perform(get("/files/sign-in"))
         .andExpect(status().is3xxRedirection())
         .andExpect(redirectedUrl("/oauth2/authorization/keycloak"))
-        .andExpect(request().sessionAttribute("workspaceFilesLoginReturn", Boolean.TRUE));
+        .andExpect(request().sessionAttribute("applicationLoginReturn", "files"));
   }
 
   private static MockHttpServletRequestBuilder asUser(MockHttpServletRequestBuilder request) {

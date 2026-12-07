@@ -40,7 +40,7 @@ class GroundedGeneratorTest {
     List<GroundedGenerator.Diagnostic> records = new ArrayList<>();
     var generator = new GroundedGenerator(chat, (q, a, c) -> true, cache, prompt,
         OpenTelemetry.noop(), (workspace, chunks) -> Map.of(), records::add);
-    var request = new GenerationRequest("How?", null, WORKSPACE, CHUNKS, null, null, 123L, 45L);
+    var request = new GenerationRequest("How?", null, WORKSPACE, CHUNKS, null, 123L, 45L);
     var first = generator.generate(request, ignored -> {});
     var cached = generator.generate(request, ignored -> {});
     assertThat(records).hasSize(2);
@@ -167,46 +167,30 @@ class GroundedGeneratorTest {
   }
 
   @Test
-  void separatesAnswerCachesBySelectedModelAndReusesEachModelsOwnAnswer() {
+  void usesTheConfiguredAnswerModelAndReusesItsGroundedAnswerFromCache() {
     List<String> calls = new ArrayList<>();
-    ChatModel selectable = new ChatModel() {
-      public String modelId() { return "default"; }
-      public String answer(String q, String c) { calls.add("default"); return "default answer"; }
-      public ChatModel select(String id) {
-        if (id == null || id.equals("default")) return this;
-        if (!id.equals("alternative")) throw new IllegalArgumentException("not enabled");
-        return new ChatModel() {
-          public String modelId() { return id; }
-          public String answer(String q, String c) { calls.add(id); return "alternative answer"; }
-        };
-      }
+    ChatModel configured = new ChatModel() {
+      public String modelId() { return "deployment-answer-model"; }
+      public String answer(String q, String c) { calls.add("answer"); return "grounded answer"; }
     };
     GroundingVerifier verifier = new GroundingVerifier() {
       public String modelId() { return "grounding-model"; }
       public boolean isGrounded(String q, String a, String c) { return true; }
     };
-    var generator = new GroundedGenerator(selectable, verifier, cache, prompt, OpenTelemetry.noop());
-    var first = new GenerationRequest("Question?", null, WORKSPACE, CHUNKS);
-    var alternative = new GenerationRequest("Question?", null, WORKSPACE, CHUNKS, "alternative");
-    GenerationResult defaultAnswer = generator.generate(first);
-    GenerationResult alternativeAnswer = generator.generate(alternative);
-    GenerationResult cachedDefault = generator.generate(first);
-    GenerationResult cachedAlternative = generator.generate(alternative);
+    var generator = new GroundedGenerator(configured, verifier, cache, prompt, OpenTelemetry.noop());
+    var request = new GenerationRequest("Question?", null, WORKSPACE, CHUNKS);
+    GenerationResult answer = generator.generate(request);
+    GenerationResult cached = generator.generate(request);
 
-    assertThat(defaultAnswer.response().answer()).isEqualTo("default answer");
-    assertThat(alternativeAnswer.response().answer()).isEqualTo("alternative answer");
-    assertThat(defaultAnswer.response().executionMetadata()).isEqualTo(
-        new com.begics.rag.contract.ApiModels.ExecutionMetadata("default", null, "grounding-model", false));
-    assertThat(alternativeAnswer.response().executionMetadata()).isEqualTo(
-        new com.begics.rag.contract.ApiModels.ExecutionMetadata("alternative", null, "grounding-model", false));
-    assertThat(cachedDefault.outcome()).isEqualTo(GenerationResult.Outcome.CACHED);
-    assertThat(cachedAlternative.outcome()).isEqualTo(GenerationResult.Outcome.CACHED);
-    assertThat(cachedDefault.response().executionMetadata()).isEqualTo(
-        new com.begics.rag.contract.ApiModels.ExecutionMetadata("default", null, "grounding-model", true));
-    assertThat(cachedAlternative.response().executionMetadata()).isEqualTo(
-        new com.begics.rag.contract.ApiModels.ExecutionMetadata("alternative", null, "grounding-model", true));
-    assertThat(calls).containsExactly("default", "alternative");
-    assertThatThrownBy(() -> generator.validateModel("unlisted")).isInstanceOf(IllegalArgumentException.class);
+    assertThat(answer.response().answer()).isEqualTo("grounded answer");
+    assertThat(answer.response().executionMetadata()).isEqualTo(
+        new com.begics.rag.contract.ApiModels.ExecutionMetadata(
+            "deployment-answer-model", null, "grounding-model", false));
+    assertThat(cached.outcome()).isEqualTo(GenerationResult.Outcome.CACHED);
+    assertThat(cached.response().executionMetadata()).isEqualTo(
+        new com.begics.rag.contract.ApiModels.ExecutionMetadata(
+            "deployment-answer-model", null, "grounding-model", true));
+    assertThat(calls).containsExactly("answer");
   }
 
   @Test

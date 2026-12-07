@@ -14,12 +14,6 @@ public interface AgentPlanner {
 
   default String modelId() { return ""; }
 
-  default List<String> availableModels() { return List.of(); }
-
-  default AgentPlanner select(String model) {
-    if (model == null || model.isBlank()) return this;
-    throw new IllegalArgumentException("Planner model is not enabled");
-  }
 
   final class InvalidPlanException extends IllegalStateException {
     public InvalidPlanException(String message) {

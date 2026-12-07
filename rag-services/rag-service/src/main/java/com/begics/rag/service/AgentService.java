@@ -29,24 +29,31 @@ public class AgentService {
 
   private final AgentPlanner planner;
   private final DocumentStore documents;
-  private final RagService rag;
+  private final QueryCoordinator coordinator;
   private final FileWorkflowDocumentComparison comparison;
   private final TraceOperations tracing;
 
   @Autowired
   public AgentService(
-      AgentPlanner planner, DocumentStore documents, RagService rag, FileWorkflowDocumentComparison comparison,
+      AgentPlanner planner, DocumentStore documents, QueryCoordinator coordinator,
+      FileWorkflowDocumentComparison comparison,
       OpenTelemetry openTelemetry) {
     this.planner = planner;
     this.documents = documents;
-    this.rag = rag;
+    this.coordinator = coordinator;
     this.comparison = comparison;
     this.tracing = new TraceOperations(openTelemetry);
   }
 
   public AgentService(
       AgentPlanner planner, DocumentStore documents, RagService rag, FileWorkflowDocumentComparison comparison) {
-    this(planner, documents, rag, comparison, OpenTelemetry.noop());
+    this(planner, documents, new QueryCoordinator(rag), comparison, OpenTelemetry.noop());
+  }
+
+  public AgentService(
+      AgentPlanner planner, DocumentStore documents, QueryCoordinator coordinator,
+      FileWorkflowDocumentComparison comparison) {
+    this(planner, documents, coordinator, comparison, OpenTelemetry.noop());
   }
 
   public ApiModels.AgentQueryResponse query(ApiModels.AgentQueryRequest request, UUID workspaceId) {
@@ -60,15 +67,7 @@ public class AgentService {
 
   private ApiModels.AgentQueryResponse executeQuery(
       ApiModels.AgentQueryRequest request, UUID workspaceId, Span agentSpan, AnswerProgress progress) {
-    rag.validateQuestion(request.question());
-    rag.validateModel(request.chatModel());
-    AgentPlanner selectedPlanner;
-    try {
-      selectedPlanner = request.plannerModel() == null || request.plannerModel().isBlank()
-          ? planner : planner.select(request.plannerModel());
-    } catch (IllegalArgumentException exception) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Planner model is not enabled");
-    }
+    coordinator.validateQuestion(request.question());
     long planningStarted = System.nanoTime();
     List<DocumentStore.IndexedDocument> indexedDocuments = tracing.span(
         "agent.list_workspace_documents",
@@ -85,7 +84,7 @@ public class AgentService {
     try {
       plan = QueryDiagnosticContext.stage("plan", () -> tracing.span("agent.plan", span -> {
         span.setAttribute("agent.planner_document_count", plannerDocuments.size());
-        return selectedPlanner.plan(request.question(), plannerDocuments);
+        return planner.plan(request.question(), plannerDocuments);
       }));
     } catch (AgentPlanner.PlannerUnavailableException exception) {
       throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
@@ -95,7 +94,7 @@ public class AgentService {
           "Agent planner returned invalid structured output", exception);
     }
     long plannerDurationMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - plannerCallStarted);
-    String plannerModelId = modelId(selectedPlanner.modelId());
+    String plannerModelId = modelId(planner.modelId());
     QueryDiagnosticContext.plannerCompleted(plannerModelId, plannerDurationMs);
     List<String> queries = validatePlan(plan, indexedDocuments, plannerDocuments);
     List<ApiModels.AgentStepResponse> steps = new ArrayList<>() {
@@ -115,10 +114,9 @@ public class AgentService {
     long searchStarted = System.nanoTime();
     QueryExecutionResult result = tracing.span("agent.evidence_and_answer", span -> {
       span.setAttribute("agent.search_query_count", queries.size());
-      return rag.queryWithSearchQueries(
-          request.question(), queries, workspaceId,
+      return coordinator.execute(new QueryCommand(request.question(), queries, workspaceId,
           new DocumentStore.DocumentFilter(request.source(), request.documentType()),
-          request.assistantMode(), progress, request.chatModel());
+          request.assistantMode(), progress, null));
     });
     for (String query : queries) {
       steps.add(new ApiModels.AgentStepResponse(

@@ -53,11 +53,14 @@ class RagServiceTest {
   private final RagService service = new RagService(store, embeddings, chat, reranker);
 
   @Test
-  void rejectsUnsupportedModelBeforeRetrievalEvenWhenNoEvidenceWouldBeFound() {
-    org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.query(
-        new ApiModels.QueryRequest("Question?", null, null, null, "unlisted"), WORKSPACE))
-        .isInstanceOf(ResponseStatusException.class).hasMessageContaining("400");
-    Mockito.verifyNoInteractions(store);
+  void queryContractsDoNotExposeRequestScopedModelSelection() {
+    var queryFields = java.util.Arrays.stream(ApiModels.QueryRequest.class.getRecordComponents())
+        .map(java.lang.reflect.RecordComponent::getName).toList();
+    var agentFields = java.util.Arrays.stream(ApiModels.AgentQueryRequest.class.getRecordComponents())
+        .map(java.lang.reflect.RecordComponent::getName).toList();
+
+    assertThat(queryFields).doesNotContain("chatModel", "plannerModel");
+    assertThat(agentFields).doesNotContain("chatModel", "plannerModel");
   }
 
   @Test
@@ -128,7 +131,7 @@ class RagServiceTest {
         },
         new RequestGuardrails(""), OpenTelemetry.noop(), new SimpleMeterRegistry());
 
-    selectedPromptService.query(new ApiModels.QueryRequest("question", null, null, null, null, "v2"), WORKSPACE);
+    selectedPromptService.query(new ApiModels.QueryRequest("question", null, null, null, "v2"), WORKSPACE);
 
     assertThat(generatedRequest.get().promptVersion()).isEqualTo("v2");
     assertThat(generatedRequest.get().workspaceId()).isEqualTo(WORKSPACE);
@@ -250,9 +253,9 @@ class RagServiceTest {
           return candidates;
         });
 
-    QueryExecutionResult result = multiQueryService.queryWithSearchQueries(
+    QueryExecutionResult result = multiQueryService.execute(new QueryCommand(
         "How do I set it up?", List.of("setup overview", "setup prerequisites"),
-        WORKSPACE, null, null);
+        WORKSPACE, null, null, AnswerProgress.NONE, null));
 
     assertThat(result.outcome()).isEqualTo(QueryExecutionResult.Outcome.ANSWERED);
     assertThat(result.response().answer()).contains("shared passage", "focused passage");
@@ -290,9 +293,9 @@ class RagServiceTest {
     RagService batchingService = new RagService(store, batchingEmbeddings,
         (question, context) -> "answer", reranker);
 
-    batchingService.queryWithSearchQueries(
+    batchingService.execute(new QueryCommand(
         "How do I configure it?", List.of("q1", "q2", "q3"),
-        WORKSPACE, null, null);
+        WORKSPACE, null, null, AnswerProgress.NONE, null));
 
     assertThat(embedAllCalls).hasValue(1);
     assertThat(batchedInputs).containsExactly(List.of("q1", "q2", "q3"));
@@ -304,8 +307,8 @@ class RagServiceTest {
         org.mockito.ArgumentMatchers.any(DocumentStore.DocumentFilter.class))).thenReturn(List.of());
     DocumentStore.DocumentFilter filter = new DocumentStore.DocumentFilter("manual.pdf", "pdf");
 
-    service.query(new ApiModels.QueryRequest("question", "manual.pdf", "pdf"),
-        WORKSPACE, filter);
+    service.execute(new QueryCommand("question", List.of("question"), WORKSPACE,
+        filter, null, AnswerProgress.NONE, null));
 
     verify(store).search(eq(WORKSPACE), eq("question"), any(),
         eq("test-model-v1"), eq(20), eq(filter));

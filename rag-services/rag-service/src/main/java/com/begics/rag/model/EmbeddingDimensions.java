@@ -11,12 +11,8 @@ final class EmbeddingDimensions {
     return validated(environment.getProperty("rag.embedding-dimensions", Integer.class, 1_536));
   }
 
-  static int ollama(Environment environment) {
-    return validated(environment.getProperty("rag.ollama.embedding-dimensions", Integer.class, 768));
-  }
-
   static int active(Environment environment) {
-    return "ollama".equals(environment.getProperty("rag.provider")) ? ollama(environment) : configured(environment);
+    return configured(environment);
   }
 
   private static int validated(int dimensions) {

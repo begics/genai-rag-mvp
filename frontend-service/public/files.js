@@ -75,7 +75,7 @@ document.getElementById("budget-request-form").addEventListener("submit", async 
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ requestedChf: document.getElementById("budget-request-amount").value })
     });
-    await refreshBudget();
+      refreshBudget().catch(error => console.error("Could not load budget", error));
   } catch (error) {
     status.textContent = `Request not confirmed: ${error.message}`;
   } finally {
@@ -228,7 +228,10 @@ async function loadWorkspaces() {
   fileRows.setAttribute("aria-busy", "true");
   showNotice("Loading your workspaces…");
   try {
-    const workspaces = await apiRequest("/api/workspaces");
+    const [workspaces, user] = await Promise.all([
+      apiRequest("/api/workspaces"),
+      apiRequest("/api/me")
+    ]);
     if (!workspaces.length) throw new Error("No workspace is assigned to this account.");
     workspaceSelect.replaceChildren();
     for (const workspace of workspaces) {
@@ -240,7 +243,6 @@ async function loadWorkspaces() {
     workspaceSelect.value = activeWorkspaceId;
     sessionStorage.setItem("rag-workspace-id", activeWorkspaceId);
     isAuthenticated = true;
-    const user = await apiRequest("/api/me");
     budgetAdmin = user.authorities.includes("ROLE_ADMIN");
     document.getElementById("budget-admin").hidden = !budgetAdmin;
     workspaceSelect.disabled = false;

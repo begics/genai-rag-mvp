@@ -29,6 +29,7 @@ import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -74,7 +75,12 @@ class DocumentSecurityTest {
     private StorageQuotaService storage;
 
     @MockitoBean
-    private JwtDecoder jwtDecoder;
+    @Qualifier("oidcAccessTokenDecoder")
+    private JwtDecoder oidcAccessTokenDecoder;
+
+    @MockitoBean
+    @Qualifier("apiJwtDecoder")
+    private JwtDecoder apiJwtDecoder;
 
     @Test
     void rejectsUnauthenticatedIndexingJobRequests() throws Exception {
@@ -112,7 +118,7 @@ class DocumentSecurityTest {
                 .andExpect(redirectedUrl("/oauth2/authorization/keycloak"))
                 .andReturn();
         org.assertj.core.api.Assertions.assertThat(signIn.getRequest().getSession(false)
-                .getAttribute("workspaceFilesLoginReturn")).isEqualTo(Boolean.TRUE);
+                .getAttribute(SignInReturnPath.SESSION_ATTRIBUTE)).isEqualTo("files");
     }
 
     @Test
