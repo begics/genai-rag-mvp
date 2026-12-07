@@ -1,0 +1,327 @@
+// Files page: file classification, status labels and the library list. Declarations only; files.js holds the shared state, wires the events and starts the page.
+
+function extensionOf(name) {
+  const dot = name.lastIndexOf(".");
+  return dot < 0 ? "" : name.slice(dot + 1).toLowerCase();
+}
+
+function filenameOf(key) {
+  return key.slice(key.lastIndexOf("/") + 1);
+}
+
+function classifyFile(file) {
+  const extension = extensionOf(file.filename);
+  if (documentExtensions.has(extension)) return "document";
+  if (imageExtensions.has(extension)) return "image";
+  if (audioExtensions.has(extension)) return "audio";
+  if (videoExtensions.has(extension)) return "video";
+  return "other";
+}
+
+function canSubmitForScreening(file) {
+  const type = classifyFile(file);
+  return (type === "document" || type === "image" || ((type === "audio" || type === "video") && file.indexable))
+    && file.sizeBytes <= maxIndexFileBytes;
+}
+
+function formatBytes(bytes) {
+  if (bytes < 1_000) return `${bytes} B`;
+  if (bytes < 1_000_000) return `${(bytes / 1_000).toFixed(1)} kB`;
+  if (bytes < storageLimitBytes) return `${(bytes / 1_000_000).toFixed(1)} MB`;
+  return `${(bytes / storageLimitBytes).toFixed(2)} GB`;
+}
+
+function emptyRow(message) {
+  const row = document.createElement("tr");
+  const cell = document.createElement("td");
+  cell.className = "empty-row";
+  cell.colSpan = 6;
+  cell.textContent = message;
+  row.append(cell);
+  return row;
+}
+
+function statusOf(file) {
+  return file.status || (file.indexed ? "COMPLETED" : "UPLOADED");
+}
+
+function statusLabel(status, indexed) {
+  if (status === "COMPLETED" && indexed) return "Searchable";
+  if (status === "AWAITING_APPROVAL") return "Needs review";
+  if (status === "RETRY_WAIT") return "Retry scheduled";
+  if (status === "CANCELLED") return "Stopped";
+  if (status === "DEAD_LETTER") return "Retries exhausted";
+  if (status === "PROCESSING") return "Processing";
+  if (status === "UPLOADED") return "Uploaded";
+  return status.replaceAll("_", " ").toLowerCase().replace(/(^|\s)\S/g, value => value.toUpperCase());
+}
+
+function jobForFile(file) {
+  return currentJobs.find(job => job.source === file.key);
+}
+
+function reviewJobForFile(file) {
+  return currentJobs.find(job => job.source === file.key && job.status === "AWAITING_APPROVAL");
+}
+
+function indexedDocumentForFile(file) {
+  return currentDocuments.find(document => document.source === file.key);
+}
+
+function statusDetail(file, job) {
+  const status = statusOf(file);
+  switch (status) {
+    case "UPLOADED":
+      if (file.sizeBytes > maxIndexFileBytes) return "Too large to process (50 MiB maximum)";
+      if (canSubmitForScreening(file)) return "Stored · ready for screening";
+      if ((classifyFile(file) === "audio" || classifyFile(file) === "video") && !file.indexable) {
+        return "Transcription unavailable with the current provider";
+      }
+      return "Stored · this format cannot be processed";
+    case "QUEUED":
+      return "Waiting for a processing worker";
+    case "PROCESSING":
+      return stageLabels[file.stage] || "Processing";
+    case "RETRY_WAIT": {
+      const due = job?.nextAttemptAt ? new Date(job.nextAttemptAt).toLocaleTimeString() : "shortly";
+      return `Retry ${job?.attemptCount || ""}/4 scheduled for ${due}`;
+    }
+    case "AWAITING_APPROVAL":
+      return "Screening complete · review findings before approving";
+    case "COMPLETED":
+      return file.indexed ? `${file.chunks} searchable chunk${file.chunks === 1 ? "" : "s"}` : "Processing complete";
+    case "FAILED":
+      return file.indexed ? "Reprocessing failed · previous indexed version remains searchable" : "Processing failed";
+    case "DEAD_LETTER":
+      return "Automatic retries exhausted · review the error before trying again";
+    case "REJECTED":
+      return "Rejected · this content was not indexed";
+    default:
+      return "Status unavailable";
+  }
+}
+
+function fileTypeLabel(file) {
+  const type = classifyFile(file);
+  const extension = extensionOf(file.filename).toUpperCase();
+  const labels = { document: "Document", image: "Image", audio: "Audio", video: "Video", other: "File" };
+  return extension ? `${labels[type]} · ${extension}` : labels[type];
+}
+
+function iconLabel(file) {
+  const extension = extensionOf(file.filename).toUpperCase();
+  return extension ? extension.slice(0, 4) : "FILE";
+}
+
+function makeButton(label, className, action, disabled = false, title = "") {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = className;
+  button.textContent = label;
+  button.disabled = disabled;
+  if (title) button.title = title;
+  button.addEventListener("click", action);
+  return button;
+}
+
+function updateSelectedControls(visibleFiles) {
+  const selected = currentStorage?.files.filter(file => selectedKeys.has(file.key)) || [];
+  bulkToolbar.hidden = !isAuthenticated || !currentStorage?.files.length;
+  document.getElementById("selected-count").textContent =
+    `${selected.length} selected`;
+  const visibleSelected = visibleFiles.filter(file => selectedKeys.has(file.key)).length;
+  const selectAll = document.getElementById("select-all");
+  selectAll.checked = visibleFiles.length > 0 && visibleSelected === visibleFiles.length;
+  selectAll.indeterminate = visibleSelected > 0 && visibleSelected < visibleFiles.length;
+  selectAll.disabled = bulkInProgress;
+  const screenButton = document.getElementById("bulk-index-button");
+  const approveButton = document.getElementById("bulk-approve-button");
+  screenButton.disabled =
+    bulkInProgress || !selected.some(file => canSubmitForScreening(file)
+      && !activeStatuses.has(statusOf(file)) && statusOf(file) !== "AWAITING_APPROVAL");
+  approveButton.disabled =
+    bulkInProgress || !selected.some(file => approvableJob(file));
+  const primary = !approveButton.disabled ? approveButton : !screenButton.disabled ? screenButton : null;
+  for (const action of [screenButton, approveButton]) {
+    action.classList.toggle("primary", action === primary);
+    action.classList.toggle("secondary", action !== primary);
+  }
+  document.getElementById("bulk-delete-button").disabled =
+    bulkInProgress || !selected.some(file => !activeStatuses.has(statusOf(file)) && statusOf(file) !== "AWAITING_APPROVAL");
+  const stop = document.getElementById("bulk-stop-button");
+  stop.textContent = bulkStopping ? "Stopping…" : bulkInProgress ? "Stop batch" : "Stop selected";
+  stop.disabled = bulkStopping || (!bulkInProgress && !selected.some(file => stoppableJob(jobForFile(file))));
+}
+
+function filteredFiles() {
+  const search = searchInput.value.trim().toLocaleLowerCase();
+  const status = statusFilter.value;
+  const type = typeFilter.value;
+  return (currentStorage?.files || []).filter(file => {
+    const fileStatus = statusOf(file);
+    const matchesView = activeLibraryView === "all"
+      || (activeLibraryView === "review" && fileStatus === "AWAITING_APPROVAL")
+      || (activeLibraryView === "active" && activeStatuses.has(fileStatus))
+      || (activeLibraryView === "indexed" && file.indexed);
+    const matchesSearch = !search || file.filename.toLocaleLowerCase().includes(search);
+    const matchesStatus = status === "all" || (status === "active"
+      ? activeStatuses.has(fileStatus) : fileStatus === status);
+    const matchesType = type === "all" || classifyFile(file) === type;
+    return matchesView && matchesSearch && matchesStatus && matchesType;
+  });
+}
+
+function renderStats(storage) {
+  const files = storage?.files || [];
+  const uploaded = files.filter(file => statusOf(file) === "UPLOADED").length;
+  const screenable = files.filter(file => statusOf(file) === "UPLOADED" && canSubmitForScreening(file)).length;
+  const active = files.filter(file => activeStatuses.has(statusOf(file))).length;
+  const review = files.filter(file => statusOf(file) === "AWAITING_APPROVAL").length;
+  const searchable = files.filter(file => file.indexed).length;
+  for (const [id, count] of Object.entries({
+    "workflow-uploaded": uploaded, "workflow-active": active,
+    "workflow-review": review, "workflow-searchable": searchable
+  })) document.getElementById(id).textContent = storage ? String(count) : "—";
+  document.getElementById("workflow-next").textContent = !storage
+    ? "Load a workspace to see the next step."
+    : review ? "Next: open Needs review, inspect the evidence, and decide whether to approve."
+    : screenable ? "Next: select supported uploaded files in the library and choose Screen selected."
+    : active ? "Processing is in progress; refresh or wait for the next update."
+    : searchable ? "Searchable files are ready to use in the Assistant."
+    : files.length ? "Inspect file statuses in the library for available actions."
+    : "Next: choose files to upload.";
+  document.getElementById("total-count").textContent = storage ? String(files.length) : "—";
+  document.getElementById("active-count").textContent =
+    storage ? String(files.filter(file => activeStatuses.has(statusOf(file))).length) : "—";
+  document.getElementById("approval-count").textContent =
+    storage ? String(files.filter(file => statusOf(file) === "AWAITING_APPROVAL").length) : "—";
+  document.getElementById("indexed-count").textContent =
+    storage ? String(files.filter(file => file.indexed).length) : "—";
+  document.getElementById("review-tab-count").textContent =
+    storage ? String(files.filter(file => statusOf(file) === "AWAITING_APPROVAL").length) : "—";
+  document.getElementById("active-tab-count").textContent =
+    storage ? String(files.filter(file => activeStatuses.has(statusOf(file))).length) : "—";
+  document.getElementById("indexed-tab-count").textContent =
+    storage ? String(files.filter(file => file.indexed).length) : "—";
+  document.getElementById("s3-usage-label").textContent = storage
+    ? `${formatBytes(storage.s3UsedBytes)} / ${formatBytes(storage.s3LimitBytes)}` : "—";
+  document.getElementById("index-usage-label").textContent = storage
+    ? `${formatBytes(storage.indexUsedBytes)} / ${formatBytes(storage.indexLimitBytes)}` : "—";
+  document.getElementById("s3-usage-bar").value = storage?.s3UsedBytes || 0;
+  document.getElementById("index-usage-bar").value = storage?.indexUsedBytes || 0;
+}
+
+function renderFiles() {
+  const files = currentStorage?.files || [];
+  const visibleFiles = filteredFiles();
+  selectedKeys.forEach(key => {
+    if (!files.some(file => file.key === key)) selectedKeys.delete(key);
+  });
+  fileRows.replaceChildren();
+  document.getElementById("visible-count").textContent =
+    visibleFiles.length === files.length
+      ? `${files.length} file${files.length === 1 ? "" : "s"}`
+      : `${visibleFiles.length} of ${files.length} files`;
+
+  if (!visibleFiles.length) {
+    const message = files.length
+      ? "No files match these filters."
+      : "No files yet. Upload a document, image, or supported audio/video file to get started.";
+    fileRows.append(emptyRow(message));
+  }
+
+  for (const file of visibleFiles) {
+    const status = statusOf(file);
+    const job = jobForFile(file);
+    const reviewJob = reviewJobForFile(file);
+    const row = document.createElement("tr");
+    row.classList.toggle("is-selected", file.key === selectedFileKey);
+
+    const selectCell = document.createElement("td");
+    selectCell.className = "file-select";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = selectedKeys.has(file.key);
+    checkbox.setAttribute("aria-label", `Select ${file.filename}`);
+    checkbox.addEventListener("change", () => {
+      if (checkbox.checked) selectedKeys.add(file.key);
+      else selectedKeys.delete(file.key);
+      updateSelectedControls(filteredFiles());
+    });
+    selectCell.append(checkbox);
+    row.append(selectCell);
+
+    const nameCell = document.createElement("td");
+    nameCell.className = "file-cell";
+    const primary = document.createElement("div");
+    primary.className = "file-primary";
+    const icon = document.createElement("span");
+    icon.className = `file-type-icon type-${classifyFile(file)}`;
+    icon.textContent = iconLabel(file);
+    icon.setAttribute("aria-hidden", "true");
+    const info = document.createElement("span");
+    info.className = "file-info";
+    const name = document.createElement("span");
+    name.className = "file-name";
+    name.textContent = file.filename;
+    name.title = file.filename;
+    const subtitle = document.createElement("span");
+    subtitle.className = "file-subtitle";
+    subtitle.textContent = fileTypeLabel(file);
+    info.append(name, subtitle);
+    primary.append(icon, info);
+    nameCell.append(primary);
+    row.append(nameCell);
+
+    const statusCell = document.createElement("td");
+    statusCell.className = "status-cell";
+    const badge = document.createElement("span");
+    badge.className = `status-badge status-${status.toLowerCase().replaceAll("_", "-")}`;
+    badge.textContent = statusLabel(status, file.indexed);
+    statusCell.append(badge);
+    row.append(statusCell);
+
+    const sizeCell = document.createElement("td");
+    sizeCell.className = "size-cell";
+    sizeCell.textContent = formatBytes(file.sizeBytes);
+    sizeCell.title = `${formatBytes(file.indexedBytes)} indexed data`;
+    row.append(sizeCell);
+
+    const detailCell = document.createElement("td");
+    detailCell.className = "detail-cell";
+    const detail = document.createElement("span");
+    detail.className = "file-detail";
+    detail.textContent = statusDetail(file, job);
+    detailCell.append(detail);
+    if ((status === "FAILED" || status === "DEAD_LETTER") && file.errorMessage) {
+      const error = document.createElement("small");
+      error.className = "file-error";
+      error.textContent = file.errorMessage;
+      detailCell.append(error);
+    }
+    row.append(detailCell);
+
+    const actionsCell = document.createElement("td");
+    actionsCell.className = "actions-cell";
+    const actions = document.createElement("div");
+    actions.className = "row-actions";
+    actions.append(makeButton("Details", "row-action", () => selectFile(file.key)));
+    if (canSubmitForScreening(file)) {
+      const busy = activeStatuses.has(status) || status === "AWAITING_APPROVAL";
+      const indexLabel = status === "FAILED" || status === "DEAD_LETTER" || status === "CANCELLED"
+        ? "Try again" : file.indexed ? "Re-screen" : "Screen";
+      actions.append(makeButton(indexLabel, "row-action primary-action",
+        () => submitForScreening(file), busy || bulkInProgress, busy ? "Wait for the current review or job to finish" : ""));
+    }
+    actionsCell.append(actions);
+    row.append(actionsCell);
+    fileRows.append(row);
+  }
+  updateSelectedControls(visibleFiles);
+  if (selectedFileKey && files.some(file => file.key === selectedFileKey)) {
+    renderDetail(files.find(file => file.key === selectedFileKey));
+  } else if (selectedFileKey) {
+    selectedFileKey = undefined;
+    renderDetail(null);
+  }
+}

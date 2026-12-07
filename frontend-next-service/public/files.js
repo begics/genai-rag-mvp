@@ -1,0 +1,457 @@
+const workspaceSelect = document.getElementById("workspace-select");
+const refreshButton = document.getElementById("refresh-button");
+const pageStatus = document.getElementById("page-status");
+const fileRows = document.getElementById("file-rows");
+const lastUpdated = document.getElementById("last-updated");
+const actionPanel = document.getElementById("action-panel");
+const actionHeading = document.getElementById("action-heading");
+const actionDescription = document.getElementById("action-description");
+const signInLink = document.getElementById("sign-in-link");
+const retryButton = document.getElementById("retry-button");
+const searchInput = document.getElementById("search-input");
+const statusFilter = document.getElementById("status-filter");
+const typeFilter = document.getElementById("type-filter");
+const accountName = document.getElementById("account-name");
+const loginLink = document.getElementById("login-link");
+const logoutButton = document.getElementById("logout-button");
+const bulkToolbar = document.getElementById("bulk-toolbar");
+const libraryLayout = document.querySelector(".library-layout");
+const mainContent = document.querySelector("main");
+const returnToApprovals = document.getElementById("return-to-approvals");
+const filesHeading = document.getElementById("files-heading");
+const mobileReviewMedia = window.matchMedia("(max-width: 760px)");
+const selectedKeys = new Set();
+const activeStatuses = new Set(["QUEUED", "PROCESSING", "RETRY_WAIT"]);
+const maxIndexFileBytes = 50 * 1024 * 1024;
+let maxUploadFileBytes = maxIndexFileBytes;
+let maxUploadBatchFiles = 50;
+let maxUploadBatchBytes = 250 * 1024 * 1024;
+const storageLimitBytes = 1_000_000_000;
+const stageLabels = {
+  QUEUED: "Waiting to start",
+  READING: "Scanning and extracting text",
+  TRANSCRIBING: "Transcribing audio or video with the configured service",
+  OCR: "Extracting scanned document text with Docling",
+  VISUAL_ANALYSIS: "Extracting document text with Docling",
+  ORIGINAL_REVIEW: "Extracting document text with Docling",
+  SCREENING: "Screening extracted content",
+  REVIEW_PENDING: "Waiting for your review",
+  CHUNKING: "Preparing text chunks",
+  EMBEDDING: "Creating search embeddings",
+  SAVING: "Saving to the search index",
+  REINDEXING: "Refreshing embeddings",
+  RETRY_WAIT: "Automatic retry scheduled",
+  COMPLETED: "Indexing complete",
+  FAILED: "Indexing failed",
+  DEAD_LETTER: "Automatic retries exhausted",
+  REJECTED: "Not indexed",
+  CANCELLED: "Stopped by user"
+};
+const documentExtensions = new Set(["txt", "md", "csv", "pdf", "docx", "pptx", "xlsx"]);
+const imageExtensions = new Set(["png", "jpg", "jpeg"]);
+const audioExtensions = new Set(["aac", "flac", "m4a", "mp3", "ogg", "opus", "wav", "wma"]);
+const videoExtensions = new Set(["mp4", "webm"]);
+let activeWorkspaceId = sessionStorage.getItem("rag-workspace-id");
+let currentStorage;
+let currentJobs = [];
+let currentDocuments = [];
+let refreshTimer;
+let refreshInProgress = false;
+let refreshPending = false;
+let hasActiveJobs = false;
+let isAuthenticated = false;
+let isUploading = false;
+let selectedFileKey;
+let selectedChunk = 0;
+let previewText;
+let activeLibraryView = "review";
+let defaultLibraryView = true;
+let bulkInProgress = false;
+let pendingBulkApproval;
+let bulkController;
+let bulkStopping = false;
+let bulkJobs = new Map();
+let bulkAttempted = new Set();
+let budgetAdmin = false;
+
+document.getElementById("budget-request-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector("button");
+  const status = document.getElementById("budget-request-status");
+  button.disabled = true;
+  try {
+    await apiRequest("/api/budget/requests", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ requestedChf: document.getElementById("budget-request-amount").value })
+    });
+      refreshBudget().catch(error => console.error("Could not load budget", error));
+  } catch (error) {
+    status.textContent = `Request not confirmed: ${error.message}`;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+function showNotice(message, isError = false) {
+  pageStatus.textContent = message;
+  pageStatus.classList.toggle("error", isError);
+}
+
+function arrangeFilesLanding() {
+  const library = document.querySelector(".library-layout");
+  const upload = document.getElementById("upload-panel");
+  const summary = document.querySelector(".summary-grid");
+  const usage = document.querySelector(".usage-grid");
+  const budget = document.getElementById("budget-heading").closest(".panel");
+  actionPanel.after(library, upload, summary, usage, budget);
+}
+
+function updateMobileReviewView() {
+  const focused = mobileReviewMedia.matches && Boolean(selectedFileKey);
+  libraryLayout.classList.toggle("is-focused-review", focused);
+  mainContent.classList.toggle("is-mobile-file-review", focused);
+  returnToApprovals.hidden = !focused;
+}
+
+function updateDefaultLibraryView() {
+  if (!defaultLibraryView || !currentStorage) return;
+  activeLibraryView = currentStorage.files.some(file => statusOf(file) === "AWAITING_APPROVAL")
+    ? "review" : "all";
+  document.querySelectorAll("[data-library-view]").forEach(tab => {
+    const selected = tab.dataset.libraryView === activeLibraryView;
+    tab.classList.toggle("is-active", selected);
+    tab.setAttribute("aria-pressed", String(selected));
+  });
+  document.getElementById("files-heading").textContent =
+    activeLibraryView === "review" ? "Pending approvals" : "Recent files";
+}
+
+function updateLibraryHeading(view) {
+  document.getElementById("files-heading").textContent = ({
+    all: "Recent files",
+    review: "Pending approvals",
+    active: "In-progress files",
+    indexed: "Searchable files"
+  })[view] || "Filtered files";
+}
+
+async function apiRequest(path, options = {}) {
+  const response = await RagApi.request(path, options, activeWorkspaceId);
+  if (response.status === 204) return null;
+  return RagApi.responseJson(response);
+}
+
+function handleActionError(error) {
+  if (error.status === 401) {
+    showAuthenticationRequired();
+    return;
+  }
+  showNotice(error.message, true);
+}
+
+function showAuthenticationRequired() {
+  stopPolling();
+  isAuthenticated = false;
+  budgetAdmin = false;
+  accountName.textContent = "";
+  loginLink.hidden = false;
+  logoutButton.hidden = true;
+  document.querySelectorAll("[data-full-access]").forEach(link => { link.hidden = true; });
+  document.getElementById("budget-admin").hidden = true;
+  document.getElementById("budget-admin-requests").replaceChildren();
+  document.getElementById("budget-amount").textContent = "Sign in";
+  document.getElementById("budget-status").textContent = "Sign in to view your budget.";
+  document.getElementById("budget-request-status").textContent = "";
+  currentStorage = undefined;
+  currentJobs = [];
+  currentDocuments = [];
+  selectedKeys.clear();
+  bulkToolbar.hidden = true;
+  selectedFileKey = undefined;
+  previewText = undefined;
+  workspaceSelect.disabled = true;
+  refreshButton.disabled = true;
+  document.getElementById("file-input").disabled = true;
+  document.getElementById("folder-button").disabled = true;
+  document.getElementById("upload-button").disabled = true;
+  pageStatus.textContent = "Sign in to view and manage private workspace files.";
+  pageStatus.classList.remove("error");
+  actionHeading.textContent = "Your library is private";
+  actionDescription.textContent = "Sign in with your account to view files and manage the selected workspace.";
+  signInLink.hidden = false;
+  retryButton.hidden = true;
+  actionPanel.hidden = false;
+  fileRows.replaceChildren(emptyRow("Sign in to view workspace files."));
+  renderStats(null);
+  renderDetail(null);
+  updateMobileReviewView();
+}
+
+function showLoadError(error) {
+  showNotice(`Could not load your library: ${error.message}`, true);
+  actionHeading.textContent = "Your files could not be loaded";
+  actionDescription.textContent = "Check your connection and retry. No files have been changed.";
+  signInLink.hidden = true;
+  retryButton.hidden = false;
+  actionPanel.hidden = false;
+}
+
+function stopPolling() {
+  if (refreshTimer) {
+    window.clearTimeout(refreshTimer);
+    refreshTimer = undefined;
+  }
+}
+
+function schedulePolling() {
+  stopPolling();
+  if (!hasActiveJobs || !activeWorkspaceId || !isAuthenticated || document.visibilityState !== "visible") {
+    return;
+  }
+  refreshTimer = window.setTimeout(() => {
+    refreshTimer = undefined;
+    if (document.visibilityState === "visible") {
+      refreshData();
+    }
+  }, 3_000);
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") {
+    if (hasActiveJobs && activeWorkspaceId && isAuthenticated) {
+      refreshData();
+    }
+  } else {
+    stopPolling();
+  }
+});
+
+async function refreshData() {
+  if (!activeWorkspaceId || !isAuthenticated) return;
+  if (refreshInProgress) {
+    refreshPending = true;
+    return;
+  }
+  refreshInProgress = true;
+  const workspaceId = activeWorkspaceId;
+  refreshButton.disabled = true;
+  fileRows.setAttribute("aria-busy", "true");
+  try {
+    const [storage, jobs, documents] = await Promise.all([
+      apiRequest("/api/storage"),
+      apiRequest("/api/indexing-jobs"),
+      apiRequest("/api/documents")
+    ]);
+    if (workspaceId !== activeWorkspaceId) return;
+    currentStorage = storage;
+    currentJobs = jobs;
+    currentDocuments = documents;
+    updateDefaultLibraryView();
+    renderStats(storage);
+    renderFiles();
+    updateMobileReviewView();
+    await refreshBudget();
+    document.getElementById("folder-button").disabled = !isAuthenticated;
+    lastUpdated.textContent = `Updated ${new Date().toLocaleTimeString()}`;
+    actionPanel.hidden = true;
+    showNotice(`${storage.files.length} file${storage.files.length === 1 ? "" : "s"} in this workspace.`);
+    hasActiveJobs = storage.files.some(file => activeStatuses.has(statusOf(file)));
+    if (hasActiveJobs) {
+      schedulePolling();
+    } else {
+      stopPolling();
+    }
+  } catch (error) {
+    if (workspaceId === activeWorkspaceId) {
+      if (error.status === 401) showAuthenticationRequired();
+      else showLoadError(error);
+    }
+  } finally {
+    refreshInProgress = false;
+    fileRows.setAttribute("aria-busy", "false");
+    refreshButton.disabled = !activeWorkspaceId || !isAuthenticated;
+    if (refreshPending) {
+      refreshPending = false;
+      refreshData();
+    }
+  }
+}
+
+async function loadWorkspaces() {
+  fileRows.setAttribute("aria-busy", "true");
+  showNotice("Loading your workspaces…");
+  try {
+    const [workspaces, user, limits] = await Promise.all([
+      apiRequest("/api/workspaces"),
+      apiRequest("/api/me"),
+      apiRequest("/api/limits")
+    ]);
+    maxUploadFileBytes = limits.fileBytes;
+    maxUploadBatchFiles = limits.batchFiles;
+    maxUploadBatchBytes = limits.batchBytes;
+    document.getElementById("upload-limits").textContent =
+      `${formatBytes(maxUploadFileBytes)}/file · ${formatBytes(maxUploadBatchBytes)}/batch · ${maxUploadBatchFiles} files`;
+    if (!workspaces.length) throw new Error("No workspace is assigned to this account.");
+    workspaceSelect.replaceChildren();
+    for (const workspace of workspaces) {
+      workspaceSelect.add(new Option(workspace.name, workspace.id));
+    }
+    if (!workspaces.some(workspace => workspace.id === activeWorkspaceId)) {
+      activeWorkspaceId = workspaces[0].id;
+    }
+    workspaceSelect.value = activeWorkspaceId;
+    sessionStorage.setItem("rag-workspace-id", activeWorkspaceId);
+    isAuthenticated = true;
+    accountName.textContent = user.displayName || user.subject;
+    accountName.title = accountName.textContent;
+    loginLink.hidden = true;
+    logoutButton.hidden = false;
+    const fullAccess = Array.isArray(user.authorities) && user.authorities.includes("ROLE_FULL_ACCESS");
+    document.querySelectorAll("[data-full-access]").forEach(link => { link.hidden = !fullAccess; });
+    budgetAdmin = Array.isArray(user.authorities) && user.authorities.includes("ROLE_ADMIN");
+    document.getElementById("budget-admin").hidden = !budgetAdmin;
+    workspaceSelect.disabled = false;
+    refreshButton.disabled = false;
+    document.getElementById("file-input").disabled = false;
+    document.getElementById("folder-button").disabled = false;
+    await refreshData();
+  } catch (error) {
+    fileRows.setAttribute("aria-busy", "false");
+    if (error.status === 401) {
+      showAuthenticationRequired();
+    } else {
+      showLoadError(error);
+      workspaceSelect.disabled = true;
+      refreshButton.disabled = true;
+      fileRows.replaceChildren(emptyRow("Workspace files could not be loaded."));
+    }
+  }
+}
+
+workspaceSelect.addEventListener("change", () => {
+  activeWorkspaceId = workspaceSelect.value;
+  sessionStorage.setItem("rag-workspace-id", activeWorkspaceId);
+  currentStorage = undefined;
+  currentJobs = [];
+  currentDocuments = [];
+  defaultLibraryView = true;
+  activeLibraryView = "review";
+  selectedKeys.clear();
+  selectedFileKey = undefined;
+  previewText = undefined;
+  stopPolling();
+  renderStats(null);
+  renderDetail(null);
+  updateMobileReviewView();
+  fileRows.replaceChildren(emptyRow("Loading files…"));
+  refreshData();
+});
+refreshButton.addEventListener("click", refreshData);
+retryButton.addEventListener("click", loadWorkspaces);
+searchInput.addEventListener("input", renderFiles);
+statusFilter.addEventListener("change", () => {
+  activeLibraryView = "all";
+  defaultLibraryView = false;
+  updateLibraryHeading(activeLibraryView);
+  document.querySelectorAll("[data-library-view]").forEach(tab => {
+    const selected = tab.dataset.libraryView === activeLibraryView;
+    tab.classList.toggle("is-active", selected);
+    tab.setAttribute("aria-pressed", String(selected));
+  });
+  renderFiles();
+});
+typeFilter.addEventListener("change", renderFiles);
+document.querySelectorAll("[data-library-view]").forEach(button => {
+  button.addEventListener("click", () => {
+    activeLibraryView = button.dataset.libraryView;
+    defaultLibraryView = false;
+    updateLibraryHeading(activeLibraryView);
+    statusFilter.value = "all";
+    document.querySelectorAll("[data-library-view]").forEach(tab => {
+      const selected = tab === button;
+      tab.classList.toggle("is-active", selected);
+      tab.setAttribute("aria-pressed", String(selected));
+    });
+    renderFiles();
+  });
+});
+document.getElementById("select-all").addEventListener("change", event => {
+  for (const file of filteredFiles()) {
+    if (event.target.checked) selectedKeys.add(file.key);
+    else selectedKeys.delete(file.key);
+  }
+  renderFiles();
+});
+document.getElementById("bulk-index-button").addEventListener("click", bulkSubmit);
+document.getElementById("bulk-stop-button").addEventListener("click", () => stopSelected().catch(handleActionError));
+document.getElementById("bulk-approve-button").addEventListener("click", reviewBulkApproval);
+document.getElementById("bulk-review-confirmation").addEventListener("change", event => {
+  document.getElementById("bulk-review-submit").disabled = !event.target.checked;
+});
+document.getElementById("bulk-review-cancel").addEventListener("click", () => {
+  pendingBulkApproval = undefined;
+  document.getElementById("bulk-review-dialog").close();
+});
+document.getElementById("bulk-review-submit").addEventListener("click", () => approveBulkReviewed().catch(handleActionError));
+document.getElementById("bulk-delete-button").addEventListener("click", bulkDelete);
+document.getElementById("file-input").addEventListener("change", event => {
+  document.getElementById("folder-input").value = "";
+  renderUploadQueue();
+});
+document.getElementById("folder-input").addEventListener("change", renderUploadQueue);
+document.getElementById("folder-button").addEventListener("click", () =>
+  document.getElementById("folder-input").click());
+document.getElementById("clear-queue-button").addEventListener("click", () => {
+  document.getElementById("file-input").value = "";
+  document.getElementById("folder-input").value = "";
+  renderUploadQueue();
+});
+document.getElementById("upload-button").addEventListener("click", uploadSelectedFiles);
+const dropZone = document.getElementById("drop-zone");
+for (const eventName of ["dragenter", "dragover"]) {
+  dropZone.addEventListener(eventName, event => {
+    event.preventDefault();
+    dropZone.classList.add("dragging");
+  });
+}
+for (const eventName of ["dragleave", "drop"]) {
+  dropZone.addEventListener(eventName, event => {
+    event.preventDefault();
+    dropZone.classList.remove("dragging");
+  });
+}
+dropZone.addEventListener("drop", event => {
+  if (!isAuthenticated || !event.dataTransfer.files.length) return;
+  const input = document.getElementById("file-input");
+  input.files = event.dataTransfer.files;
+  document.getElementById("folder-input").value = "";
+  renderUploadQueue();
+});
+
+logoutButton.addEventListener("click", async () => {
+  try {
+    const response = await RagApi.request("/logout", { method: "POST", headers: { Accept: "application/json" } });
+    if (!response.ok) await RagApi.responseJson(response);
+    const location = response.headers.get("X-Logout-Location");
+    if (!location) throw new Error("Logout response did not include the identity-provider destination.");
+    window.location.assign(location);
+  } catch (error) {
+    showNotice(`Logout failed: ${error.message}`, true);
+  }
+});
+
+returnToApprovals.addEventListener("click", () => {
+  selectedFileKey = undefined;
+  selectedChunk = 0;
+  previewText = undefined;
+  renderFiles();
+  renderDetail(null);
+  updateMobileReviewView();
+  filesHeading.focus();
+});
+
+mobileReviewMedia.addEventListener("change", updateMobileReviewView);
+arrangeFilesLanding();
+updateMobileReviewView();
+renderUploadQueue();
+loadWorkspaces();

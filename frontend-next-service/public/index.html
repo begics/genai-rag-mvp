@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#f6f2e8">
+  <title>Ask your documents - begic.ai</title>
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Ask your documents - begic.ai">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <script src="/pwa.js" defer></script>
+  <link rel="stylesheet" href="/rag-flow.css">
+  <link rel="stylesheet" href="/how-map.css">
+  <link rel="stylesheet" href="/assistant.css">
+  <link rel="stylesheet" href="/data-display.css">
+  <link rel="stylesheet" href="/app-shell.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">R</div>
+      <div>
+        <div class="brand-name">begic.ai</div>
+        <div class="brand-caption">Your private knowledge workspace</div>
+      </div>
+    </div>
+    <div class="account-actions">
+      <nav class="app-nav" aria-label="Primary navigation">
+        <a class="account-link" href="/assistant" aria-current="page">Document Knowledge Search</a>
+        <a class="account-link" href="/files" data-full-access hidden>Files</a>
+        <a class="account-link" href="/ops" data-full-access hidden>Operations</a>
+      </nav>
+      <span class="account-name" id="account-name"></span>
+      <a class="account-link" id="login-link" href="/sign-in?returnTo=assistant">Sign in</a>
+      <button class="account-button" id="logout-button" type="button" hidden>Sign out</button>
+    </div>
+  </header>
+  <main>
+    <div class="page-heading">
+      <div class="eyebrow">Your workspace</div>
+      <h1>Ask your documents.</h1>
+      <p>Get a grounded answer, then inspect the passages behind it.</p>
+    </div>
+    <div class="workspace-controls workspace-switcher">
+      <label class="sr-only" for="workspace-select">Active workspace</label>
+      <select class="workspace-select" id="workspace-select" aria-label="Active workspace" disabled>
+        <option>Sign in to load workspaces</option>
+      </select>
+      <button class="workspace-create" id="workspace-create" type="button" disabled>New workspace</button>
+      <button class="primary-link" id="prepare-document" type="button" hidden>Prepare a document</button>
+    </div>
+    <div class="workspace" id="workspace" data-view="prepare">
+      <section class="panel chat-panel" id="chat-panel" aria-labelledby="chat-title" hidden>
+        <div class="chat-header">
+          <div class="chat-title">
+            <div>
+              <h2 id="chat-title">Ask</h2>
+              <p>Search approved documents in this workspace.</p>
+            </div>
+          </div>
+          <button class="text-button" id="prepare-another" type="button">Prepare a document</button>
+          <button class="text-button" id="clear-chat" type="button" aria-label="Clear question history">Clear history</button>
+        </div>
+        <div class="chat-log" id="chat-log" role="log" aria-live="polite" aria-relevant="additions text">
+          <div class="empty-state" id="empty-state">
+            <div class="empty-icon" aria-hidden="true">✦</div>
+            <h3>Ask about your documents</h3>
+            <p id="empty-description">Each question is searched independently. Check the source passages to verify an answer.</p>
+            <div class="suggestions" id="suggestions" aria-label="Suggested questions" hidden>
+              <button class="suggestion" type="button">Summarize my documents</button>
+              <button class="suggestion" type="button">What are the key takeaways?</button>
+              <button class="suggestion" type="button">Find important dates</button>
+            </div>
+          </div>
+        </div>
+        <div class="composer-wrap">
+          <details class="advanced-settings">
+            <summary>Search options</summary>
+            <div class="advanced-options">
+              <p class="pipeline-note">Answer and planning models are fixed by deployment configuration.</p>
+              <div class="retrieval-filters" aria-label="Retrieval filters">
+                <label class="sr-only" for="source-filter">Filter by file name</label>
+                <input id="source-filter" type="text" maxlength="500" placeholder="Exact file name or full source key">
+                <select id="document-type-filter" aria-label="Filter by file type">
+                  <option value="">Any file type</option>
+                  <option value="text">Text</option>
+                  <option value="markdown">Markdown</option>
+                  <option value="csv">CSV</option>
+                  <option value="pdf">PDF</option>
+                  <option value="docx">Word</option>
+                  <option value="xlsx">Excel</option>
+                  <option value="pptx">PowerPoint</option>
+                  <option value="media">Audio/video</option>
+                </select>
+              </div>
+              <div class="retrieval-filters">
+                <label class="agent-toggle" for="agentic-enabled">
+                  <input id="agentic-enabled" type="checkbox" checked>
+                  <span><strong>Agent-assisted research</strong>On by default. Plans focused searches; read-only, up to 3 searches.</span>
+                </label>
+              </div>
+              <div class="retrieval-filters">
+                <label class="sr-only" for="assistant-mode">Answer style</label>
+                <select id="assistant-mode" aria-label="Answer style">
+                  <option value="general">Answer style · General</option>
+                  <option value="support">Troubleshooting support</option>
+                  <option value="procedure">Step-by-step procedure</option>
+                  <option value="summary">Concise summary</option>
+                </select>
+              </div>
+            </div>
+          </details>
+          <form class="ask" id="ask-form">
+            <textarea id="question" name="question" rows="2" maxlength="10000" placeholder="Ask a standalone question about your files..." aria-label="Your question" required></textarea>
+            <button class="send-button" id="ask-button" type="submit" aria-label="Send message" title="Send message">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 19V5m0 0L6 11m6-6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </form>
+          <div class="composer-hint"><span>Enter to send · Shift + Enter for a new line</span><span>Evidence is grouped below each answer.</span></div>
+          <p class="chat-status" id="chat-status" role="status" aria-live="polite"></p>
+        </div>
+      </section>
+      <aside class="panel side-panel preparation-panel" id="preparation-panel" aria-labelledby="upload-title">
+        <div class="side-heading">
+          <div>
+            <div class="eyebrow">Prepare one document</div>
+            <h2 id="upload-title">Make a file searchable</h2>
+          </div>
+          <button class="text-button" id="wizard-return" type="button" hidden>Back to Ask</button>
+        </div>
+        <ol class="preparation-steps" aria-label="Document preparation progress">
+          <li data-wizard-step-item="upload" aria-current="step">Upload</li>
+          <li data-wizard-step-item="screening">Screen</li>
+          <li data-wizard-step-item="review">Review</li>
+          <li data-wizard-step-item="indexing">Index</li>
+          <li data-wizard-step-item="ready">Ask</li>
+        </ol>
+        <p class="wizard-status" id="wizard-status" role="status" aria-live="polite">Choose one document to begin.</p>
+        <section class="wizard-step" id="wizard-upload-step" aria-labelledby="wizard-upload-title">
+          <h3 id="wizard-upload-title">1. Choose a document</h3>
+          <p class="side-copy">Upload one file. We’ll scan it, screen its extracted content, and wait for your approval before indexing.</p>
+        <div class="drop-zone" id="drop-zone">
+          <div class="upload-symbol" aria-hidden="true">↥</div>
+          <p class="drop-copy"><strong>Choose a file</strong><br>or drop one here</p>
+          <input class="file-input" id="file-input" type="file"
+                 accept=".txt,.md,.csv,.pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg,.mp4,.webm,.mp3,.wav,.m4a,.aac,.ogg,.opus,.wma,.flac"
+                 aria-label="Choose one document to upload">
+          <input class="folder-input" id="folder-input" type="file" webkitdirectory directory multiple hidden
+                 aria-label="Choose a directory to upload">
+          <button class="upload-button" id="upload-button" type="button" disabled>Choose a document first</button>
+          <button class="folder-button" id="folder-button" type="button" hidden disabled>Choose folder</button>
+          <p class="upload-limit" id="upload-limit">Loading upload limits…</p>
+        </div>
+        </section>
+        <section class="wizard-step" id="wizard-screening-step" aria-labelledby="wizard-screening-title" hidden>
+          <h3 id="wizard-screening-title">2. Screening your document</h3>
+          <p id="wizard-screening-status" role="status" aria-live="polite">The original is scanned before text is extracted.</p>
+        </section>
+        <section class="wizard-step" id="wizard-review-step" aria-labelledby="wizard-review-title" hidden>
+          <h3 id="wizard-review-title">3. Review the screening</h3>
+          <p>Read the quoted findings and uncertainty. Approval is your decision; screening is not a safety verdict.</p>
+          <ul class="job-list" id="indexing-job-list" aria-live="polite"></ul>
+        </section>
+        <section class="wizard-step" id="wizard-indexing-step" aria-labelledby="wizard-indexing-title" hidden>
+          <h3 id="wizard-indexing-title">4. Adding approved content to search</h3>
+          <p id="wizard-indexing-status" role="status" aria-live="polite">Indexing progress will appear here.</p>
+        </section>
+        <section class="wizard-step" id="wizard-ready-step" aria-labelledby="wizard-ready-title" hidden>
+          <h3 id="wizard-ready-title">5. Your document is ready</h3>
+          <p>Choose whether your next question should use this file or the whole workspace.</p>
+          <div class="wizard-actions">
+            <button class="button primary" id="scope-new-file" type="button">Ask about this file</button>
+            <button class="button" id="scope-workspace" type="button">Search the whole workspace</button>
+          </div>
+        </section>
+        <section class="wizard-step" id="wizard-error-step" aria-labelledby="wizard-error-title" hidden>
+          <h3 id="wizard-error-title">Preparation needs attention</h3>
+          <p id="wizard-error" class="error-message" role="alert"></p>
+          <button class="button" id="wizard-retry" type="button">Screen this file again</button>
+        </section>
+        <details class="workspace-files">
+          <summary>Your files, storage and screening details <span class="count-badge" id="file-count" aria-label="0 files">0</span></summary>
+        <section class="storage-usage" aria-label="Storage usage">
+          <div class="storage-meter">
+            <div class="storage-meter-label"><strong>Original files · S3</strong><span id="s3-usage-label">Loading…</span></div>
+            <progress id="s3-usage-bar" max="1000000000" value="0" aria-label="S3 storage used"></progress>
+          </div>
+          <div class="storage-meter">
+            <div class="storage-meter-label"><strong>Search index · PostgreSQL</strong><span id="index-usage-label">Loading…</span></div>
+            <progress id="index-usage-bar" max="1000000000" value="0" aria-label="Indexed data used"></progress>
+          </div>
+          <p class="storage-message" id="storage-message" role="status" aria-live="polite">Loading storage limits…</p>
+        </section>
+        <ul class="file-list" id="file-list" aria-live="polite"></ul>
+        <h3 class="indexed-heading">Files in this workspace</h3>
+        <ul class="file-list" id="indexed-file-list" aria-live="polite"></ul>
+        <p class="feedback-summary" id="feedback-summary" role="status">Answer feedback · loading…</p>
+        <details class="privacy-disclosure">
+          <summary>Privacy and file screening</summary>
+          <div class="privacy-note"><strong>Private workspace.</strong> Uploaded originals are scanned for malware before extraction or transcription; a detection or scanner outage blocks processing. <span id="screening-privacy-description">Extracted text is screened by the configured provider when you request indexing.</span> Every item waits for your approval; the model reports indicators and uncertainty, not a fraud/safety verdict. <span id="transcription-privacy-description">Original audio/video sent for Whisper transcription is not redacted.</span> Neither check guarantees a document is safe. <span id="model-data-route-description" aria-live="polite">Loading configured provider data route…</span></div>
+        </details>
+        </details>
+      </aside>
+    </div>
+    <details class="ask-technical-details">
+      <summary>How this workspace works</summary>
+    <details class="current-models" id="current-models">
+      <summary class="current-models-header">
+        <span class="current-model-title" id="current-models-title">Models in use</span>
+        <span class="current-model-note">Configured routing · availability is not live-checked</span>
+      </summary>
+      <p class="current-model-status" id="current-model-status" role="status" aria-live="polite">
+        Sign in to view configured models.
+      </p>
+      <button class="current-model-retry" id="current-model-retry" type="button" hidden>Retry</button>
+      <div class="current-model-groups" id="current-model-groups" aria-live="polite" hidden>
+        <section class="current-model-group" aria-label="Indexing models">
+          <h2>Indexing</h2>
+          <div class="current-model-list">
+            <span class="current-model"><strong>Document screening:</strong> <span data-pipeline-model="document-screening-summary">Loading screening model…</span></span>
+            <span class="current-model"><strong>Embeddings:</strong> <span data-pipeline-model="embedding-summary">Loading…</span></span>
+            <span class="current-model"><strong>Audio/video transcription:</strong> <span data-pipeline-model="transcription-summary">Loading…</span></span>
+          </div>
+        </section>
+        <section class="current-model-group" aria-label="Search and answer models">
+          <h2>Search &amp; answer</h2>
+          <div class="current-model-list">
+            <span class="current-model"><strong>Reranking:</strong> <span data-pipeline-model="rerank-summary">Loading…</span></span>
+            <span class="current-model"><strong>Answer:</strong> <span data-pipeline-model="chat-summary">Loading…</span></span>
+            <span class="current-model"><strong>Grounding check:</strong> <span data-pipeline-model="grounding-summary">Loading…</span></span>
+          </div>
+        </section>
+        <section class="current-model-group" aria-label="Agent models">
+          <h2>Agent</h2>
+          <div class="current-model-list">
+            <span class="current-model"><strong>Planning:</strong> <span data-pipeline-model="planner-summary">Loading…</span></span>
+          </div>
+        </section>
+      </div>
+    </details>
+    </details>
+    <p class="author-credit">Author: Slaven Begic · <a href="mailto:slaven@begic.ai">slaven@begic.ai</a></p>
+  </main>
+  <script src="/auth-status.js" defer></script>
+  <script src="/how-map.js"></script>
+  <script src="/api-client.js"></script>
+  <script src="/assistant-answers.js"></script>
+  <script src="/assistant-files.js"></script>
+  <script src="/assistant-pipeline.js"></script>
+  <script src="/assistant.js"></script>
+  <script src="/app-shell.js" defer></script>
+</body>
+</html>

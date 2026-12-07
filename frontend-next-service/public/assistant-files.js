@@ -1,0 +1,231 @@
+// Assistant page: the file panel and storage usage. Declarations only; assistant.js holds the shared state, wires the events and starts the page.
+
+    function updateFileSelection() {
+      const files = selectedFiles;
+      const selectedBytes = files.reduce((total, file) => total + file.size, 0);
+      const exceedsQuota = currentStorage && currentStorage.s3UsedBytes + selectedBytes > currentStorage.s3LimitBytes;
+      const exceedsFileLimit = files.some(file => file.size > maxIndexFileBytes);
+      const exceedsBatch = files.length > 1 || selectedBytes > maxUploadBatchBytes;
+      uploadButton.disabled = !isAuthenticated || wizardBusy || files.length === 0 || exceedsQuota || exceedsFileLimit || exceedsBatch;
+      uploadButton.textContent = exceedsQuota ? "Over storage limit"
+        : exceedsFileLimit ? `A file exceeds ${formatBytes(maxIndexFileBytes)}`
+          : files.length > 1 ? "Choose one document for this preparation run"
+            : selectedBytes > maxUploadBatchBytes ? `Batch exceeds ${formatBytes(maxUploadBatchBytes)}`
+              : files.length === 1 ? "Upload and screen this document"
+                : "Choose a document first";
+      if (exceedsQuota) {
+        storageMessage.textContent = "These files exceed your remaining S3 space. Delete stored files before uploading.";
+        storageMessage.classList.add("error");
+      } else {
+        storageMessage.textContent = currentStorage
+          ? `Storage and index limits are ${formatBytes(currentStorage.s3LimitBytes)} and ${formatBytes(currentStorage.indexLimitBytes)} across your workspaces.`
+          : "Loading storage limits…";
+        storageMessage.classList.remove("error");
+      }
+      folderButton.disabled = !isAuthenticated || exceedsQuota;
+      folderButton.title = exceedsQuota ? "Selected files exceed the remaining storage quota" : "Upload a directory";
+    }
+
+    function formatBytes(bytes) {
+      if (bytes >= 1_000_000_000) return `${(bytes / 1_000_000_000).toFixed(2)} GB`;
+      if (bytes >= 1_000_000) return `${(bytes / 1_000_000).toFixed(1)} MB`;
+      if (bytes >= 1_000) return `${Math.round(bytes / 1_000)} KB`;
+      return `${bytes} bytes`;
+    }
+
+    function isTranscribableName(name) {
+      return /\.(aac|flac|m4a|mp3|mp4|ogg|opus|wav|webm|wma)$/i.test(name);
+    }
+
+    function renderStorage(storage) {
+      currentStorage = storage;
+      s3UsageLabel.textContent = `${formatBytes(storage.s3UsedBytes)} / ${formatBytes(storage.s3LimitBytes)}`;
+      s3UsageBar.max = storage.s3LimitBytes;
+      s3UsageBar.value = storage.s3UsedBytes;
+      indexUsageLabel.textContent = `${formatBytes(storage.indexUsedBytes)} / ${formatBytes(storage.indexLimitBytes)}`;
+      indexUsageBar.max = storage.indexLimitBytes;
+      indexUsageBar.value = storage.indexUsedBytes;
+      fileCount.textContent = String(storage.files.length);
+      fileCount.setAttribute("aria-label", `${storage.files.length} stored file${storage.files.length === 1 ? "" : "s"}`);
+      updateWorkspaceView(storage.files);
+      indexedFileList.replaceChildren();
+      if (!storage.files.length) {
+        const empty = document.createElement("li");
+        empty.className = "indexed-empty";
+        empty.textContent = "No files have been uploaded to this workspace yet.";
+        indexedFileList.append(empty);
+        updateEmptyState(storage.files);
+        updateFileSelection();
+        return;
+      }
+      for (const file of storage.files) {
+        const row = document.createElement("li");
+        row.className = "file-row";
+        const name = document.createElement("div");
+        name.className = "file-name";
+        name.textContent = file.filename;
+        const details = document.createElement("div");
+        details.className = "file-status";
+        const activeJob = currentJobs.find(job => job.source === file.key
+          && isJobActive(job));
+        const reviewJob = currentJobs.find(job => job.source === file.key
+          && job.status === "AWAITING_APPROVAL");
+        if (activeJob) {
+          details.textContent = `Indexing · ${stageLabels[activeJob.stage] || activeJob.stage}`;
+        } else if (reviewJob) {
+          details.textContent = "Awaiting approval · review the quoted findings and uncertainty";
+        } else if (file.indexed) {
+          details.textContent = `Indexed · ${file.chunks} chunks · ${formatBytes(file.indexedBytes)} index data`
+            + (file.sizeBytes > 50 * 1024 * 1024 ? " · re-indexing unavailable above 50 MiB" : "");
+        } else if (file.indexable) {
+          details.textContent = file.sizeBytes > 50 * 1024 * 1024
+            ? "Stored in S3 · too large to index (50 MiB maximum)"
+            : "Stored in S3 · ready to index";
+        } else if (isTranscribableName(file.filename)) {
+          details.textContent = "Stored in S3 · audio/video transcription is not configured in this mode";
+        } else {
+          details.textContent = "Stored in S3 · this format cannot be indexed";
+        }
+        const actions = document.createElement("div");
+        if (file.indexable && file.sizeBytes <= 50 * 1024 * 1024) {
+          const indexButton = document.createElement("button");
+          const idempotencyKey = crypto.randomUUID();
+          indexButton.type = "button";
+          indexButton.className = "row-action";
+          indexButton.textContent = file.indexed ? "Re-screen and re-index" : "Screen and request approval";
+          indexButton.disabled = Boolean(activeJob || reviewJob);
+          indexButton.addEventListener("click", async () => {
+            indexButton.disabled = true;
+            try {
+              await responseJson(await apiFetch("/api/indexing-jobs/s3", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
+                body: JSON.stringify({ key: file.key })
+              }));
+              await refreshIndexingJobs();
+            } catch (error) {
+              storageMessage.textContent = error.message;
+              storageMessage.classList.add("error");
+              indexButton.disabled = false;
+            }
+          });
+          actions.append(indexButton);
+        }
+        const deleteButton = document.createElement("button");
+        deleteButton.type = "button";
+        deleteButton.className = "row-action danger";
+        deleteButton.textContent = "Delete";
+        deleteButton.disabled = Boolean(activeJob || reviewJob);
+        deleteButton.title = activeJob || reviewJob
+          ? "Finish or reject the review before deleting"
+          : "Delete this file and its index";
+        deleteButton.addEventListener("click", async () => {
+          if (!window.confirm(`Delete "${file.filename}" from S3 and remove its indexed data?`)) return;
+          deleteButton.disabled = true;
+          try {
+            await apiFetch(`/api/uploads?${new URLSearchParams({ key: file.key })}`, {
+              method: "DELETE"
+            });
+            await loadStorage();
+            await refreshIndexingJobs();
+          } catch (error) {
+            storageMessage.textContent = error.message;
+            storageMessage.classList.add("error");
+            deleteButton.disabled = false;
+          }
+        });
+        actions.append(deleteButton);
+        row.append(name, details, actions);
+        indexedFileList.append(row);
+      }
+      updateEmptyState(storage.files);
+      updateFileSelection();
+    }
+
+    function updateEmptyState(files) {
+      const emptyState = document.getElementById("empty-state");
+      if (!emptyState) return;
+      const indexedCount = files.filter(file => file.indexed).length;
+      const activeJob = currentJobs.some(isJobActive);
+      const reviewPending = currentJobs.some(job => job.status === "AWAITING_APPROVAL");
+      const title = emptyState.querySelector("h3");
+      const description = emptyState.querySelector("#empty-description");
+      const suggestions = emptyState.querySelector("#suggestions");
+      if (indexedCount > 0) {
+        title.textContent = "Ask about your documents";
+        description.textContent = "Each question is searched independently. Check the source passages to verify an answer.";
+        suggestions.hidden = false;
+      } else if (reviewPending) {
+        title.textContent = "Review your file to make it searchable";
+        description.textContent = "Check the screening findings in Indexing and review, then approve the file before asking questions.";
+        suggestions.hidden = true;
+      } else if (activeJob) {
+        title.textContent = "Your file is being prepared";
+        description.textContent = "You can ask questions after screening and approval are complete.";
+        suggestions.hidden = true;
+      } else if (files.length > 0) {
+        title.textContent = "Your files are not searchable yet";
+        description.textContent = "Choose “Screen and request approval” next to a supported file. Review the findings and approve it to add it to search.";
+        suggestions.hidden = true;
+      } else {
+        title.textContent = "Start with a file";
+        description.textContent = "Upload a file in Your knowledge, then screen and approve it before asking questions.";
+        suggestions.hidden = true;
+      }
+    }
+
+    function addFileRow(file) {
+      const row = document.createElement("li");
+      row.className = "file-row";
+      const name = document.createElement("div");
+      name.className = "file-name";
+      name.textContent = file.name;
+      const status = document.createElement("div");
+      status.className = "file-status";
+      status.textContent = "Uploading...";
+      row.append(name, status);
+      fileList.prepend(row);
+      return { row, status };
+    }
+
+    async function uploadFiles(files) {
+      const rows = files.map(addFileRow);
+      try {
+        const data = new FormData();
+        const relativePaths = files.map(file => file.webkitRelativePath);
+        for (const file of files) {
+          data.append("files", file);
+        }
+        if (relativePaths.every(path => path)) {
+          for (const relativePath of relativePaths) {
+            data.append("relativePaths", relativePath);
+          }
+        }
+        const uploadedFiles = await responseJson(await apiFetch("/api/uploads/batch", {
+          method: "POST",
+          headers: { "Idempotency-Key": crypto.randomUUID() },
+          body: data
+        }));
+        uploadedFiles.forEach((uploaded, index) => {
+          const status = rows[index].status;
+          status.textContent = `Stored in private storage · ${(uploaded.sizeBytes / 1024 / 1024).toFixed(2)} MiB`;
+          if (uploaded.indexable && uploaded.sizeBytes > 50 * 1024 * 1024) {
+            status.textContent += " · Files over 50 MiB cannot be indexed.";
+          } else if (!uploaded.indexable) {
+            status.textContent += isTranscribableName(uploaded.filename)
+              ? " · Audio/video transcription is not configured in this mode."
+              : " · This format cannot be indexed.";
+          } else if (isTranscribableName(uploaded.filename)) {
+            status.textContent += " · Whisper transcription and AI screening run only after you submit it for review.";
+          }
+        });
+        await loadStorage();
+        return uploadedFiles;
+      } catch (error) {
+        for (const { status } of rows) {
+          status.textContent = `Batch upload failed: ${error.message}. Refresh the library to confirm the result.`;
+          status.classList.add("error");
+        }
+        return null;
+      }
+    }

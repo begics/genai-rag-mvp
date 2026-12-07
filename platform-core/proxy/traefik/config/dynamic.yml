@@ -6,6 +6,12 @@ http:
         - websecure
       service: frontend
       tls: {}
+    app-next:
+      rule: Host(`app.localhost`) && !PathPrefix(`/internal/`)
+      entryPoints:
+        - websecure-next
+      service: frontend-next
+      tls: {}
     keycloak:
       rule: Host(`auth.localhost`)
       entryPoints:
@@ -18,6 +24,10 @@ http:
       loadBalancer:
         servers:
           - url: http://frontend:8080
+    frontend-next:
+      loadBalancer:
+        servers:
+          - url: http://frontend-next:8080
     keycloak:
       loadBalancer:
         servers:

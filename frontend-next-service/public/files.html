@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#f6f2e8">
+  <meta name="description" content="Manage files, review screening findings, and control what is searchable in your private RAG workspace.">
+  <title>Files · RAG assistant - begic.ai</title>
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="RAG assistant - begic.ai">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <script src="/pwa.js" defer></script>
+  <script src="/auth-status.js" defer></script>
+  <link rel="stylesheet" href="/data-display.css">
+  <link rel="stylesheet" href="/files.css">
+  <link rel="stylesheet" href="/app-shell.css">
+  <script src="/api-client.js" defer></script>
+  <script src="/files-library.js" defer></script>
+  <script src="/files-detail.js" defer></script>
+  <script src="/files-bulk.js" defer></script>
+  <script src="/files-upload.js" defer></script>
+  <script src="/files-budget.js" defer></script>
+  <script src="/files.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">R</div>
+      <div>
+        <div class="brand-name">begic.ai</div>
+        <div class="brand-caption">Your private knowledge workspace</div>
+      </div>
+    </div>
+    <div class="account-actions">
+      <nav class="app-nav" aria-label="Primary navigation">
+        <a class="account-link" href="/assistant">Ask</a>
+        <a class="account-link" href="/files" data-full-access hidden>Files</a>
+        <a class="account-link" href="/ops" data-full-access hidden>Ops</a>
+      </nav>
+      <span class="account-name" id="account-name"></span>
+      <a class="account-link" id="login-link" href="/sign-in?returnTo=files">Sign in</a>
+      <button class="account-button" id="logout-button" type="button" hidden>Sign out</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="page-heading">
+      <div>
+        <div class="eyebrow">Knowledge workspace</div>
+        <h1>Files</h1>
+        <p>Review pending approvals first, then manage the rest of your workspace files.</p>
+      </div>
+      <a class="primary-link" href="#upload-panel">Add files</a>
+    </div>
+
+    <section class="panel workspace-panel" aria-label="Workspace controls">
+      <div class="workspace-picker">
+        <label for="workspace-select">Workspace</label>
+        <select id="workspace-select" disabled>
+          <option>Loading workspaces…</option>
+        </select>
+      </div>
+      <button id="refresh-button" class="button secondary" type="button" disabled>Refresh</button>
+      <span id="last-updated" aria-live="polite"></span>
+    </section>
+
+    <p class="page-status" id="page-status" role="status" aria-live="polite">Loading your library…</p>
+    <section class="panel action-panel" id="action-panel" aria-live="polite" hidden>
+      <div>
+        <h2 id="action-heading">Authentication required</h2>
+        <p id="action-description">Sign in to load private workspace files.</p>
+      </div>
+      <a class="button primary" id="sign-in-link" href="/sign-in?returnTo=files" hidden>Sign in</a>
+      <button id="retry-button" class="button secondary" type="button" hidden>Retry</button>
+    </section>
+
+    <section class="usage-grid" aria-label="Storage usage">
+      <article class="panel usage-card">
+        <div class="usage-heading">
+          <span class="usage-icon" aria-hidden="true">↥</span>
+          <div><h2>Original files</h2><p>Stored securely in object storage</p></div>
+          <strong id="s3-usage-label">—</strong>
+        </div>
+        <progress id="s3-usage-bar" max="1000000000" value="0" aria-label="Original file storage used"></progress>
+      </article>
+      <article class="panel usage-card">
+        <div class="usage-heading">
+          <span class="usage-icon index-icon" aria-hidden="true">⌕</span>
+          <div><h2>Search index</h2><p>Text, chunks, and embeddings</p></div>
+          <strong id="index-usage-label">—</strong>
+        </div>
+        <progress id="index-usage-bar" max="1000000000" value="0" aria-label="Indexed data storage used"></progress>
+      </article>
+    </section>
+
+    <section class="panel upload-panel" aria-labelledby="budget-heading">
+      <div class="section-heading">
+        <div>
+          <h2 id="budget-heading">API usage budget</h2>
+          <p>Monthly advisory budget per account, across workspaces (UTC).</p>
+        </div>
+        <strong id="budget-amount">Loading…</strong>
+      </div>
+      <p id="budget-status" role="status" aria-live="polite">Loading estimated usage…</p>
+      <p class="privacy-note">Estimates are incomplete: older calls, unknown prices or tokens, retries, and some provider operations may not be included. This is not a spending cap; requests continue when the budget is reached.</p>
+      <form id="budget-request-form">
+        <label for="budget-request-amount">Requested total monthly budget (CHF)</label>
+        <input id="budget-request-amount" type="number" min="0.01" max="99999999999999.99" step="0.01" required>
+        <button class="button secondary" type="submit">Request administrator approval</button>
+      </form>
+      <p id="budget-request-status" role="status" aria-live="polite"></p>
+      <div id="budget-admin" hidden>
+        <h3>Budget requests awaiting administrator decision</h3>
+        <div id="budget-admin-requests"></div>
+      </div>
+    </section>
+
+    <section class="summary-grid" aria-label="Library overview">
+      <article class="summary-card"><span>All files</span><strong id="total-count">—</strong></article>
+      <article class="summary-card"><span>In progress</span><strong id="active-count">—</strong></article>
+      <article class="summary-card needs-review"><span>Needs review</span><strong id="approval-count">—</strong></article>
+      <article class="summary-card searchable"><span>Searchable</span><strong id="indexed-count">—</strong></article>
+    </section>
+
+    <section class="panel upload-panel" id="upload-panel" aria-labelledby="upload-heading">
+      <div class="section-heading">
+        <div>
+          <h2 id="upload-heading">Add knowledge sources</h2>
+          <p>Upload files once, then review and approve them before they can be searched.</p>
+        </div>
+        <span class="limit-pill" id="upload-limits">Loading upload limits…</span>
+      </div>
+      <ol class="workflow-ribbon" aria-label="File processing steps">
+        <li><span>1</span>Uploaded: <strong id="workflow-uploaded">—</strong></li>
+        <li><span>2</span>Screening or indexing in progress: <strong id="workflow-active">—</strong></li>
+        <li><span>3</span>Needs review: <strong id="workflow-review">—</strong></li>
+        <li><span>4</span>Searchable: <strong id="workflow-searchable">—</strong></li>
+      </ol>
+      <p class="privacy-note" id="workflow-next" aria-live="polite">Load a workspace to see the next step.</p>
+      <div class="drop-zone" id="drop-zone">
+        <div class="drop-symbol" aria-hidden="true">↑</div>
+        <div>
+          <strong>Drag files here, or choose from your device</strong>
+          <p>Text · Markdown · CSV · PDF · DOCX/XLSX/PPTX · PNG/JPEG · supported audio and video</p>
+        </div>
+        <label class="button secondary choose-files" for="file-input">Choose files</label>
+        <input id="file-input" class="visually-hidden" type="file" multiple disabled
+               accept=".txt,.md,.csv,.pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg,.mp4,.webm,.mp3,.wav,.m4a,.aac,.ogg,.opus,.wma,.flac">
+        <button id="folder-button" class="button text-button" type="button" disabled>Choose folder</button>
+        <input id="folder-input" class="visually-hidden" type="file" webkitdirectory directory multiple
+               aria-label="Choose a folder to upload">
+      </div>
+      <div class="upload-queue" id="upload-queue" hidden>
+        <div class="queue-heading">
+          <strong id="queue-count">0 files selected</strong>
+          <button id="clear-queue-button" class="button text-button" type="button">Clear</button>
+        </div>
+        <ul id="upload-list" class="upload-list"></ul>
+        <button id="upload-button" class="button primary" type="button" disabled>Upload selected files</button>
+      </div>
+      <div class="upload-progress" id="upload-progress" role="status" aria-live="polite" hidden>
+        <progress aria-label="Uploading selected files"></progress>
+        <span id="upload-progress-label">Uploading files. Keep this page open.</span>
+      </div>
+      <p class="privacy-note">Audio/video transcription uses the configured service (Infomaniak Whisper or local MLX Whisper when enabled); original media sent for transcription is not redacted. A file becomes searchable only after screening and your approval.</p>
+    </section>
+
+    <section class="library-layout">
+      <section class="panel files-panel" aria-labelledby="files-heading">
+        <div class="files-heading">
+          <div>
+    <h2 id="files-heading" tabindex="-1">Pending approvals</h2>
+            <p id="visible-count">Loading…</p>
+          </div>
+        </div>
+        <nav class="library-tabs" aria-label="Filter files by workflow">
+          <button type="button" class="library-tab" data-library-view="all" aria-pressed="false">Recent files</button>
+          <button type="button" class="library-tab is-active" data-library-view="review" aria-pressed="true">Needs review <span class="tab-count" id="review-tab-count">—</span></button>
+          <button type="button" class="library-tab" data-library-view="active" aria-pressed="false">In progress <span class="tab-count" id="active-tab-count">—</span></button>
+          <button type="button" class="library-tab" data-library-view="indexed" aria-pressed="false">Searchable <span class="tab-count" id="indexed-tab-count">—</span></button>
+        </nav>
+        <div class="filter-toolbar">
+          <label class="search-field">
+            <span class="visually-hidden">Search files</span>
+            <span aria-hidden="true">⌕</span>
+            <input id="search-input" type="search" placeholder="Search by filename…" autocomplete="off">
+          </label>
+          <label class="filter-field">
+            <span class="visually-hidden">Filter by status</span>
+            <select id="status-filter">
+              <option value="all">All statuses</option>
+              <option value="UPLOADED">Uploaded</option>
+              <option value="AWAITING_APPROVAL">Needs review</option>
+              <option value="active">In progress</option>
+              <option value="COMPLETED">Searchable</option>
+              <option value="FAILED">Failed</option>
+              <option value="DEAD_LETTER">Retries exhausted</option>
+              <option value="REJECTED">Rejected</option>
+              <option value="CANCELLED">Stopped</option>
+            </select>
+          </label>
+          <label class="filter-field">
+            <span class="visually-hidden">Filter by file type</span>
+            <select id="type-filter">
+              <option value="all">All file types</option>
+              <option value="document">Text and documents</option>
+              <option value="image">Images</option>
+              <option value="audio">Audio</option>
+              <option value="video">Video</option>
+              <option value="other">Other</option>
+            </select>
+          </label>
+        </div>
+        <div class="bulk-toolbar" id="bulk-toolbar" hidden>
+          <label class="select-all"><input id="select-all" type="checkbox"> Select all visible · <span id="selected-count">0 selected</span></label>
+          <div>
+            <button id="bulk-index-button" class="button secondary" type="button">Screen selected</button>
+            <button id="bulk-approve-button" class="button primary" type="button">Review and approve selected</button>
+            <button id="bulk-delete-button" class="button danger-quiet" type="button">Delete selected</button>
+            <button id="bulk-stop-button" class="button danger-quiet" type="button" disabled
+              title="Stop remaining submissions and cancel selected jobs. In-flight provider calls may finish; completed indexing is unchanged.">Stop selected</button>
+          </div>
+        </div>
+        <p class="privacy-note">Select all applies to the current filters. Screening and approval are separate; only completed, readable screening results can be approved.</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th scope="col"><span class="visually-hidden">Select</span></th><th scope="col">File</th><th scope="col">Status</th><th scope="col">Size</th><th scope="col">Details</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+            </thead>
+            <tbody id="file-rows"><tr><td class="empty-row" colspan="6">Loading files…</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <dialog id="bulk-review-dialog" aria-labelledby="bulk-review-heading">
+        <h2 id="bulk-review-heading">Review selected screening results</h2>
+        <p>Review each file below before approving. Indicators are not a safety verdict. Approval starts indexing, not immediate search availability.</p>
+        <div id="bulk-review-results"></div>
+        <label><input id="bulk-review-confirmation" type="checkbox"> I reviewed these results and approve these files for indexing.</label>
+        <div>
+          <button id="bulk-review-cancel" class="button secondary" type="button">Cancel</button>
+          <button id="bulk-review-submit" class="button primary" type="button" disabled>Approve reviewed files</button>
+        </div>
+      </dialog>
+      <aside class="panel detail-panel" id="detail-panel" aria-labelledby="detail-heading">
+        <button id="return-to-approvals" class="button secondary return-to-approvals" type="button" hidden>← Back to approvals</button>
+        <div class="detail-empty" id="detail-empty">
+          <span class="detail-empty-icon" aria-hidden="true">▤</span>
+          <h2 id="detail-heading" tabindex="-1">File details</h2>
+          <p>Select a file to inspect its processing activity, screening evidence, and available actions.</p>
+        </div>
+        <div id="detail-content" hidden></div>
+      </aside>
+    </section>
+
+    <p class="privacy-note bottom-note">All file actions and status are scoped to the active workspace. Screening findings are review cues, not a safety verdict; inspect important files and verify claims independently.</p>
+    <p class="author-credit">Author: Slaven Begic · <a href="mailto:slaven@begic.ai">slaven@begic.ai</a></p>
+  </main>
+  <script src="/app-shell.js" defer></script>
+</body>
+</html>

@@ -9,6 +9,8 @@ import com.microsoft.playwright.Page;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -17,13 +19,184 @@ import org.junit.jupiter.api.Test;
 @Tag("frontend")
 class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
   @Test
-  void assistantOmitsInvoiceExtractionActions() {
-    page.navigate(baseUrl + "/assistant");
-    page.waitForFunction("() => isAuthenticated && !!currentStorage");
-    assertThat(page.locator("body")).not().containsText("Extract invoice data");
-    assertThat(page.locator("#current-models")).not().containsText("invoice extraction");
+  void bothAssistantsOmitInvoiceExtractionActions() {
+    for (String origin : java.util.List.of(baseUrl, nextBaseUrl)) {
+      page.navigate(origin + "/assistant");
+      page.waitForFunction("() => isAuthenticated && !!currentStorage");
+      assertThat(page.locator("body")).not().containsText("Extract invoice data");
+      assertThat(page.locator("#current-models")).not().containsText("invoice extraction");
+    }
   }
 
+  @Test
+  void nextServiceAsksFirstAndKeepsEvidenceBelowTheAnswerAtMobileAndDesktopWidths() {
+    page.setViewportSize(375, 812);
+    page.navigate(nextBaseUrl + "/assistant");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage");
+
+    assertThat(page.locator("#workspace")).hasAttribute("data-view", "ask");
+    assertThat(page.locator("#question")).isVisible();
+    assertThat(page.locator("#prepare-document")).isVisible();
+    assertTrue((Boolean) page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"));
+
+    page.locator("#question").fill("When is maintenance scheduled?");
+    page.locator("#ask-button").click();
+    assertThat(page.locator(".message.assistant .sources-heading")).hasText("Sources");
+    assertThat(page.locator(".message.assistant .message-body"))
+        .containsText("The maintenance window starts on Sunday at 02:00.");
+    var sources = page.locator(".message.assistant .source-reference");
+    assertThat(sources).hasCount(1);
+    assertFalse((Boolean) sources.evaluate("details => details.open"));
+    String answer = page.locator(".message.assistant .message-body").innerText();
+    assertTrue(answer.indexOf("The maintenance window starts on Sunday at 02:00.") < answer.indexOf("Sources"));
+
+    page.setViewportSize(1280, 800);
+    assertTrue((Boolean) page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"));
+  }
+
+  @Test
+  void indexingErrorsRemainVisibleDuringPreparation() {
+    page.navigate(nextBaseUrl + "/assistant");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage");
+    page.locator("#prepare-document").click();
+    page.route("**/api/indexing-jobs", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions()
+            .setContentType("application/json").setBody("invalid json")));
+    page.evaluate("() => refreshIndexingJobs()");
+    assertThat(page.locator("#wizard-status")).containsText("Could not load indexing status:");
+  }
+
+  @Test
+  void nextServiceKeepsAnEmptyWorkspaceInTheSingleDocumentPreparationWizard() {
+    AtomicReference<String> jobStatus = new AtomicReference<>();
+    AtomicBoolean indexed = new AtomicBoolean();
+    String uploadedKey = UPLOADS + "single.txt";
+    String emptyStorage = """
+        {"s3UsedBytes":0,"s3LimitBytes":1000000000,"indexUsedBytes":0,"indexLimitBytes":1000000000,"files":[]}
+        """;
+    page.route("**/api/storage", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody(indexed.get()
+                ? """
+                    {"s3UsedBytes":42,"s3LimitBytes":1000000000,"indexUsedBytes":1200,"indexLimitBytes":1000000000,
+                     "files":[{"key":"%s","filename":"single.txt","sizeBytes":42,"indexed":true,"indexable":true,
+                       "chunks":1,"indexedBytes":1200,"status":"COMPLETED","stage":"COMPLETED","errorMessage":null}]}
+                    """.formatted(uploadedKey)
+                : emptyStorage)));
+    page.route("**/api/indexing-jobs", route -> {
+      String body = jobStatus.get() == null ? "[]" : "[" + job(jobStatus.get(), uploadedKey) + "]";
+      route.fulfill(new com.microsoft.playwright.Route.FulfillOptions()
+          .setContentType("application/json").setBody(body));
+    });
+    page.route("**/api/uploads/batch", route -> {
+      assertEquals("POST", route.request().method());
+      assertEquals(CSRF_TOKEN, route.request().headers().get("x-xsrf-token"));
+      assertTrue(route.request().postData().contains("single.txt"));
+      route.fulfill(new com.microsoft.playwright.Route.FulfillOptions().setStatus(201)
+          .setContentType("application/json")
+          .setBody("[{\"key\":\"" + uploadedKey + "\",\"filename\":\"single.txt\",\"sizeBytes\":42,\"indexable\":true}]"));
+    });
+    page.route("**/api/indexing-jobs/s3", route -> {
+      jobStatus.set("QUEUED");
+      route.fulfill(new com.microsoft.playwright.Route.FulfillOptions().setStatus(202)
+          .setContentType("application/json").setBody(job("QUEUED", uploadedKey)));
+    });
+    page.route("**/api/indexing-jobs/*/approve", route -> {
+      jobStatus.set("PROCESSING");
+      route.fulfill(new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json").setBody("{}"));
+    });
+
+    page.setViewportSize(375, 812);
+    page.navigate(nextBaseUrl + "/assistant");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage");
+    assertThat(page.locator("#workspace")).hasAttribute("data-view", "prepare");
+    assertThat(page.locator("#wizard-upload-step")).isVisible();
+    assertFalse(page.locator("#file-input").getAttribute("multiple") != null);
+    assertTrue((Boolean) page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"));
+
+    page.locator("#file-input").setInputFiles(new com.microsoft.playwright.options.FilePayload(
+        "single.txt", "text/plain", "A short document to prepare.".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    page.locator("#upload-button").click();
+    page.waitForFunction("() => document.querySelector('#workspace').dataset.view === 'prepare'"
+        + " && document.querySelector('#wizard-screening-step').hidden === false");
+    page.waitForFunction("() => wizardJobId && currentJobs[0]?.status === 'QUEUED'");
+    assertThat(page.locator("#wizard-screening-status")).containsText("single.txt");
+    assertThat(page.locator("#wizard-screening-status")).containsText("Checking extracted content");
+    assertThat(page.locator(".app-nav a[href='/files']")).hasAttribute("aria-disabled", "true");
+
+    jobStatus.set("AWAITING_APPROVAL");
+    page.evaluate("() => refreshIndexingJobs()");
+    page.waitForFunction("() => currentJobs[0]?.status === 'AWAITING_APPROVAL' && !indexingRefreshTimer"
+        + " && wizardJobId === currentJobs[0].id"
+        + " && [...document.querySelectorAll('[data-wizard-step-item]')].some(item =>"
+        + " item.dataset.wizardStepItem === 'review' && item.hasAttribute('aria-current'))");
+    String wizardState = (String) page.evaluate("() => JSON.stringify({wizardMode, wizardJobId, wizardSourceKey,"
+        + " view: document.querySelector('#workspace').dataset.view,"
+        + " step: [...document.querySelectorAll('[data-wizard-step-item]')].find(item => item.hasAttribute('aria-current'))?.dataset.wizardStepItem,"
+        + " job: currentJobs[0]})");
+    assertTrue(page.locator("#wizard-review-step").isVisible(), wizardState);
+    assertThat(page.locator("#wizard-review-step")).isVisible();
+    assertThat(page.locator("#indexing-job-list")).containsText("No specific indicators were cited");
+    page.locator("#indexing-job-list button").filter(
+        new com.microsoft.playwright.Locator.FilterOptions().setHasText("Approve and index")).click();
+    page.waitForFunction("() => currentJobs[0]?.status === 'PROCESSING'"
+        + " && document.querySelector('#wizard-indexing-step').hidden === false");
+    assertThat(page.locator("#wizard-indexing-status")).containsText("search embeddings");
+    assertThat(page.locator(".app-nav a[href='/files']")).hasAttribute("aria-disabled", "true");
+    assertThat(page.locator(".app-nav a[href='/files']")).hasAttribute("tabindex", "-1");
+    assertEquals(nextBaseUrl + "/assistant", page.url());
+
+    indexed.set(true);
+    jobStatus.set("COMPLETED");
+    page.evaluate("() => refreshIndexingJobs()");
+    page.waitForFunction("() => currentJobs[0]?.status === 'COMPLETED'");
+    assertThat(page.locator("#wizard-ready-step")).isVisible();
+    page.locator("#scope-new-file").click();
+    assertThat(page.locator("#workspace")).hasAttribute("data-view", "ask");
+    assertThat(page.locator("#source-filter")).hasValue(uploadedKey);
+  }
+
+  @Test
+  void nextServiceCanReturnToAskWithWholeWorkspaceScopeAfterPreparation() {
+    String fileKey = UPLOADS + "ready.txt";
+    page.addInitScript("sessionStorage.setItem('rag-preparation-job-id', 'aaaaaaaa-0000-0000-0000-000000000010');"
+        + "sessionStorage.setItem('rag-preparation-source-key', '" + fileKey + "');");
+    page.route("**/api/storage", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("""
+                {"s3UsedBytes":42,"s3LimitBytes":1000000000,"indexUsedBytes":1200,"indexLimitBytes":1000000000,
+                 "files":[{"key":"%s","filename":"ready.txt","sizeBytes":42,"indexed":true,"indexable":true,
+                   "chunks":1,"indexedBytes":1200,"status":"COMPLETED","stage":"COMPLETED","errorMessage":null}]}
+                """.formatted(fileKey))));
+    page.route("**/api/indexing-jobs", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("[" + job("COMPLETED", fileKey) + "]")));
+
+    page.setViewportSize(375, 812);
+    page.navigate(nextBaseUrl + "/assistant");
+    page.waitForFunction("() => !!currentStorage && currentJobs.length > 0");
+    String restoredState = (String) page.evaluate("() => JSON.stringify({authenticated: isAuthenticated, wizardMode,"
+        + " wizardJobId, wizardSourceKey, view: document.querySelector('#workspace').dataset.view,"
+        + " currentJobs, files: currentStorage.files})");
+    assertTrue((Boolean) page.evaluate("() => document.querySelector('#wizard-ready-step').hidden === false"), restoredState);
+    assertThat(page.locator("#scope-workspace")).isVisible();
+    page.locator("#scope-workspace").click();
+
+    assertThat(page.locator("#workspace")).hasAttribute("data-view", "ask");
+    assertThat(page.locator("#source-filter")).hasValue("");
+    assertTrue((Boolean) page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"));
+  }
+
+  private static String job(String status, String source) {
+    String stage = switch (status) {
+      case "AWAITING_APPROVAL" -> "REVIEW_PENDING";
+      case "PROCESSING" -> "EMBEDDING";
+      case "COMPLETED" -> "COMPLETED";
+      default -> "SCREENING";
+    };
+    return JOB.formatted("aaaaaaaa-0000-0000-0000-000000000010", source, status, stage,
+        "\"[]\"", "\"2026-01-01T10:01:00Z\"");
+  }
   @Test
   void enforcesUploadBoundaries() {
     page.navigate(baseUrl + "/assistant");
@@ -129,17 +302,17 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
   @Test
   void assistantPutsChatBeforeExplanatorySectionsInVisualAndDocumentOrder() {
     page.setViewportSize(1280, 800);
-    page.navigate(baseUrl + "/assistant");
+    page.navigate(nextBaseUrl + "/assistant");
     assertThat(page.locator(".page-heading")).containsText(
-        "Upload your documents in Your knowledge, screen and approve them, then ask questions and check the sources.");
+        "Get a grounded answer, then inspect the passages behind it.");
     assertThat(page.locator("#question")).isVisible();
     assertTrue((Boolean) page.evaluate("""
         () => {
           const chat = document.querySelector('.workspace');
-          const guide = document.querySelector('#current-models');
+          const models = document.querySelector('.ask-technical-details');
           const input = document.querySelector('#question').getBoundingClientRect();
-          return !!(chat.compareDocumentPosition(guide) & Node.DOCUMENT_POSITION_FOLLOWING)
-            && chat.getBoundingClientRect().top < guide.getBoundingClientRect().top
+          return !!(chat.compareDocumentPosition(models) & Node.DOCUMENT_POSITION_FOLLOWING)
+            && chat.getBoundingClientRect().top < models.getBoundingClientRect().top
             && input.top < innerHeight;
         }
         """));
@@ -147,7 +320,7 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
     assertTrue((Boolean) page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"));
     assertTrue((Boolean) page.evaluate("""
         () => document.querySelector('.workspace').getBoundingClientRect().top
-          < document.querySelector('#current-models').getBoundingClientRect().top
+          < document.querySelector('.ask-technical-details').getBoundingClientRect().top
         """));
   }
 

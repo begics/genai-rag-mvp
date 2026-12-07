@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.microsoft.playwright.Page;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -209,6 +210,100 @@ class FrontendOpsSmokeTest extends FrontendSmokeSupport {
     assertThat(page.locator("#ops-answered-note")).hasText("0 completed of 0 recorded attempts.");
     assertThat(page.locator("#ops-cost")).hasText("Not measured");
     assertThat(page.locator("#ops-cost-note")).hasText("No queries with recorded provider calls yet.");
+  }
+
+  @Test
+  void nextOperationsLeadsWithGuideAndRefreshesOverallReadiness() {
+    AtomicInteger checks = new AtomicInteger();
+    page.route("**/api/ops/readiness", route -> {
+      String state = switch (checks.incrementAndGet()) {
+        case 1 -> "HEALTHY";
+        case 2 -> "DEGRADED";
+        default -> "UNAVAILABLE";
+      };
+      route.fulfill(new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+          .setBody("{\"state\":\"" + state + "\",\"checkedAt\":\"2026-12-07T20:00:00Z\"}"));
+    });
+    page.addInitScript("""
+        (() => {
+          const original = window.setInterval.bind(window);
+          window.setInterval = (callback, delay, ...args) => {
+            if (delay === 15000) window.__opsReadinessPoll = callback;
+            return original(callback, delay, ...args);
+          };
+        })();
+        """);
+    page.setViewportSize(375, 812);
+    page.navigate(nextBaseUrl + "/ops");
+
+    assertThat(page.locator("#ops-overview")).containsText("How RAG works");
+    assertThat(page.locator("#ops-readiness-state")).hasText("Healthy");
+    assertThat(page.locator("#ops-readiness-checked-at")).containsText("Last checked");
+    assertThat(page.locator("#ops-readiness-copy")).containsText("does not test every provider");
+    assertThat(page.locator("#ops-answered")).hasText("75.0%");
+    assertThat(page.locator("#incident-title")).hasText("Incident workflow");
+    assertThat(page.locator("#ops-changes-title")).hasText("Changes and current settings");
+    assertThat(page.locator("#ops-workspace")).isEnabled();
+    assertThat(page.locator("#ops-tiles")).isVisible();
+    assertTrue((Boolean) page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"));
+    assertTrue((Boolean) page.evaluate("""
+        () => {
+          const guide = document.querySelector('#ops-overview').getBoundingClientRect();
+          const readiness = document.querySelector('#ops-readiness').getBoundingClientRect();
+          const metrics = document.querySelector('#ops-tiles').getBoundingClientRect();
+          return guide.top < readiness.top && readiness.top < metrics.top;
+        }
+        """));
+
+    page.waitForResponse(response -> response.url().endsWith("/api/ops/readiness"),
+        () -> page.evaluate("() => window.__opsReadinessPoll()"));
+    assertEquals(2, checks.get());
+    assertThat(page.locator("#ops-readiness-state")).hasText("Degraded");
+    page.waitForResponse(response -> response.url().endsWith("/api/ops/readiness"),
+        () -> page.evaluate("() => window.__opsReadinessPoll()"));
+    assertEquals(3, checks.get());
+    assertThat(page.locator("#ops-readiness-state")).hasText("Unavailable");
+
+    page.setViewportSize(1280, 900);
+    assertTrue((Boolean) page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"));
+    assertTrue((Boolean) page.evaluate("""
+        () => getComputedStyle(document.querySelector('#ops-tiles')).gridTemplateColumns.split(' ').length >= 3
+        """));
+  }
+
+  @Test
+  void nextOperationsShowsUnknownForFailedOrMalformedReadiness() {
+    AtomicInteger checks = new AtomicInteger();
+    page.route("**/api/ops/readiness", route -> {
+      if (checks.incrementAndGet() == 1) {
+        route.fulfill(new com.microsoft.playwright.Route.FulfillOptions().setStatus(503));
+      } else {
+        route.fulfill(new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("{\"state\":\"HEALTHY\",\"checkedAt\":\"not-a-time\"}"));
+      }
+    });
+    page.addInitScript("""
+        (() => {
+          const original = window.setInterval.bind(window);
+          window.setInterval = (callback, delay, ...args) => {
+            if (delay === 15000) window.__opsReadinessPoll = callback;
+            return original(callback, delay, ...args);
+          };
+        })();
+        """);
+    page.waitForResponse(response -> response.url().endsWith("/api/ops/readiness"),
+        () -> page.navigate(nextBaseUrl + "/ops"));
+
+    assertThat(page.locator("#ops-readiness-state")).hasText("Unknown");
+    assertThat(page.locator("#ops-readiness-checked-at")).containsText("not available");
+    page.waitForResponse(response -> response.url().endsWith("/api/ops/readiness"),
+        () -> page.evaluate("() => window.__opsReadinessPoll()"));
+    assertThat(page.locator("#ops-readiness-state")).hasText("Unknown");
+    assertThat(page.locator("#ops-readiness-checked-at")).containsText("not available");
+    assertEquals(2, checks.get());
+    browserErrors.removeIf(error -> error.contains(
+            "Failed to load resource: the server responded with a status of 503 (Service Unavailable)")
+        || error.matches("HTTP 503: https?://[^ ]+/api/ops/readiness"));
   }
 
   @Test

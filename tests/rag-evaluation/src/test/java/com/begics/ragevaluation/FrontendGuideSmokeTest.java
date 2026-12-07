@@ -14,11 +14,11 @@ import org.junit.jupiter.api.Test;
 @Tag("frontend")
 class FrontendGuideSmokeTest extends FrontendSmokeSupport {
   @Test
-  void assistantOmitsRemovedGuidesWithoutJavascript() {
+  void assistantOmitsRemovedGuidesOnBothFrontendsWithoutJavascript() {
     try (BrowserContext staticContext = browser.newContext(
         new Browser.NewContextOptions().setJavaScriptEnabled(false))) {
       Page staticPage = staticContext.newPage();
-      for (String origin : List.of(baseUrl)) {
+      for (String origin : List.of(baseUrl, nextBaseUrl)) {
         staticPage.navigate(origin + "/assistant");
         assertThat(staticPage.locator("#ops-guide, #system-details")).hasCount(0);
         assertThat(staticPage.locator("body")).not().containsText("DevOps, MLOps & LLMOps in this app");

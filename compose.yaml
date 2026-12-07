@@ -10,6 +10,7 @@ services:
       - --entrypoints.web.http.redirections.entrypoint.to=:${RAG_HTTPS_PORT:-443}
       - --entrypoints.web.http.redirections.entrypoint.scheme=https
       - --entrypoints.websecure.address=:443
+      - --entrypoints.websecure-next.address=:9444
       # Keycloak's local public URL uses :4443; this listener is reachable only on rag-network.
       - --entrypoints.websecure-internal.address=:4443
       - --api.dashboard=false
@@ -18,6 +19,7 @@ services:
       # so a tunnel to preprod can use 443 on the same machine.
       - "127.0.0.1:${RAG_HTTP_PORT:-80}:80"
       - "127.0.0.1:${RAG_HTTPS_PORT:-443}:443"
+      - "127.0.0.1:${RAG_NEXT_HTTPS_PORT:-9444}:9444"
     volumes:
       - "./platform-core/proxy/traefik/config/dynamic.yml:/etc/traefik/dynamic/dynamic.yml:ro"
       - "./platform-core/certs:/etc/traefik/certs:ro"
@@ -72,6 +74,7 @@ services:
       KEYCLOAK_TEST_USER_1_PASSWORD: ${KEYCLOAK_TEST_USER_1_PASSWORD:-}
       KEYCLOAK_TEST_USER_2_USERNAME: ${KEYCLOAK_TEST_USER_2_USERNAME:-}
       KEYCLOAK_TEST_USER_2_PASSWORD: ${KEYCLOAK_TEST_USER_2_PASSWORD:-}
+      RAG_NEXT_HTTPS_PORT: ${RAG_NEXT_HTTPS_PORT:-9444}
       # Optional GitHub sign-in; both values come from a GitHub OAuth app.
       KEYCLOAK_GITHUB_CLIENT_ID: ${KEYCLOAK_GITHUB_CLIENT_ID:-}
       KEYCLOAK_GITHUB_CLIENT_SECRET: ${KEYCLOAK_GITHUB_CLIENT_SECRET:-}
@@ -304,6 +307,29 @@ services:
     build:
       context: .
       dockerfile: frontend-service/Dockerfile
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    depends_on:
+      rag-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:8080/offline.html"]
+      interval: 5s
+      timeout: 5s
+      retries: 3
+    networks:
+      - rag-network
+  frontend-next:
+    image: ${FRONTEND_NEXT_IMAGE:-genai-frontend-next:local}
+    build:
+      context: .
+      dockerfile: frontend-next-service/Dockerfile
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true

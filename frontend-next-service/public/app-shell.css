@@ -1,0 +1,93 @@
+:root {
+  color-scheme: light;
+  color: #302f28;
+  background: #f6f2e8;
+  --ink: #302f28;
+  --muted: #777166;
+  --line: #e5ddce;
+  --blue: #4d7048;
+  --blue-dark: #385836;
+  --panel: #fffdf8;
+  --green: #3f6a45;
+}
+
+html,
+body {
+  max-width: 100%;
+  background: #f6f2e8;
+  color: #302f28;
+}
+
+body {
+  min-width: 0;
+}
+
+.topbar {
+  background: #fbf9f3;
+  border-bottom-color: #e5ddce;
+}
+
+.brand-mark {
+  background: linear-gradient(145deg, #66855b, #3d6040);
+  box-shadow: none;
+}
+
+.app-nav {
+  flex-wrap: wrap;
+}
+
+.app-nav a {
+  min-height: 44px;
+  border-radius: 999px;
+}
+
+.app-nav a[aria-current="page"] {
+  color: #304f32;
+  border-color: #d1dfc8;
+  background: #eaf0e3;
+}
+
+.app-nav a:hover {
+  color: #304f32;
+  background: #f0f3e9;
+}
+
+.panel {
+  background: #fffdf8;
+  border-color: #e5ddce;
+  box-shadow: 0 8px 24px #4e482b0a;
+}
+
+.eyebrow {
+  color: #4d7048;
+}
+
+.button.primary,
+.primary-link,
+.send-button {
+  background: #4d7048;
+}
+
+.button.primary:hover,
+.primary-link:hover,
+.send-button:hover {
+  background: #385836;
+}
+
+@media (max-width: 560px) {
+  .topbar {
+    gap: 7px 10px;
+    padding-inline: max(12px, env(safe-area-inset-left));
+  }
+
+  .app-nav a {
+    min-height: 44px;
+    padding-inline: 10px;
+  }
+
+  main {
+    width: 100%;
+    padding-right: max(12px, env(safe-area-inset-right));
+    padding-left: max(12px, env(safe-area-inset-left));
+  }
+}
