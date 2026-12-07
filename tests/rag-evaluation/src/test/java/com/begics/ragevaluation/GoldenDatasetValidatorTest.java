@@ -16,7 +16,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Validates all golden dataset JSON files against the shared schema and integrity rules.
+ * Validates grounding corpus JSON files against the shared schema and integrity rules.
  *
  * <p>Checks performed:</p>
  * <ul>
@@ -45,7 +45,7 @@ class GoldenDatasetValidatorTest {
     assertTrue(Files.isDirectory(goldenDir), "Golden directory must exist: " + goldenDir);
 
     Path[] files = Files.list(goldenDir)
-        .filter(p -> p.getFileName().toString().endsWith(".json"))
+        .filter(p -> p.getFileName().toString().endsWith("grounding-v1.json"))
         .sorted()
         .toArray(Path[]::new);
     assertFalse(files.length == 0, "At least one golden dataset must exist");
@@ -64,18 +64,20 @@ class GoldenDatasetValidatorTest {
       return;
     }
 
-    // Top-level required fields
+    JsonNode dataset = root.has("corpus") ? root.get("corpus") : root;
+
+    // Required fields are stored in corpus for provenance-wrapped datasets.
     for (String field : REQUIRED_TOP_LEVEL) {
-      assertTrue(root.has(field), fileName + ": missing required top-level field '" + field + "'");
+      assertTrue(dataset.has(field), fileName + ": missing required corpus field '" + field + "'");
     }
 
     // version must be an integer
-    JsonNode version = root.get("version");
+    JsonNode version = dataset.get("version");
     assertTrue(version != null && version.isInt(),
         fileName + ": 'version' must be an integer, got " + (version == null ? "missing" : version.getNodeType()));
 
     // documents array
-    JsonNode documents = root.get("documents");
+    JsonNode documents = dataset.get("documents");
     assertTrue(documents != null && documents.isArray(),
         fileName + ": 'documents' must be an array");
 
@@ -90,7 +92,7 @@ class GoldenDatasetValidatorTest {
     }
 
     // cases array
-    JsonNode cases = root.get("cases");
+    JsonNode cases = dataset.get("cases");
     assertTrue(cases != null && cases.isArray(),
         fileName + ": 'cases' must be an array");
     assertTrue(cases.size() > 0, fileName + ": must contain at least one case");
@@ -103,8 +105,8 @@ class GoldenDatasetValidatorTest {
     }
 
     // datasetVersion is optional but if present must be a string
-    if (root.has("datasetVersion")) {
-      assertTrue(root.get("datasetVersion").isTextual(),
+    if (dataset.has("datasetVersion")) {
+      assertTrue(dataset.get("datasetVersion").isTextual(),
           fileName + ": 'datasetVersion' must be a string");
     }
   }
