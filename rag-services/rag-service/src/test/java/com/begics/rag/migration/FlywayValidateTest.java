@@ -1,18 +1,17 @@
 package com.begics.rag.migration;
 
+import com.begics.rag.MigratedDatabase;
 import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.DisplayName;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import javax.sql.DataSource;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.*;
 
@@ -21,33 +20,29 @@ import static org.assertj.core.api.Assertions.*;
  * checksums) and can be applied to a clean database. Runs against Testcontainers
  * PostgreSQL to validate migration SQL syntax.
  */
-@SpringBootTest
 @Testcontainers
 class FlywayValidateTest {
 
   @Container
-  static final PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:17")
+  static final PostgreSQLContainer postgres = new PostgreSQLContainer("pgvector/pgvector:pg17")
       .withDatabaseName("rag_test")
       .withUsername("rag")
       .withPassword("rag");
 
-  @TestConfiguration
-  static class TestConfig {
-    @Bean
-    Flyway flyway(DataSource dataSource) {
-      return Flyway.configure()
-          .dataSource(dataSource)
-          .locations("classpath:db/migration")
-          .baselineOnMigrate(true)
-          .load();
-    }
+  private static DataSource dataSource;
+  private static Flyway flyway;
+  private static JdbcTemplate jdbcTemplate;
+
+  @BeforeAll
+  static void migrateDatabase() {
+    dataSource = MigratedDatabase.reset(postgres, 1536);
+    flyway = Flyway.configure()
+        .dataSource(dataSource)
+        .locations("classpath:db/migration")
+        .placeholders(Map.of("embeddingDimensions", "1536", "targetEmbeddingDimensions", "1536"))
+        .load();
+    jdbcTemplate = new JdbcTemplate(dataSource);
   }
-
-  @Autowired
-  private Flyway flyway;
-
-  @Autowired
-  private JdbcTemplate jdbcTemplate;
 
   @Test
   @DisplayName("All Flyway migrations validate successfully")
