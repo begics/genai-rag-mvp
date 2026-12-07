@@ -18,7 +18,6 @@ fi
 
 tier=0
 deep_ingestion=false
-deep_rag=false
 deep_agent=false
 tier1_warnings=0
 
@@ -28,12 +27,10 @@ printf '%s\n' "$changed_files" | grep -Eq '(^|/)src/main/|(^|/)pom\.xml$|^tests/
 # Tier 2 deep suites, triggered only by the subsystem they exercise.
 printf '%s\n' "$changed_files" | grep -Eq 'DoclingDocumentParser|shared-docling-client/|S3DocumentReader|DocumentUploadService|IndexingJobWorker|model/.*Vision|model/.*Screening|ClamAv' \
   && deep_ingestion=true
-printf '%s\n' "$changed_files" | grep -Eq 'RagService|JdbcDocumentStore|rerank|TextChunker|db/migration|prompt|rag-services/rag-service/|rag-services/shared-spring-common/' \
-  && deep_rag=true
 printf '%s\n' "$changed_files" | grep -Eq 'AgentService|AgentPlanner' \
   && deep_agent=true
 
-echo "Selected pre-push Tier $tier (ingestion=$deep_ingestion rag=$deep_rag agent=$deep_agent)."
+echo "Selected pre-push Tier $tier (ingestion=$deep_ingestion agent=$deep_agent)."
 
 # ---- Phase 1: Run unit + load tests in parallel (independent suites) ----
 echo "Running Java unit tests and load regression in parallel..."
@@ -144,8 +141,7 @@ sh scripts/testing/test.sh frontend || warn "Stubbed frontend smoke failed"
 if [ "${RAG_RUN_LIVE_EVALUATIONS:-}" = "1" ]; then
   compose_dev_test down || warn "Could not stop offline stack before live evaluation"
   live_suites="rag-live browser-live"
-  if [ "$deep_ingestion" = true ]; then live_suites="$live_suites extraction-live hslu-live"; fi
-  if [ "$deep_rag" = true ]; then live_suites="$live_suites hslu-live"; fi
+  if [ "$deep_ingestion" = true ]; then live_suites="$live_suites extraction-live"; fi
   if [ "$deep_agent" = true ]; then live_suites="$live_suites agent-live"; fi
   RAG_LIVE_SUITES="$live_suites" sh scripts/testing/live-gate.sh || warn "Infomaniak live gate failed"
 else

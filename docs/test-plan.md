@@ -185,7 +185,7 @@ routing before creating test data:
 
 | Area | Command |
 | --- | --- |
-| Document ingestion, Docling, OCR, screening | `sh scripts/testing/test.sh eval hslu-live` |
+| Document ingestion, Docling, OCR, screening | `sh scripts/testing/test.sh eval extraction-live` |
 | Retrieval and answer quality with local MLX RAGAS scoring | `sh scripts/testing/run-local-hslu-ragas.sh` |
 | Agent planning and document comparison | `sh scripts/testing/test.sh eval agent-live` |
 
@@ -195,11 +195,12 @@ paragraphs match that direction. A failure reports a fixed category, not
 filenames or document text. Previously recorded filename assertion failures
 did not capture the response, so their cause remains unknown.
 
-The HSLU corpus uses the checked-in manifest under
-`tests/evaluation-documents/hslu/`. The RAGAS command also includes synthetic
-error cases, makes paid Infomaniak application calls, writes results under
-ignored `tests/results/ragas/`, and requires the optional local MLX RAGAS
-evaluator setup. It may take several minutes.
+The RAGAS command uses the legacy five-file corpus under
+`tests/evaluation-documents/hslu/` and also includes synthetic error cases. It
+makes paid Infomaniak application calls, writes results under ignored
+`tests/results/ragas/`, and requires the optional local MLX RAGAS evaluator
+setup. It may take several minutes. This is separate from the staged
+400-question course golden set.
 
 `RAG_ALLOW_DEV_TEST=1 sh scripts/testing/pre-push-dev-test.sh` selects baseline,
 offline smoke, and stubbed frontend checks based on changed paths. It warns
@@ -226,7 +227,7 @@ VM's services. Provider usage is bounded but billable.
 
 Additional opt-in JUnit suites are selected with
 `sh scripts/testing/test.sh eval <suite>`: `rag-live`, `agent-live`,
-`hslu-live`, `preprod-smoke`, `preprod-models`, `preprod-model-comparison`,
+`ragas-live`, `preprod-smoke`, `preprod-models`, `preprod-model-comparison`,
 and `preprod-abstention`. Review their target environment and possible provider
 cost before running.
 

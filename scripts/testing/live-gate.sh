@@ -8,7 +8,7 @@ cd "$root"
 
 sh scripts/local-development/deploy-dev-test-2.sh
 
-suites=${RAG_LIVE_SUITES:-test-users rag-live agent-live extraction-live browser-live hslu-live}
+suites=${RAG_LIVE_SUITES:-test-users rag-live agent-live extraction-live browser-live}
 RAG_USAGE_RUN_ID=${RAG_USAGE_RUN_ID:-$(uuidgen | tr '[:upper:]' '[:lower:]')}
 export RAG_USAGE_RUN_ID
 logs=$(mktemp -d "${TMPDIR:-/tmp}/rag-live-gate.XXXXXX")

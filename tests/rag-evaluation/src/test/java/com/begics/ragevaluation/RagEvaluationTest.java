@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 @Tag("external-evaluation")
 class RagEvaluationTest {
   private static final Set<String> SUITES = Set.of(
-      "offline-smoke", "rag-live", "agent-live", "hslu-live", "ragas-live", "preprod-smoke", "preprod-models",
+      "offline-smoke", "rag-live", "agent-live", "ragas-live", "preprod-smoke", "preprod-models",
       "preprod-model-comparison", "preprod-abstention", "preprod-pdf-abstention", "preprod-hslu-cas",
       "preprod-hslu-live-smoke", "preprod-reviewed-sources", "preprod-p99", "preprod-prompt-comparison",
       "extraction-live", "browser-live",
@@ -25,7 +25,7 @@ class RagEvaluationTest {
     String suite = System.getProperty("rag.evaluation.suite",
         System.getenv().getOrDefault("RAG_EVAL_SUITE", "")).trim();
     assertFalse(suite.isBlank(),
-        "Set -Drag.evaluation.suite to offline-smoke, rag-live, agent-live, hslu-live, "
+        "Set -Drag.evaluation.suite to offline-smoke, rag-live, agent-live, "
             + "ragas-live, preprod-smoke, extraction-live, browser-live, test-users, or github-login.");
     assertTrue(SUITES.contains(suite), "Unsupported evaluation suite: " + suite);
     if (Set.of("preprod-abstention", "preprod-pdf-abstention", "preprod-hslu-cas", "preprod-prompt-comparison",
@@ -69,7 +69,6 @@ class RagEvaluationTest {
         case "rag-live" -> GroundedAnswerEvaluation.runRagEvaluation(session);
         case "agent-live" -> GroundedAnswerEvaluation.runAgentEvaluation(session);
         case "extraction-live" -> GroundedAnswerEvaluation.runExtractionEvaluation(session);
-        case "hslu-live" -> GroundedAnswerEvaluation.runHsluEvaluation(session, false);
         case "ragas-live" -> GroundedAnswerEvaluation.runHsluEvaluation(session, true);
         case "preprod-smoke" -> PreprodSmokeEvaluation.runPreproductionSmoke(session, pipeline);
         case "preprod-models" -> PreprodSmokeEvaluation.runPreproductionFixedModels(session, pipeline);

@@ -111,11 +111,14 @@ The separate host-side evaluator uses `mlx-community/Qwen3-8B-4bit` through MLX-
 To evaluate your own RAG runs, pass a local JSON file with a non-empty array of records containing `user_input`, `response`, `retrieved_contexts` (a non-empty array of passage strings), and `reference`, for example: `./scripts/local-models/run-mlx-ragas-eval.sh --dataset path/to/eval.json --output tests/results/ragas/my-run.json`. The evaluator reports faithfulness, context recall, context precision, and factual correctness. This evaluates the supplied records; it does not itself query the application or collect its retrieved passages. Use synthetic data for the initial check and keep private document contents in ignored local files. The 8B model shares the notebook's 24 GB unified memory with Ollama and Whisper, so avoid running large local model workloads concurrently.
 
 The authenticated browser evaluation runs against `dev_test_2` with
-`sh scripts/testing/test.sh eval browser-live` (paid Infomaniak calls). The HSLU
-RAGAS suite collects Infomaniak-backed answers and retrieved passages into the
-ignored `tests/results/ragas/hslu-live-dataset.json`; score it with
+`sh scripts/testing/test.sh eval browser-live` (paid Infomaniak calls). The
+separate HSLU RAGAS workflow uses the legacy five-file fixture and collects
+Infomaniak-backed answers and retrieved passages into the ignored
+`tests/results/ragas/hslu-live-dataset.json`; score it with
 `sh scripts/testing/run-local-hslu-ragas.sh`. Only the separate RAGAS evaluator
-runs locally; the application must be running on `dev_test_2`.
+runs locally; the application must be running on `dev_test_2`. The old
+`hslu-live` evaluation suite has been retired; the course golden JSONL exports
+are staged separately under `tests/results/hslu-course-upload/golden-data/`.
 
 ## IntelliJ and local startup
 
@@ -149,7 +152,7 @@ Langfuse credentials for each environment.
 
 ```sh
 sh scripts/local-development/deploy-dev-test-2.sh   # build and start the stack
-sh scripts/testing/live-gate.sh                     # deploy, then rag/agent/extraction/browser/hslu live suites
+sh scripts/testing/live-gate.sh                     # deploy, then test-users/rag/agent/extraction/browser live suites
 ```
 
 The deploy script starts the `docling` profile, routes PDF, Office and image conversion through extractor-service (`EXTRACTOR_BASE_URL=` empty calls Docling directly), sets the denied-topic marker the `agent-live` guardrail check uses, and turns trace sampling off because this stack has no Langfuse. It refuses to start while the `dev_test` stack is running, because both bind the same loopback ports.
@@ -517,13 +520,6 @@ model setup above and makes paid Infomaniak calls.
 The same RAGAS command also indexes four synthetic error-case documents from `tests/evaluation-documents/rag-error-cases/`: conflicting approved values, a superseded policy version, a missing response deadline, and an ambiguous OCR amount. Their reference cases expect conflict recognition, current-version selection, abstention, and explicit uncertainty respectively. Deliberately malformed PDF/PNG/JPEG files live separately under `tests/upload-validation/invalid-files/`; the upload unit test checks they are rejected before storage, since malformed binary files cannot be meaningfully evaluated by RAGAS.
 
 Six additional observatory QA cases were generated with Meta's [Synthetic Data Kit](https://github.com/meta-llama/synthetic-data-kit) from `tests/evaluation-cases/synthetic-planner-seed.txt`, manually checked against that fictional source, and included in the JUnit agent evaluation. See `tests/evaluation-cases/synthetic-planner-qa.json` for the expected facts. These cases are held-out quality checks, not training data.
-
-The Infomaniak-backed HSLU suite is available through
-`sh scripts/testing/test.sh eval hslu-live` and requires the Infomaniak
-configuration described above. It is optional and may incur provider usage.
-It creates a temporary workspace, ingests files listed in
-`tests/evaluation-documents/hslu/manifest.json`, and removes uploaded objects
-and workspace records afterward.
 
 GitHub Actions runs the Maven test suite, validates the base Compose file, and
 builds the `rag-service` and `frontend` images on pull requests

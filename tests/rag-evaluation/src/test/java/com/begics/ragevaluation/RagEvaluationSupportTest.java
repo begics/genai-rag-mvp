@@ -492,7 +492,7 @@ class RagEvaluationSupportTest {
   }
 
   @ParameterizedTest(name = "accepts Infomaniak suite: {0}")
-  @ValueSource(strings = {"rag-live", "agent-live", "hslu-live", "ragas-live", "preprod-smoke",
+  @ValueSource(strings = {"rag-live", "agent-live", "ragas-live", "preprod-smoke",
       "test-users", "github-login"})
   void acceptsExpectedProviderRoutesForLiveSuites(String suite) {
     JsonNode pipeline = pipeline("Infomaniak AI", "OpenAI-compatible Embeddings API",
@@ -502,7 +502,7 @@ class RagEvaluationSupportTest {
   }
 
   @ParameterizedTest(name = "rejects incorrect provider for live suite: {0}")
-  @ValueSource(strings = {"rag-live", "agent-live", "hslu-live", "ragas-live", "preprod-smoke",
+  @ValueSource(strings = {"rag-live", "agent-live", "ragas-live", "preprod-smoke",
       "test-users", "github-login"})
   void rejectsIncorrectProviderRoutesForLiveSuites(String suite) {
     JsonNode pipeline = pipeline("Local Ollama", "Ollama embeddings API",
