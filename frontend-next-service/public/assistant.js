@@ -455,6 +455,7 @@
       loadFeedbackSummary();
       chatLog.replaceChildren();
       document.getElementById("clear-chat").click();
+      window.dispatchEvent(new CustomEvent("rag:workspace-ready", { detail: { workspaceId: activeWorkspaceId } }));
     });
 
     document.getElementById("workspace-create").addEventListener("click", async () => {
@@ -506,6 +507,7 @@
       sessionStorage.setItem("rag-workspace-id", selected);
       workspaceSelect.disabled = false;
       document.getElementById("workspace-create").disabled = false;
+      window.dispatchEvent(new CustomEvent("rag:workspace-ready", { detail: { workspaceId: selected } }));
       await Promise.all([
         loadStorage(),
         refreshIndexingJobs(),

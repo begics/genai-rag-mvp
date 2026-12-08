@@ -17,9 +17,9 @@
     }
   };
   const views = {
-    ask: { source: "/index.html", title: "Ask" },
-    files: { source: "/files.html", title: "Files" },
-    ops: { source: "/ops.html", title: "Ops" }
+    ask: { title: "Ask" },
+    files: { title: "Files" },
+    ops: { title: "Ops" }
   };
   const concept = concepts[document.body.dataset.concept];
   const status = document.getElementById("prototype-status");
@@ -68,10 +68,7 @@
     }
   }
 
-  async function loadStyles(sourceDocument) {
-    const sourceStyles = Array.from(sourceDocument.querySelectorAll('link[rel="stylesheet"]'))
-      .map((link) => link.getAttribute("href"))
-      .filter((href) => href && href.startsWith("/"));
+  async function loadStyles(sourceStyles) {
     const paths = [...new Set([...sourceStyles, "/mockups/prototype-shell.css", concept.theme])];
     for (const path of paths) {
       const link = document.createElement("link");
@@ -168,21 +165,50 @@
       }
     }
 
-    async function refreshDocuments() {
-      const workspaceSelect = main.querySelector("#workspace-select");
-      const workspaceId = workspaceSelect?.value;
+    let latestDocumentRequest = 0;
+
+    async function refreshDocuments(workspaceId) {
       if (!workspaceId) return;
+      const requestId = ++latestDocumentRequest;
+      documents = [];
+      selected.clear();
+      count.textContent = "Loading documents…";
+      results.replaceChildren();
+      const loading = document.createElement("li");
+      loading.className = "prototype-search-loading";
+      loading.textContent = "Loading indexed documents…";
+      results.append(loading);
       try {
         const response = await window.RagApi.request("/api/documents", {}, workspaceId);
-        documents = (await responseJson(response)).map((item) => ({ ...item, workspaceId }));
+        const result = await responseJson(response);
+        if (!Array.isArray(result)) throw new Error("The document list response was invalid.");
+        if (requestId !== latestDocumentRequest) return;
+        documents = result.map((item) => ({ ...item, workspaceId }));
         drawDocuments();
       } catch (error) {
+        if (requestId !== latestDocumentRequest) return;
         count.textContent = `Could not load documents: ${error.message}`;
+        results.replaceChildren();
+        const item = document.createElement("li");
+        item.className = "prototype-search-error";
+        item.setAttribute("role", "alert");
+        const message = document.createElement("span");
+        message.textContent = `Documents could not be loaded: ${error.message}`;
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.textContent = "Retry";
+        retry.addEventListener("click", () => refreshDocuments(workspaceId));
+        item.append(message, retry);
+        results.append(item);
       }
     }
 
     filter.addEventListener("input", drawDocuments);
-    main.querySelector("#workspace-select")?.addEventListener("change", refreshDocuments);
+    window.addEventListener("rag:workspace-ready", (event) => {
+      refreshDocuments(event.detail?.workspaceId);
+    });
+    const workspaceId = main.querySelector("#workspace-select")?.value;
+    if (workspaceId) refreshDocuments(workspaceId);
     main.querySelector("#ask-form")?.addEventListener("submit", () => {
       const sourceFilter = main.querySelector("#source-filter");
       if (sourceFilter) sourceFilter.value = "";
@@ -192,11 +218,6 @@
       question?.focus();
       question?.scrollIntoView({ behavior: "smooth", block: "center" });
     });
-    const waitForWorkspace = window.setInterval(() => {
-      if (!main.querySelector("#workspace-select")?.value) return;
-      window.clearInterval(waitForWorkspace);
-      refreshDocuments();
-    }, 100);
   }
 
   async function loadView() {
@@ -204,23 +225,17 @@
       status.textContent = "This destination is only available to accounts with full workspace access.";
       return;
     }
-    const response = await fetch(views[view].source, { credentials: "same-origin", cache: "no-store" });
-    if (!response.ok) throw new Error(`Could not load ${views[view].title} (${response.status}).`);
-    const sourceDocument = new DOMParser().parseFromString(await response.text(), "text/html");
-    const sourceMain = sourceDocument.querySelector("main");
-    if (!sourceMain) throw new Error(`${views[view].title} page did not contain its main content.`);
+    const staticView = window.MockupViews?.[view];
+    if (!staticView?.markup) throw new Error(`${views[view].title} view markup is unavailable.`);
 
-    await loadStyles(sourceDocument);
-    const importedMain = document.importNode(sourceMain, true);
+    await loadStyles(staticView.styles);
+    const importedMain = document.createElement("main");
+    importedMain.innerHTML = staticView.markup;
     content.replaceChildren(importedMain);
     if (concept === concepts["search-library"] && view === "ask") appendSearchLibrary(importedMain);
     status.hidden = true;
 
-    const scriptPaths = Array.from(sourceDocument.querySelectorAll("script[src]"))
-      .map((script) => script.getAttribute("src"))
-      .filter((path) => path && path.startsWith("/")
-        && !["/pwa.js", "/auth-status.js", "/api-client.js", "/app-shell.js"].includes(path));
-    for (const path of scriptPaths) {
+    for (const path of staticView.scripts) {
       await new Promise((resolve, reject) => {
         const script = document.createElement("script");
         script.src = path;

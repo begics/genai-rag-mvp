@@ -1,12 +1,26 @@
 #!/bin/sh
-# Deploys dev_test_2 and runs every live evaluation suite against it, then prints a result table.
-# Makes paid Infomaniak calls. Run a subset with RAG_LIVE_SUITES="rag-live agent-live".
+# Runs live evaluation suites against an already-running dev_test_2, then prints a result table.
+# Makes paid Infomaniak calls. Deploy separately with deploy-dev-test-2.sh.
+# Run a subset with RAG_LIVE_SUITES="rag-live agent-live".
+# Explicitly set RAG_CONFIRM_PAID_EVALUATION=YES to authorize provider calls.
 set -eu
 
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 
-sh scripts/local-development/deploy-dev-test-2.sh
+if [ "${RAG_CONFIRM_PAID_EVALUATION:-}" != "YES" ]; then
+  echo "Refusing paid provider evaluations without RAG_CONFIRM_PAID_EVALUATION=YES." >&2
+  exit 2
+fi
+
+for file in .env .env.dev_test_2; do
+  if [ ! -f "$file" ]; then
+    echo "Required ignored environment file is missing: $file" >&2
+    exit 1
+  fi
+done
+
+echo "Using the existing dev_test_2 deployment; this script will not deploy or tear it down."
 
 suites=${RAG_LIVE_SUITES:-test-users rag-live agent-live extraction-live browser-live}
 RAG_USAGE_RUN_ID=${RAG_USAGE_RUN_ID:-$(uuidgen | tr '[:upper:]' '[:lower:]')}

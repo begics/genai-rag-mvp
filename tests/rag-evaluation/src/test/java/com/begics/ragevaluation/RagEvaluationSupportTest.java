@@ -415,8 +415,22 @@ class RagEvaluationSupportTest {
     RagEvaluationSession.assertLoopbackUrl(url);
   }
 
+  @Test
+  void resolvesParallelFrontendOnConfiguredLocalPort() {
+    assertEquals("https://app.localhost:9444",
+        RagEvaluationSession.parallelFrontendUrl("https://app.localhost:4443", "", "9444"));
+    assertEquals("https://app.localhost:10444",
+        RagEvaluationSession.parallelFrontendUrl("https://app.localhost:4443", "", "10444"));
+    assertEquals("https://app.localhost:19444",
+        RagEvaluationSession.parallelFrontendUrl("https://app.localhost:4443", "https://app.localhost:19444/", "9444"));
+    assertThrows(IllegalArgumentException.class,
+        () -> RagEvaluationSession.parallelFrontendUrl("https://app.localhost", "https://example.com", "9444"));
+    assertThrows(IllegalArgumentException.class,
+        () -> RagEvaluationSession.parallelFrontendUrl("https://app.localhost", "", "70000"));
+  }
+
   @ParameterizedTest(name = "accepts Infomaniak suite: {0}")
-  @ValueSource(strings = {"rag-live", "agent-live", "ragas-live", "test-users", "github-login"})
+  @MethodSource("infomaniakSuites")
   void acceptsExpectedProviderRoutesForLiveSuites(String suite) {
     JsonNode pipeline = pipeline("Infomaniak AI", "OpenAI-compatible Embeddings API",
         "OpenAI-compatible Chat Completions API", "Cohere-compatible Rerank API", "");
@@ -425,12 +439,18 @@ class RagEvaluationSupportTest {
   }
 
   @ParameterizedTest(name = "rejects incorrect provider for live suite: {0}")
-  @ValueSource(strings = {"rag-live", "agent-live", "ragas-live", "test-users", "github-login"})
+  @MethodSource("infomaniakSuites")
   void rejectsIncorrectProviderRoutesForLiveSuites(String suite) {
     JsonNode pipeline = pipeline("Local Ollama", "Ollama embeddings API",
         "Ollama chat API", "Local llama.cpp reranking API", "Local Gemma planner");
 
     assertThrows(AssertionError.class, () -> EvaluationAssertions.assertProvider(suite, pipeline));
+  }
+
+  static Stream<String> infomaniakSuites() {
+    return EvaluationSuites.all().values().stream()
+        .filter(suite -> suite.provider() == EvaluationSuites.Provider.INFOMANIAK)
+        .map(EvaluationSuites.Suite::name);
   }
 
   @ParameterizedTest

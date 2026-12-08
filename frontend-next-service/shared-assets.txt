@@ -1,0 +1,22 @@
+# Explicit runtime support assets that remain owned by the legacy frontend.
+access-denied.html
+access-denied.js
+api-client.js
+auth-status.js
+data-display.css
+files-budget.js
+files-bulk.js
+files-upload.js
+how-map.js
+icons/apple-touch-icon.png
+icons/icon-192.png
+icons/icon-512.png
+icons/icon-maskable-512.png
+icons/icon.svg
+login-failed.html
+manifest.webmanifest
+offline.css
+offline.html
+ops-incidents.js
+pwa.js
+rag-flow.css

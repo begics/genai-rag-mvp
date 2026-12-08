@@ -2,6 +2,8 @@
 
 `frontend-next` is a separate container served at `https://app.localhost:9444`; the existing frontend remains available at `https://app.localhost`. Both frontends proxy authentication and API calls to the same `rag-service` and share the browser's host-scoped sign-in session.
 
-The image starts from the current frontend assets, then overlays the redesigned pages and assets owned by this service. Identical shared assets are maintained only in `frontend-service/public`, so serving `frontend-next-service/public` directly is not equivalent to the built image. Keep new GUI-specific assets in `frontend-next-service/public` rather than changing the legacy frontend.
+The image owns its pages and GUI-specific assets in `frontend-next-service/public`. It copies only the runtime support files explicitly listed in `shared-assets.txt` from `frontend-service/public`; the Docker build fails if a listed source is missing or if a copied file is already owned by this service. Do not add an implicit fallback to the legacy asset directory.
+
+The Docker build generates `mockups/views.generated.js` from this service's Ask, Files, and Operations pages before packaging the image. Run `node frontend-next-service/public/mockups/generate-views.mjs frontend-next-service/public` to refresh the checked-in local bundle while developing the mockups.
 
 `RAG_NEXT_HTTPS_PORT` changes the published port. If it is changed, the same port must be allowed by the `rag-assistant` client's redirect URI, web origin, and logout redirect lists; `keycloak-admin-init` applies those entries at startup.

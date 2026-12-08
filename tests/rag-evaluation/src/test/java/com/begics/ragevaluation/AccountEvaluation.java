@@ -137,12 +137,27 @@ final class AccountEvaluation {
               "Limited accounts must not access " + path);
         }
       }
-      page.navigate(settings.baseUrl() + "/");
+      String parallelUrl = settings.parallelFrontendUrl();
+      page.navigate(parallelUrl + "/");
+      page.locator("#workspace-select:not([disabled])").waitFor();
+      @SuppressWarnings("unchecked")
+      Map<String, Object> parallelMe = (Map<String, Object>) page.evaluate(
+          "async () => (await fetch('/api/me')).json()");
+      assertTrue(((List<?>) parallelMe.get("authorities")).contains(administrator ? "ROLE_ADMIN" : "ROLE_USER"),
+          "The parallel frontend must reuse the signed-in account.");
+      if (!administrator) {
+        for (String path : List.of("/files", "/ops", "/files.html", "/ops.html")) {
+          assertEquals(403, context.request().get(parallelUrl + path).status(),
+              "Limited accounts must not access the parallel frontend " + path);
+        }
+      }
       page.locator("#logout-button").waitFor();
       page.locator("#logout-button").click();
       page.locator("input[name='username']").waitFor();
       assertEquals(401, context.request().get(settings.baseUrl() + "/api/me").status(),
-          "Logout must invalidate the application session");
+          "Logout from the parallel frontend must invalidate the legacy frontend session");
+      assertEquals(401, context.request().get(parallelUrl + "/api/me").status(),
+          "Logout must invalidate the parallel frontend session");
       page.navigate(settings.baseUrl() + "/");
       page.locator("input[name='username']").waitFor(
           new Locator.WaitForOptions().setTimeout(15_000));

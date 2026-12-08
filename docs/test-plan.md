@@ -9,6 +9,25 @@ suite designs below are not executable unless they are listed by
 Historical results are in [test-results-history.md](test-results-history.md);
 current deployment status is recorded in [HANDOFF.md](../HANDOFF.md).
 
+`sh scripts/testing/environment-test.sh dev_test_2` verifies an already-running
+deployment: Keycloak browser login, role access, shared session across the two
+frontend ports, and cross-port logout. It does not deploy, rebuild, tear down,
+or invoke a model provider. Use `scripts/local-development/deploy-dev-test-2.sh`
+to deploy separately; `scripts/testing/live-gate.sh` is a separate, paid
+evaluation gate that runs against the already-running stack and does not
+deploy or tear it down. It refuses to run unless
+`RAG_CONFIRM_PAID_EVALUATION=YES` is set explicitly.
+
+The active suite IDs, dispatch handlers, and provider contracts are maintained
+in `tests/rag-evaluation/src/test/resources/evaluation-suites.txt`; both
+`scripts/testing/test.sh eval --list` and the JUnit dispatcher read that file.
+The previous preprod suite IDs are retired, not executable. `AbstentionEvaluation`
+and `PromptComparisonEvaluation` remain reusable logic with unit coverage, while
+`ModelComparisonEvaluation` remains a shared budget/fixture helper. The old
+`P99Evaluation` and `PreprodSmokeEvaluation` runners are retained as historical
+code, not supported CLI suites; no runner or corpus was deleted as part of the
+catalog cleanup.
+
 ## Test layers
 
 | Layer | Where | Runs in | Proves |

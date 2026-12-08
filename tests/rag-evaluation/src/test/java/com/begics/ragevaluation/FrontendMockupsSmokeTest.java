@@ -1,8 +1,11 @@
 package com.begics.ragevaluation;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.net.URI;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -12,6 +15,13 @@ import org.junit.jupiter.api.Test;
 class FrontendMockupsSmokeTest extends FrontendSmokeSupport {
   @Test
   void eachConceptLoadsItsLandingOnMobileAndDesktop() {
+    List<String> runtimeViewRequests = new ArrayList<>();
+    page.onRequest(request -> {
+      String path = URI.create(request.url()).getPath();
+      if (List.of("/index.html", "/files.html", "/ops.html").contains(path)) {
+        runtimeViewRequests.add(path);
+      }
+    });
     List<String[]> concepts = List.of(
         new String[] {"answer-notebook", "ask", "Answer Notebook"},
         new String[] {"search-library", "ask", "Search Library"},
@@ -39,14 +49,24 @@ class FrontendMockupsSmokeTest extends FrontendSmokeSupport {
         page.navigate(nextBaseUrl + "/mockups/" + concept[0] + ".html?view=" + view);
         page.waitForFunction("() => window.__prototypeLoaded === true");
         assertThat(page.locator(".prototype-nav a[aria-current=page]")).hasAttribute("data-view", view);
-        assertThat(page.locator("#prototype-content main")).isVisible();
+        assertThat(page.locator("#prototype-content > main")).isVisible();
+        switch (view) {
+          case "ask" -> assertThat(page.locator("#workspace")).isVisible();
+          case "files" -> assertThat(page.locator("#file-rows")).isVisible();
+          case "ops" -> assertThat(page.locator("#ops-tiles")).isVisible();
+          default -> throw new IllegalStateException("Unexpected view: " + view);
+        }
         assertTrue((Boolean) page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"));
       }
     }
+    assertEquals(List.of(), runtimeViewRequests, "Mockups must not fetch runtime view HTML");
   }
 
   @Test
   void searchLibraryBrowsesLiveDocumentsAndQueriesTheWorkspace() {
+    page.addInitScript("window.__workspaceReadyIds = [];"
+        + "window.addEventListener('rag:workspace-ready', event => "
+        + "window.__workspaceReadyIds.push(event.detail.workspaceId));");
     page.route("**/api/documents/doc-1/content*", route -> route.fulfill(
         new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
             .setBody("{\"documentId\":\"doc-1\",\"filename\":\"handbook.pdf\","
@@ -57,6 +77,8 @@ class FrontendMockupsSmokeTest extends FrontendSmokeSupport {
 
     assertThat(page.locator("#prototype-document-filter")).isVisible();
     assertThat(page.locator("#prototype-document-results")).containsText("handbook.pdf");
+    assertTrue((Boolean) page.evaluate("() => window.__workspaceReadyIds.includes('"
+        + WORKSPACE_ID + "')"), "The assistant must announce the selected workspace");
     page.locator("#prototype-document-results button").click();
     assertThat(page.locator("#prototype-document-preview")).containsText("First indexed passage for preview.");
     assertThat(page.locator("#prototype-document-results button")).hasAttribute("aria-pressed", "true");
@@ -69,6 +91,33 @@ class FrontendMockupsSmokeTest extends FrontendSmokeSupport {
     assertTrue(apiCalls.stream().anyMatch(call -> call.path().equals("/api/agent/query/stream")
         && call.body().contains("\"source\":null")));
     assertTrue((Boolean) page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"));
+  }
+
+  @Test
+  void searchLibraryShowsAnEmptyStateForAWorkspaceWithoutIndexedDocuments() {
+    page.route("**/api/documents", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("[]")));
+    page.navigate(nextBaseUrl + "/mockups/search-library.html");
+    page.waitForFunction("() => window.__prototypeLoaded === true");
+
+    assertThat(page.locator("#prototype-document-count")).hasText("0 of 0 searchable files");
+    assertThat(page.locator("#prototype-document-results .prototype-search-empty"))
+        .hasText("No indexed documents are available in this workspace.");
+  }
+
+  @Test
+  void searchLibraryShowsAnErrorAndRetryForAnInvalidDocumentResponse() {
+    page.route("**/api/documents", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("{}")));
+    page.navigate(nextBaseUrl + "/mockups/search-library.html");
+    page.waitForFunction("() => window.__prototypeLoaded === true");
+
+    assertThat(page.locator("#prototype-document-count")).containsText("Could not load documents");
+    assertThat(page.locator("#prototype-document-results .prototype-search-error"))
+        .containsText("The document list response was invalid.");
+    assertThat(page.locator("#prototype-document-results button")).hasText("Retry");
   }
 
   @Test

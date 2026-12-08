@@ -15,15 +15,19 @@ final class EvaluationAssertions {
 
   private EvaluationAssertions() {}
 
-  static void assertProvider(String suite, JsonNode pipeline) {
-    if (suite.endsWith("-live") || "test-users".equals(suite) || "github-login".equals(suite)) {
-      assertEquals("Infomaniak AI", pipeline.path("provider").asText());
-      assertEquals("OpenAI-compatible Chat Completions API", pipeline.path("chatService").asText());
-      assertEquals("OpenAI-compatible Embeddings API", pipeline.path("embeddingService").asText());
-      assertEquals("Cohere-compatible Rerank API", pipeline.path("rerankService").asText());
-    } else {
-      throw new IllegalArgumentException("No provider contract for evaluation suite: " + suite);
+  static void assertProvider(EvaluationSuites.Suite suite, JsonNode pipeline) {
+    switch (suite.provider()) {
+      case INFOMANIAK -> {
+        assertEquals("Infomaniak AI", pipeline.path("provider").asText());
+        assertEquals("OpenAI-compatible Chat Completions API", pipeline.path("chatService").asText());
+        assertEquals("OpenAI-compatible Embeddings API", pipeline.path("embeddingService").asText());
+        assertEquals("Cohere-compatible Rerank API", pipeline.path("rerankService").asText());
+      }
     }
+  }
+
+  static void assertProvider(String suite, JsonNode pipeline) {
+    assertProvider(EvaluationSuites.require(suite), pipeline);
   }
 
   static void assertSource(JsonNode response, String expected) {

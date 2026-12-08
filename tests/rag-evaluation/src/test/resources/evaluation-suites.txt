@@ -1,0 +1,8 @@
+# suite-id          handler       provider-contract
+rag-live            RAG           INFOMANIAK
+agent-live          AGENT         INFOMANIAK
+ragas-live          RAGAS         INFOMANIAK
+extraction-live     EXTRACTION    INFOMANIAK
+browser-live        BROWSER       INFOMANIAK
+test-users          TEST_USERS    INFOMANIAK
+github-login        GITHUB_LOGIN  INFOMANIAK

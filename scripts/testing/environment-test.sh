@@ -1,4 +1,5 @@
 #!/bin/sh
+# Verifies an already-running dev_test_2 deployment without rebuilding or stopping it.
 set -eu
 
 root=$(git rev-parse --show-toplevel)
@@ -16,13 +17,6 @@ for file in .env .env.dev_test_2; do
   fi
 done
 
-cleanup() {
-  status=$?
-  trap - EXIT HUP INT TERM
-  docker compose --env-file .env --env-file .env.dev_test_2 --profile docling \
-    -f compose.yaml -f compose.dev_test_2.yaml down || true
-  exit "$status"
-}
-trap cleanup EXIT HUP INT TERM
-
-sh scripts/testing/live-gate.sh
+echo "Checking the running dev_test_2 application, Keycloak login, shared frontend session, and logout."
+echo "This check does not deploy, rebuild, tear down, or call a model provider."
+RAG_EVAL_ENV_FILE=.env.dev_test_2 sh scripts/testing/test.sh eval test-users

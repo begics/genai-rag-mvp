@@ -22,10 +22,9 @@ set -eu
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 
-# Keep this list aligned with the suite registry in RagEvaluationTest.
+# The resource is shared with RagEvaluationTest; edit it to add or retire suites.
 discover_eval_suites() {
-  printf '%s\n' \
-    rag-live agent-live ragas-live extraction-live browser-live test-users github-login
+  awk 'NF && $1 !~ /^#/ {print $1}' tests/rag-evaluation/src/test/resources/evaluation-suites.txt
 }
 
 profile=${1:-}
