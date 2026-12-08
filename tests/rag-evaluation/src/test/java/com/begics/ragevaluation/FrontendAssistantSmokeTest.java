@@ -111,6 +111,17 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
   }
 
   @Test
+  void assistantExplainsTheRagWorkflowInThreePhases() {
+    page.navigate(nextBaseUrl + "/assistant");
+    assertThat(page.locator(".rag-overview summary")).hasText("How this works: from documents to cited answers");
+    page.locator(".rag-overview summary").click();
+    assertThat(page.locator(".rag-phase")).hasCount(3);
+    assertThat(page.locator(".rag-phase-prepare")).containsText("Data preparation");
+    assertThat(page.locator(".rag-phase-retrieve")).containsText("Top-k chunks");
+    assertThat(page.locator(".rag-phase-generate")).containsText("Enough context?");
+  }
+
+  @Test
   void reviewErrorsAreVisibleAndInvalidFindingsCannotBeApproved() {
     page.addInitScript("sessionStorage.setItem('rag-preparation-job-id',"
         + " 'aaaaaaaa-0000-0000-0000-000000000001');");

@@ -47,3 +47,7 @@ server:
 management.endpoints.web.exposure.include: health
 management.endpoint.health.probes.enabled: true
 rag.security.api-audience: ${RAG_API_AUDIENCE:rag-api}
+rag.security.github-org.enabled: ${RAG_GITHUB_ORG_CHECK_ENABLED:true}
+rag.security.github-org.name: ${RAG_GITHUB_ORG:begic-ai}
+rag.security.github-org.recheck-seconds: ${RAG_GITHUB_ORG_RECHECK_SECONDS:900}
+rag.security.github-org.broker-token-uri: ${RAG_GITHUB_ORG_BROKER_TOKEN_URI:${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/rag}/broker/github/token}

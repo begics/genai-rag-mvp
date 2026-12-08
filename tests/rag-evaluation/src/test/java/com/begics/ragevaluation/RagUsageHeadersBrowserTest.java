@@ -44,7 +44,7 @@ class RagUsageHeadersBrowserTest {
         page.evaluate("draft => window.includeDraft = draft", draft);
         var response = mapper.readTree((String) page.evaluate(RagEvaluationSession.REQUEST_SCRIPT,
             Map.of("method", "POST", "path", "/api/query/stream", "workspaceId", "workspace",
-                "usageRunId", "run", "usageSuite", "preprod-model-comparison",
+                "usageRunId", "run", "usageSuite", "rag-live",
                 "payload", Map.of("question", "synthetic"), "profileStream", true)));
         assertEquals(200, response.path("status").asInt());
         assertEquals("verified", ModelComparisonEvaluation.streamResult(
@@ -57,7 +57,7 @@ class RagUsageHeadersBrowserTest {
           assertTrue(response.path("firstDraftMillis").isNull());
         }
         assertEquals(Map.of("X-Workspace-ID", "workspace", "X-Rag-Usage-Run", "run",
-            "X-Rag-Usage-Suite", "preprod-model-comparison", "X-XSRF-TOKEN", "csrf-test",
+            "X-Rag-Usage-Suite", "rag-live", "X-XSRF-TOKEN", "csrf-test",
             "Content-Type", "application/json"), page.evaluate("window.capturedHeaders"));
       }
     }

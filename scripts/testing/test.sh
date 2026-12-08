@@ -22,29 +22,10 @@ set -eu
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 
-# Map of evaluation suite names to their env file.
-# Suites are discovered from the compiled test classes; this map provides env-file overrides.
-eval_env_map() {
-  case "$1" in
-    rag-live|agent-live|ragas-live|extraction-live|browser-live|test-users|github-login)
-      echo "${RAG_EVAL_ENV_FILE:-.env.dev_test_2}";;
-    offline-smoke)
-      echo "${RAG_EVAL_ENV_FILE:-.env.dev_test}";;
-    preprod-*)
-      echo "${RAG_EVAL_ENV_FILE:-.env.preprod_test}";;
-    *)
-      echo "${RAG_EVAL_ENV_FILE:-.env.dev_test_2}";;
-  esac
-}
-
 # Keep this list aligned with the suite registry in RagEvaluationTest.
 discover_eval_suites() {
   printf '%s\n' \
-    offline-smoke rag-live agent-live ragas-live preprod-smoke preprod-models \
-    preprod-model-comparison preprod-abstention preprod-pdf-abstention \
-    preprod-hslu-cas preprod-hslu-live-smoke preprod-reviewed-sources \
-    preprod-p99 preprod-prompt-comparison extraction-live browser-live \
-    test-users github-login
+    rag-live agent-live ragas-live extraction-live browser-live test-users github-login
 }
 
 profile=${1:-}
@@ -76,7 +57,7 @@ case "$profile" in
       fi
       shift
       echo "[DRY-RUN] Would run evaluation suite: $suite"
-      echo "[DRY-RUN] Env file: $(eval_env_map "$suite")"
+      echo "[DRY-RUN] Env file: ${RAG_EVAL_ENV_FILE:-.env.dev_test_2}"
       echo "[DRY-RUN] Maven: ./mvnw -B -pl tests/rag-evaluation -Pevaluation -Drag.evaluation.suite=$suite test"
       exit 0
     fi
@@ -92,32 +73,7 @@ case "$profile" in
     RAG_USAGE_REPORT_DIR=${RAG_USAGE_REPORT_DIR:-tests/results/usage}
     export RAG_USAGE_RUN_ID RAG_USAGE_REPORT_DIR
 
-    eval_env_file=$(eval_env_map "$suite")
-
-    # Preprod suites need code revision and worktree state tracking
-    case "$suite" in
-      preprod-*)
-        eval_revision=$(git rev-parse HEAD) || exit 1
-        eval_tree_state=clean
-        if [ -n "$(git status --porcelain --untracked-files=normal)" ]; then
-          eval_tree_state=dirty
-        fi
-        RAG_EVAL_CODE_REVISION="$eval_revision" RAG_EVAL_WORKTREE_STATE="$eval_tree_state" \
-          RAG_EVAL_CLEANUP=${RAG_EVAL_CLEANUP:-ssh} \
-            ./mvnw -B -pl tests/rag-evaluation -Pevaluation \
-            -Drag.evaluation.suite="$suite" test "$@"
-        exit $?
-        ;;
-    esac
-
-    # Offline smoke needs dev_test stack running
-    case "$suite" in
-      offline-smoke)
-        sh scripts/testing/require-dev-test.sh
-        ;;
-    esac
-
-    RAG_EVAL_ENV_FILE="$eval_env_file" ./mvnw -B -pl tests/rag-evaluation -Pevaluation \
+    RAG_EVAL_ENV_FILE=${RAG_EVAL_ENV_FILE:-.env.dev_test_2} ./mvnw -B -pl tests/rag-evaluation -Pevaluation \
       -Drag.evaluation.suite="$suite" test "$@"
     ;;
   frontend)

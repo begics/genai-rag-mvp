@@ -15,8 +15,7 @@ services:
       - --entrypoints.websecure-internal.address=:4443
       - --api.dashboard=false
     ports:
-      # preprod_test keeps 80/443; dev_test and dev_test_2 publish other ports (see their env files),
-      # so a tunnel to preprod can use 443 on the same machine.
+      # Local test overlays override the default host ports; see .env.dev_test_2.
       - "127.0.0.1:${RAG_HTTP_PORT:-80}:80"
       - "127.0.0.1:${RAG_HTTPS_PORT:-443}:443"
       - "127.0.0.1:${RAG_NEXT_HTTPS_PORT:-9444}:9444"
@@ -295,6 +294,9 @@ services:
       KEYCLOAK_USER_INFO_URI: http://keycloak:8080/realms/rag/protocol/openid-connect/userinfo
       KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/rag/protocol/openid-connect/certs
       KEYCLOAK_END_SESSION_URI: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag/protocol/openid-connect/logout
+      RAG_GITHUB_ORG_CHECK_ENABLED: ${RAG_GITHUB_ORG_CHECK_ENABLED:-true}
+      RAG_GITHUB_ORG: ${RAG_GITHUB_ORG:-begic-ai}
+      RAG_GITHUB_ORG_BROKER_TOKEN_URI: http://keycloak:8080/realms/rag/broker/github/token
     networks:
       - rag-network
   extractor-service:

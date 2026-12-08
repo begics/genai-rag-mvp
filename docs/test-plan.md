@@ -1,9 +1,11 @@
 # Test plan: JUnit RAG evaluations and environment gates
 
 The test runner is Maven/JUnit 5. The default `./mvnw -B test` run stays
-deterministic and excludes live application evaluations. Browser and provider
-evaluations require a running local or designated pre-production application
-and are opt-in. The manual pre-push gate is not installed as a Git hook.
+deterministic and excludes live application evaluations. The only maintained
+deployed test target is the local `dev_test_2` Compose stack; the `dev_test`
+offline overlay and `preprod_test` overlay/runners have been removed. Historical
+suite designs below are not executable unless they are listed by
+`scripts/testing/test.sh eval --list`.
 Historical results are in [test-results-history.md](test-results-history.md);
 current deployment status is recorded in [HANDOFF.md](../HANDOFF.md).
 
@@ -19,10 +21,11 @@ current deployment status is recorded in [HANDOFF.md](../HANDOFF.md).
 | Coverage gate | JaCoCo in `verify` | `./mvnw verify`, CI | `rag-service` line and branch coverage stays above the floors in the root `pom.xml` |
 | Gateway CSRF integration | `SecurityConfigurationIntegrationTest` | `test.sh` security-service module | Workflow POSTs (workspace, upload, indexing) pass with the token from `/security/csrf` and get 403 with a stale or missing token |
 | Live browser workflow | `BrowserEvaluation` via `test.sh eval browser-live` | manual, against a running stack | Sign in, workspace, upload, index, ask through the real gateway; fails on any `/api/**` 4xx/5xx (method, path, status only) |
-| Frontend smoke | `Frontend*SmokeTest` (one class per page area, shared base `FrontendSmokeSupport`), tag `frontend` | `test.sh frontend`, CI | Pages render under the deployed CSP and send CSRF and workspace headers, and refresh a rotated CSRF token once on 403; the redesigned Files page shows live virus-scan and Docling progress and the review step explains why approval is needed; the PWA manifest, icons, and offline shell work without caching API responses; backend is stubbed |
+| GitHub organisation admission | `GithubOrganizationAdmissionTest`, `GithubOrganizationRecheckFilterTest` | `test.sh` security-service module | GitHub logins are admitted only for active org members (fail closed), and removed members lose their session on the periodic re-check |
+| Frontend smoke | `Frontend*SmokeTest` (one class per page area, shared base `FrontendSmokeSupport`), tag `frontend` | `test.sh frontend`, CI | Pages render under the deployed CSP and send CSRF and workspace headers, and refresh a rotated CSRF token once on 403; the redesigned Files page shows live virus-scan and Docling progress and the review step explains why approval is needed and the Assistant explains the three-phase RAG workflow; the PWA manifest, icons, and offline shell work without caching API responses; backend is stubbed |
 | Frontend image permissions | `scripts/testing/test-frontend-image-permissions.sh` | local Docker, CI image job | An unprivileged Nginx can read its configuration and serve authenticated shell assets with a stub backend even when the source archive uses restrictive file modes |
 | Load regression | `RagServiceLoadTest`, tag `load` | `-Pload` / `-Pall`, CI | Concurrent queries with stubbed adapters |
-| Authenticated evaluations | `RagEvaluationTest` (suite dispatcher; suites in `GroundedAnswerEvaluation`, `AccountEvaluation`, `PreprodSmokeEvaluation`, `BrowserEvaluation` and the golden-set classes), tag `external-evaluation` | `test.sh eval <suite>`, manual | Offline routing smoke or real Infomaniak quality, browser login, RAGAS; Tier 1–3 below |
+| Authenticated evaluations | `RagEvaluationTest` (suite dispatcher; suites in `GroundedAnswerEvaluation`, `AccountEvaluation`, and `BrowserEvaluation`), tag `external-evaluation` | `test.sh eval <suite>`, manual | Infomaniak-backed quality, browser login and RAGAS on `dev_test_2` |
 
 CI checks Nginx authentication routing with a stub backend, but does not check
 the full live Traefik deployment, live OIDC login, or answer quality with real
@@ -70,7 +73,7 @@ policy or apply to Docker image builds.
   Office and image files: OCR, detected objects, and converter page references
   can be incomplete. Compare visible values with the originals and treat
   unknowns as unknown rather than zero.
-- Validate the base and test-environment Compose configurations with
+- Validate the base and `dev_test_2` Compose configurations with
   `docker compose config --quiet`.
 - The isolated JUnit evaluation module also has deterministic offline tests,
   run by the default Maven reactor. Live suites are excluded unless the
@@ -99,9 +102,9 @@ policy or apply to Docker image builds.
   misses, provider call counts/durations/errors/rejections and indexing executor
   gauges; it is not publicly exposed. These aggregate metrics alone do not
   provide per-request cost attribution or a complete latency distribution.
-  Langfuse traces and Micrometer metrics are separate: `dev_test_2` disables
-  trace sampling, while preprod tracing must be checked for completeness before
-  calculating stage percentiles. Infomaniak logical-operation spans carry
+  Langfuse traces and Micrometer metrics are separate. The local `dev_test_2`
+  stack disables trace sampling; check completeness before calculating stage
+  percentiles in any environment where tracing is enabled. Infomaniak logical-operation spans carry
   provider-reported token counts when available and mark missing usage as
   unknown. The PostgreSQL provider-usage ledger also records logical operations
   independently of trace sampling. A reranking response that fails validation
@@ -169,100 +172,29 @@ policy or apply to Docker image builds.
   operation, currency, per-million rates, applicable date and source; never
   overwrite historical rows. Calls snapshot the rate selected when they start.
 
-### Tier 1: offline deployment smoke
+### Tier 1: deterministic local checks
 
-Start the opt-in `dev_test` stack with `RAG_ALLOW_DEV_TEST=1` as described in
-the README, install Playwright Chromium, then run
-`RAG_ALLOW_DEV_TEST=1 sh scripts/testing/test.sh eval offline-smoke`.
-This authenticates, checks that every model route is a deterministic offline
-double, and makes no inference requests. It cannot validate answer quality.
-Default evaluation-module tests exercise corpus/question validation, provider
-routing guards, and loopback URL restrictions without a running stack.
-Obsolete `*-local`, `ollama-context` and `local-model-browser` suites have been
-retired; do not interpret offline smoke as a substitute for them.
+Run the Maven unit, integration, load, and frontend profiles described in Tier 0.
+These tests use stubs or disposable Testcontainers and do not require an external
+application deployment or make paid model calls.
 
-### Tier 2: Infomaniak-backed deep evaluations (paid opt-in)
+### Tier 2: authenticated live evaluations (paid opt-in)
 
-Deploy `dev_test_2` before selecting a suite; the evaluator checks Infomaniak
-routing before creating test data:
+The only maintained deployed target is the local `dev_test_2` Compose stack.
+Start it with `sh scripts/local-development/deploy-dev-test-2.sh`, then choose
+available suites with `sh scripts/testing/test.sh eval --list`. The live gate
+runs the configured authenticated suite set through
+`sh scripts/testing/live-gate.sh`; browser, extraction, RAG, and agent checks
+can incur Infomaniak charges. These tests clean up their temporary workspace
+and upload records, but remain quality checks rather than deployment health
+oracles. The optional `sh scripts/testing/environment-test.sh dev_test_2`
+wrapper also tears down the stack when it finishes.
 
-| Area | Command |
-| --- | --- |
-| Document ingestion, Docling, OCR, screening | `sh scripts/testing/test.sh eval extraction-live` |
-| Retrieval and answer quality with local MLX RAGAS scoring | `sh scripts/testing/run-local-hslu-ragas.sh` |
-| Agent planning and workspace search | `sh scripts/testing/test.sh eval agent-live` |
-
-The RAGAS command uses the legacy five-file corpus under
-`tests/evaluation-documents/hslu/` and also includes synthetic error cases. It
-makes paid Infomaniak application calls, writes results under ignored
-`tests/results/ragas/`, and requires the optional local MLX RAGAS evaluator
-setup. It may take several minutes. This is separate from the staged
-400-question course golden set.
-
-`RAG_ALLOW_DEV_TEST=1 sh scripts/testing/pre-push-dev-test.sh` selects baseline,
-offline smoke, and stubbed frontend checks based on changed paths. It warns
-that offline doubles cannot check answer quality. Add
-`RAG_RUN_LIVE_EVALUATIONS=1` for explicit paid Infomaniak live checks matched
-to changed paths. Tier 1+ checks are best-effort warnings; the script does not
-enforce a Git push.
-
-### Tier 3: provider-backed and pre-production smoke
-
-Local Infomaniak evaluation uses the isolated `dev_test_2` Compose project and
-may incur provider charges:
-
-```sh
-sh scripts/testing/environment-test.sh dev_test_2
-```
-
-For the designated pre-production VM, run
-`sh scripts/testing/environment-test.sh preprod_test` only after a deployment
-already exists. The script opens a loopback-only SSH tunnel, temporarily
-allows the exact callback URI in Keycloak, checks Infomaniak routing, and
-removes the temporary workspace and upload. It does not deploy or change the
-VM's services. Provider usage is bounded but billable.
-
-Additional opt-in JUnit suites are selected with
-`sh scripts/testing/test.sh eval <suite>`: `rag-live`, `agent-live`,
-`ragas-live`, `preprod-smoke`, `preprod-models`, `preprod-model-comparison`,
-and `preprod-abstention`. Review their target environment and possible provider
-cost before running.
-
-Production answer and planner models are fixed by deployment configuration;
-requests and evaluation clients do not select models. Run `preprod-models`
-only on preprod with `RAG_EVAL_TARGET=preprod_test`: it verifies direct and
-agent answers, citations, and answer/planner provenance using synthetic data.
-Run it twice after deployment for the test/retest gate; retain evaluation and
-provider-usage reports. It does not ingest the downloaded real-record corpus.
-
-`preprod-model-comparison` is a preprod-only fixed-model quality/cost suite.
-Two fresh synthetic fixtures exercise English/German facts, multi-fact answers,
-missing evidence, and conflicting drafts. Queries repeat to observe cache
-behavior; agent answers verify configured planner provenance. It makes 22
-bounded streaming requests (absolute ceiling 60), records first-draft and
-completion times separately, and retains results in
-`model-comparison-<id>.json`. First-draft latency is not raw provider token
-latency and may be absent on cache hits; this is not a p95/SLA benchmark.
-
-The suite stops when usage/cost is unknown, calls or jobs remain unfinished, or
-observed cumulative cost reaches CHF 0.05. This is a between-request stop guard,
-not a provider-enforced monetary cap. Valid planner JSON alone is insufficient:
-also verify repeated workspace-only searches and bounded plans. Golden suites run with the deployment-assigned answer
-model; request count is cases x two passes. Historical provider price entries
-remain for accurate accounting of past usage.
-
-Long golden suites can exceed the provider's rate limit. Set
-`RAG_EVAL_QUERY_INTERVAL_MILLIS` (0 to 60000,
-default 0) to pause before each query; the value is recorded in the report.
-The application does not retry provider rate limits itself, so a user would
-see the same failed answer.
-
-The `preprod-smoke` suite also checks Stop on the deployed application: it
-uploads a synthetic file, stops its job at once, stops it again, waits, and
-requires the job to stay `CANCELLED` and its content never to appear in an
-answer. The suite prints its measured provider cost. Evaluation workspaces
-are removed when every job is finished, including stopped jobs and corpora
-with more than 20 files; previously those two cases left the workspace behind.
+There is no maintained offline `dev_test` overlay or remote `preprod_test`
+runner. Do not use historical commands or suites for those targets. For local
+RAGAS scoring, run `sh scripts/testing/run-local-hslu-ragas.sh` against the
+running `dev_test_2` app; this also makes paid provider calls and requires the
+local MLX RAGAS setup.
 
 ### Answer diagnostics and metrics
 
@@ -315,46 +247,6 @@ question, trace ID, workspace UUID or filename labels). Preserve the 100%
 negative-case gate per model, measure positive controls separately, and label
 human feedback and verifier rejection as proxies rather than accuracy.
 
-### Preprod p99 promotion gate
-
-`sh scripts/testing/test.sh eval preprod-p99` is an opt-in sequential browser/API
-latency gate. It requires `RAG_EVAL_TARGET=preprod_test` and
-`RAG_P99_ALLOW_PAID=true`, authenticated administrator usage attribution, and
-explicit operator limits:
-
-| Setting | Required value |
-| --- | --- |
-| `RAG_P99_CACHED_MS` | Cached-answer p99 limit in milliseconds |
-| `RAG_P99_GENERATED_MS` | Generated-answer p99 limit in milliseconds |
-| `RAG_P99_AGENT_MS` | Agent-request p99 limit in milliseconds |
-| `RAG_P99_TIMEOUT_MS` | Timeout above every limit, at most 600000 ms |
-| `RAG_P99_MAX_CHF` | Positive between-request spending guard |
-| `RAG_P99_SAMPLES` | 1000–10000 samples per cohort; default 1000 |
-
-Use the existing preprod evaluation login, loopback routing and cleanup settings.
-Choose limits from the agreed user-facing SLO and baseline, not arbitrary guesses.
-The suite uploads one tiny synthetic fixture into its temporary workspace,
-interleaves generated queries with immediate cached repeats and separate agent
-queries, and validates exact final values, citations and effective model/cache
-provenance. A refusal cannot masquerade as a fast successful generated answer.
-
-Nearest-rank p99 is calculated independently for all three cohorts from
-end-to-end stream completion, not first draft or a combined average. Limits are
-inclusive. A single request error, timeout, incorrect fixture answer, wrong
-cohort, missing samples or unavailable usage data fails the run. Requests are
-never automatically retried. Failed attempts and the abort phase are recorded;
-partial reports explicitly cannot pass. Reports stay on preprod under
-`p99-<id>.json`; the sample budget is at least 3000 measured requests.
-The cost guard is not a provider-enforced billing cap: a request may cross it.
-
-This is a single-client latency gate, **not a loaded-capacity benchmark**. It
-does not replace the independent 100% per-model negative-case quality gate.
-CI runs deterministic gate-contract tests and publishes test totals/failing
-suite names without private failure payloads. CI does not automatically execute
-billable p99 runs, deploy, or configure branch/environment promotion rules.
-Actual live p99 performance remains unmeasured until the operator supplies limits
-and authorizes the paid run.
-
 ### API failure handling
 
 MVC errors now return safe RFC Problem Details with an actionable `detail`,
@@ -370,9 +262,9 @@ successful JSON rather than treating it as an empty successful result. They
 do not blindly retry state-changing operations: check the operation status
 before retrying. Error handling does not automatically detect factual mistakes.
 
-### Expanded abstention evaluation
+### Offline abstention corpus
 
-`preprod-abstention` uses the versioned golden dataset
+The retired live evaluation used the versioned golden dataset
 `tests/rag-evaluation/src/test/resources/golden/grounding-v1.json`:
 200 synthetic questions, 120 negatives and 80 answerable
 controls, covering missing facts, conflicting/unapproved drafts, false premises,
@@ -421,11 +313,8 @@ the RAG pipeline, not the selected model's raw ability. Only verified final
 answers are scored; streaming drafts remain unverified and this suite does not
 prove that users never see an unsupported draft.
 
-Run the opt-in live comparison only after reviewing provider costs:
-
-```sh
-RAG_EVAL_TARGET=preprod_test sh scripts/testing/test.sh eval preprod-abstention
-```
+No live abstention suite is currently registered. The following corpus and
+regression descriptions document offline validation only.
 
 Deterministic checks validate unique IDs, source references, bounded fixtures,
 all 200 golden answer verdicts, arithmetic gold values, and rejection of
@@ -452,7 +341,7 @@ reconstruct minimal synthetic evidence, independently establish the expected
 answer/abstention and rationale, and add an ID plus relevant source references.
 Transient outages, rejected invalid requests, and user dissatisfaction without
 an established correct answer are not automatically golden cases. Review the
-schema/case checks on preprod before retaining additions; never copy raw
+schema/case checks locally before retaining additions; never copy raw
 production prompts, documents or credentials into the repository.
 
 ### Local DOJ PDF reuse seeds
@@ -480,15 +369,10 @@ are recorded because PDFKit output can change with platform OCR behavior.
 It does not calculate identifiers
 from filenames or assume sequential numbering.
 
-`DojPdfGoldenCorpusTest` checks all 200 answer-grading contracts offline. The
-opt-in `preprod-pdf-abstention` suite uses the existing golden model runner:
-one or two models, two passes, up to 800 queries, strict 100% refusal correctness and positive
-controls, model/source provenance, and existing explicit known-cost budget
-guards. It uploads only the bounded identifier excerpts, not PDFs or body text.
-Run only with `RAG_EVAL_TARGET=preprod_test` and an authorized provider budget,
-using `sh scripts/testing/test.sh eval preprod-pdf-abstention`.
-This is an **identifier-only grounding benchmark**, not an end-to-end PDF
-extraction, visual/OCR accuracy or substantive document-understanding benchmark.
+`DojPdfGoldenCorpusTest` checks all 200 answer-grading contracts offline. No
+provider-backed PDF evaluation is registered. This is an **identifier-only
+grounding benchmark**, not an end-to-end PDF extraction, visual/OCR accuracy
+or substantive document-understanding benchmark.
 Physical pages in the corpus refer to the original PDFs; uploaded text fixtures
 are separate sources. No paid model run is implied by passing the offline tests.
 
@@ -524,14 +408,8 @@ swift scripts/testing/generate_hslu_cas_golden.swift \
 ```
 
 Offline CI runs `HsluCasGoldenCorpusTest`, including each of the 100 grading
-contracts and integrity checks. The preprod-only `preprod-hslu-cas` suite uses
-the existing golden model runner (one or two models, two passes, up to 400 queries), with
-100% negative and positive correctness gates, citation/model provenance, and
-provider-usage budget guards. It uploads only curated paraphrases. Raw PDFs,
-notebooks and extracted slide text are not included in the committed resources.
-Run using `RAG_EVAL_TARGET=preprod_test` and
-`sh scripts/testing/test.sh eval preprod-hslu-cas`. A passed offline contract
-suite is not a passed model-quality evaluation.
+contracts and integrity checks. These checks validate the corpus contract only;
+there is no registered provider-backed HSLU evaluation suite.
 
 ### Opt-in documentation scraping and golden enhancement
 
@@ -543,7 +421,7 @@ chapter content and fails on missing source markers. PostgreSQL permits reuse
 of documentation under its license; each snapshot includes the required notice.
 No recursive crawling, authentication bypass, uploads or model calls occur.
 
-Run on preprod with a new private output directory:
+Run locally with a new ignored output directory:
 
 ```sh
 python3 scripts/testing/scrape_postgres_docs.py \
@@ -572,7 +450,7 @@ Default CI tests the scraper offline with fixtures and never scrapes the web.
 
 ```sh
 python3 scripts/testing/scrape_use_cases.py --use-case all \
-  --output /home/ubuntu/preprod-public-sources-NEW
+  --output tests/results/staging/public-sources-NEW
 ```
 
 Select one category with `--use-case technical-documentation`,
@@ -594,69 +472,26 @@ them. Nothing is approved automatically.
 
 ```sh
 python3 scripts/testing/promote_golden_candidates.py template \
-  --snapshot /home/ubuntu/preprod-public-sources-NEW --decisions decisions.json
+  --snapshot tests/results/staging/public-sources-NEW --decisions decisions.json
 # Reviewer sets "reviewer" and each "decision" to APPROVED or REJECTED.
 python3 scripts/testing/promote_golden_candidates.py promote \
-  --snapshot /home/ubuntu/preprod-public-sources-NEW --decisions decisions.json \
+  --snapshot tests/results/staging/public-sources-NEW --decisions decisions.json \
   --output reviewed-public-sources-v1.json
-RAG_EVAL_TARGET=preprod_test RAG_GOLDEN_MAX_CHF=0.05 \
-  RAG_REVIEWED_GOLDEN_FILE=/absolute/path/reviewed-public-sources-v1.json \
-  sh scripts/testing/test.sh eval preprod-reviewed-sources
 ```
 
 Promotion re-checks every fixture against its recorded hash, requires a
 decision for every candidate, a reviewer name, and at least one approved
 answerable and one approved unanswerable case. The output records reviewer,
-review time, rejected ids and the hashes of the candidate reports. The
-`preprod-reviewed-sources` suite refuses files that are not `APPROVED`, whose
-documents no longer match their source hashes, or that exceed 8,000
-characters per document (scraped pages are longer than the 2,000-character
-synthetic fixtures, so each query sends more input tokens). It applies the
-same strict gates, one or two models, two passes and cost accounting as the other
-golden suites. Larger documents and up to 128 queries can exceed the default
-CHF 0.05 guard; raise `RAG_GOLDEN_MAX_CHF` deliberately. Candidates must be
-reviewed before this suite can run.
+review time, rejected ids and the hashes of the candidate reports. The former
+reviewed-sources model suite is retired. Candidate promotion only writes
+reviewed artifacts; it does not call a provider.
 
 For golden enhancement, independently review factual answers against the
 recorded source hashes and keep all negatives scoped to their evidence. Add
 separate reviewed cases for guidance-versus-law, product-claim-versus-measurement,
-metadata-versus-paper-findings, and stale-version conflicts. Run the existing
-strict answer/source/model and cost gates on preprod only after promotion.
-
-### Local SLM supplied-evidence benchmark
-
-`scripts/testing/benchmark_local_slm.py` is opt-in and requires
-`--target preprod_test`. It calls only loopback port 11435 and evaluates the
-four-case HSLU smoke subset twice against each configured Gemma candidate.
-It retains model digests/details, dataset hash, answers, token counts, elapsed
-time and incomplete reports on failures. It makes no Infomaniak calls; local
-compute cost is explicitly unmeasured.
-
-This supplied-evidence test does not exercise retrieval, screening, the
-application grounding checker or agent planning, and is not a full golden pass
-or promotion authorization. Model tag labels must not be presented as measured
-total parameter counts. Classify format, retrieval and grounding failures
-separately when deciding whether to change a model.
-
-For a bounded real-provider check, run the opt-in `preprod-hslu-live-smoke`
-suite on preprod. It reuses one hash-verified HSLU teaching note with two
-positive and two negative cases, each evaluated answer model and two randomized
-passes: **8 application queries per model**, plus indexing/provider work. It requires
-Infomaniak routing, administrator usage attribution, known cost accounting,
-and at least one uncached positive generation from each model. Cached or
-zero-provider-call runs cannot pass the live gate. Default CI remains offline.
-
-```sh
-RAG_EVAL_TARGET=preprod_test RAG_GOLDEN_MAX_CHF=0.05 \
-  sh scripts/testing/test.sh eval preprod-hslu-live-smoke
-```
-
-Use the designated preprod ingress and existing authenticated evaluation
-settings. The ceiling is a between-operation guard, not an invoice cap.
-Private reports include `liveCallsRequired`, `liveCallsVerified`, strict
-answer/source/model outcomes and final measured usage with estimated CHF.
-Passing this subset does not establish that all 100 HSLU cases pass; use
-`preprod-hslu-cas` for the separate 400-query full golden evaluation.
+metadata-versus-paper-findings, and stale-version conflicts. Run provider-backed
+quality gates only through a currently registered suite and with an explicitly
+authorized target and budget.
 
 Each positive record also carries a report-only `positiveDiagnosis` (`exact`,
 `values-present-with-extra-text`, `literal-value-absent-or-wrong`, `withheld`,
@@ -677,7 +512,7 @@ stays in `records`. These figures describe one run; there is no trend history.
 |---|---|---|
 | DevOps | Deterministic corpus/operations gates in CI, privacy-safe summaries, code revision and dirty-worktree state in golden-run reports | No automatic deployment or rollback execution |
 | MLOps | Separately versioned golden datasets, SHA-256 of exactly consumed fixtures/cases, expected/completed/attempted request counts and paired model identities | No training, registry service or automatic retraining pipeline |
-| LLMOps | Explicit complete/passed quality outcomes, 100% refusal and positive thresholds, final refreshed usage/cost reporting even after an aborted query, start/end and abort-phase metadata | Metrics history, dashboards and alerts remain unconfigured; p99 is still a separate opt-in live gate |
+| LLMOps | Explicit complete/passed quality outcomes, 100% refusal and positive thresholds, final refreshed usage/cost reporting even after an aborted query, start/end and abort-phase metadata | Metrics history, dashboards and alerts remain unconfigured; no high-volume latency gate is currently registered |
 
 Positive controls require actual answer/verifier model metadata and a boolean
 cache-invocation flag. Only a retrieval-only refusal may omit generation
@@ -701,8 +536,8 @@ and recorded in the run report. The separate model-comparison suite retains its
 CHF 0.05 default. The golden 800-request ceiling and cost ceilings remain
 between-operation guards, not hard billing limits. A known cost exceeding the
 budget is still reported as known; exceeding a budget is not missing accounting.
-These reports are private preprod artifacts, not public CI summary content.
-Cost-authorized preprod runs must keep usage attribution enabled; deterministic
+These reports are private test artifacts, not public CI summary content.
+Cost-authorized live runs must keep usage attribution enabled; deterministic
 offline checks make no provider calls.
 
 ### Earlier DOJ reuse analysis
@@ -723,7 +558,7 @@ adjudicated findings, and preserve attribution, redactions, uncertainty and
 exact page provenance.
 
 ### Files batch workflow
-The Files batch workflow is covered by preprod Chromium checks: visible-only
+The Files batch workflow is covered by frontend Chromium smoke tests: visible-only
 selection under filters, eligible screening with workspace/CSRF headers,
 explicit review acknowledgement and cancellation, partial approval failure
 reporting, and exclusion of unreadable screening results. These use a stubbed

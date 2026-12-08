@@ -30,7 +30,7 @@ def summarize(root, since=0):
         lines.append(f"- `{name}`: {counts['tests']} tests, {counts['failures']} failures, "
                      f"{counts['errors']} errors, {counts['skipped']} skipped")
     lines.extend(["", "Offline gate tests validate gate logic, not deployed model quality or live p99 latency.",
-                  "Inspect the failed step logs for details. Private evaluation reports remain on preprod."])
+                  "Inspect the failed step logs for details. Private evaluation reports are kept out of CI summaries."])
     return "\n".join(lines)
 
 

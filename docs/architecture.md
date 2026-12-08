@@ -170,8 +170,10 @@ can use the Assistant and its explicitly allowed workspace-scoped APIs, but
 cannot access Files, Operations, or administrative APIs. Missing origin claims
 fail closed for full access. Restart `security-service` when invalidating
 current in-memory browser sessions; `rag-service` replicas do not hold them.
-GitHub organization membership and 15-minute removal enforcement are not
-implemented; sessions and tokens can outlive a membership change.
+`security-service` admits GitHub-brokered logins only for active members of the
+configured organization and re-checks membership at most every 15 minutes,
+ending the session on removal (fail closed). Already issued access tokens live
+until they expire.
 
 `IndexingJobWorker` depends on the shared `IndexingTarget` contract, which
 `LocalDocumentIndexer` implements. The worker reads, scans, parses, screens,
@@ -247,17 +249,17 @@ definitions that can drift from the full stack.
   `rag-service`. Public ingress is not part of the maintained Compose stack.
   No host-published RAG port is configured. PostgreSQL/pgvector, RustFS,
   ClamAV, Docling, Redis, Keycloak, and model providers remain shared
-  dependencies. The working local environment is `dev_test_2` (Infomaniak for
-  every model call, no local model; `scripts/local-development/deploy-dev-test-2.sh`).
-  `dev_test` is deactivated; in it, the local models run as containers (profile
-  `local-models`: `ollama`, `ollama-init`, `whisper`; profile
-  `llama-reranker`: llama.cpp), not on the host OS. Published Compose ports stay bound to loopback.
+  dependencies. The maintained local test environment is `dev_test_2`
+  (Infomaniak for every model call, no local model;
+  `scripts/local-development/deploy-dev-test-2.sh`). Published Compose ports
+  stay bound to loopback.
 - **Code quality**: an optional local SonarQube server (`compose.sonarqube.yaml`, separate Compose
   project, loopback port 19000) analyses the Java modules through Maven and the frontend through a
   scanner container. It is not part of the application stacks or CI.
-- **VM / pre-prod** (Keycloak runs in production mode there, with its own `keycloak-db` PostgreSQL; local stacks use Keycloak's development mode): deployment of the `rag-service` and `frontend-service` images against the shared
-  database and object store. Do not deploy or change firewall settings without
-  explicit authorization.
+- **External deployments**: this repository no longer maintains a dedicated
+  pre-production Compose overlay. Deployment configuration and authorization
+  must be supplied and reviewed by the operator; do not change infrastructure
+  without explicit authorization.
 
 Docker Compose is the maintained runtime definition. No Kubernetes deployment
 manifests are maintained in this repository.

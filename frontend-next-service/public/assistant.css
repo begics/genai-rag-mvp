@@ -55,6 +55,7 @@
     .page-heading p { margin: 0; color: var(--muted); font-size: .94rem; }
     .workspace { order: 2; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: stretch; }
     .current-models { order: 3; }
+    .rag-overview { order: 4; }
     .pipeline-disclosure { order: 5; }
     main > .author-credit { order: 6; }
     .diagnostic-trace { margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }

@@ -54,15 +54,12 @@ jobs:
         run: |
           docker compose config --quiet
           profiles="--profile docling"
-          cp .env.dev_test.example .env.dev_test
           docker compose $profiles -f compose.yaml config --quiet
           docker compose $profiles -f compose.yaml -f compose.langfuse.yaml config --quiet
           LANGSMITH_API_KEY=ci-placeholder docker compose $profiles -f compose.yaml -f compose.langsmith.yaml config --quiet
           SONARQUBE_DB_PASSWORD=ci-placeholder docker compose -f compose.sonarqube.yaml --profile scan config --quiet
-          docker compose --env-file .env --env-file .env.dev_test.example $profiles \
-            -f compose.yaml -f compose.langfuse.yaml -f compose.dev_test.yaml config --quiet
-          docker compose --env-file .env --env-file .env.preprod_test.example $profiles \
-            -f compose.yaml -f compose.preprod_test.yaml config --quiet
+          docker compose --env-file .env --env-file .env.dev_test_2.example $profiles \
+            -f compose.yaml -f compose.dev_test_2.yaml config --quiet
 
       - name: Check operations summary, scraper and SLM benchmark contracts offline
         run: python3 -m unittest discover -s scripts/testing -p "test_*.py"

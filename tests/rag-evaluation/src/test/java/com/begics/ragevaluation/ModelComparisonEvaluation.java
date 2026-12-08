@@ -25,8 +25,8 @@ final class ModelComparisonEvaluation {
   }
 
   void run() throws IOException {
-    if (!"preprod_test".equals(System.getenv("RAG_EVAL_TARGET"))) {
-      throw new IllegalStateException("Model comparison requires explicit RAG_EVAL_TARGET=preprod_test");
+    if (!"dev_test_2".equals(System.getenv("RAG_EVAL_TARGET"))) {
+      throw new IllegalStateException("Model comparison requires explicit RAG_EVAL_TARGET=dev_test_2");
     }
     String deploymentModel = session.pipeline().path("chatModel").asText();
     if (deploymentModel.isBlank()) throw new IllegalStateException("A deployment answer model is required");

@@ -46,8 +46,8 @@ final class PromptComparisonEvaluation {
     Map<String, Object> lastAttempt = null;
     Throwable primaryFailure = null;
     try {
-      if (!"preprod_test".equals(System.getenv("RAG_EVAL_TARGET"))) {
-        throw new IllegalStateException("Prompt comparison requires explicit RAG_EVAL_TARGET=preprod_test");
+      if (!"dev_test_2".equals(System.getenv("RAG_EVAL_TARGET"))) {
+        throw new IllegalStateException("Prompt comparison requires explicit RAG_EVAL_TARGET=dev_test_2");
       }
       lastUsage = session.currentUsageReport();
       requireBudget(lastUsage, maxCost);

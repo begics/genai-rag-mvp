@@ -74,6 +74,7 @@ public class SecurityConfiguration {
       RateLimitFilter rateLimitFilter,
       ClientRegistrationRepository registrations,
       @Qualifier("oidcAccessTokenDecoder") JwtDecoder oidcAccessTokenDecoder,
+      GithubOrganizationAdmission githubAdmission,
       @Value("${server.servlet.session.cookie.secure:true}") boolean secureCookies)
       throws Exception {
     CookieCsrfTokenRepository csrfTokenRepository = CookieCsrfTokenRepository.withHttpOnlyFalse();
@@ -129,7 +130,7 @@ public class SecurityConfiguration {
             .authorizationEndpoint(endpoint ->
                 endpoint.authorizationRequestResolver(authorizationRequestResolver))
             .userInfoEndpoint(userInfo ->
-                userInfo.oidcUserService(oidcUserService(oidcAccessTokenDecoder)))
+                userInfo.oidcUserService(oidcUserService(oidcAccessTokenDecoder, githubAdmission)))
             .successHandler(new ApplicationAuthenticationSuccessHandler())
             .failureHandler(new ApplicationAuthenticationFailureHandler()))
         .oauth2Client(Customizer.withDefaults())
@@ -138,6 +139,9 @@ public class SecurityConfiguration {
             .invalidateHttpSession(true)
             .clearAuthentication(true))
         .addFilterBefore(rateLimitFilter, UsernamePasswordAuthenticationFilter.class)
+        .addFilterBefore(
+            new GithubOrganizationRecheckFilter(githubAdmission, java.time.Clock.systemUTC()),
+            UsernamePasswordAuthenticationFilter.class)
         .build();
   }
 
@@ -244,7 +248,8 @@ public class SecurityConfiguration {
     return registration;
   }
 
-  private static OidcUserService oidcUserService(JwtDecoder jwtDecoder) {
+  private static OidcUserService oidcUserService(
+      JwtDecoder jwtDecoder, GithubOrganizationAdmission githubAdmission) {
     return new OidcUserService() {
       @Override
       public OidcUser loadUser(
@@ -258,10 +263,31 @@ public class SecurityConfiguration {
         AccessAuthorityMapper.addRealmRoles(
             authorities, accessToken.getClaims().get("realm_access"));
         AccessAuthorityMapper.addFullAccess(authorities, accessToken.getClaims());
+        requireGithubOrganization(githubAdmission, accessToken, userRequest);
         authorities.add(new SimpleGrantedAuthority("ROLE_USER"));
         return new DefaultOidcUser(authorities, user.getIdToken(), user.getUserInfo(), "sub");
       }
     };
+  }
+
+  private static void requireGithubOrganization(
+      GithubOrganizationAdmission admission,
+      Jwt accessToken,
+      org.springframework.security.oauth2.client.oidc.userinfo.OidcUserRequest userRequest) {
+    if (!admission.enabled()
+        || !"broker".equals(accessToken.getClaims().get("rag_authentication_origin"))) {
+      return;
+    }
+    String githubToken = admission.admit(userRequest.getAccessToken().getTokenValue())
+        .orElseThrow(() -> new org.springframework.security.oauth2.core.OAuth2AuthenticationException(
+            new org.springframework.security.oauth2.core.OAuth2Error("github_org_membership_required")));
+    var attributes = org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+    if (attributes instanceof org.springframework.web.context.request.ServletRequestAttributes servlet) {
+      var session = servlet.getRequest().getSession(true);
+      session.setAttribute(GithubOrganizationRecheckFilter.TOKEN_ATTRIBUTE, githubToken);
+      session.setAttribute(
+          GithubOrganizationRecheckFilter.CHECKED_AT_ATTRIBUTE, System.currentTimeMillis());
+    }
   }
 
   private static JwtAuthenticationConverter jwtAuthenticationConverter() {

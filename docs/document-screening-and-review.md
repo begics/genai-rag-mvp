@@ -185,15 +185,15 @@ The visual design uses a compact storage summary, high-signal state cards, a sea
 
 ## Learning note: tracing with Langfuse
 
-The application emits OpenTelemetry spans over OTLP/HTTP. `compose.langfuse.yaml` adds Langfuse's web and worker services plus dedicated PostgreSQL, Redis, and ClickHouse storage, and creates its event/media buckets in the existing RustFS service. Both `dev_test` and `preprod_test` include this layer; use separate Langfuse credentials and projects in each environment.
+The application can export OpenTelemetry spans over authenticated OTLP/HTTP. The optional `compose.langfuse.yaml` layer provides Langfuse with dedicated PostgreSQL, Redis, and ClickHouse storage and separate event/media buckets in RustFS. It is optional and can be combined with the maintained local `dev_test_2` stack.
 
-The Langfuse services use their own named data volumes rather than the RAG application's PostgreSQL and Redis. This avoids coupling Langfuse's storage lifecycle and Redis `noeviction` requirement to the app's cache, which uses a separate Redis service and eviction policy. The UI is published only on loopback; event and media objects use separate buckets in RustFS. Langfuse telemetry is disabled, and the example env files contain placeholders rather than working secrets; keep the project-key Basic authorization value with the matching environment's ignored Langfuse settings.
+The Langfuse services use their own named data volumes rather than the RAG application’s PostgreSQL and Redis. This keeps Langfuse persistence and Redis `noeviction` requirements separate from the app cache. The UI is loopback-only; keep the project-key Basic authorization value with the matching ignored local environment settings.
 
-The app's OTLP exporter sends the Langfuse ingestion-version header and a Basic authorization header built from the Langfuse project's public and secret keys. A Spring profile loaded by the Langfuse Compose layer supplies these headers. Initialize a separate user and project per environment and set that environment's encoded project key in its ignored env file. The Langfuse UI remains loopback-bound; on the pre-production VM, access it through an SSH tunnel. A natively run app uses a different endpoint (`localhost:3000`) than a container (`langfuse-web:3000`) because each runs in a different network namespace; it must enable the `langfuse` Spring profile and set `LANGFUSE_OTEL_AUTHORIZATION`.
+The app OTLP exporter sends the Langfuse ingestion-version header and a Basic authorization header built from the Langfuse project’s public and secret keys. A Spring profile loaded by the Compose layer supplies these headers. A natively run app uses `localhost:3000` rather than the container address and must enable the `langfuse` Spring profile and set `LANGFUSE_OTEL_AUTHORIZATION`.
 
-Langfuse is included for both `dev_test` and `preprod_test` as a shared Compose layer. The pre-production Compose configuration has not been deployed.
+The repository no longer maintains `dev_test` or preprod environment configurations. Historical deployment notes below this section are not current setup instructions.
 
-Validation exposed two environmental blockers rather than code failures: Docker Compose cannot read the sandbox-protected `~/.docker/config.json`, and neither the shell nor IntelliJ has a JDK that supports the project's Java 27 target (the IDE currently associates JDK 25). The YAML files were parsed successfully and `git diff --check` passed, but the merged Compose configuration and the targeted Spring test still need to run in an environment with Docker Compose access and JDK 27.
+Historical validation notes: earlier checks could not run in the original sandbox because Docker Compose access and a Java 27 runtime were unavailable. They do not describe the current local environment or current verification status.
 
 ### Transferable lessons
 

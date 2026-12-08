@@ -31,6 +31,9 @@ boundary.
   Infomaniak model routing; service health, routing and authentication checks
   passed at that time. The later documentation-only commit `4a4cc62` does not
   establish a new deployment.
+- Source cleanup removed the retired `dev_test` and preprod Compose/environment
+  configurations and their active test runbooks; it did not stop the running
+  `dev_test_2` stack or modify any remote deployment.
 - Preprod may run an older release or configuration. Verify the actual release,
   images, migrations, identity setup and backups before making changes.
   Historical preprod records are in the [archived handoff](docs/history/handoff-2026-12-07.md#preprod-operations-gui-rollout).

@@ -43,21 +43,9 @@ and frontend image ID is
 `sha256:6a08c714b431d47111c27f0da27fdc2c748d626455a08e53e898ee1893c7630a`.
 Reinspect these before rollout; this inventory is not a permanent health claim.
 
-For preprod browser access, keep the following tunnel running, provided local
-port 443 is free and your SSH account can bind it:
-
-```sh
-ssh -N -L 127.0.0.1:443:127.0.0.1:443 infomaniak
-```
-
-Do not substitute a different callback port without configuring Keycloak's
-exact redirect URI. The automated preprod runner handles its temporary callback
-entry separately. Do not expose the VM's app publicly to avoid using a tunnel.
-
-The next preprod optimization rollout and paid paired application gate require
-separate authorization. V26 adds observed future-call pricing and does not
-backfill historical usage. Candidate test results do not replace deployment
-smoke or recovery verification.
+The preprod row and image digests above are historical records only. This
+repository no longer contains a preprod Compose overlay, remote test runner, or
+deployment runbook; it did not change or remove any remote deployment.
 
 ## Release inventory and rollout
 
@@ -140,7 +128,7 @@ are mapped; other job stages remain unknown.
    Rollback requires separate approval and the release inventory above;
    reverting an image alone may be unsafe after a schema migration.
 4. **Verify.** Reproduce with synthetic or approved data and rerun the
-   relevant check on preprod. Record the revision, scenario and outcome.
+   relevant check on the approved target. Record the revision, scenario and outcome.
    Provider calls can incur charges: account for measured and unknown costs,
    including failed or interrupted runs.
 5. **Write down.** In Operations, create a workspace incident note and capture

@@ -23,6 +23,8 @@ class AuthenticationFlowTest {
   @Autowired
   private MockMvc mvc;
 
+  @MockitoBean GithubOrganizationAdmission githubOrganizationAdmission;
+
   @MockitoBean(name = "apiJwtDecoder")
   private JwtDecoder apiJwtDecoder;
 

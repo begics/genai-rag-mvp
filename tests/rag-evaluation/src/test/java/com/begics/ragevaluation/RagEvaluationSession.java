@@ -29,9 +29,6 @@ final class RagEvaluationSession implements AutoCloseable {
   private static final Pattern UUID_PATTERN = Pattern.compile(
       "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
       Pattern.CASE_INSENSITIVE);
-  private static final Pattern SSH_TARGET = Pattern.compile("^[A-Za-z0-9_.@-]+$");
-  private static final Pattern SSH_PORT = Pattern.compile("^\\d{1,5}$");
-  private static final Pattern REMOTE_DIRECTORY = Pattern.compile("^/[A-Za-z0-9_./-]+$");
   private static final String RUN_ID =
       System.getenv().getOrDefault("RAG_USAGE_RUN_ID", UUID.randomUUID().toString());
   static final String REQUEST_SCRIPT = """
@@ -524,10 +521,8 @@ final class RagEvaluationSession implements AutoCloseable {
     readEnvFile(root.resolve(".env"), result);
     String selected = System.getenv("RAG_EVAL_ENV_FILE");
     if (selected != null && !selected.isBlank()) {
-      if (!List.of(".env.dev_test", ".env.dev_test_2", ".env.preprod_test")
-          .contains(Path.of(selected).getFileName().toString())) {
-        throw new IllegalArgumentException(
-            "RAG_EVAL_ENV_FILE must name .env.dev_test, .env.dev_test_2, or .env.preprod_test.");
+      if (!".env.dev_test_2".equals(selected)) {
+        throw new IllegalArgumentException("RAG_EVAL_ENV_FILE must name .env.dev_test_2.");
       }
       readEnvFile(root.resolve(selected), result);
     }
@@ -628,32 +623,16 @@ final class RagEvaluationSession implements AutoCloseable {
   }
 
   private void executeCleanup(String sql) {
-    String cleanup = settings.getOrDefault("RAG_EVAL_CLEANUP", "compose");
     List<String> command = new ArrayList<>();
-    if ("ssh".equals(cleanup)) {
-      String target = settings.get("RAG_PREPROD_SSH_TARGET");
-      String port = settings.getOrDefault("RAG_PREPROD_SSH_PORT", "22");
-      String directory = settings.get("RAG_PREPROD_REMOTE_DIR");
-      Assertions.assertTrue(target != null && SSH_TARGET.matcher(target).matches(), "Invalid preprod SSH target.");
-      Assertions.assertTrue(SSH_PORT.matcher(port).matches(), "Invalid preprod SSH port.");
-      Assertions.assertTrue(directory != null && REMOTE_DIRECTORY.matcher(directory).matches(),
-          "Invalid preprod Compose directory.");
-      String remote = "cd '" + directory + "' && docker compose --env-file .env --env-file .env.preprod_test "
-          + "-f compose.yaml -f compose.preprod_test.yaml exec -T postgres sh -c "
-          + "'psql -v ON_ERROR_STOP=1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\"'";
-      command.addAll(List.of("ssh", "-o", "BatchMode=yes", "-p", port, target, remote));
+    String envFile = settings.getOrDefault("RAG_EVAL_ENV_FILE", "");
+    command.addAll(List.of("docker", "compose", "--env-file", ".env"));
+    if (!envFile.isBlank()) {
+      command.addAll(List.of("--env-file", ".env.dev_test_2", "-f", "compose.yaml", "-f", "compose.dev_test_2.yaml"));
     } else {
-      String envFile = System.getenv().getOrDefault("RAG_EVAL_ENV_FILE", "");
-      command.addAll(List.of("docker", "compose", "--env-file", ".env"));
-      if (!envFile.isBlank()) {
-        String overlay = envFile.endsWith(".env.dev_test_2") ? "compose.dev_test_2.yaml" : "compose.dev_test.yaml";
-        command.addAll(List.of("--env-file", envFile, "-f", "compose.yaml", "-f", overlay));
-      } else {
-        command.addAll(List.of("-f", "compose.yaml"));
-      }
-      command.addAll(List.of("exec", "-T", "postgres", "sh", "-c",
-          "psql -v ON_ERROR_STOP=1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""));
+      command.addAll(List.of("-f", "compose.yaml"));
     }
+    command.addAll(List.of("exec", "-T", "postgres", "sh", "-c",
+        "psql -v ON_ERROR_STOP=1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""));
     try {
       Process process = new ProcessBuilder(command)
           .directory(repositoryRoot.toFile())

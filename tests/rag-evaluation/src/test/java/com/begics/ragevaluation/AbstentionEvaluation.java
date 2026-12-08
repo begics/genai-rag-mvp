@@ -189,8 +189,8 @@ final class AbstentionEvaluation {
     validateCorpus(corpus, maxFixtureChars);
     BigDecimal maxCost = goldenBudget(System.getenv());
     long queryInterval = queryIntervalMillis(System.getenv("RAG_EVAL_QUERY_INTERVAL_MILLIS"));
-    if (!"preprod_test".equals(System.getenv("RAG_EVAL_TARGET"))) {
-      throw new IllegalStateException("Abstention evaluation requires explicit preprod_test target");
+    if (!"dev_test_2".equals(System.getenv("RAG_EVAL_TARGET"))) {
+      throw new IllegalStateException("Abstention evaluation requires explicit dev_test_2 target");
     }
     List<String> models = new ArrayList<>();
     List<Map<String, Object>> records = new ArrayList<>();

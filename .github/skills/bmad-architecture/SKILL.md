@@ -44,7 +44,7 @@ store), Retrieval, and Generation.
   (profile `docling`): `POST /api/extractions` reads a RustFS object, converts
   it with Docling, optionally writes `extracted/<key>.md`; bearer token
   `EXTRACTOR_API_TOKEN`; no ClamAV scan. When `EXTRACTOR_BASE_URL` is set
-  (the `dev_test_2` deploy script and `dev_test` set it), `rag-service` scans the object, then calls it with
+  (the maintained `dev_test_2` deploy script sets it), `rag-service` scans the object, then calls it with
   `store:false` and the scanned ETag instead of calling Docling itself. The
   response carries Markdown, optional PDF page, PPTX slide, picture and table counts, and
   conservative PDF page spans bound to the exact text hash. Counts and temporary
@@ -62,12 +62,9 @@ store), Retrieval, and Generation.
   authorization. Only local administrators receive full access using the
   custom Keycloak origin claim;
   brokered and non-admin sessions can use Assistant and workspace-scoped APIs.
-  On `preprod_test` Keycloak runs in production mode with its own PostgreSQL
-  (`keycloak-db`); local stacks use Keycloak's development mode.
   The working local environment is `dev_test_2` (Infomaniak only, deployed with
-  `scripts/local-development/deploy-dev-test-2.sh`). `dev_test` is deactivated;
-  its local models run as containers: `ollama`/`ollama-init`/`whisper` (profile
-  `local-models`) and llama.cpp (profile `llama-reranker`).
+  `scripts/local-development/deploy-dev-test-2.sh`); it uses Keycloak's local
+  development mode and has no local model containers.
 
 Cover service ownership and contracts, synchronous or job-based calls between
 services, schema and Flyway ownership in the shared `rag` database, shared

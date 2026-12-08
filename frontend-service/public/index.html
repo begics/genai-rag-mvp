@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="/rag-flow.css">
   <link rel="stylesheet" href="/how-map.css">
   <link rel="stylesheet" href="/assistant.css">
+  <link rel="stylesheet" href="/rag-overview.css">
   <link rel="stylesheet" href="/data-display.css">
 </head>
 <body>
@@ -208,6 +209,46 @@
           </div>
         </section>
       </div>
+    </details>
+    <details class="rag-overview" id="rag-overview">
+      <summary>How this works: from documents to cited answers</summary>
+      <ol class="rag-overview-phases">
+        <li class="rag-phase rag-phase-prepare">
+          <h3><span>1</span> Data preparation <em>offline · done ahead</em></h3>
+          <p>This is where the knowledge base is built, before a query arrives.</p>
+          <ul>
+            <li>Collect documents, PDFs and web content.</li>
+            <li>Split documents into smaller chunks.</li>
+            <li>Convert text into vectors using an embedding model.</li>
+            <li>Store the vectors in a vector database.</li>
+            <li>Make the indexed knowledge ready for search.</li>
+          </ul>
+          <p class="rag-flow">Docs / PDFs / Web → Chunking → Embedding model → Vector DB → Indexed knowledge</p>
+        </li>
+        <li class="rag-phase rag-phase-retrieve">
+          <h3><span>2</span> Retrieval <em>at query time</em></h3>
+          <p>When a user asks a question, the system finds the most relevant information.</p>
+          <ul>
+            <li>Convert the user query into an embedding.</li>
+            <li>Search the vector database for similar content.</li>
+            <li>Retrieve the top matching chunks.</li>
+            <li>Pass the relevant context to the LLM.</li>
+          </ul>
+          <p class="rag-flow">User query → Embed query → Vector search → Top-k chunks → Context</p>
+        </li>
+        <li class="rag-phase rag-phase-generate">
+          <h3><span>3</span> Generation <em>at query time</em></h3>
+          <p>The LLM uses the retrieved context to create the final answer.</p>
+          <ul>
+            <li>Combine the system prompt, user query and retrieved context.</li>
+            <li>Check whether enough context is available.</li>
+            <li>Generate the final response with citations.</li>
+            <li>If context is insufficient, apply additional steps such as memory, reranking or filters.</li>
+          </ul>
+          <p class="rag-flow">Prompt → LLM → Enough context? → Answer + citations</p>
+          </li>
+      </ol>
+      <p class="rag-flow-note"><strong>Key distinction:</strong> data preparation happens ahead of time; retrieval and generation happen when the user asks a question.</p>
     </details>
     <p class="author-credit">Author: Slaven Begic · <a href="mailto:slaven@begic.ai">slaven@begic.ai</a></p>
   </main>

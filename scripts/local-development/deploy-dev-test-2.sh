@@ -13,7 +13,7 @@ for file in .env .env.dev_test_2; do
   fi
 done
 
-# dev_test binds the same loopback ports.
+# Another local Compose project may bind the same loopback ports.
 other=$(docker compose --env-file .env -f compose.yaml ps -q 2>/dev/null | head -n 1)
 if [ -n "$other" ]; then
   project=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$other")

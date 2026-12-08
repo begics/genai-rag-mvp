@@ -47,7 +47,7 @@ Local username/password self-registration is disabled for new realms and is
 disabled by `init/admin-init.sh` for existing realms on deployment. An
 administrator can still create accounts. This setting does not restrict
 GitHub identity brokering: first-time GitHub sign-in can still create a
-Keycloak account, and GitHub organization membership is not checked.
+Keycloak account, but the security service then checks GitHub organization membership.
 
 1. On GitHub open Settings > Developer settings > OAuth Apps > New OAuth App. Homepage URL: the
    app URL (for example `https://app.localhost:4443`). Authorization callback URL:

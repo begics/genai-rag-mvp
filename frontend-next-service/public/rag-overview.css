@@ -1,0 +1,16 @@
+.rag-overview { margin: 0 0 14px; padding: 10px 14px; border: 1px solid #d8d2c4; border-radius: 8px; background: #faf8f2; line-height: 1.5; }
+.rag-overview summary { cursor: pointer; font-weight: 600; }
+.rag-overview-phases { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 10px 0 0; padding: 0; list-style: none; }
+.rag-phase { padding: 10px 12px; border: 1px solid #dce4ef; border-radius: 8px; background: #fff; }
+.rag-phase h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 6px; font-size: .95rem; }
+.rag-phase h3 span { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; color: #fff; background: #4d7048; font-size: .8rem; }
+.rag-phase-retrieve h3 span { background: #2f6db5; }
+.rag-phase-generate h3 span { background: #6a4fc4; }
+.rag-phase h3 em { color: #5d6b80; font-size: .72rem; font-style: normal; font-weight: 500; }
+.rag-phase p { margin: 0 0 6px; font-size: .85rem; }
+.rag-phase .rag-flow { color: #302f28; font-size: .78rem; font-weight: 600; }
+.rag-phase .rag-flow-note { color: #5d6b80; font-size: .76rem; }
+@media (max-width: 900px) { .rag-overview-phases { grid-template-columns: 1fr; } }
+.rag-phase ul { margin: 0 0 8px; padding-left: 18px; font-size: .82rem; }
+.rag-overview > .rag-flow-note { margin: 10px 0 0; color: #43536b; font-size: .82rem; }
+.prototype-explainer { max-width: 1100px; margin: 16px auto; padding: 0 16px; }

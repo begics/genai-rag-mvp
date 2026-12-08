@@ -16,17 +16,7 @@ final class EvaluationAssertions {
   private EvaluationAssertions() {}
 
   static void assertProvider(String suite, JsonNode pipeline) {
-    if ("offline-smoke".equals(suite)) {
-      String routes = pipeline.toString().toLowerCase();
-      assertFalse(routes.contains("infomaniak"), "Offline smoke refuses remote model routes.");
-      assertEquals("Offline test mode", pipeline.path("provider").asText());
-      assertEquals("Deterministic local embedding implementation", pipeline.path("embeddingService").asText());
-      assertEquals("No external chat LLM call", pipeline.path("chatService").asText());
-      assertEquals("No external reranker call", pipeline.path("rerankService").asText());
-      assertEquals("Deterministic local single-query planner · no provider calls",
-          pipeline.path("agentPlanner").asText());
-    } else if (suite.endsWith("-live") || suite.startsWith("preprod-")
-        || "test-users".equals(suite) || "github-login".equals(suite)) {
+    if (suite.endsWith("-live") || "test-users".equals(suite) || "github-login".equals(suite)) {
       assertEquals("Infomaniak AI", pipeline.path("provider").asText());
       assertEquals("OpenAI-compatible Chat Completions API", pipeline.path("chatService").asText());
       assertEquals("OpenAI-compatible Embeddings API", pipeline.path("embeddingService").asText());
