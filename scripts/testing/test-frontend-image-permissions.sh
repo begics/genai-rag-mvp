@@ -22,13 +22,13 @@ find "$tmpdir/frontend-service" -type f -exec chmod 600 {} +
 docker build --quiet -t "$image" \
   -f "$tmpdir/frontend-service/Dockerfile" "$tmpdir"
 docker network create "$network" >/dev/null
-docker run -d --name "$backend" --network "$network" --network-alias rag-service \
+docker run -d --name "$backend" --network "$network" --network-alias rag-service --network-alias security-service \
   -v "$root/scripts/testing/frontend-auth-stub.py:/stub.py:ro" \
   python:3.13-alpine python /stub.py >/dev/null
 
 attempt=0
 until docker exec "$backend" python -c \
-  'import urllib.request; urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8080/api/me", headers={"Cookie": "session=valid"}), timeout=1)' \
+  'import urllib.request; urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8080/security/me", headers={"Cookie": "session=valid"}), timeout=1)' \
   >/dev/null 2>&1; do
   attempt=$((attempt + 1))
   if [ "$attempt" -ge 20 ]; then

@@ -61,7 +61,7 @@ jobs:
           docker compose --env-file .env --env-file .env.dev_test_2.example $profiles \
             -f compose.yaml -f compose.dev_test_2.yaml config --quiet
 
-      - name: Check operations summary, scraper and SLM benchmark contracts offline
+      - name: Check operations summary and scraper contracts offline
         run: python3 -m unittest discover -s scripts/testing -p "test_*.py"
 
       # The golden, abstention and p99 gate contracts in tests/rag-evaluation run as part of this
