@@ -349,7 +349,7 @@ services:
     networks:
       - rag-network
   portainer:
-    image: portainer/portainer-ce:2.45.2@sha256:03f94a406496dc84d37b552795fc424ccad8d0d7200353b6a82915f6e8f73ab0
+    image: portainer/portainer-ce:2.45.4@sha256:18616fff2998f8ca0e8ebe7f028658ae1682859cf43f212f81a849c1093ad639
     profiles: ["ops"]
     restart: unless-stopped
     ports:
