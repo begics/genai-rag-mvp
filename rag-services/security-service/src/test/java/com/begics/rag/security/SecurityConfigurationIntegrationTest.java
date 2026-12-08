@@ -1,0 +1,212 @@
+package com.begics.rag.security;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.sun.net.httpserver.HttpServer;
+import jakarta.servlet.http.Cookie;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+
+@SpringBootTest(properties = {
+    "server.servlet.session.cookie.secure=false",
+    "spring.security.oauth2.client.registration.keycloak.client-id=test-client",
+    "spring.security.oauth2.client.provider.keycloak.authorization-uri=http://localhost/authorize",
+    "spring.security.oauth2.client.provider.keycloak.token-uri=http://localhost/token",
+    "spring.security.oauth2.client.provider.keycloak.user-info-uri=http://localhost/userinfo",
+    "spring.security.oauth2.client.provider.keycloak.jwk-set-uri=http://localhost/jwks",
+    "spring.security.oauth2.client.provider.keycloak.issuer-uri=http://localhost/realms/rag",
+    "spring.security.oauth2.client.provider.keycloak.end-session-uri=http://localhost/logout"
+})
+@AutoConfigureMockMvc
+@Tag("security")
+class SecurityConfigurationIntegrationTest {
+  private static HttpServer backend;
+  private static final AtomicReference<String> authorization = new AtomicReference<>();
+
+  @Autowired
+  private MockMvc mvc;
+
+  @MockitoBean(name = "apiJwtDecoder")
+  private JwtDecoder apiJwtDecoder;
+
+  @Autowired
+  private ClientRegistrationRepository registrations;
+
+  @BeforeAll
+  static void startBackend() throws IOException {
+    if (backend != null) {
+      return;
+    }
+    backend = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    backend.createContext("/api/limits", exchange -> {
+      authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+      byte[] body = "{\"ok\":true}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+      exchange.getResponseHeaders().set("Content-Type", "application/json");
+      exchange.sendResponseHeaders(HttpStatus.OK.value(), body.length);
+      exchange.getResponseBody().write(body);
+      exchange.close();
+    });
+    backend.createContext("/api/workspaces", exchange -> {
+      authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+      exchange.getResponseBody();
+      exchange.sendResponseHeaders(HttpStatus.CREATED.value(), -1);
+      exchange.close();
+    });
+    backend.start();
+  }
+
+  @AfterAll
+  static void stopBackend() {
+    backend.stop(0);
+  }
+
+  @DynamicPropertySource
+  static void backendUri(DynamicPropertyRegistry registry) {
+    if (backend == null) {
+      try {
+        startBackend();
+      } catch (IOException exception) {
+        throw new IllegalStateException(exception);
+      }
+    }
+    registry.add("RAG_BACKEND_URI",
+        () -> "http://127.0.0.1:" + backend.getAddress().getPort());
+  }
+
+  @Test
+  void rejectsUnauthenticatedApiRequestsAtTheGateway() throws Exception {
+    mvc.perform(get("/api/limits")).andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void returnsStatusCodesForAnonymousPageAuthorizationChecks() throws Exception {
+    mvc.perform(get("/security/me")).andExpect(status().isUnauthorized());
+    mvc.perform(get("/security/page-access")).andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void preservesValidatedBearerTokenForTheBackend() throws Exception {
+    token("agent-token", List.of("USER"), "broker");
+    mvc.perform(get("/api/limits").header("Authorization", "Bearer agent-token"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.ok").value(true));
+    assertThat(authorization.get()).isEqualTo("Bearer agent-token");
+  }
+
+  @Test
+  void rejectsMixedSessionAndBearerCredentials() throws Exception {
+    token("mixed-token", List.of("USER"), "broker");
+    mvc.perform(get("/api/limits")
+            .cookie(new Cookie("SECURITYSESSION", "session-value"))
+            .header("Authorization", "Bearer mixed-token"))
+        .andExpect(status().isBadRequest())
+        .andExpect(MockMvcResultMatchers.status().reason(
+            "Bearer authorization cannot be combined with a browser session"));
+  }
+
+  @Test
+  void requiresFullAccessForAdministrativeApiRoutes() throws Exception {
+    token("broker-admin", List.of("ADMIN"), "broker");
+    mvc.perform(get("/api/admin/provider-usage")
+            .header("Authorization", "Bearer broker-admin"))
+        .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void servesIdentityAndPagePolicyFromTheBrowserSession() throws Exception {
+    mvc.perform(get("/security/me").with(oidcLogin().authorities(
+            new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_USER"))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.subject").isNotEmpty())
+        .andExpect(jsonPath("$.authorities").isArray());
+    mvc.perform(get("/security/page-access").with(oidcLogin().authorities(
+            new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_USER"))))
+        .andExpect(status().isForbidden());
+    mvc.perform(get("/security/page-access").with(oidcLogin().authorities(
+            new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_FULL_ACCESS"))))
+        .andExpect(status().isNoContent());
+  }
+
+  @Test
+  void issuesCsrfTokensForAuthenticatedBrowserSessions() throws Exception {
+    mvc.perform(get("/security/csrf").with(oidcLogin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.token").isNotEmpty())
+        .andExpect(header().exists("Set-Cookie"));
+  }
+
+  @Test
+  void requiresCsrfForAuthenticatedStateChangingBrowserRequests() throws Exception {
+    mvc.perform(post("/api/query").with(oidcLogin()))
+        .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void browserLogoutDelegatesToKeycloak() throws Exception {
+    mvc.perform(post("/logout")
+            .with(csrf())
+            .with(oidcLogin().clientRegistration(
+                registrations.findByRegistrationId("keycloak"))))
+        .andExpect(status().is3xxRedirection())
+        .andExpect(header().string("Location",
+            org.hamcrest.Matchers.containsString("/logout")))
+        .andExpect(header().string("Location",
+            org.hamcrest.Matchers.containsString("post_logout_redirect_uri")));
+  }
+
+  @Test
+  void acceptsAnExplicitCsrfTokenForBrowserRequests() throws Exception {
+    mvc.perform(post("/api/workspaces").with(oidcLogin()).with(csrf()))
+        .andExpect(status().isCreated());
+    assertThat(authorization.get()).startsWith("Bearer ");
+  }
+
+  @Test
+  @WithMockUser(roles = "FULL_ACCESS")
+  void unknownProtectedPathsStayFailClosed() throws Exception {
+    mvc.perform(get("/api/unknown"))
+        .andExpect(status().isUnauthorized());
+  }
+
+  private void token(String value, List<String> roles, String origin) {
+    Instant now = Instant.now();
+    when(apiJwtDecoder.decode(value)).thenReturn(Jwt.withTokenValue(value)
+        .header("alg", "none")
+        .claim("sub", value + "-subject")
+        .claim("aud", List.of("rag-api"))
+        .claim("realm_access", Map.of("roles", roles))
+        .claim("rag_authentication_origin", origin)
+        .issuedAt(now)
+        .expiresAt(now.plusSeconds(60))
+        .build());
+  }
+}

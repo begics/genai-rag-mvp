@@ -193,8 +193,8 @@ abstract class FrontendSmokeSupport {
       };
       Path assetRoot = frontendDirectory;
       Path file = assetRoot.resolve(resource).normalize();
-      if (!Files.isRegularFile(file)) {
-        assetRoot = assetRoot.equals(nextPublicDirectory) ? publicDirectory : nextPublicDirectory;
+      if (!Files.isRegularFile(file) && assetRoot.equals(nextPublicDirectory)) {
+        assetRoot = publicDirectory;
         file = assetRoot.resolve(resource).normalize();
       }
       if (!file.startsWith(assetRoot) || !Files.isRegularFile(file)) {
@@ -253,6 +253,8 @@ abstract class FrontendSmokeSupport {
            "speed":{"medianMs":200.0,"p95Ms":290.0,"sampleSize":3},
            "answered":{"completedPercent":75.0,"completed":3,"sampleSize":4}}
           """);
+      case "GET /api/ops/readiness" -> json(exchange, 200,
+          "{\"state\":\"HEALTHY\",\"checkedAt\":\"2026-01-08T00:00:00Z\"}");
       case "GET /api/ops/signals", "GET /api/ops/incidents" -> json(exchange, 200, "[]");
       case "GET /api/self-improvement/retrieval-config" -> json(exchange, 200,
           "{\"maxResults\":5,\"candidateResults\":20}");

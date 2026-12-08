@@ -9,10 +9,12 @@ actor "API client" as Client
 rectangle "Docker Compose application stack" {
   component "Traefik\nHTTPS routing" as Proxy
   component "Nginx frontend\nAssistant, Files, Operations" as Frontend
+  component "Nginx frontend-next\nredesigned interface" as FrontendNext
   component "Keycloak\nOIDC identity provider" as Keycloak
+  component "security-service\nOIDC, session, CSRF,\nBearer validation, token relay" as Security
 
   rectangle "rag-service - one Spring Boot application" {
-    component "Authentication and\nworkspace authorization" as Auth
+    component "Resource token validation\nand workspace authorization" as Auth
     component "Data preparation\nupload, scan, review,\nindexing jobs, chunk, embed" as Prep
     component "Retrieval\nhybrid search, dedup, rerank" as Retrieval
     component "Generation and agent\nplanning, answer, grounding" as Generation
@@ -33,9 +35,12 @@ cloud "Langfuse or LangSmith\noptional tracing" as Tracing
 User --> Proxy : HTTPS
 Client --> Proxy : HTTPS API
 Proxy --> Frontend : app route
+Proxy --> FrontendNext : parallel app route
 Proxy --> Keycloak : identity route
-Frontend --> Auth : same-origin API / OIDC proxy
-Auth --> Keycloak : OIDC
+Frontend --> Security : same-origin API / OIDC proxy
+FrontendNext --> Security : same-origin API / OIDC proxy
+Security --> Keycloak : OIDC
+Security --> Auth : relayed access token
 Auth --> Postgres : workspace access
 Auth --> Prep
 Auth --> Generation

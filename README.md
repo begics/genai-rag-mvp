@@ -11,14 +11,26 @@ Testing remains preprod-only.
 For the current [architecture and UML component diagram](docs/architecture.md)
 and user-oriented workflows, see [business use cases](docs/business-use-cases.md).
 
-This repository builds one Spring Boot 4.2 application, `rag-service`, from a Maven reactor with shared libraries and a standalone JUnit evaluation module, plus a separate Nginx frontend. `rag-service` follows the three RAG stages in one process: Data Preparation (`preparation` package: uploads, malware scanning, extraction/transcription, screening, review, indexing-job orchestration, chunking, embedding, and writing chunks/vectors to pgvector), Retrieval (query preparation, embedding, hybrid search with metadata filters, dedup, rerank), and Generation (context augmentation, answer, grounding, sources), plus agent planning and the Flyway-owned schema. The former `file-service` was merged into it (Phase 4A), so there is no service-to-service token or internal API. The `shared-libs-and-api` module contains shared API DTOs, service ports, and pure domain types; `shared-spring-common` contains common Spring HTTP, security, observability, and workspace components; `shared-docling-client` contains the shared, auto-configured Docling client used by rag-service and extractor-service. Traefik routes browser traffic to the frontend, which serves the Assistant and Files pages and proxies same-origin API/OIDC requests to `rag-service`, the application's OIDC and workspace-authorization boundary. RAG has no published host port. Compose host ports remain loopback-bound.
+This repository builds the RAG backend, a dedicated Spring Cloud security
+gateway, a private extractor, shared libraries, and a standalone JUnit
+evaluation module. `rag-service` follows the three RAG stages in one process:
+Data Preparation, Retrieval, and Generation, plus agent planning and the
+Flyway-owned schema. `security-service` handles Keycloak OIDC callbacks,
+browser sessions, CSRF, logout, coarse route policy and access-token relay.
+`rag-service` remains an independent OAuth resource server and owns workspace
+and document authorization. The former `file-service` remains merged into it,
+so no internal file-service token exists. Traefik routes browser traffic to
+either Nginx frontend; they proxy same-origin API and OIDC traffic to the
+private security gateway. RAG and security services have no published host
+ports. Compose host ports remain loopback-bound.
 
 ## Authentication and access model
 
-Traefik terminates TLS and routes `app.localhost` to the frontend; it does not
-require a separate proxy sign-in session. Nginx serves the static UI and
-forwards same-origin API and OIDC requests to `rag-service`. The app uses
-Keycloak for sign-in and enforces authentication, CSRF protection, roles, and
+Traefik terminates TLS and routes `app.localhost` to the frontend. Nginx serves
+the static UI and forwards same-origin API and OIDC requests to
+`security-service`. It uses Keycloak for sign-in and owns the server-side
+browser session and CSRF protection. It relays a validated access token to the
+private `rag-service`, which independently validates it and enforces roles and
 workspace ownership on protected operations. Application HTML requires sign-in;
 static assets and fallback notices remain public. Only a local Keycloak
 administrator has full access; GitHub/brokered and local non-admin sessions
@@ -35,10 +47,12 @@ platform-core/                 Shared infrastructure configuration and assets
   processing/ security/        Docling and ClamAV
   models/                       Optional local model infrastructure (not wired as an application provider)
 frontend-service/              Nginx image, installable Assistant/Files PWA, and same-origin API/OIDC proxy
+frontend-next-service/         Parallel redesigned frontend; overlays shared frontend assets in its image
 rag-services/
   shared-libs-and-api/         Shared API DTOs, service ports, and domain types
   shared-spring-common/        Shared Spring HTTP, security, tracing, and workspace components
   shared-docling-client/       Shared auto-configured Docling HTTP client
+  security-service/            Keycloak BFF: OIDC, sessions, CSRF, route policy, and token relay
   rag-service/                 Data preparation, retrieval, generation, agent, and model application
   extractor-service/           Private RustFS-to-Docling Markdown extraction service
 compose*.yaml                  Shared stack and environment/component overlays
@@ -295,7 +309,7 @@ parallel: `maven` validates the Compose configuration of every profile and
 overlay combination (base, `dev_test`, `preprod_test`, Langfuse) and runs the Maven suite
 (including the integration and load test tags), `frontend smoke` runs the
 Playwright smoke test, and `build images` builds the
-`rag-service`, `frontend`, `extractor-service`, and custom `keycloak` images.
+`rag-service`, `frontend`, `frontend-next`, `extractor-service`, and custom `keycloak` images.
 The `verify` job passes only when all three succeed, so it remains the
 single required check. CI does not publish images or deploy to
 a VM. As of 2026-12-02, the `main` ruleset requires the CI `verify` check and the
@@ -332,11 +346,7 @@ Agent planning uses the deployment-configured `INFOMANIAK_AI_AGENT_PLANNER_MODEL
 
 The per-address request limiter applies a separate 10-per-minute budget to batch uploads. When a request is rate-limited, the API returns HTTP 429 with a JSON explanation and a `Retry-After` header. These in-memory budgets are not a concurrent-user limit and are not shared across replicas.
 
-The optional `compose.demo.yaml` overlay enables shared admission for three distinct authenticated users, with a 15-minute inactivity timeout, ten questions per user per minute across both query modes, one question at a time per user, and six concurrent admitted requests or indexing jobs overall. It also sets provider concurrency to 6 per process, indexing to 2 workers and 20 queued tasks per process, completion tokens to 1,024, extractor concurrency to 2 per process, and Docling pages to 50. Document defaults are 20 MiB per file, five files and 50 MiB per batch, 500,000 extracted characters, and 250 MB each for original and indexed data per user. Add the overlay last to the Compose files for an environment; named environment variables override its defaults, including values supplied through an environment file.
-
-Admission is off without the overlay unless `RAG_DEMO_ENABLED=true`. Configure it with `RAG_DEMO_MAX_USERS`, `RAG_DEMO_IDLE_TIMEOUT` (a Spring duration such as `15m`), `RAG_DEMO_QUESTIONS_PER_MINUTE`, `RAG_DEMO_CONCURRENT_QUESTIONS`, and `RAG_DEMO_MAX_ACTIVE_REQUESTS`. PostgreSQL coordinates these limits across replicas using the authenticated subject; multiple tabs share a slot. In-flight requests and running indexing jobs retain their slot; queued jobs wait for capacity, and slots expire after inactivity. Logout does not immediately release a slot because another tab or job might still be active. A failed capacity check fails closed. Overload and rate responses return HTTP 503 or 429 with recovery advice and `Retry-After`; sign-in, sign-out, page authorization and account/limit metadata remain accessible. Existing per-address limits still apply independently.
-
-Every admitted request or running job holds one database connection until it finishes. Keep the global active-request limit well below each replica's `RAG_DB_POOL_MAX_SIZE` to leave connections for the request's database operations, other services and housekeeping. PostgreSQL session loss removes the associated lock, so work that continues outside PostgreSQL during a database outage cannot be strictly counted after the session is lost. The overlay is not a monetary spending cap or a substitute for provider-side spending limits, authentication, and network protections.
+The former shared demo admission and `compose.demo.yaml` overlay have been removed. Deployments that used the overlay must configure any desired provider, worker, document and extraction limits explicitly. Existing per-address limits still apply, but they are not shared across replicas. Stop old demo-enabled application replicas before applying migration V36, which removes their admission tables.
 
 Document limits can be configured independently with `RAG_LIMITS_FILE_BYTES`, `RAG_LIMITS_BATCH_FILES`, `RAG_LIMITS_BATCH_BYTES`, `RAG_LIMITS_STORAGE_BYTES`, `RAG_LIMITS_INDEX_BYTES`, and `RAG_LIMITS_EXTRACTED_CHARACTERS`. The authenticated `/api/limits` endpoint exposes the effective values to the user interfaces. Values above the existing upload and extraction safety ceilings are rejected at startup; changing these settings does not raise infrastructure limits.
 
@@ -531,7 +541,7 @@ The same RAGAS command also indexes four synthetic error-case documents from `te
 Six additional observatory QA cases were generated with Meta's [Synthetic Data Kit](https://github.com/meta-llama/synthetic-data-kit) from `tests/evaluation-cases/synthetic-planner-seed.txt`, manually checked against that fictional source, and included in the JUnit agent evaluation. See `tests/evaluation-cases/synthetic-planner-qa.json` for the expected facts. These cases are held-out quality checks, not training data.
 
 GitHub Actions runs the Maven test suite, validates the base Compose file, and
-builds the `rag-service`, `frontend`, `extractor-service`, and custom `keycloak` images on pull requests
+builds the `rag-service`, `frontend`, `frontend-next`, `extractor-service`, and custom `keycloak` images on pull requests
 and pushes to `main`. The Maven suite includes a deterministic
 document-ingestion pipeline test for UTF-8 text, PDFs, Office files, images,
 and synthetic audio. It controls the Docling, scanner, transcription,

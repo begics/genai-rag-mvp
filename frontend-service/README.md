@@ -2,13 +2,14 @@
 
 The Nginx frontend serves the landing page, Assistant and Files library from
 `public/`. It proxies same-origin `/api/`, OIDC login/callback, logout, and
-the Files sign-in shortcut to the private Spring `rag-service`. Keeping the
+the Files sign-in shortcut to the private Spring `security-service`. Keeping the
 browser and API on one origin preserves the existing session and CSRF-cookie
 model without enabling cross-origin requests.
 
 The frontend is a separate Compose service and Docker image; it does not own
-authentication, workspace authorization, or application data. Those remain in
-`rag-service`. Nginx checks Assistant HTML via `/api/me`; Files and Operations
+authentication, workspace authorization, or application data. Authentication
+and browser policy belong to `security-service`; workspace and data
+authorization remain in `rag-service`. Nginx checks Assistant HTML via `/api/me`; Files and Operations
 HTML require full access through `/api/page-access`. Anonymous requests go to the allowlisted
 sign-in route; backend errors fail closed. Static assets and the offline and
 sign-in failure notices remain public. Traefik routes local browser traffic to this frontend. Any

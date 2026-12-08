@@ -65,13 +65,16 @@
     let isAuthenticated = false;
     let indexingRefreshTimer;
     let indexingRefreshPromise;
+    let indexingRefreshWorkspace;
     let currentStorage;
     let selectedFiles = [];
+    let wizardUploadError = "";
     let currentJobs = [];
     let wizardJobId = sessionStorage.getItem("rag-preparation-job-id");
     let wizardSourceKey = sessionStorage.getItem("rag-preparation-source-key");
     let wizardMode = Boolean(wizardJobId || wizardSourceKey);
     let wizardBusy = false;
+    let wizardOperationInFlight = false;
     let workspaceHasSearchableDocuments = false;
 
     function setWizardStep(step, message) {
@@ -87,9 +90,11 @@
     }
 
     function setWizardLocked(locked) {
-      wizardBusy = locked;
+      wizardBusy = locked || wizardOperationInFlight;
+      workspaceSelect.disabled = wizardBusy || !isAuthenticated;
+      document.getElementById("workspace-create").disabled = wizardBusy || !isAuthenticated;
       document.querySelectorAll(".app-nav a[href]").forEach(link => {
-        if (locked) {
+        if (wizardBusy) {
           link.setAttribute("aria-disabled", "true");
           link.tabIndex = -1;
         } else {
@@ -97,7 +102,7 @@
           link.removeAttribute("tabindex");
         }
       });
-      wizardReturnButton.disabled = locked;
+      wizardReturnButton.disabled = wizardBusy;
       updateFileSelection();
     }
 
@@ -173,14 +178,19 @@
 
     async function submitWizardIndexingJob() {
       if (!wizardSourceKey) return;
+      const ownsWizardOperation = !wizardOperationInFlight;
+      if (ownsWizardOperation) wizardOperationInFlight = true;
       setWizardLocked(true);
       setWizardStep("screening", "Starting the document screening…");
+      const requestKey = sessionStorage.getItem("rag-preparation-request-key") || crypto.randomUUID();
+      sessionStorage.setItem("rag-preparation-request-key", requestKey);
       try {
         const job = await responseJson(await apiFetch("/api/indexing-jobs/s3", {
           method: "POST",
-          headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+          headers: { "Content-Type": "application/json", "Idempotency-Key": requestKey },
           body: JSON.stringify({ key: wizardSourceKey })
         }));
+        sessionStorage.removeItem("rag-preparation-request-key");
         wizardJobId = job.id;
         sessionStorage.setItem("rag-preparation-job-id", wizardJobId);
         await refreshIndexingJobs();
@@ -189,25 +199,38 @@
         setWizardStep("error", "Screening could not be started. The uploaded file remains in your workspace.");
         wizardError.textContent = error.message;
         wizardRetryButton.hidden = false;
+      } finally {
+        if (ownsWizardOperation) {
+          wizardOperationInFlight = false;
+          const job = currentJobs.find(candidate => candidate.id === wizardJobId);
+          setWizardLocked(Boolean(job && isJobActive(job)));
+        }
       }
     }
 
     async function prepareSingleDocument(files) {
       if (files.length !== 1) return;
       showPreparation();
+      wizardOperationInFlight = true;
       setWizardLocked(true);
       setWizardStep("screening", `Uploading ${files[0].name} before screening…`);
-      const uploadedFiles = await uploadFiles(files);
-      if (!uploadedFiles?.length) {
-        setWizardLocked(false);
-        setWizardStep("upload", "The upload did not complete. Check the message below and try again.");
-        return;
+      try {
+        const uploadedFiles = await uploadFiles(files);
+        if (!uploadedFiles?.length) {
+          setWizardStep("upload", "The upload did not complete. " + (wizardUploadError || "Check your connection and try again."));
+          return;
+        }
+        wizardSourceKey = uploadedFiles[0].key;
+        wizardJobId = null;
+        sessionStorage.setItem("rag-preparation-source-key", wizardSourceKey);
+        sessionStorage.removeItem("rag-preparation-job-id");
+        sessionStorage.removeItem("rag-preparation-request-key");
+        await submitWizardIndexingJob();
+      } finally {
+        wizardOperationInFlight = false;
+        const job = currentJobs.find(candidate => candidate.id === wizardJobId);
+        setWizardLocked(Boolean(job && isJobActive(job)));
       }
-      wizardSourceKey = uploadedFiles[0].key;
-      wizardJobId = null;
-      sessionStorage.setItem("rag-preparation-source-key", wizardSourceKey);
-      sessionStorage.removeItem("rag-preparation-job-id");
-      await submitWizardIndexingJob();
     }
 
     const stageLabels = {
@@ -239,6 +262,7 @@
       wizardSourceKey = null;
       sessionStorage.removeItem("rag-preparation-job-id");
       sessionStorage.removeItem("rag-preparation-source-key");
+      sessionStorage.removeItem("rag-preparation-request-key");
       selectedFiles = [];
       fileInput.value = "";
       updateFileSelection();
@@ -259,6 +283,7 @@
       wizardSourceKey = null;
       sessionStorage.removeItem("rag-preparation-job-id");
       sessionStorage.removeItem("rag-preparation-source-key");
+      sessionStorage.removeItem("rag-preparation-request-key");
       wizardMode = false;
       showAsk();
       questionInput.focus();
@@ -416,7 +441,11 @@
       wizardSourceKey = null;
       sessionStorage.removeItem("rag-preparation-job-id");
       sessionStorage.removeItem("rag-preparation-source-key");
+      sessionStorage.removeItem("rag-preparation-request-key");
       wizardMode = true;
+      currentStorage = undefined;
+      currentJobs = [];
+      workspaceHasSearchableDocuments = false;
       setWizardLocked(false);
       setWizardStep("upload", "Loading this workspace’s documents…");
       fileList.replaceChildren();
@@ -485,9 +514,12 @@
     }
 
     async function loadStorage() {
+      const workspaceId = activeWorkspaceId;
       try {
-        renderStorage(await responseJson(await apiFetch("/api/storage")));
+        const storage = await responseJson(await apiFetch("/api/storage"));
+        if (workspaceId === activeWorkspaceId) renderStorage(storage);
       } catch (error) {
+        if (workspaceId !== activeWorkspaceId) return;
         console.error("Could not load storage usage", error);
         const failure = document.createElement("li");
         failure.className = "indexed-empty file-status error";
@@ -513,11 +545,11 @@
       try {
         const account = await responseJson(await apiFetch("/api/me"));
         const limits = await responseJson(await apiFetch("/api/limits"));
-        maxIndexFileBytes = limits.fileBytes;
+        maxIndexFileBytes = Math.min(limits.fileBytes, 50 * 1024 * 1024);
         maxUploadBatchFiles = limits.batchFiles;
         maxUploadBatchBytes = limits.batchBytes;
         document.getElementById("upload-limit").textContent =
-          `This guided flow handles one file per run · ${formatBytes(limits.fileBytes)} maximum per file · ${limits.extractedCharacters.toLocaleString()} extracted characters maximum. Files retains batch and folder uploads.`;
+          `This guided flow handles one file per run · ${formatBytes(maxIndexFileBytes)} maximum per file for indexing · ${limits.extractedCharacters.toLocaleString()} extracted characters maximum. Files retains batch and folder uploads.`;
         const fullAccess = Array.isArray(account.authorities) && account.authorities.includes("ROLE_FULL_ACCESS");
         accountName.textContent = account.displayName || account.subject;
         accountName.title = accountName.textContent;

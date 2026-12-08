@@ -7,11 +7,7 @@
         pipelineModels.transcriptionSummary.textContent = info.transcriptionService;
         pipelineModels.embeddingSummary.textContent =
           `${info.provider} · ${info.embeddingModel} · ${info.embeddingDimensions} dimensions`;
-        const rerankProvider = info.rerankService.startsWith("Infomaniak")
-          ? "Infomaniak"
-          : info.rerankService.startsWith("Local Ollama")
-            ? "Local Ollama"
-            : info.provider;
+        const rerankProvider = info.provider;
         pipelineModels.rerankSummary.textContent =
           `${rerankProvider} · ${info.rerankModel} · ${info.rerankService}`;
         const chatContext = Number.isInteger(info.chatContextTokens)
@@ -22,14 +18,9 @@
         pipelineModels.groundingSummary.textContent = info.provider === "Offline test mode"
           ? "Deterministic local grounding check · no model call"
           : `${info.provider} · ${info.chatModel} · ${info.chatService}`;
-        const documentScreening = info.provider === "Infomaniak AI"
-          ? info.agentPlanner
-          : "Unavailable in offline mode; screening fails closed";
         pipelineModels.documentScreeningSummary.textContent = info.provider === "Offline test mode"
-          ? documentScreening
-          : `${info.provider} · ${documentScreening} · ${info.provider === "Infomaniak AI"
-            ? "Infomaniak structured-output API"
-            : info.chatService}`;
+          ? "Unavailable in offline mode; screening fails closed"
+          : `${info.provider} · structured-output API · same configured model as the planner`;
         if (info.provider === "Infomaniak AI") {
           screeningPrivacyDescription.textContent =
             "Extracted text is sent to Infomaniak for evidence-based screening when you request indexing.";
@@ -37,25 +28,13 @@
             "Original audio/video sent for Whisper transcription is not redacted.";
           modelDataRouteDescription.textContent =
             "Destination: Infomaniak AI. Text requests (screening, embeddings, reranking, planning, and answers) use limited masking for detected emails, phone numbers, and Luhn-valid payment-card numbers. This does not cover every personal detail; original audio/video sent to Whisper is not redacted.";
-        } else if (info.provider === "Local Ollama") {
-          const localTranscription = info.transcriptionService === "Local Apple MLX Whisper";
-          screeningPrivacyDescription.textContent =
-            "Extracted text is screened locally by Ollama on this machine when you request indexing.";
-          transcriptionPrivacyDescription.textContent =
-            localTranscription
-              ? "Original audio/video is sent to the local MLX Whisper service on the Mac host; no Infomaniak transcription call is made."
-              : "Audio/video transcription is unavailable in this configuration.";
-          const infomaniakReranking = info.rerankService.startsWith("Infomaniak");
-          modelDataRouteDescription.textContent = infomaniakReranking
-            ? `Destinations: embeddings, answers, planning, document screening, and grounding checks use the configured Ollama endpoint; reranking sends the question and candidate passages to Infomaniak after limited email/phone/payment-card pattern masking. ${localTranscription ? "Audio/video goes to local MLX Whisper on the Mac host." : "Audio/video transcription is unavailable."} Confirm the Ollama URL is trusted and local if you expect those other model calls to stay on your machine.`
-            : `Destination: the configured Ollama endpoint, not Infomaniak. Embedding, reranking, answer, and planner requests send their listed text inputs to that endpoint; document screening applies limited email/phone/payment-card pattern masking only. ${localTranscription ? "Audio/video goes to local MLX Whisper on the Mac host." : "Audio/video transcription is unavailable."} Confirm the Ollama URL is trusted and local if you expect data to stay on your machine.`;
         } else {
           screeningPrivacyDescription.textContent =
             "Document screening is unavailable in offline mode and fails closed.";
           transcriptionPrivacyDescription.textContent =
             info.transcriptionService + ".";
           modelDataRouteDescription.textContent =
-            "Destination: no model endpoint for ordinary offline indexing, search, or chat; these use hash-based test embeddings, pass-through ranking, and a canned response. Screening is unavailable and fails closed. If the optional Ollama planner is enabled, it sends the question and indexed-document metadata—not document contents—to its configured Ollama endpoint.";
+            "Destination: no model endpoint for offline indexing, search, planning, or chat; these use deterministic test models. Screening is unavailable and fails closed.";
         }
         const plannerContext = Number.isInteger(info.agentPlannerContextTokens)
           ? ` · configured context: ${info.agentPlannerContextTokens.toLocaleString("en-US")} tokens`
@@ -127,8 +106,10 @@
           row.append(provenance);
         }
         if (job.status === "AWAITING_APPROVAL") {
+          let findingsValid = false;
           try {
             const findings = JSON.parse(job.reviewFindings || "[]");
+            if (!Array.isArray(findings)) throw new Error("Invalid screening findings");
             if (findings.length) {
               const list = document.createElement("ul");
               list.className = "job-detail";
@@ -146,6 +127,7 @@
                 "No specific indicators were cited. This is not a finding that the document is safe; review the original before approving.";
               row.append(empty);
             }
+            findingsValid = true;
           } catch {
             const invalid = document.createElement("div");
             invalid.className = "job-detail error";
@@ -157,14 +139,17 @@
           approve.type = "button";
           approve.className = "row-action";
           approve.textContent = "Approve and index";
+          approve.disabled = !findingsValid;
+          const actionError = document.createElement("p");
+          actionError.className = "job-detail error";
+          actionError.setAttribute("role", "alert");
           approve.addEventListener("click", async () => {
             approve.disabled = true;
             try {
               await responseJson(await apiFetch(`/api/indexing-jobs/${job.id}/approve`, { method: "POST" }));
               await refreshIndexingJobs();
             } catch (error) {
-              storageMessage.textContent = error.message;
-              storageMessage.classList.add("error");
+              actionError.textContent = `Approval not confirmed: ${error.message}`;
               approve.disabled = false;
             }
           });
@@ -179,13 +164,12 @@
               await responseJson(await apiFetch(`/api/indexing-jobs/${job.id}/reject`, { method: "POST" }));
               await refreshIndexingJobs();
             } catch (error) {
-              storageMessage.textContent = error.message;
-              storageMessage.classList.add("error");
+              actionError.textContent = `Rejection not confirmed: ${error.message}`;
               reject.disabled = false;
             }
           });
           actions.append(approve, reject);
-          row.append(actions);
+          row.append(actions, actionError);
         }
         indexingJobList.append(row);
       }
@@ -200,10 +184,24 @@
 
     async function refreshIndexingJobs() {
       if (!isAuthenticated || !activeWorkspaceId) return;
-      if (indexingRefreshPromise) return indexingRefreshPromise;
+      const workspaceId = activeWorkspaceId;
+      if (indexingRefreshPromise) {
+        const pendingWorkspace = indexingRefreshWorkspace;
+        await indexingRefreshPromise;
+        if (pendingWorkspace !== workspaceId && workspaceId === activeWorkspaceId) {
+          return refreshIndexingJobs();
+        }
+        return;
+      }
+      indexingRefreshWorkspace = workspaceId;
       indexingRefreshPromise = (async () => {
         try {
           const jobs = await responseJson(await apiFetch("/api/indexing-jobs"));
+          if (workspaceId !== activeWorkspaceId) return;
+          if (wizardJobId && !jobs.some(job => job.id === wizardJobId)) {
+            jobs.unshift(await responseJson(await apiFetch(`/api/indexing-jobs/${wizardJobId}`)));
+          }
+          if (workspaceId !== activeWorkspaceId) return;
           currentJobs = jobs;
           syncPreparationWizard(jobs);
           renderIndexingJobs(jobs);
@@ -214,6 +212,7 @@
             renderStorage(currentStorage);
           }
         } catch (error) {
+          if (workspaceId !== activeWorkspaceId) return;
           storageMessage.textContent = `Could not load indexing status: ${error.message}`;
           storageMessage.classList.add("error");
           if (wizardMode) wizardStatus.textContent = storageMessage.textContent;

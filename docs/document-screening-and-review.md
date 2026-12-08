@@ -1,4 +1,4 @@
-# FOR-SLaven: Document screening and human review
+# Document screening and human review
 
 ## What changed
 

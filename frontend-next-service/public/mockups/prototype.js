@@ -1,0 +1,259 @@
+(() => {
+  const concepts = {
+    "answer-notebook": {
+      name: "Answer Notebook",
+      defaultView: "ask",
+      theme: "/mockups/answer-notebook.css"
+    },
+    "search-library": {
+      name: "Search Library",
+      defaultView: "ask",
+      theme: "/mockups/search-library.css"
+    },
+    "evidence-review-desk": {
+      name: "Evidence Review Desk",
+      defaultView: "files",
+      theme: "/mockups/evidence-review-desk.css"
+    }
+  };
+  const views = {
+    ask: { source: "/index.html", title: "Ask" },
+    files: { source: "/files.html", title: "Files" },
+    ops: { source: "/ops.html", title: "Ops" }
+  };
+  const concept = concepts[document.body.dataset.concept];
+  const status = document.getElementById("prototype-status");
+  const content = document.getElementById("prototype-content");
+  const userLabel = document.getElementById("account-name");
+  const loginLink = document.getElementById("login-link");
+  const logoutButton = document.getElementById("logout-button");
+  const fullAccessLinks = document.querySelectorAll("[data-full-access]");
+  let hasFullAccess = false;
+
+  if (!concept) {
+    status.textContent = "This GUI concept is not available.";
+    return;
+  }
+
+  const url = new URL(window.location.href);
+  const view = views[url.searchParams.get("view")] ? url.searchParams.get("view") : concept.defaultView;
+  document.title = `${concept.name} · ${views[view].title} · GUI concepts`;
+  document.querySelector(".prototype-brand small").textContent = `${concept.name} concept`;
+  document.querySelectorAll("[data-view]").forEach((link) => {
+    link.href = `${url.pathname}?view=${link.dataset.view}`;
+    if (link.dataset.view === view) link.setAttribute("aria-current", "page");
+  });
+
+  async function responseJson(response) {
+    return window.RagApi.responseJson(response);
+  }
+
+  async function loadIdentity() {
+    try {
+      const user = await responseJson(await window.RagApi.request("/api/me"));
+      userLabel.textContent = user.displayName || user.subject || "Signed in";
+      loginLink.hidden = true;
+      logoutButton.hidden = false;
+      hasFullAccess = Array.isArray(user.authorities) && user.authorities.includes("ROLE_FULL_ACCESS");
+      fullAccessLinks.forEach((link) => { link.hidden = !hasFullAccess; });
+      return true;
+    } catch (error) {
+      userLabel.textContent = "";
+      loginLink.hidden = error.status !== 401;
+      logoutButton.hidden = true;
+      fullAccessLinks.forEach((link) => { link.hidden = true; });
+      status.textContent = error.status === 401 ? "Sign in to open this live GUI concept." : "Your account could not be checked.";
+      return false;
+    }
+  }
+
+  async function loadStyles(sourceDocument) {
+    const sourceStyles = Array.from(sourceDocument.querySelectorAll('link[rel="stylesheet"]'))
+      .map((link) => link.getAttribute("href"))
+      .filter((href) => href && href.startsWith("/"));
+    const paths = [...new Set([...sourceStyles, "/mockups/prototype-shell.css", concept.theme])];
+    for (const path of paths) {
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = path;
+      link.dataset.conceptStyle = "true";
+      document.head.append(link);
+      await new Promise((resolve, reject) => {
+        link.addEventListener("load", resolve, { once: true });
+        link.addEventListener("error", () => reject(new Error(`Could not load ${path}`)), { once: true });
+      });
+    }
+  }
+
+  function appendSearchLibrary(main) {
+    const heading = main.querySelector(".page-heading");
+    const workspace = main.querySelector("#workspace");
+    if (!heading || !workspace) return;
+    heading.querySelector("h1").textContent = "Search your library";
+    heading.querySelector("p").textContent = "Find a document by name, inspect its contents, then ask across the workspace.";
+
+    const section = document.createElement("section");
+    section.className = "prototype-document-search";
+    section.setAttribute("aria-labelledby", "prototype-document-search-title");
+    section.innerHTML = `
+      <div class="prototype-search-heading">
+        <div><p class="eyebrow">Browse first</p><h2 id="prototype-document-search-title">Find a source</h2></div>
+        <span id="prototype-document-count" role="status">Loading documents…</span>
+      </div>
+      <label class="prototype-search-field" for="prototype-document-filter">Search file names</label>
+      <input id="prototype-document-filter" type="search" autocomplete="off" placeholder="Type a document name…">
+      <ul id="prototype-document-results" class="prototype-document-results" aria-label="Workspace documents"></ul>
+      <div class="prototype-document-preview" id="prototype-document-preview" aria-live="polite">
+        <p>Select a document to preview its first indexed passage.</p>
+      </div>
+      <p class="prototype-query-scope">Selected documents help you browse; questions below search the whole workspace.</p>
+      <button class="button primary" id="prototype-ask-workspace" type="button">Ask the workspace</button>`;
+    heading.after(section);
+
+    const filter = section.querySelector("#prototype-document-filter");
+    const results = section.querySelector("#prototype-document-results");
+    const count = section.querySelector("#prototype-document-count");
+    const preview = section.querySelector("#prototype-document-preview");
+    const selected = new Set();
+    let documents = [];
+
+    function drawDocuments() {
+      const query = filter.value.trim().toLocaleLowerCase();
+      const matching = documents.filter((document) => document.source.toLocaleLowerCase().includes(query));
+      count.textContent = `${matching.length} of ${documents.length} searchable files`;
+      results.replaceChildren();
+      if (!matching.length) {
+        const empty = document.createElement("li");
+        empty.className = "prototype-search-empty";
+        empty.textContent = documents.length ? "No file names match your search." : "No indexed documents are available in this workspace.";
+        results.append(empty);
+        return;
+      }
+      for (const indexedDocument of matching) {
+        const item = document.createElement("li");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "prototype-document-result";
+        button.setAttribute("aria-pressed", String(selected.has(indexedDocument.id)));
+        const name = document.createElement("strong");
+        name.textContent = indexedDocument.source.split("/").at(-1) || indexedDocument.source;
+        const detail = document.createElement("span");
+        detail.textContent = `${indexedDocument.chunks} indexed passage${indexedDocument.chunks === 1 ? "" : "s"}`;
+        button.append(name, detail);
+        button.addEventListener("click", async () => {
+          if (selected.has(indexedDocument.id)) selected.delete(indexedDocument.id);
+          else selected.add(indexedDocument.id);
+          button.setAttribute("aria-pressed", String(selected.has(indexedDocument.id)));
+          preview.replaceChildren();
+          const loading = document.createElement("p");
+          loading.textContent = "Loading the first indexed passage…";
+          preview.append(loading);
+          try {
+            const response = await window.RagApi.request(
+              `/api/documents/${encodeURIComponent(indexedDocument.id)}/content?chunk=0`,
+              {}, indexedDocument.workspaceId);
+            const result = await responseJson(response);
+            const title = document.createElement("strong");
+            title.textContent = result.filename || name.textContent;
+            const excerpt = document.createElement("pre");
+            excerpt.textContent = result.text || "No passage text was returned.";
+            preview.replaceChildren(title, excerpt);
+          } catch (error) {
+            preview.textContent = `Preview could not be loaded: ${error.message}`;
+          }
+        });
+        item.append(button);
+        results.append(item);
+      }
+    }
+
+    async function refreshDocuments() {
+      const workspaceSelect = main.querySelector("#workspace-select");
+      const workspaceId = workspaceSelect?.value;
+      if (!workspaceId) return;
+      try {
+        const response = await window.RagApi.request("/api/documents", {}, workspaceId);
+        documents = (await responseJson(response)).map((item) => ({ ...item, workspaceId }));
+        drawDocuments();
+      } catch (error) {
+        count.textContent = `Could not load documents: ${error.message}`;
+      }
+    }
+
+    filter.addEventListener("input", drawDocuments);
+    main.querySelector("#workspace-select")?.addEventListener("change", refreshDocuments);
+    main.querySelector("#ask-form")?.addEventListener("submit", () => {
+      const sourceFilter = main.querySelector("#source-filter");
+      if (sourceFilter) sourceFilter.value = "";
+    }, true);
+    section.querySelector("#prototype-ask-workspace").addEventListener("click", () => {
+      const question = main.querySelector("#question");
+      question?.focus();
+      question?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+    const waitForWorkspace = window.setInterval(() => {
+      if (!main.querySelector("#workspace-select")?.value) return;
+      window.clearInterval(waitForWorkspace);
+      refreshDocuments();
+    }, 100);
+  }
+
+  async function loadView() {
+    if (view !== "ask" && !hasFullAccess) {
+      status.textContent = "This destination is only available to accounts with full workspace access.";
+      return;
+    }
+    const response = await fetch(views[view].source, { credentials: "same-origin", cache: "no-store" });
+    if (!response.ok) throw new Error(`Could not load ${views[view].title} (${response.status}).`);
+    const sourceDocument = new DOMParser().parseFromString(await response.text(), "text/html");
+    const sourceMain = sourceDocument.querySelector("main");
+    if (!sourceMain) throw new Error(`${views[view].title} page did not contain its main content.`);
+
+    await loadStyles(sourceDocument);
+    const importedMain = document.importNode(sourceMain, true);
+    content.replaceChildren(importedMain);
+    if (concept === concepts["search-library"] && view === "ask") appendSearchLibrary(importedMain);
+    status.hidden = true;
+
+    const scriptPaths = Array.from(sourceDocument.querySelectorAll("script[src]"))
+      .map((script) => script.getAttribute("src"))
+      .filter((path) => path && path.startsWith("/")
+        && !["/pwa.js", "/auth-status.js", "/api-client.js", "/app-shell.js"].includes(path));
+    for (const path of scriptPaths) {
+      await new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = path;
+        script.addEventListener("load", resolve, { once: true });
+        script.addEventListener("error", () => reject(new Error(`Could not load ${path}`)), { once: true });
+        document.body.append(script);
+      });
+    }
+    window.__prototypeLoaded = true;
+  }
+
+  document.querySelector(".prototype-nav").addEventListener("click", (event) => {
+    if (event.target.closest("a")?.getAttribute("aria-disabled") === "true") event.preventDefault();
+  });
+  logoutButton.addEventListener("click", async () => {
+    try {
+      const response = await window.RagApi.request("/logout", {
+        method: "POST", headers: { Accept: "application/json" }
+      });
+      if (!response.ok) await responseJson(response);
+      const destination = response.headers.get("X-Logout-Location");
+      if (!destination) throw new Error("Logout response did not include the identity-provider destination.");
+      window.location.assign(destination);
+    } catch (error) {
+      status.hidden = false;
+      status.textContent = `Sign out failed: ${error.message}`;
+    }
+  });
+
+  loadIdentity().then((authenticated) => {
+    if (!authenticated) return;
+    loadView().catch((error) => {
+      status.hidden = false;
+      status.textContent = error.message;
+    });
+  });
+})();

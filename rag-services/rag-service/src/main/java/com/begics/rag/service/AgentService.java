@@ -24,12 +24,12 @@ public class AgentService {
 
   private final AgentPlanner planner;
   private final DocumentStore documents;
-  private final QueryCoordinator coordinator;
+  private final RagService coordinator;
   private final TraceOperations tracing;
 
   @Autowired
   public AgentService(
-      AgentPlanner planner, DocumentStore documents, QueryCoordinator coordinator,
+      AgentPlanner planner, DocumentStore documents, RagService coordinator,
       OpenTelemetry openTelemetry) {
     this.planner = planner;
     this.documents = documents;
@@ -39,12 +39,7 @@ public class AgentService {
 
   public AgentService(
       AgentPlanner planner, DocumentStore documents, RagService rag) {
-    this(planner, documents, new QueryCoordinator(rag), OpenTelemetry.noop());
-  }
-
-  public AgentService(
-      AgentPlanner planner, DocumentStore documents, QueryCoordinator coordinator) {
-    this(planner, documents, coordinator, OpenTelemetry.noop());
+    this(planner, documents, rag, OpenTelemetry.noop());
   }
 
   public ApiModels.AgentQueryResponse query(ApiModels.AgentQueryRequest request, UUID workspaceId) {

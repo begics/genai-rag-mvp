@@ -1,0 +1,126 @@
+html,
+body[data-concept="search-library"] {
+  color-scheme: light;
+  color: #182a40;
+  background: #f4f7fb;
+  --ink: #182a40;
+  --muted: #64758a;
+  --line: #dbe4ef;
+  --panel: #fff;
+  --accent: #2862bb;
+  --accent-strong: #174789;
+  --accent-soft: #e8f0fb;
+  --focus: #6ca5ed;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+body[data-concept="search-library"] .prototype-header,
+body[data-concept="search-library"] .panel {
+  background: #fff;
+  border-color: #dbe4ef;
+  box-shadow: 0 8px 24px #1734580a;
+}
+body[data-concept="search-library"] .prototype-header { box-shadow: none; }
+body[data-concept="search-library"] .prototype-mark { border-radius: 8px; }
+body[data-concept="search-library"] .eyebrow { color: #2862bb; }
+body[data-concept="search-library"] .button.primary,
+body[data-concept="search-library"] .primary-link,
+body[data-concept="search-library"] .send-button { background: #2862bb; }
+body[data-concept="search-library"] .button.primary:hover,
+body[data-concept="search-library"] .primary-link:hover,
+body[data-concept="search-library"] .send-button:hover { background: #174789; }
+body[data-concept="search-library"] .message.assistant .message-body { background: #fff; }
+
+.prototype-document-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, .72fr);
+  gap: 12px 20px;
+  align-items: start;
+  margin: 0 0 18px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: 0 8px 24px #1734580a;
+}
+.prototype-search-heading,
+.prototype-search-field,
+#prototype-document-filter,
+.prototype-document-results,
+.prototype-query-scope,
+#prototype-ask-workspace { grid-column: 1; }
+.prototype-search-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.prototype-search-heading .eyebrow { margin: 0 0 4px; }
+.prototype-search-heading h2 { margin: 0; font-size: 1.1rem; }
+.prototype-search-heading > span { color: var(--muted); font-size: .75rem; }
+.prototype-search-field { color: var(--muted); font-size: .75rem; font-weight: 700; }
+#prototype-document-filter {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  background: #fff;
+}
+.prototype-document-results {
+  display: grid;
+  gap: 7px;
+  max-height: 260px;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.prototype-document-result {
+  display: flex;
+  width: 100%;
+  min-height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  background: #fff;
+  text-align: left;
+}
+.prototype-document-result[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.prototype-document-result strong { overflow-wrap: anywhere; }
+.prototype-document-result span { flex: none; color: var(--muted); font-size: .72rem; }
+.prototype-search-empty { padding: 12px; color: var(--muted); font-size: .85rem; }
+.prototype-document-preview {
+  grid-column: 2;
+  grid-row: 2 / span 5;
+  min-height: 165px;
+  padding: 14px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #f8fafd;
+  color: var(--muted);
+  font-size: .82rem;
+  line-height: 1.6;
+}
+.prototype-document-preview strong { display: block; margin-bottom: 8px; color: var(--ink); }
+.prototype-document-preview pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.prototype-query-scope { margin: 0; color: var(--muted); font-size: .75rem; }
+#prototype-ask-workspace { justify-self: start; }
+
+@media (max-width: 760px) {
+  .prototype-document-search { grid-template-columns: minmax(0, 1fr); padding: 14px; }
+  .prototype-document-preview { grid-column: 1; grid-row: auto; min-height: 120px; }
+  .prototype-search-heading,
+  .prototype-search-field,
+  #prototype-document-filter,
+  .prototype-document-results,
+  .prototype-document-preview,
+  .prototype-query-scope,
+  #prototype-ask-workspace { grid-column: 1; }
+}

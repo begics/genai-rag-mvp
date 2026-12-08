@@ -21,9 +21,12 @@ Identity and Access Management for the GenAI RAG MVP. Provides OIDC authenticati
 | `KEYCLOAK_TEST_USER_2_USERNAME` / `_PASSWORD` | *(unset)* | Optional second non-admin test account |
 | `KEYCLOAK_GITHUB_CLIENT_ID` / `KEYCLOAK_GITHUB_CLIENT_SECRET` | *(unset)* | Optional GitHub OAuth app for "Sign in with GitHub" |
 
-Keycloak is the identity provider for the application's OIDC login. Nginx
-checks application HTML with `rag-service`; static assets and fallback notices
-are public. `rag-service` enforces API and workspace authorization.
+Keycloak is the identity provider for the application's OIDC login.
+`security-service` owns the browser callback, server-side session, CSRF and
+coarse route policy; it relays the authenticated access token to `rag-service`.
+Nginx checks application HTML through `security-service`; static assets and
+fallback notices are public. `rag-service` independently validates the token
+and enforces API and workspace authorization.
 
 The custom image installs a mapper that signs `rag_authentication_origin`
 into access tokens as `local` or `broker`. Only a local session with the
@@ -33,9 +36,10 @@ sessions can use the Assistant and their workspace-scoped document APIs but
 cannot access Files, Operations or administrative APIs. Missing
 or unrecognized origin claims do not grant full access. The mapper uses a
 Keycloak internal SPI: verify broker and local login behavior when upgrading
-Keycloak. Existing realms are configured by `admin-init.sh`; build the custom
-Keycloak image and restart `rag-service` when deploying this change so old
-application sessions cannot retain previous authorities.
+Keycloak. Existing realms are configured by `admin-init.sh`; build the custom Keycloak
+and security images and restart `security-service` and `rag-service` when
+deploying this change so old sessions and prior authority mappings cannot be
+retained.
 
 ## Sign in with GitHub
 

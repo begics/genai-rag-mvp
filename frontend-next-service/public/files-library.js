@@ -207,8 +207,12 @@ function renderStats(storage) {
     ? `${formatBytes(storage.s3UsedBytes)} / ${formatBytes(storage.s3LimitBytes)}` : "—";
   document.getElementById("index-usage-label").textContent = storage
     ? `${formatBytes(storage.indexUsedBytes)} / ${formatBytes(storage.indexLimitBytes)}` : "—";
-  document.getElementById("s3-usage-bar").value = storage?.s3UsedBytes || 0;
-  document.getElementById("index-usage-bar").value = storage?.indexUsedBytes || 0;
+  const s3Bar = document.getElementById("s3-usage-bar");
+  const indexBar = document.getElementById("index-usage-bar");
+  s3Bar.max = storage?.s3LimitBytes || 1;
+  indexBar.max = storage?.indexLimitBytes || 1;
+  s3Bar.value = storage?.s3UsedBytes || 0;
+  indexBar.value = storage?.indexUsedBytes || 0;
 }
 
 function renderFiles() {

@@ -13,9 +13,13 @@ Current topology (verify before relying on it):
 The pipeline follows three stages: Data Preparation (load → chunk → embed →
 store), Retrieval, and Generation.
 
-- `rag-services/rag-service` — the single application (former `file-service`
-  merged in Phase 4A), private behind the frontend; OIDC and workspace
-  authorization edge. Data Preparation (`preparation` package;
+- `rag-services/security-service` — the private Spring Cloud Gateway MVC BFF:
+  Keycloak OIDC callback, PKCE, server-side browser session, CSRF, logout,
+  external bearer validation, coarse route authorization and access-token
+  relay. It has no RAG data access and never sends trusted identity headers.
+- `rag-services/rag-service` — the private RAG OAuth resource server (former
+  `file-service` merged in Phase 4A). It independently validates relayed
+  tokens, API roles and workspace ownership. Data Preparation (`preparation` package;
   Docling/scanners stay in `storage`): uploads, scanning, parsing, review,
   lease-fenced indexing jobs (V21 `lease_expires_at`, `IndexingLeaseKeeper`), chunking, in-process embedding, and writing documents/chunks/vectors to
   pgvector (`IndexedChunkStore`, `LocalDocumentIndexer`). Retrieval
@@ -49,11 +53,14 @@ store), Retrieval, and Generation.
   page numbers. Retrieval and source disclosures
   preserve optional PDF page numbers. Converter detections are not guaranteed
   comprehensive graphics counts or independently verified page references.
-- `frontend-service`, `platform-core` (Keycloak, Traefik, ClamAV, Docling,
+- `frontend-service` and the parallel `frontend-next-service`, which overlays
+  its redesigned assets on shared frontend assets; `platform-core` (Keycloak, Traefik, ClamAV, Docling,
   reranker, storage), PostgreSQL/pgvector, RustFS, and Redis via Compose.
   The frontend checks Assistant HTML via `/api/me` and restricted pages via
-  `/api/page-access`; API authorization remains in `rag-service`. Only local
-  administrators receive full access using the custom Keycloak origin claim;
+  `/api/page-access` through `security-service`; coarse authorization is
+  checked there and independently in `rag-service`, which owns workspace
+  authorization. Only local administrators receive full access using the
+  custom Keycloak origin claim;
   brokered and non-admin sessions can use Assistant and workspace-scoped APIs.
   On `preprod_test` Keycloak runs in production mode with its own PostgreSQL
   (`keycloak-db`); local stacks use Keycloak's development mode.

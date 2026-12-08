@@ -35,7 +35,7 @@ class AgentServiceTest {
   private static final UUID WORKSPACE_ID = UUID.randomUUID();
   private final AgentPlanner planner = Mockito.mock(AgentPlanner.class);
   private final DocumentStore documents = Mockito.mock(DocumentStore.class);
-  private final QueryCoordinator coordinator = Mockito.mock(QueryCoordinator.class);
+  private final RagService coordinator = Mockito.mock(RagService.class);
   private final AgentService service = new AgentService(planner, documents, coordinator);
 
   @Test
@@ -118,7 +118,7 @@ class AgentServiceTest {
         .addSpanProcessor(SimpleSpanProcessor.create(exporter)).build()) {
       var telemetry = OpenTelemetrySdk.builder().setTracerProvider(tracerProvider).build();
       var pipeline = new RagService(retriever, generator, new RequestGuardrails(""), telemetry);
-      var tracedAgent = new AgentService(planner, documents, new QueryCoordinator(pipeline), telemetry);
+      var tracedAgent = new AgentService(planner, documents, pipeline, telemetry);
       when(planner.plan(eq("What was verified?"), any())).thenReturn(
           new AgentPlanner.AgentPlan(List.of("verification")));
       List<ApiModels.SourceReference> sources = generated == null ? List.of()

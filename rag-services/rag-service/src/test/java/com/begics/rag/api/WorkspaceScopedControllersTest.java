@@ -81,8 +81,7 @@ class WorkspaceScopedControllersTest {
       new QueryDiagnosticsController(diagnostics, workspaces),
       new OpsMetricsController(opsMetrics, workspaces),
       new OpsReadinessController(readiness),
-      new OpsIncidentController(incidents, workspaces),
-      new HomeController()).build();
+      new OpsIncidentController(incidents, workspaces)).build();
 
   @BeforeEach
   void resolveTheRequestedWorkspace() {
@@ -302,17 +301,6 @@ class WorkspaceScopedControllersTest {
         .andExpect(status().isBadRequest());
   }
 
-  @Test
-  void remembersTheFilesReturnTargetBeforeRedirectingToSignIn() throws Exception {
-    mvc.perform(get("/sign-in").param("returnTo", "files"))
-        .andExpect(status().is3xxRedirection())
-        .andExpect(redirectedUrl("/oauth2/authorization/keycloak"))
-        .andExpect(request().sessionAttribute("applicationLoginReturn", "files"));
-    mvc.perform(get("/files/sign-in"))
-        .andExpect(status().is3xxRedirection())
-        .andExpect(redirectedUrl("/oauth2/authorization/keycloak"))
-        .andExpect(request().sessionAttribute("applicationLoginReturn", "files"));
-  }
 
   private static MockHttpServletRequestBuilder asUser(MockHttpServletRequestBuilder request) {
     return request.principal(USER).header("X-Workspace-ID", WORKSPACE_HEADER);

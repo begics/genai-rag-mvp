@@ -96,8 +96,6 @@ class RagPipelineContextIntegrationTest {
   @Autowired
   private MockMvc mvc;
   @Autowired
-  private ClientRegistrationRepository clientRegistrations;
-  @Autowired
   private DataSource dataSource;
   @Autowired
   private ProviderUsageRecorder usageRecorder;
@@ -425,7 +423,6 @@ class RagPipelineContextIntegrationTest {
 
   private MockHttpServletRequestBuilder asAdmin(MockHttpServletRequestBuilder request) {
     return request.with(csrf()).with(oidcLogin()
-        .clientRegistration(clientRegistrations.findByRegistrationId("keycloak"))
         .idToken(token -> token.subject("pipeline-user"))
         .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"),
             new SimpleGrantedAuthority("ROLE_FULL_ACCESS")));
@@ -433,7 +430,6 @@ class RagPipelineContextIntegrationTest {
 
   private MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder request, String subject) {
     return request.with(csrf()).with(oidcLogin()
-        .clientRegistration(clientRegistrations.findByRegistrationId("keycloak"))
         .idToken(token -> token.subject(subject)));
   }
 }

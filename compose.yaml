@@ -258,6 +258,38 @@ services:
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: ${RAG_OTLP_TRACING_ENDPOINT:-http://langfuse-web:3000/api/public/otel/v1/traces}
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${RAG_TRACING_SAMPLING_PROBABILITY:-1.0}
       KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/rag/protocol/openid-connect/certs
+    networks:
+      - rag-network
+  security-service:
+    image: ${SECURITY_IMAGE:-genai-security:local}
+    build:
+      context: .
+      dockerfile: rag-services/security-service/docker/Dockerfile
+    restart: unless-stopped
+    mem_limit: 768m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    depends_on:
+      keycloak-admin-init:
+        condition: service_completed_successfully
+      rag-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8080/actuator/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    environment:
+      RAG_BACKEND_URI: http://rag-service:8080
+      SECURITY_COOKIE_SECURE: "true"
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag
       KEYCLOAK_AUTHORIZATION_URI: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag/protocol/openid-connect/auth
       KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/rag/protocol/openid-connect/token
       KEYCLOAK_USER_INFO_URI: http://keycloak:8080/realms/rag/protocol/openid-connect/userinfo
@@ -318,6 +350,8 @@ services:
     depends_on:
       rag-service:
         condition: service_healthy
+      security-service:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:8080/offline.html"]
       interval: 5s
@@ -340,6 +374,8 @@ services:
       - /tmp
     depends_on:
       rag-service:
+        condition: service_healthy
+      security-service:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:8080/offline.html"]

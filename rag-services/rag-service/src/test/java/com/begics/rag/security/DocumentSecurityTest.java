@@ -10,7 +10,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.begics.rag.api.HomeController;
 import com.begics.rag.api.IndexingController;
 import com.begics.rag.api.PipelineInfoController;
 import com.begics.rag.api.WorkspaceController;
@@ -39,13 +38,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(controllers = {
-        IndexingController.class, HomeController.class, PipelineInfoController.class, WorkspaceController.class
-}, properties = {
-        "spring.security.oauth2.client.registration.keycloak.client-id=test-client",
-        "spring.security.oauth2.client.provider.keycloak.authorization-uri=http://localhost:8180/realms/rag/protocol/openid-connect/auth",
-        "spring.security.oauth2.client.provider.keycloak.token-uri=http://localhost:8180/realms/rag/protocol/openid-connect/token",
-        "spring.security.oauth2.client.provider.keycloak.user-info-uri=http://localhost:8180/realms/rag/protocol/openid-connect/userinfo",
-        "spring.security.oauth2.client.provider.keycloak.jwk-set-uri=http://localhost:8180/realms/rag/protocol/openid-connect/certs"
+        IndexingController.class, PipelineInfoController.class, WorkspaceController.class
 })
 @Import(SecurityConfiguration.class)
 @Tag("security")
@@ -69,10 +62,6 @@ class DocumentSecurityTest {
 
     @MockitoBean
     private StorageQuotaService storage;
-
-    @MockitoBean
-    @Qualifier("oidcAccessTokenDecoder")
-    private JwtDecoder oidcAccessTokenDecoder;
 
     @MockitoBean
     @Qualifier("apiJwtDecoder")
@@ -138,70 +127,8 @@ class DocumentSecurityTest {
     }
 
     @Test
-    void protectsFileDataAndProvidesThePublicSignInFlow() throws Exception {
+    void protectsFileData() throws Exception {
         mvc.perform(get("/api/workspaces")).andExpect(status().isUnauthorized());
-        var signIn = mvc.perform(get("/files/sign-in"))
-                .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/oauth2/authorization/keycloak"))
-                .andReturn();
-        org.assertj.core.api.Assertions.assertThat(signIn.getRequest().getSession(false)
-                .getAttribute(SignInReturnPath.SESSION_ATTRIBUTE)).isEqualTo("files");
-    }
-
-    @Test
-    void signInOnlyAcceptsKnownDestinations() throws Exception {
-        for (String key : List.of("assistant", "files", "ops")) {
-            var result = mvc.perform(get("/sign-in").param("returnTo", key))
-                    .andExpect(redirectedUrl("/oauth2/authorization/keycloak")).andReturn();
-            org.assertj.core.api.Assertions.assertThat(result.getRequest().getSession(false)
-                    .getAttribute(SignInReturnPath.SESSION_ATTRIBUTE)).isEqualTo(key);
-        }
-        var result = mvc.perform(get("/sign-in").param("returnTo", "https://evil.example/"))
-                .andExpect(redirectedUrl("/oauth2/authorization/keycloak")).andReturn();
-        org.assertj.core.api.Assertions.assertThat(result.getRequest().getSession(false)
-                .getAttribute(SignInReturnPath.SESSION_ATTRIBUTE)).isEqualTo("assistant");
-        org.assertj.core.api.Assertions.assertThat(SignInReturnPath.pathFor("assistant")).isEqualTo("/assistant");
-        org.assertj.core.api.Assertions.assertThat(SignInReturnPath.pathFor("https://evil.example/"))
-                .isEqualTo("/assistant");
-    }
-
-    @Test
-    void failedAuthenticationGoesToPublicFailurePageAndClearsReturnPath() throws Exception {
-        var request = new org.springframework.mock.web.MockHttpServletRequest();
-        request.getSession().setAttribute(SignInReturnPath.SESSION_ATTRIBUTE, "files");
-        var response = new org.springframework.mock.web.MockHttpServletResponse();
-        new ApplicationAuthenticationFailureHandler().onAuthenticationFailure(request, response,
-                new org.springframework.security.authentication.BadCredentialsException("failed"));
-        org.assertj.core.api.Assertions.assertThat(response.getRedirectedUrl()).isEqualTo("/login-failed.html");
-        org.assertj.core.api.Assertions.assertThat(request.getSession()
-                .getAttribute(SignInReturnPath.SESSION_ATTRIBUTE)).isNull();
-    }
-
-    @Test
-    void successfulAuthenticationReturnsToAnAllowlistedPage() throws Exception {
-        var request = new org.springframework.mock.web.MockHttpServletRequest();
-        request.getSession().setAttribute(SignInReturnPath.SESSION_ATTRIBUTE, "assistant");
-        var response = new org.springframework.mock.web.MockHttpServletResponse();
-        var authentication = new org.springframework.security.authentication.TestingAuthenticationToken(
-                "admin", null, "ROLE_FULL_ACCESS");
-        new ApplicationAuthenticationSuccessHandler().onAuthenticationSuccess(
-                request, response, authentication);
-        org.assertj.core.api.Assertions.assertThat(response.getRedirectedUrl()).isEqualTo("/assistant");
-        org.assertj.core.api.Assertions.assertThat(request.getSession()
-                .getAttribute(SignInReturnPath.SESSION_ATTRIBUTE)).isNull();
-    }
-
-    @Test
-    void limitedLoginGoesToAssistant() throws Exception {
-        var request = new org.springframework.mock.web.MockHttpServletRequest();
-        request.getSession().setAttribute(SignInReturnPath.SESSION_ATTRIBUTE, "files");
-        var response = new org.springframework.mock.web.MockHttpServletResponse();
-        var authentication = new org.springframework.security.authentication.TestingAuthenticationToken(
-                "github-user", null, "ROLE_USER");
-        new ApplicationAuthenticationSuccessHandler().onAuthenticationSuccess(request, response, authentication);
-        org.assertj.core.api.Assertions.assertThat(response.getRedirectedUrl()).isEqualTo("/assistant");
-        org.assertj.core.api.Assertions.assertThat(request.getSession()
-                .getAttribute(SignInReturnPath.SESSION_ATTRIBUTE)).isNull();
     }
 
     @Test
@@ -219,8 +146,8 @@ class DocumentSecurityTest {
     @Test
     void contentSecurityPolicyAllowsOnlySameOriginScriptsAndStyles() throws Exception {
         String policy = Files.readString(Path.of("../../frontend-service/nginx/security-headers.conf"));
-        String backendPolicy = mvc.perform(get("/files/sign-in"))
-                .andExpect(status().is3xxRedirection())
+        String backendPolicy = mvc.perform(get("/api/pipeline-info").with(oidcLogin()))
+                .andExpect(status().isOk())
                 .andReturn()
                 .getResponse()
                 .getHeader("Content-Security-Policy");

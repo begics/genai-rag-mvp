@@ -10,10 +10,14 @@ recovery procedures.
 Document Knowledge Search is the authenticated landing experience. Signed-in
 GitHub/brokered and local non-admin users can use the assistant and their own
 workspace-scoped APIs. Files and Operations pages and administrative APIs are
-restricted to local Keycloak administrators. Nginx fails closed when page
-authentication is unavailable; rag-service enforces API and workspace access.
+restricted to local Keycloak administrators. Nginx fails closed when page authentication is unavailable. `security-service`
+owns Keycloak OIDC callbacks, browser sessions, CSRF, logout and coarse route
+authorization and relays access tokens; `rag-service` independently validates
+tokens and enforces API roles and workspace access.
 The former public demo, walkthroughs and document-comparison feature are
-removed from the source.
+removed from the source. The redesigned `frontend-next` remains available in
+parallel with the original frontend; both use the same backend and identity
+boundary.
 
 GitHub organization membership checks and the requested 15-minute revocation
 policy are **not implemented**. GitHub sign-in can therefore grant access to

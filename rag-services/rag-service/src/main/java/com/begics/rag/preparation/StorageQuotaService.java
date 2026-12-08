@@ -6,7 +6,7 @@ import com.begics.rag.contract.ApiModels.StorageFileResponse;
 import com.begics.rag.contract.ApiModels.StorageUsageResponse;
 import com.begics.rag.contract.FileWorkflowDocumentAccess;
 import com.begics.rag.domain.StorageLimits;
-import com.begics.rag.failure.DemoLimits;
+import com.begics.rag.failure.DocumentLimits;
 import com.begics.rag.domain.SpeechTranscription;
 import com.begics.rag.storage.S3ObjectWriter;
 import com.begics.rag.store.IndexingJobStore;
@@ -27,12 +27,12 @@ public class StorageQuotaService {
   private final FileWorkflowDocumentAccess documents;
   private final IndexingJobStore jobs;
   private final SpeechTranscription transcription;
-  private final DemoLimits limits;
+  private final DocumentLimits limits;
 
   @org.springframework.beans.factory.annotation.Autowired
   public StorageQuotaService(
       JdbcTemplate jdbc, S3ObjectWriter objects, FileWorkflowDocumentAccess documents, IndexingJobStore jobs,
-      SpeechTranscription transcription, DemoLimits limits) {
+      SpeechTranscription transcription, DocumentLimits limits) {
     this.jdbc = jdbc;
     this.objects = objects;
     this.documents = documents;
@@ -44,7 +44,7 @@ public class StorageQuotaService {
   public StorageQuotaService(
       JdbcTemplate jdbc, S3ObjectWriter objects, FileWorkflowDocumentAccess documents, IndexingJobStore jobs,
       SpeechTranscription transcription) {
-    this(jdbc, objects, documents, jobs, transcription, DemoLimits.defaults());
+    this(jdbc, objects, documents, jobs, transcription, DocumentLimits.defaults());
   }
 
   @Transactional

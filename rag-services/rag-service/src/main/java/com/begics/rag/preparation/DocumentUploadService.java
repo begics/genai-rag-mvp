@@ -6,7 +6,7 @@ import com.begics.rag.domain.SpeechTranscription;
 import com.begics.rag.domain.DocumentParser;
 import com.begics.rag.domain.IdempotencyConflictException;
 import com.begics.rag.domain.IdempotencyKeys;
-import com.begics.rag.failure.DemoLimits;
+import com.begics.rag.failure.DocumentLimits;
 import com.begics.rag.storage.S3ObjectWriter;
 import com.begics.rag.store.UploadedObjectStore;
 import java.io.IOException;
@@ -72,13 +72,13 @@ public class DocumentUploadService {
   private final SpeechTranscription transcription;
   private final DocumentParser documentParser;
   private final TransactionOperations transactions;
-  private final DemoLimits limits;
+  private final DocumentLimits limits;
 
   @org.springframework.beans.factory.annotation.Autowired
   public DocumentUploadService(
       S3ObjectWriter objectWriter, UploadedObjectStore uploadedObjects, StorageQuotaService storageQuota,
       SpeechTranscription transcription, DocumentParser documentParser, TransactionOperations transactions,
-      DemoLimits limits) {
+      DocumentLimits limits) {
     this.objectWriter = objectWriter;
     this.uploadedObjects = uploadedObjects;
     this.storageQuota = storageQuota;
@@ -91,7 +91,7 @@ public class DocumentUploadService {
   public DocumentUploadService(
       S3ObjectWriter objectWriter, UploadedObjectStore uploadedObjects, StorageQuotaService storageQuota,
       SpeechTranscription transcription, DocumentParser documentParser, TransactionOperations transactions) {
-    this(objectWriter, uploadedObjects, storageQuota, transcription, documentParser, transactions, DemoLimits.defaults());
+    this(objectWriter, uploadedObjects, storageQuota, transcription, documentParser, transactions, DocumentLimits.defaults());
   }
 
   public ApiModels.UploadResponse upload(MultipartFile file, UUID workspaceId, String subject) {

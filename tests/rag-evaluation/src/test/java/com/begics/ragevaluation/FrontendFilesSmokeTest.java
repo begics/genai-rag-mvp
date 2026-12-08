@@ -71,6 +71,20 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
   }
 
   @Test
+  void nextStorageMetersUseTheReportedQuotaRatherThanTheDefault() {
+    page.route("**/api/storage", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("{\"s3UsedBytes\":25,\"s3LimitBytes\":100,"
+                + "\"indexUsedBytes\":50,\"indexLimitBytes\":200,\"files\":[]}")));
+    page.navigate(nextBaseUrl + "/files");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage");
+    assertEquals(100.0, ((Number) page.locator("#s3-usage-bar").evaluate("bar => bar.max")).doubleValue());
+    assertEquals(25.0, ((Number) page.locator("#s3-usage-bar").evaluate("bar => bar.value")).doubleValue());
+    assertEquals(200.0, ((Number) page.locator("#index-usage-bar").evaluate("bar => bar.max")).doubleValue());
+    assertEquals(50.0, ((Number) page.locator("#index-usage-bar").evaluate("bar => bar.value")).doubleValue());
+  }
+
+  @Test
   void filesShowsAdvisoryBudgetAndSubmitsAnApprovalRequest() {
     page.navigate(baseUrl + "/files");
     assertThat(page.locator("#budget-amount")).hasText("CHF 1.00");

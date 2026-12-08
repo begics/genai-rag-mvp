@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#f4f7fb">
+  <meta name="description" content="Search Library GUI concept using your live RAG workspace.">
+  <title>Search Library · GUI concepts</title>
+  <script src="/api-client.js" defer></script>
+  <script src="/mockups/prototype.js" defer></script>
+</head>
+<body data-concept="search-library">
+  <header class="prototype-header">
+    <a class="prototype-brand" href="/mockups/search-library.html" aria-label="Search Library concept home">
+      <span class="prototype-mark" aria-hidden="true">R</span>
+      <span><strong>begic.ai</strong><small>Search Library concept</small></span>
+    </a>
+    <nav class="app-nav prototype-nav" aria-label="Primary navigation">
+      <a href="?view=ask" data-view="ask">Ask</a>
+      <a href="?view=files" data-view="files" data-full-access hidden>Files</a>
+      <a href="?view=ops" data-view="ops" data-full-access hidden>Ops</a>
+    </nav>
+    <div class="prototype-account">
+      <span id="account-name"></span>
+      <a id="login-link" href="/sign-in?returnTo=assistant">Sign in</a>
+      <button id="logout-button" type="button" hidden>Sign out</button>
+    </div>
+  </header>
+  <p class="live-data-note">Live workspace preview · uploads, approvals, and other actions affect real data.</p>
+  <p id="prototype-status" role="status" aria-live="polite">Loading your live workspace…</p>
+  <div id="prototype-content"></div>
+</body>
+</html>

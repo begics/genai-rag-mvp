@@ -5,7 +5,7 @@ import com.begics.rag.service.WorkspaceAccessService;
 import com.begics.rag.contract.ApiModels;
 import com.begics.rag.domain.IdempotencyConflictException;
 import com.begics.rag.domain.IdempotencyKeys;
-import com.begics.rag.failure.DemoLimits;
+import com.begics.rag.failure.DocumentLimits;
 import com.begics.rag.observability.TraceOperations;
 import com.begics.rag.store.IndexingJobStore;
 import com.begics.rag.store.IndexingJobStore.IndexingJob;
@@ -33,13 +33,13 @@ public class IndexingJobService {
   private final S3ObjectWriter approvedTextObjects;
   private final IndexingJobDispatchTracker dispatchTracker;
   private final TraceOperations tracing;
-  private final DemoLimits limits;
+  private final DocumentLimits limits;
   private volatile boolean recoveryComplete;
 
   @Autowired
   public IndexingJobService(
       IndexingJobStore jobs, IndexingJobWorker worker, S3DocumentReader documents, S3ObjectWriter approvedTextObjects,
-      IndexingJobDispatchTracker dispatchTracker, OpenTelemetry openTelemetry, DemoLimits limits) {
+      IndexingJobDispatchTracker dispatchTracker, OpenTelemetry openTelemetry, DocumentLimits limits) {
     this.jobs = jobs;
     this.worker = worker;
     this.documents = documents;
@@ -52,7 +52,7 @@ public class IndexingJobService {
   public IndexingJobService(
       IndexingJobStore jobs, IndexingJobWorker worker, S3DocumentReader documents, S3ObjectWriter approvedTextObjects,
       IndexingJobDispatchTracker dispatchTracker, OpenTelemetry openTelemetry) {
-    this(jobs, worker, documents, approvedTextObjects, dispatchTracker, openTelemetry, DemoLimits.defaults());
+    this(jobs, worker, documents, approvedTextObjects, dispatchTracker, openTelemetry, DocumentLimits.defaults());
   }
 
   public IndexingJobService(

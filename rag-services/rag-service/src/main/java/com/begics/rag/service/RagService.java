@@ -120,7 +120,7 @@ public class RagService {
     return execute(QueryCommand.direct(request, workspaceId, AnswerProgress.NONE)).response();
   }
 
-  QueryExecutionResult execute(QueryCommand command) {
+  public QueryExecutionResult execute(QueryCommand command) {
     List<String> searchQueries = command.searchQueries();
     Timer.Sample sample = Timer.start(meters);
     String[] outcomeLabel = {"error"};
@@ -141,6 +141,10 @@ public class RagService {
     } finally {
       sample.stop(queryDurationTimer(outcomeLabel[0]));
     }
+  }
+
+  public ApiModels.QueryResponse answer(QueryCommand command) {
+    return execute(command).response();
   }
 
   private Timer queryDurationTimer(String outcome) {

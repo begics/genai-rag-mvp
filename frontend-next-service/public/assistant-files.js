@@ -189,6 +189,7 @@
     }
 
     async function uploadFiles(files) {
+      wizardUploadError = "";
       const rows = files.map(addFileRow);
       try {
         const data = new FormData();
@@ -222,6 +223,7 @@
         await loadStorage();
         return uploadedFiles;
       } catch (error) {
+        wizardUploadError = error.message;
         for (const { status } of rows) {
           status.textContent = `Batch upload failed: ${error.message}. Refresh the library to confirm the result.`;
           status.classList.add("error");

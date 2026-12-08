@@ -81,7 +81,8 @@ final class RagEvaluationSession implements AutoCloseable {
         return JSON.stringify({
           status: response.status,
           text: await response.text(),
-          retryAfter: response.headers.get("Retry-After")
+          retryAfter: response.headers.get("Retry-After"),
+          wwwAuthenticate: response.headers.get("WWW-Authenticate")
         });
       }
       """;
@@ -94,6 +95,7 @@ final class RagEvaluationSession implements AutoCloseable {
   private final Page page;
   private final String usageRunId;
   private final String usageSuite;
+  private String loginDiagnostics = "not captured";
   // Stays false until login confirms the admin role; the server rejects usage headers from anyone else.
   private boolean reportUsage;
   private final List<String> uploadedKeys = new ArrayList<>();
@@ -142,7 +144,6 @@ final class RagEvaluationSession implements AutoCloseable {
         .setHeadless(true)
         .setArgs(List.of("--ignore-certificate-errors")));
     context = browser.newContext(new Browser.NewContextOptions().setIgnoreHTTPSErrors(true));
-    rewriteForwardedKeycloakPort(context, baseUrl);
     page = context.newPage();
     JsonNode account = login(baseUrl, usernameSetting, passwordSetting);
     reportUsage = usageRequested && holdsAdminRole(account);
@@ -201,45 +202,10 @@ final class RagEvaluationSession implements AutoCloseable {
     }
   }
 
-  private static void rewriteForwardedKeycloakPort(BrowserContext target, String baseUrl) {
-    java.net.URI baseUri = java.net.URI.create(baseUrl);
-    String port = baseUri.getPort() < 0 ? "" : Integer.toString(baseUri.getPort());
-    if (port.isEmpty()) return;
-    target.route("**/oauth2/authorization/keycloak", route -> {
-      var response = route.fetch(new Route.FetchOptions().setMaxRedirects(0));
-      Map<String, String> headers = new HashMap<>(response.headers());
-      String location = headers.get("location");
-      if (location != null) {
-        java.net.URI redirect = java.net.URI.create(location);
-        if ("auth.localhost".equalsIgnoreCase(redirect.getHost())) {
-          try {
-            headers.put("location", new java.net.URI(
-                redirect.getScheme(), redirect.getUserInfo(), redirect.getHost(), Integer.parseInt(port),
-                redirect.getPath(), redirect.getQuery(), redirect.getFragment()).toString());
-          } catch (java.net.URISyntaxException exception) {
-            throw new IllegalStateException("Could not rewrite the forwarded Keycloak redirect.", exception);
-          }
-        }
-      }
-      route.fulfill(new Route.FulfillOptions().setResponse(response).setHeaders(headers));
-    });
-  }
-
   private JsonNode login(String baseUrl, String usernameSetting, String passwordSetting) {
     page.navigate(baseUrl + "/oauth2/authorization/keycloak");
     page.locator("input[name='username']").waitFor(
         new com.microsoft.playwright.Locator.WaitForOptions().setTimeout(30_000));
-    String port = Integer.toString(java.net.URI.create(baseUrl).getPort());
-    if (!port.equals("-1") && !port.isBlank()) {
-      page.locator("form").first().evaluate("""
-          (form, port) => {
-            const action = new URL(form.action);
-            if (action.hostname !== "auth.localhost") throw new Error("Unexpected Keycloak host.");
-            action.port = port;
-            form.action = action.toString();
-          }
-          """, port);
-    }
     String username = settings.getOrDefault(
         usernameSetting, "KEYCLOAK_ADMIN_USERNAME".equals(usernameSetting) ? "admin" : "");
     String password = settings.get(passwordSetting);
@@ -252,6 +218,11 @@ final class RagEvaluationSession implements AutoCloseable {
     page.locator("button[type='submit'], input[type='submit']").first().click();
     page.waitForURL(url -> java.net.URI.create(url).getHost().equalsIgnoreCase(java.net.URI.create(baseUrl).getHost()),
         new Page.WaitForURLOptions().setTimeout(60_000));
+    Object csrfStatus = page.evaluate("async () => (await fetch('/api/csrf')).status");
+    loginDiagnostics = "CSRF status=" + csrfStatus + ", app session cookies=" + context.cookies().stream()
+        .filter(cookie -> "SECURITYSESSION".equals(cookie.name))
+        .map(cookie -> cookie.domain + cookie.path)
+        .toList();
     return api("GET", "/api/me", null, null, null);
   }
 
@@ -259,7 +230,13 @@ final class RagEvaluationSession implements AutoCloseable {
     JsonNode response = apiResponse(method, path, targetWorkspaceId, payload, upload);
     int status = response.path("status").asInt();
     if (status < 200 || status >= 300) {
-      Assertions.fail("Authenticated request to " + path + " returned HTTP " + status + ".");
+      boolean hasSessionCookie = context.cookies().stream()
+          .anyMatch(cookie -> "SECURITYSESSION".equals(cookie.name));
+      Assertions.fail("Authenticated request to " + path + " returned HTTP " + status
+          + " at " + page.url() + " (session cookie present: " + hasSessionCookie
+          + "; " + loginDiagnostics + "): "
+          + response.path("text").asText("") + " WWW-Authenticate="
+          + response.path("wwwAuthenticate").asText("<none>"));
     }
     String text = response.path("text").asText("");
     try {
@@ -369,7 +346,6 @@ final class RagEvaluationSession implements AutoCloseable {
   /** A signed-out browser context that reaches Keycloak the same way this session does. */
   BrowserContext newAnonymousContext() {
     BrowserContext anonymous = browser.newContext(new Browser.NewContextOptions().setIgnoreHTTPSErrors(true));
-    rewriteForwardedKeycloakPort(anonymous, baseUrl());
     return anonymous;
   }
 

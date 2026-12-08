@@ -1,10 +1,13 @@
 # RAG Service
 
-The single backend application. It owns data preparation (uploads, screening,
-review, chunking, embedding, indexing), retrieval, answer generation, agent
-planning, self-improvement, OIDC login, workspace authorization, and the
-document/chunk store. It is private behind the Nginx frontend and owns the
-PostgreSQL/pgvector schema through Flyway migrations.
+The private RAG backend. It owns data preparation (uploads, screening, review,
+chunking, embedding, indexing), retrieval, answer generation, agent planning,
+self-improvement, workspace authorization, and the document/chunk store. It is
+an OAuth resource server behind `security-service`; it independently validates
+issuer, signature, expiry and `rag-api` audience, then enforces roles and
+workspace ownership against its data. It does not own OIDC login, browser
+sessions, or browser CSRF. It owns the PostgreSQL/pgvector schema through
+Flyway migrations.
 
 ## Layout
 

@@ -11,7 +11,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.begics.rag.domain.SpeechTranscription;
 import com.begics.rag.domain.DocumentParser;
-import com.begics.rag.failure.DemoLimits;
+import com.begics.rag.failure.DocumentLimits;
 import com.begics.rag.storage.S3ObjectWriter;
 import com.begics.rag.store.UploadedObjectStore;
 import org.springframework.http.HttpStatus;
@@ -184,7 +184,7 @@ class DocumentUploadServiceTest {
   void enforcesConfiguredFileCountAndBatchLimitsBeforeStorage() {
     var configured = new DocumentUploadService(objectWriter, uploadedObjects, storageQuota, transcription,
         documentParser, org.springframework.transaction.support.TransactionOperations.withoutTransaction(),
-        new DemoLimits(4, 2, 6, 100, 100, 20));
+        new DocumentLimits(4, 2, 6, 100, 100, 20));
     var small = textFile("small.txt", 3);
     var large = textFile("large.txt", 5);
     assertThatThrownBy(() -> configured.upload(large, WORKSPACE, SUBJECT))

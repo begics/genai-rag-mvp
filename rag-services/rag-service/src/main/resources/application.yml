@@ -2,7 +2,7 @@ spring:
   application.name: genai-rag-mvp
   # Request threads block on model, Docling, and S3 calls; virtual threads keep that cheap.
   threads.virtual.enabled: true
-  config.import: optional:file:.env[.properties]
+  config.import: optional:file:../../.env[.properties],optional:file:.env[.properties]
   data.redis:
     host: ${RAG_CACHE_REDIS_HOST:localhost}
     port: ${RAG_CACHE_REDIS_PORT:6379}
@@ -29,24 +29,6 @@ spring:
       targetEmbeddingDimensions: ${RAG_EMBEDDING_DIMENSIONS:800}
   security:
     oauth2:
-      client:
-        registration:
-          keycloak:
-            provider: keycloak
-            client-id: ${KEYCLOAK_CLIENT_ID:rag-assistant}
-            client-authentication-method: none
-            authorization-grant-type: authorization_code
-            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
-            scope: openid,profile,email
-        provider:
-          keycloak:
-            issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/rag}
-            authorization-uri: ${KEYCLOAK_AUTHORIZATION_URI:http://localhost:8180/realms/rag/protocol/openid-connect/auth}
-            token-uri: ${KEYCLOAK_TOKEN_URI:http://localhost:8180/realms/rag/protocol/openid-connect/token}
-            user-info-uri: ${KEYCLOAK_USER_INFO_URI:http://localhost:8180/realms/rag/protocol/openid-connect/userinfo}
-            jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8180/realms/rag/protocol/openid-connect/certs}
-            end-session-uri: ${KEYCLOAK_END_SESSION_URI:http://localhost:8180/realms/rag/protocol/openid-connect/logout}
-            user-name-attribute: sub
       resourceserver:
         jwt:
           issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/rag}
@@ -94,13 +76,6 @@ management.tracing.sampling.probability: ${RAG_TRACING_SAMPLING_PROBABILITY:1.0}
 management.otlp.metrics.export.enabled: false
 server.forward-headers-strategy: framework
 rag:
-  demo:
-    enabled: ${RAG_DEMO_ENABLED:false}
-    max-users: ${RAG_DEMO_MAX_USERS:3}
-    idle-timeout: ${RAG_DEMO_IDLE_TIMEOUT:15m}
-    questions-per-minute: ${RAG_DEMO_QUESTIONS_PER_MINUTE:10}
-    concurrent-questions: ${RAG_DEMO_CONCURRENT_QUESTIONS:1}
-    max-active-requests: ${RAG_DEMO_MAX_ACTIVE_REQUESTS:6}
   limits:
     file-bytes: ${RAG_LIMITS_FILE_BYTES:52428800}
     batch-files: ${RAG_LIMITS_BATCH_FILES:50}

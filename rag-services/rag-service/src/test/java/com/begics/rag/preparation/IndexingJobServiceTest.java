@@ -11,7 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.begics.rag.contract.ApiModels;
-import com.begics.rag.failure.DemoLimits;
+import com.begics.rag.failure.DocumentLimits;
 import com.begics.rag.storage.S3DocumentReader;
 import com.begics.rag.store.IndexingJobStore;
 import com.begics.rag.store.IndexingJobStore.IndexingJob;
@@ -39,7 +39,7 @@ class IndexingJobServiceTest {
   @Test
   void rejectsDirectTextAboveTheConfiguredLimitBeforeCreatingAJob() {
     var limited = new IndexingJobService(jobs, worker, documents, null, new IndexingJobDispatchTracker(),
-        io.opentelemetry.api.OpenTelemetry.noop(), new DemoLimits(10, 2, 20, 100, 100, 5));
+        io.opentelemetry.api.OpenTelemetry.noop(), new DocumentLimits(10, 2, 20, 100, 100, 5));
     assertThatThrownBy(() -> limited.enqueueText(
         new ApiModels.IngestRequest("abcdef", "notes"), UUID.randomUUID()))
         .isInstanceOf(ResponseStatusException.class)

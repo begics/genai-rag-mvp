@@ -8,9 +8,8 @@ indexing worker inside `rag-service`; the extractor is a separate, optional
 private service. The [business use cases](business-use-cases.md) describe the
 user outcomes, workflows, and limitations.
 
-The `architecture-option-*` diagrams describe earlier proposals, not the
-current implementation. A running environment may differ from this source;
-see [HANDOFF.md](../HANDOFF.md) for the recorded deployment state.
+A running environment may differ from this source; see [HANDOFF.md](../HANDOFF.md)
+for the recorded deployment state.
 
 ## Deployment-fixed model roles
 
@@ -28,12 +27,15 @@ Cached responses preserve the configured model identity of the generation that
 created them; legacy cache entries disclose the cache hit without guessing a
 model ID. Usage attribution and diagnostics use the same deployment assignments.
 
-## Current state: two Spring services, six Maven modules
+## Current state: three Spring services, seven Maven modules
 
-The Maven reactor contains five application/shared modules and one standalone
+The Maven reactor contains six application/shared modules and one standalone
 evaluation module: `rag-services/shared-libs-and-api`,
 `rag-services/shared-spring-common`, `rag-services/shared-docling-client`, `rag-services/rag-service`,
-`rag-services/extractor-service`, and `tests/rag-evaluation`. The `shared-libs-and-api` module holds shared
+`rag-services/security-service`, `rag-services/extractor-service`, and
+`tests/rag-evaluation`. `security-service` is the private browser/API
+security BFF and is the Compose OIDC, session, CSRF and logout boundary. The
+`shared-libs-and-api` module holds shared
 transport DTOs, pure domain types, and service ports. `shared-spring-common`
 contains reusable Spring HTTP, security, observability, and workspace
 components. `shared-docling-client` holds the single Docling HTTP client
@@ -54,7 +56,8 @@ rag-services/
   shared-libs-and-api: shared DTOs, domain types, and ports
   shared-spring-common: shared Spring HTTP/security/observability/workspace components
   shared-docling-client: shared Docling HTTP client (auto-configured)
-  rag-service: browser/API edge
+  security-service: OIDC / browser session / CSRF / bearer validation / token relay
+  rag-service: private OAuth resource server
      -> 1 Data Preparation (load -> scan -> extract -> review -> chunk -> embed -> store)
      -> 2 Retrieval (query prep -> embed -> hybrid search -> dedup -> rerank)
      -> 3 Generation / agent (augment -> LLM -> grounding -> answer + sources)
@@ -102,7 +105,7 @@ tests/
     replicas see changes within the TTL. `document` holds read-side document features
     (`DocumentContentService` and the `RagDocumentAccessService` adapter
     behind the `FileWorkflowDocumentAccess` port).
-  - Plus OIDC login, workspace authorization, model providers, the shared
+  - Plus independent resource-token validation, workspace authorization, model providers, the shared
     two-level query/answer `cache` package, and the Flyway-managed schema. `EmbeddingModel` and
     `Reranker` stay in `model` because Data Preparation and Retrieval both use
     embeddings.
@@ -112,14 +115,21 @@ tests/
     `preparation`. No stage may depend on `improvement` or `document`, and
     those two feature packages depend neither on each other nor on a stage. `/api/pipeline-info` returns a `stages` list that groups the
     active components by stage and package for the UI.
-- `frontend-service` serves the Assistant and Files pages. Nginx checks
+- `security-service` integrates with Keycloak and owns authorization-code login
+  with PKCE, the browser session, CSRF, logout, coarse API/page route checks,
+  and access-token relay. External bearer requests are validated separately.
+  It forwards no trusted identity headers and has no application data access.
+- `frontend-service` and the parallel `frontend-next-service` serve their
+  respective interfaces. The next image layers its redesigned assets over
+  shared frontend assets; both proxy to the same backend. Nginx checks
   Assistant HTML via `/api/me` and restricted pages via `/api/page-access`,
   and fails closed
   if the backend is unavailable.
-  It reverse-proxies same-origin API and OIDC routes to `rag-service`, which
-  is responsible for sessions, authentication, and workspace-scoped
-  authorization. This keeps browser cookies and CSRF behavior same-origin
-  while workspace data authorization remains in the backend. Static UI assets
+  They reverse-proxy same-origin API and OIDC routes to `security-service`,
+  which owns browser authentication. `rag-service` independently validates the
+  relayed token and remains responsible for workspace-scoped authorization.
+  This keeps browser cookies and CSRF behavior same-origin while workspace
+  data authorization stays at the data boundary. Static UI assets
   and offline/sign-in failure notices can load before sign-in.
 - PostgreSQL/pgvector is owned by `rag-service` (sole Flyway migration owner);
   RustFS remains the original-object and staging store.
@@ -143,20 +153,23 @@ automatically. Notes are visible to workspace members and persist with the works
 
 ## Trust boundary and pipeline
 
-`rag-service` is the application's OIDC and workspace-authorization boundary;
+`security-service` is the application's OIDC and browser-security boundary;
+`rag-service` is the resource and workspace-authorization boundary;
 Traefik routes traffic but does not enforce a separate sign-in session. Every
 query, agent, feedback, self-improvement, and file call resolves the
-authenticated user's workspace in-process; there is no service-to-service
-token and no `/internal/**` route. Only `frontend-service` may reach
-`rag-service`, and it publishes no host port. Static assets are public, but
+authenticated user's workspace in-process; the gateway relays the user's
+audience-scoped access token and there is no internal service-token route.
+Only private platform services can reach `rag-service`, and it publishes no
+host port. Static assets are public, but
 application HTML and API operations require authentication. The custom
 Keycloak protocol mapper emits a signed authentication-origin claim.
-`rag-service` grants full access only to local `ADMIN` sessions; brokered
+`security-service` and `rag-service` grant full access only to local `ADMIN`
+tokens; brokered
 sessions, including linked administrators, and local non-admin sessions can
 can use the Assistant and its explicitly allowed workspace-scoped APIs, but
 cannot access Files, Operations, or administrative APIs. Missing origin claims
-fail closed for full access. Restart
-`rag-service` when deploying this change to invalidate old in-memory sessions.
+fail closed for full access. Restart `security-service` when invalidating
+current in-memory browser sessions; `rag-service` replicas do not hold them.
 GitHub organization membership and 15-minute removal enforcement are not
 implemented; sessions and tokens can outlive a membership change.
 

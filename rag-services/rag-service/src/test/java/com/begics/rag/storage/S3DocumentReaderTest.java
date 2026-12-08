@@ -9,7 +9,7 @@ import static org.mockito.Mockito.when;
 
 import com.begics.rag.domain.DocumentParser;
 import com.begics.rag.domain.SpeechTranscription;
-import com.begics.rag.failure.DemoLimits;
+import com.begics.rag.failure.DocumentLimits;
 import com.begics.rag.observability.TraceOperations;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -52,7 +52,7 @@ class S3DocumentReaderTest {
   void rejectsTextAboveTheConfiguredExtractionLimit() {
     when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream("abcdef".getBytes(StandardCharsets.UTF_8)));
     var limited = new S3DocumentReader(s3, "rag-documents", transcription, malwareScanner, documentParser,
-        null, TraceOperations.noop(), new DemoLimits(10, 2, 20, 100, 100, 5));
+        null, TraceOperations.noop(), new DocumentLimits(10, 2, 20, 100, 100, 5));
 
     assertThatThrownBy(() -> limited.read("notes.txt"))
         .isInstanceOf(ResponseStatusException.class)
@@ -69,7 +69,7 @@ class S3DocumentReaderTest {
     when(transcription.available()).thenReturn(true);
     when(transcription.transcribe("clip.mp3", new byte[] {1})).thenReturn("abcdef");
     var limited = new S3DocumentReader(s3, "rag-documents", transcription, malwareScanner, documentParser,
-        null, TraceOperations.noop(), new DemoLimits(10, 2, 20, 100, 100, 5));
+        null, TraceOperations.noop(), new DocumentLimits(10, 2, 20, 100, 100, 5));
 
     assertThatThrownBy(() -> limited.read("report.pdf")).hasMessageContaining("5 character extraction limit");
     assertThatThrownBy(() -> limited.read("clip.mp3")).hasMessageContaining("5 character extraction limit");

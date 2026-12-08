@@ -32,7 +32,7 @@ import com.begics.rag.service.PipelineInfoService;
 import com.begics.rag.improvement.PromptVersionService;
 import com.begics.rag.document.RagDocumentAccessService;
 import com.begics.rag.service.QueryCommand;
-import com.begics.rag.service.QueryCoordinator;
+import com.begics.rag.service.RagService;
 import com.begics.rag.service.ProviderUsageReportService;
 import com.begics.rag.improvement.SelfImprovementService;
 import com.begics.rag.service.WorkspaceAccessService;
@@ -54,7 +54,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -66,12 +65,6 @@ import org.springframework.web.server.ResponseStatusException;
         com.begics.rag.api.OpsMetricsController.class,
         com.begics.rag.api.OpsReadinessController.class,
         com.begics.rag.api.OpsIncidentController.class, com.begics.rag.api.UserBudgetController.class
-}, properties = {
-        "spring.security.oauth2.client.registration.keycloak.client-id=test-client",
-        "spring.security.oauth2.client.provider.keycloak.authorization-uri=http://localhost:8180/realms/rag/protocol/openid-connect/auth",
-        "spring.security.oauth2.client.provider.keycloak.token-uri=http://localhost:8180/realms/rag/protocol/openid-connect/token",
-        "spring.security.oauth2.client.provider.keycloak.user-info-uri=http://localhost:8180/realms/rag/protocol/openid-connect/userinfo",
-        "spring.security.oauth2.client.provider.keycloak.jwk-set-uri=http://localhost:8180/realms/rag/protocol/openid-connect/certs"
 })
 @Tag("security")
 @Import({SecurityConfiguration.class, CsrfController.class, com.begics.rag.service.OpsQueryRecorder.class})
@@ -81,11 +74,8 @@ class SecurityConfigurationTest {
     @Autowired
     private MockMvc mvc;
 
-    @Autowired
-    private ClientRegistrationRepository clientRegistrations;
-
     @MockitoBean
-    private QueryCoordinator queryCoordinator;
+    private RagService queryCoordinator;
 
     @MockitoBean
     private com.begics.rag.store.OpsMetricsStore opsMetricsStore;
@@ -123,10 +113,6 @@ class SecurityConfigurationTest {
 
     @MockitoBean
     private SelfImprovementService selfImprovementService;
-
-    @MockitoBean
-    @Qualifier("oidcAccessTokenDecoder")
-    private JwtDecoder jwtDecoder;
 
     @MockitoBean
     @Qualifier("apiJwtDecoder")
@@ -221,7 +207,7 @@ class SecurityConfigurationTest {
                 .thenReturn(new QueryResponse("answer", List.of()));
 
         mvc.perform(withCsrf(post("/api/query")
-                        .with(fullAccessLogin().clientRegistration(clientRegistrations.findByRegistrationId("keycloak")))
+                        .with(fullAccessLogin())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"question\":\"test\"}")))
                 .andExpect(status().isOk())
@@ -240,7 +226,7 @@ class SecurityConfigurationTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isForbidden());
         mvc.perform(post("/api/query")
-                        .with(oidcLogin().clientRegistration(clientRegistrations.findByRegistrationId("keycloak")))
+                        .with(oidcLogin())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"question\":\"test\"}"))
                 .andExpect(status().isForbidden());
@@ -367,29 +353,6 @@ class SecurityConfigurationTest {
         org.assertj.core.api.Assertions.assertThat(authorities)
                 .extracting(GrantedAuthority::getAuthority)
                 .containsExactlyInAnyOrder("ROLE_USER", "ROLE_ADMIN");
-    }
-
-    @Test
-    void signsOutThroughKeycloakAndReturnsToTheApplication() throws Exception {
-        mvc.perform(withCsrf(post("/logout").with(oidcLogin()
-                        .clientRegistration(clientRegistrations.findByRegistrationId("keycloak")))))
-                .andExpect(status().is3xxRedirection())
-                .andExpect(header().string("Location",
-                        org.hamcrest.Matchers.containsString("/protocol/openid-connect/logout")))
-                .andExpect(header().string("Location",
-                        org.hamcrest.Matchers.containsString("post_logout_redirect_uri")));
-    }
-
-    @Test
-    void browserFetchLogoutReturnsNavigationInsteadOfCrossOriginRedirect() throws Exception {
-        mvc.perform(withCsrf(post("/logout").header("Accept", "application/json").with(oidcLogin()
-                        .clientRegistration(clientRegistrations.findByRegistrationId("keycloak")))))
-                .andExpect(status().isNoContent())
-                .andExpect(header().doesNotExist("Location"))
-                .andExpect(header().string("X-Logout-Location",
-                        org.hamcrest.Matchers.containsString("/protocol/openid-connect/logout")))
-                .andExpect(header().string("X-Logout-Location",
-                        org.hamcrest.Matchers.containsString("post_logout_redirect_uri")));
     }
 
     private static MockHttpServletRequestBuilder withCsrf(MockHttpServletRequestBuilder request) {

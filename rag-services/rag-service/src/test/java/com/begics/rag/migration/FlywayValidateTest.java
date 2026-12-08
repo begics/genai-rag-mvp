@@ -64,4 +64,14 @@ class FlywayValidateTest {
     Integer result = jdbcTemplate.queryForObject("SELECT 1", Integer.class);
     assertThat(result).isEqualTo(1);
   }
+
+  @Test
+  void removesRetiredAdmissionTables() {
+    Integer count = jdbcTemplate.queryForObject("""
+        select count(*) from information_schema.tables
+        where table_schema = 'public'
+          and table_name in ('demo_active_users', 'demo_active_requests', 'demo_question_rates')
+        """, Integer.class);
+    assertThat(count).isZero();
+  }
 }

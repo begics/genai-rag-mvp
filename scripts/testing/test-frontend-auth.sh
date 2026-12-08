@@ -15,7 +15,8 @@ trap cleanup EXIT HUP INT TERM
 
 docker build -q -f frontend-service/Dockerfile -t "$image" . >/dev/null
 docker network create "$network" >/dev/null
-docker run -d --name "$backend" --network "$network" --network-alias rag-service \
+docker run -d --name "$backend" --network "$network" \
+  --network-alias rag-service --network-alias security-service \
   -v "$PWD/scripts/testing/frontend-auth-stub.py:/stub.py:ro" \
   python:3.13-alpine python /stub.py >/dev/null
 docker run -d --name "$frontend" --network "$network" -p 127.0.0.1::8080 "$image" >/dev/null

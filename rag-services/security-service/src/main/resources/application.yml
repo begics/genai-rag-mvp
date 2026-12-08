@@ -1,0 +1,49 @@
+spring:
+  application.name: rag-security-service
+  cloud:
+    gateway:
+      server:
+        webmvc:
+          routes:
+            - id: rag-api
+              uri: ${RAG_BACKEND_URI:http://rag-service:8080}
+              predicates:
+                - Path=/api/**
+              filters:
+                - TokenRelay=
+  security:
+    oauth2:
+      client:
+        registration:
+          keycloak:
+            provider: keycloak
+            client-id: ${KEYCLOAK_CLIENT_ID:rag-assistant}
+            client-authentication-method: none
+            authorization-grant-type: authorization_code
+            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
+            scope: openid,profile,email
+        provider:
+          keycloak:
+            issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/rag}
+            authorization-uri: ${KEYCLOAK_AUTHORIZATION_URI:http://localhost:8180/realms/rag/protocol/openid-connect/auth}
+            token-uri: ${KEYCLOAK_TOKEN_URI:http://localhost:8180/realms/rag/protocol/openid-connect/token}
+            user-info-uri: ${KEYCLOAK_USER_INFO_URI:http://localhost:8180/realms/rag/protocol/openid-connect/userinfo}
+            jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8180/realms/rag/protocol/openid-connect/certs}
+            end-session-uri: ${KEYCLOAK_END_SESSION_URI:http://localhost:8180/realms/rag/protocol/openid-connect/logout}
+            user-name-attribute: sub
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/rag}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8180/realms/rag/protocol/openid-connect/certs}
+server:
+  servlet:
+    session:
+      cookie:
+        name: SECURITYSESSION
+        http-only: true
+        secure: ${SECURITY_COOKIE_SECURE:true}
+        same-site: lax
+  forward-headers-strategy: framework
+management.endpoints.web.exposure.include: health
+management.endpoint.health.probes.enabled: true
+rag.security.api-audience: ${RAG_API_AUDIENCE:rag-api}

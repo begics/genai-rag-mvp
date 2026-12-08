@@ -12,7 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.begics.rag.contract.ApiModels;
 import com.begics.rag.service.AnswerProgress;
 import com.begics.rag.service.QueryCommand;
-import com.begics.rag.service.QueryCoordinator;
+import com.begics.rag.service.RagService;
 import com.begics.rag.service.WorkspaceAccessService;
 import java.util.List;
 import java.util.Map;
@@ -34,7 +34,7 @@ class RagControllerTest {
   private static final UUID WORKSPACE = UUID.fromString("00000000-0000-0000-0000-000000000001");
   private static final String QUESTION = "{\"question\":\"How do I reset?\"}";
 
-  private final QueryCoordinator coordinator = Mockito.mock(QueryCoordinator.class);
+  private final RagService coordinator = Mockito.mock(RagService.class);
   private final WorkspaceAccessService workspaces = Mockito.mock(WorkspaceAccessService.class);
   private final MockMvc mvc = MockMvcBuilders.standaloneSetup(
       new RagController(coordinator, workspaces, JsonMapper.builder().build(),

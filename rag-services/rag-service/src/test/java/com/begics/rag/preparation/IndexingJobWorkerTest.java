@@ -3,7 +3,6 @@ package com.begics.rag.preparation;
 import com.begics.rag.service.WorkspaceAccessService;
 
 import com.begics.rag.contract.IndexingTarget;
-import com.begics.rag.admission.DemoAdmission;
 import com.begics.rag.contract.IndexingTarget.IndexingChunk;
 import com.begics.rag.contract.IndexingTarget.IndexingChunkArtifact;
 import com.begics.rag.domain.DocumentLayout;
@@ -41,28 +40,6 @@ class IndexingJobWorkerTest {
   private final IndexingTarget indexingTarget = Mockito.mock(IndexingTarget.class);
   private final S3DocumentReader documents = Mockito.mock(S3DocumentReader.class);
   private final IndexingJobWorker worker = new IndexingJobWorker(jobs, indexingTarget, documents);
-
-  @Test
-  void leavesAQueuedJobUnclaimedWhenDemoCapacityIsFull() throws Exception {
-    UUID id = UUID.randomUUID();
-    var pending = new IndexingJob(id, "notes.txt", null, "text", "QUEUED", Stage.QUEUED, 0,
-        null, "INDEX", WorkspaceAccessService.LEGACY_WORKSPACE_ID);
-    when(jobs.get(id)).thenReturn(Optional.of(pending));
-    var guard = Mockito.mock(DemoAdmission.class);
-    @SuppressWarnings("unchecked")
-    org.springframework.beans.factory.ObjectProvider<DemoAdmission> provider =
-        Mockito.mock(org.springframework.beans.factory.ObjectProvider.class);
-    when(provider.getIfAvailable()).thenReturn(guard);
-    when(guard.acquire("system", false)).thenThrow(new DemoAdmission.Rejected(503, 30, "Demo full"));
-    var guarded = new IndexingJobWorker(jobs, indexingTarget, documents, null,
-        Mockito.mock(DocumentRiskScreening.class), new ObjectMapper(), new IndexingJobDispatchTracker(),
-        new TextChunker(), io.opentelemetry.api.OpenTelemetry.noop(), new IndexingLeaseKeeper(jobs), provider);
-
-    guarded.process(id);
-
-    verify(jobs, Mockito.never()).claim(id);
-    Mockito.verifyNoInteractions(indexingTarget);
-  }
 
   {
     when(jobs.handleFailure(any(), any(), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(true);

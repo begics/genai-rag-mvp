@@ -83,6 +83,13 @@ final class AccountEvaluation {
       RagEvaluationSession settings, String usernameKey, String passwordKey, boolean administrator) {
     try (var context = settings.newAnonymousContext()) {
       Page page = context.newPage();
+      List<String> apiResponses = new ArrayList<>();
+      page.onResponse(response -> {
+        if (response.url().contains("/api/")) {
+          apiResponses.add(response.request().method() + " " + response.status() + " "
+              + response.url() + " " + response.text());
+        }
+      });
       page.navigate(settings.baseUrl() + "/");
       page.locator("input[name='username']").waitFor();
       assertEquals(401, context.request().get(settings.baseUrl() + "/api/me").status(),
@@ -105,7 +112,15 @@ final class AccountEvaluation {
           async () => (await fetch('/api/workspaces', {method:'POST',
             headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'csrf must reject'})})).status
           """), "A signed-in browser still requires CSRF for mutations");
-      page.locator("#question:not([disabled])").waitFor();
+      try {
+        page.locator("#question:not([disabled])").waitFor(
+            new Locator.WaitForOptions().setTimeout(10_000));
+      } catch (com.microsoft.playwright.TimeoutError error) {
+        throw new AssertionError("The Assistant did not finish loading after login. URL: "
+            + page.url() + "; status: " + page.locator("#chat-status").textContent()
+            + "; model status: " + page.locator("#current-model-status").textContent()
+            + "; API responses: " + apiResponses, error);
+      }
       page.locator("#workspace-select:not([disabled])").waitFor();
       if (administrator) {
         page.navigate(settings.baseUrl() + "/files");

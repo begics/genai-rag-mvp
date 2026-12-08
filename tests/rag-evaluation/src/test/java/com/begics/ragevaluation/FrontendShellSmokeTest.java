@@ -27,11 +27,9 @@ class FrontendShellSmokeTest extends FrontendSmokeSupport {
   @Test
   void redesignedShellUsesCompactAccessibleTabsAtMobileAndDesktopWidths() {
     for (String path : List.of("/assistant", "/files", "/ops")) {
-      page.navigate(baseUrl + path,
+      page.navigate(nextBaseUrl + path,
           new Page.NavigateOptions().setWaitUntil(com.microsoft.playwright.options.WaitUntilState.NETWORKIDLE));
       page.setViewportSize(375, 812);
-      page.addStyleTag(new Page.AddStyleTagOptions().setUrl(baseUrl + "/app-shell.css"));
-      page.addScriptTag(new Page.AddScriptTagOptions().setUrl(baseUrl + "/app-shell.js"));
 
       assertThat(page.locator("nav[aria-label='Primary navigation'] a[href='/assistant']")).hasText("Ask");
       assertThat(page.locator("nav[aria-label='Primary navigation'] a[href='/files']")).hasText("Files");

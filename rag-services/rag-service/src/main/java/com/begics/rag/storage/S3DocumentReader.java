@@ -4,9 +4,9 @@ import com.begics.docling.DoclingDocumentParser;
 import com.begics.rag.domain.DocumentParser;
 import com.begics.rag.domain.SpeechTranscription;
 import com.begics.rag.domain.TranscriptionFormats;
-import com.begics.rag.failure.DemoLimits;
+import com.begics.rag.failure.DocumentLimits;
 import com.begics.rag.observability.TraceOperations;
-import java.awt.image.BufferedImage;
+
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -19,7 +19,7 @@ import java.util.function.Consumer;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
-import org.springframework.beans.factory.ObjectProvider;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -46,7 +46,7 @@ public class S3DocumentReader {
   private final DocumentParser documentParser;
   private final ExtractorClient extractor;
   private final TraceOperations tracing;
-  private final DemoLimits limits;
+  private final DocumentLimits limits;
 
   @org.springframework.beans.factory.annotation.Autowired
   public S3DocumentReader(
@@ -57,7 +57,7 @@ public class S3DocumentReader {
       DocumentParser documentParser,
       ExtractorClient extractor,
       TraceOperations tracing,
-      DemoLimits limits) {
+      DocumentLimits limits) {
     this.s3 = s3;
     this.bucket = bucket;
     this.transcription = transcription;
@@ -71,7 +71,7 @@ public class S3DocumentReader {
   public S3DocumentReader(
       S3Client s3, String bucket, SpeechTranscription transcription, FileMalwareScanner malwareScanner,
       DocumentParser documentParser, ExtractorClient extractor, TraceOperations tracing) {
-    this(s3, bucket, transcription, malwareScanner, documentParser, extractor, tracing, DemoLimits.defaults());
+    this(s3, bucket, transcription, malwareScanner, documentParser, extractor, tracing, DocumentLimits.defaults());
   }
 
   S3DocumentReader(

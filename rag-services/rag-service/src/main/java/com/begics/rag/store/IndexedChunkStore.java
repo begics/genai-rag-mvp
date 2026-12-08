@@ -3,7 +3,7 @@ package com.begics.rag.store;
 import com.begics.rag.domain.TextStatistics;
 import com.begics.rag.domain.DocumentLayout;
 import com.begics.rag.domain.StorageLimits;
-import com.begics.rag.failure.DemoLimits;
+import com.begics.rag.failure.DocumentLimits;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -21,14 +21,14 @@ import org.springframework.web.server.ResponseStatusException;
 @Repository
 public class IndexedChunkStore {
   private final JdbcTemplate jdbc;
-  private final DemoLimits limits;
+  private final DocumentLimits limits;
 
   public IndexedChunkStore(JdbcTemplate jdbc) {
-    this(jdbc, DemoLimits.defaults());
+    this(jdbc, DocumentLimits.defaults());
   }
 
   @org.springframework.beans.factory.annotation.Autowired
-  public IndexedChunkStore(JdbcTemplate jdbc, DemoLimits limits) {
+  public IndexedChunkStore(JdbcTemplate jdbc, DocumentLimits limits) {
     this.jdbc = jdbc;
     this.limits = limits;
   }

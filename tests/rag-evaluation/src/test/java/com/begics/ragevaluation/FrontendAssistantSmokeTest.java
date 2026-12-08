@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Tag;
@@ -64,6 +65,114 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
             .setContentType("application/json").setBody("invalid json")));
     page.evaluate("() => refreshIndexingJobs()");
     assertThat(page.locator("#wizard-status")).containsText("Could not load indexing status:");
+  }
+
+  @Test
+  void uploadFailureIsVisibleInTheWizardWhenFileDetailsAreCollapsed() {
+    page.route("**/api/uploads/batch", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions()
+            .setContentType("application/json").setBody("invalid json")));
+    page.navigate(nextBaseUrl + "/assistant");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage");
+    page.locator("#prepare-document").click();
+    page.locator("#file-input").setInputFiles(new com.microsoft.playwright.options.FilePayload(
+        "single.txt", "text/plain", "contents".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    page.locator("#upload-button").click();
+    assertThat(page.locator("#wizard-status")).containsText("The upload did not complete.");
+    assertThat(page.locator("#wizard-status")).isVisible();
+    assertFalse((Boolean) page.locator(".workspace-files").evaluate("details => details.open"));
+  }
+
+  @Test
+  void preparationUsesTheConfiguredFileLimit() {
+    page.route("**/api/limits", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("{\"fileBytes\":4,\"batchFiles\":2,\"batchBytes\":6,"
+                + "\"storageBytes\":100,\"indexBytes\":100,\"extractedCharacters\":5}")));
+    page.navigate(nextBaseUrl + "/assistant");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage");
+    page.locator("#prepare-document").click();
+    assertThat(page.locator("#upload-limit")).containsText("4 bytes maximum per file");
+    page.evaluate("() => { selectedFiles = [{name: 'big.txt', size: 5}]; updateFileSelection(); }");
+    assertThat(page.locator("#upload-button")).isDisabled();
+    assertThat(page.locator("#upload-button")).hasText("A file exceeds 4 bytes");
+  }
+
+  @Test
+  void reviewErrorsAreVisibleAndInvalidFindingsCannotBeApproved() {
+    page.addInitScript("sessionStorage.setItem('rag-preparation-job-id',"
+        + " 'aaaaaaaa-0000-0000-0000-000000000001');");
+    page.route("**/api/indexing-jobs/*/approve", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions()
+            .setContentType("application/json").setBody("invalid json")));
+    page.navigate(nextBaseUrl + "/assistant");
+    assertThat(page.locator("#wizard-review-step")).isVisible();
+    page.getByText("Approve and index").click();
+    assertThat(page.locator("#indexing-job-list [role=alert]")).containsText("Approval not confirmed:");
+    page.evaluate("""
+        () => renderIndexingJobs([{...currentJobs[0], reviewFindings: '{'}])
+        """);
+    assertThat(page.getByText("Approve and index")).isDisabled();
+    assertThat(page.locator("#indexing-job-list")).containsText("do not approve this item");
+  }
+
+  @Test
+  void indexingRetryReusesTheKeyWhenTheFirstResponseIsUncertain() {
+    String source = UPLOADS + "retry.txt";
+    page.addInitScript("sessionStorage.setItem('rag-preparation-source-key', '" + source + "');");
+    AtomicInteger submissions = new AtomicInteger();
+    var keys = new java.util.concurrent.CopyOnWriteArrayList<String>();
+    page.route("**/api/indexing-jobs/s3", route -> {
+      keys.add(route.request().headers().get("idempotency-key"));
+      String body = submissions.incrementAndGet() == 1 ? "invalid json" : job("QUEUED", source);
+      route.fulfill(new com.microsoft.playwright.Route.FulfillOptions()
+          .setContentType("application/json").setBody(body));
+    });
+    page.route("**/api/indexing-jobs", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("[" + job("QUEUED", source) + "]")));
+    page.navigate(nextBaseUrl + "/assistant");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage");
+    page.evaluate("() => submitWizardIndexingJob()");
+    assertThat(page.locator("#wizard-error-step")).isVisible();
+    page.locator("#wizard-retry").click();
+    page.waitForFunction("() => !!wizardJobId");
+    assertEquals(2, keys.size());
+    assertEquals(keys.getFirst(), keys.getLast());
+  }
+
+  @Test
+  void workspaceChangeDoesNotRenderAStaleJobResponse() {
+    page.navigate(nextBaseUrl + "/assistant");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage && !indexingRefreshPromise");
+    page.evaluate("""
+        async () => {
+          wizardJobId = null;
+          wizardSourceKey = null;
+          const original = window.fetch;
+          let resolveOld;
+          window.fetch = (url, options) => {
+            if (url !== '/api/indexing-jobs') return original(url, options);
+            if (options.headers.get('X-Workspace-ID') === 'old') {
+              return new Promise(resolve => { resolveOld = resolve; });
+            }
+            return Promise.resolve(new Response(JSON.stringify([{
+              id: 'new-job', source: 'new-file', status: 'QUEUED', stage: 'QUEUED'
+            }]), {headers: {'Content-Type': 'application/json'}}));
+          };
+          activeWorkspaceId = 'old';
+          const oldRequest = refreshIndexingJobs();
+          while (!resolveOld) await new Promise(resolve => setTimeout(resolve, 1));
+          activeWorkspaceId = 'new';
+          const newRequest = refreshIndexingJobs();
+          resolveOld(new Response(JSON.stringify([{
+            id: 'old-job', source: 'old-file', status: 'QUEUED', stage: 'QUEUED'
+          }]), {headers: {'Content-Type': 'application/json'}}));
+          await Promise.all([oldRequest, newRequest]);
+          window.fetch = original;
+        }
+        """);
+    assertEquals("new-file", page.evaluate("() => currentJobs[0].source"));
   }
 
   @Test
