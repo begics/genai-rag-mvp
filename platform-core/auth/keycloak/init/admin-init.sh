@@ -132,12 +132,12 @@ if [ -n "$github_client_id" ] && [ -n "$github_client_secret" ]; then
   if /opt/keycloak/bin/kcadm.sh get identity-provider/instances/github -r rag >/dev/null 2>&1; then
     /opt/keycloak/bin/kcadm.sh update identity-provider/instances/github -r rag \
       -s enabled=true -s "config.clientId=$github_client_id" -s "config.clientSecret=$github_client_secret" \
-      -s storeToken=true -s config.defaultScope=read:org
+      -s storeToken=true -s "config.defaultScope=user:email read:org"
   else
     /opt/keycloak/bin/kcadm.sh create identity-provider/instances -r rag \
       -s alias=github -s providerId=github -s displayName=GitHub -s enabled=true \
       -s "config.clientId=$github_client_id" -s "config.clientSecret=$github_client_secret" \
-      -s storeToken=true -s config.defaultScope=read:org
+      -s storeToken=true -s "config.defaultScope=user:email read:org"
   fi
   # The security service reads the stored GitHub token to verify organization membership.
   /opt/keycloak/bin/kcadm.sh add-roles -r rag --rname default-roles-rag \
