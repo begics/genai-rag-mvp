@@ -20,6 +20,8 @@ import com.begics.rag.contract.ApiModels.DocumentContentResponse;
 import com.begics.rag.contract.ApiModels.ImprovementEventResponse;
 import com.begics.rag.contract.ApiModels.IndexedDocumentResponse;
 import com.begics.rag.contract.ApiModels.KnowledgeGapResponse;
+import com.begics.rag.contract.ApiModels.OpsReadinessResponse;
+import com.begics.rag.contract.ApiModels.OpsReadinessState;
 import com.begics.rag.contract.ApiModels.PromptVersionResponse;
 import com.begics.rag.contract.ApiModels.RetrievalConfigRequest;
 import com.begics.rag.contract.ApiModels.RetrievalConfigResponse;
@@ -65,6 +67,8 @@ class WorkspaceScopedControllersTest {
       mock(com.begics.rag.service.QueryDiagnosticsService.class);
   private final com.begics.rag.service.OpsMetricsService opsMetrics =
       mock(com.begics.rag.service.OpsMetricsService.class);
+  private final com.begics.rag.service.OpsReadinessService readiness =
+      mock(com.begics.rag.service.OpsReadinessService.class);
   private final com.begics.rag.service.OpsIncidentService incidents =
       mock(com.begics.rag.service.OpsIncidentService.class);
   private final MockMvc mvc = MockMvcBuilders.standaloneSetup(
@@ -76,6 +80,7 @@ class WorkspaceScopedControllersTest {
           new com.begics.rag.service.OpsQueryRecorder(mock(com.begics.rag.store.OpsMetricsStore.class))),
       new QueryDiagnosticsController(diagnostics, workspaces),
       new OpsMetricsController(opsMetrics, workspaces),
+      new OpsReadinessController(readiness),
       new OpsIncidentController(incidents, workspaces),
       new HomeController()).build();
 
@@ -100,6 +105,19 @@ class WorkspaceScopedControllersTest {
     mvc.perform(asUser(get("/api/ops/metrics")).param("days", "14"))
         .andExpect(status().isOk());
     verify(opsMetrics).metrics(WORKSPACE_ID, 14);
+  }
+
+  @Test
+  void returnsOnlyNormalizedReadinessAndItsCheckTime() throws Exception {
+    Instant checkedAt = Instant.parse("2026-12-07T20:00:00Z");
+    when(readiness.readiness()).thenReturn(new OpsReadinessResponse(OpsReadinessState.HEALTHY, checkedAt));
+
+    mvc.perform(get("/api/ops/readiness").principal(USER))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.state").value("HEALTHY"))
+        .andExpect(jsonPath("$.checkedAt").value("2026-12-07T20:00:00Z"))
+        .andExpect(jsonPath("$.components").doesNotExist());
+    verify(readiness).readiness();
   }
 
   @Test

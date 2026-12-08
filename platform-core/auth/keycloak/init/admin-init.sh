@@ -47,10 +47,14 @@ if [ -z "$client_id" ]; then
   echo "Unable to find the rag-assistant OIDC client." >&2
   exit 1
 fi
+next_frontend_url="https://app.localhost:${RAG_NEXT_HTTPS_PORT:-9444}"
+redirect_uris="[\"http://localhost:8080/login/oauth2/code/keycloak\",\"https://app.localhost/login/oauth2/code/keycloak\",\"https://app.localhost:4443/login/oauth2/code/keycloak\",\"$next_frontend_url/login/oauth2/code/keycloak\",\"https://ai-rag.begic.ch/login/oauth2/code/keycloak\"]"
+web_origins="[\"http://localhost:8080\",\"https://app.localhost\",\"https://app.localhost:4443\",\"$next_frontend_url\",\"https://ai-rag.begic.ch\"]"
+logout_redirect_uris="http://localhost:8080/*##https://app.localhost/*##https://app.localhost:4443/*##$next_frontend_url/*##https://ai-rag.begic.ch/*"
 /opt/keycloak/bin/kcadm.sh update "clients/$client_id" -r rag \
-  -s 'redirectUris=["http://localhost:8080/login/oauth2/code/keycloak","https://app.localhost/login/oauth2/code/keycloak","https://app.localhost:4443/login/oauth2/code/keycloak","https://ai-rag.begic.ch/login/oauth2/code/keycloak"]' \
-  -s 'webOrigins=["http://localhost:8080","https://app.localhost","https://app.localhost:4443","https://ai-rag.begic.ch"]' \
-  -s 'attributes={"pkce.code.challenge.method":"S256","post.logout.redirect.uris":"http://localhost:8080/*##https://app.localhost/*##https://app.localhost:4443/*##https://ai-rag.begic.ch/*"}'
+  -s "redirectUris=$redirect_uris" \
+  -s "webOrigins=$web_origins" \
+  -s "attributes={\"pkce.code.challenge.method\":\"S256\",\"post.logout.redirect.uris\":\"$logout_redirect_uris\"}"
 
 ensure_mapper() {
   name=$1

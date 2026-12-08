@@ -1,0 +1,321 @@
+// Files page: the detail panel and single-file actions. Declarations only; files.js holds the shared state, wires the events and starts the page.
+
+function renderDetail(file) {
+  const empty = document.getElementById("detail-empty");
+  const content = document.getElementById("detail-content");
+  content.replaceChildren();
+  if (!file) {
+    empty.hidden = false;
+    content.hidden = true;
+    return;
+  }
+  empty.hidden = true;
+  content.hidden = false;
+
+  const status = statusOf(file);
+  const job = jobForFile(file);
+  const reviewJob = reviewJobForFile(file);
+  const indexedDocument = indexedDocumentForFile(file);
+  const header = document.createElement("div");
+  header.className = "detail-header";
+  const top = document.createElement("div");
+  top.className = "detail-header-top";
+  const title = document.createElement("h2");
+  title.id = "detail-heading";
+  title.tabIndex = -1;
+  title.textContent = file.filename;
+  const badge = document.createElement("span");
+  badge.className = `status-badge status-${status.toLowerCase().replaceAll("_", "-")}`;
+  badge.textContent = statusLabel(status, file.indexed);
+  top.append(title, badge);
+  const type = document.createElement("p");
+  type.className = "detail-type";
+  type.textContent = `${fileTypeLabel(file)} · ${formatBytes(file.sizeBytes)} · ${formatBytes(file.indexedBytes)} indexed`;
+  header.append(top, type);
+  content.append(header);
+
+  const actionsSection = detailSection("Available actions");
+  const actions = document.createElement("div");
+  actions.className = "detail-actions";
+  if (canSubmitForScreening(file)
+      && !activeStatuses.has(status) && status !== "AWAITING_APPROVAL") {
+    const label = status === "FAILED" || status === "DEAD_LETTER"
+      ? "Try again" : file.indexed ? "Re-screen and re-index" : "Screen and request approval";
+    actions.append(makeButton(label, "row-action primary-action", () => submitForScreening(file)));
+  }
+  if (reviewJob) {
+    actions.append(
+      makeButton("Approve and index", "row-action primary-action",
+        () => reviewJobAction(reviewJob, "approve")),
+      makeButton("Reject", "row-action danger-action",
+        () => reviewJobAction(reviewJob, "reject"))
+    );
+  }
+  const canDelete = !activeStatuses.has(status) && status !== "AWAITING_APPROVAL";
+  actions.append(makeButton("Delete file", "row-action danger-action",
+    () => deleteFile(file), !canDelete,
+    canDelete ? "Delete the original and its indexed data" : "Finish or reject the active job before deleting"));
+  actionsSection.append(actions);
+  content.append(actionsSection);
+
+  const capabilitySection = detailSection("What you can do with this file");
+  capabilitySection.append(renderCapabilities(file));
+  content.append(capabilitySection);
+
+  const findingsSection = detailSection("Screening and review");
+  findingsSection.append(renderScreening(job));
+  content.append(findingsSection);
+
+  const previewSection = detailSection("Searchable text");
+  if (indexedDocument) {
+    const statistics = document.createElement("p");
+    statistics.setAttribute("role", "status");
+    const statisticsButton = makeButton("Load document statistics", "row-action", async () => {
+      statisticsButton.disabled = true;
+      statistics.textContent = "Loading document statistics...";
+      try {
+        const result = await apiRequest(`/api/documents/${encodeURIComponent(indexedDocument.id)}/statistics`);
+        const layoutAvailable = result.physicalPages != null || result.slideCount != null
+          || result.detectedPictures != null || result.detectedTables != null;
+        statistics.textContent = result.available || layoutAvailable
+          ? (result.available
+            ? `${result.words} words · ${result.letters} letters · ${result.characters} characters. `
+              + "Text counts use approved extracted text; formatting and OCR affect the result. "
+            : "Text counts are unavailable. ")
+            + `PDF pages reported by converter: ${result.physicalPages ?? "unknown"} · `
+            + `Presentation slides reported by converter: ${result.slideCount ?? "unknown"} · `
+            + `Detected pictures: ${result.detectedPictures ?? "unknown"} · `
+            + `Detected tables: ${result.detectedTables ?? "unknown"}. `
+            + "Pictures and tables are converter detections, not necessarily every graphic or table."
+          : "Statistics are unavailable for this indexed document.";
+      } catch (error) {
+        statistics.textContent = `Could not load document statistics: ${error.message}`;
+      } finally {
+        statisticsButton.disabled = false;
+      }
+    });
+    previewSection.append(statisticsButton, statistics);
+    const toolbar = document.createElement("div");
+    toolbar.className = "preview-toolbar";
+    const position = document.createElement("span");
+    position.textContent = previewText === undefined
+      ? `${indexedDocument.chunks} indexed chunk${indexedDocument.chunks === 1 ? "" : "s"}`
+      : `Chunk ${selectedChunk + 1} of ${indexedDocument.chunks}`;
+    const controls = document.createElement("div");
+    controls.className = "detail-actions";
+    controls.append(makeButton("Load text", "row-action", () => loadTextChunk(file, indexedDocument, 0)));
+    if (previewText !== undefined && indexedDocument.chunks > 1) {
+      controls.append(makeButton("Previous", "row-action",
+        () => loadTextChunk(file, indexedDocument, Math.max(0, selectedChunk - 1)), selectedChunk === 0));
+      controls.append(makeButton("Next", "row-action",
+        () => loadTextChunk(file, indexedDocument, Math.min(indexedDocument.chunks - 1, selectedChunk + 1)),
+        selectedChunk >= indexedDocument.chunks - 1));
+    }
+    toolbar.append(position, controls);
+    previewSection.append(toolbar);
+    if (previewText !== undefined) {
+      const preview = document.createElement("pre");
+      preview.className = "preview-text";
+      preview.textContent = previewText;
+      previewSection.append(preview);
+    } else {
+      const note = document.createElement("p");
+      note.textContent = "Load an indexed text chunk to inspect the text currently available to search.";
+      previewSection.append(note);
+    }
+  } else {
+    const note = document.createElement("p");
+    note.textContent = "Searchable text appears here after screening, approval, and indexing. Original file preview and playback are not yet available in this library.";
+    previewSection.append(note);
+  }
+  content.append(previewSection);
+
+  const activitySection = detailSection("Latest activity");
+  activitySection.append(renderActivity(file, job));
+  content.append(activitySection);
+
+}
+
+function detailSection(title) {
+  const section = document.createElement("section");
+  section.className = "detail-section";
+  const heading = document.createElement("h3");
+  heading.textContent = title;
+  section.append(heading);
+  return section;
+}
+
+function renderCapabilities(file) {
+  const list = document.createElement("p");
+  const type = classifyFile(file);
+  if (type === "document") {
+    list.textContent = "Text extraction and document screening are available. PDF, Office, and image files are parsed locally by Docling.";
+  } else if (type === "image") {
+    list.textContent = "Docling locally extracts text from images. Screening and your approval are required before indexing.";
+  } else if (type === "audio" || type === "video") {
+    list.textContent = file.indexable
+      ? "This media can be transcribed, screened, and indexed after your approval. The original media sent for Whisper transcription is not redacted."
+      : "This media format is supported by the upload flow, but transcription is unavailable with the current provider configuration.";
+  } else {
+    list.textContent = "This file is stored, but its format is not supported for text extraction or indexing.";
+  }
+  return list;
+}
+
+function parsedFindings(job) {
+  if (!job?.reviewFindings) return [];
+  try {
+    const findings = typeof job.reviewFindings === "string"
+      ? JSON.parse(job.reviewFindings) : job.reviewFindings;
+    return Array.isArray(findings) ? findings : [];
+  } catch {
+    return null;
+  }
+}
+
+function renderScreening(job) {
+  const wrapper = document.createElement("div");
+  if (!job?.screenedAt) {
+    const note = document.createElement("p");
+    note.textContent = "Screening has not completed for this file.";
+    wrapper.append(note);
+    return wrapper;
+  }
+  const findings = parsedFindings(job);
+  if (findings === null) {
+    const note = document.createElement("p");
+    note.textContent = "Screening details could not be read. Do not approve this item until you can inspect the findings.";
+    wrapper.append(note);
+    return wrapper;
+  }
+  if (!findings.length) {
+    const note = document.createElement("p");
+    note.className = "no-findings";
+    note.textContent = "No specific indicators were cited. This is not a finding that the document is safe; inspect the original and verify important claims independently.";
+    wrapper.append(note);
+    return wrapper;
+  }
+  const list = document.createElement("ul");
+  list.className = "detail-finding-list";
+  for (const finding of findings) {
+    const item = document.createElement("li");
+    item.className = "detail-finding";
+    const category = document.createElement("strong");
+    category.textContent = `${finding.category || "Review indicator"} · ${finding.location || "Location unavailable"}`;
+    const evidence = document.createElement("p");
+    evidence.textContent = `“${finding.evidence || "No quoted evidence"}”`;
+    const uncertainty = document.createElement("small");
+    uncertainty.textContent = `Uncertainty / missing information: ${finding.uncertainty || "Not specified"}`;
+    item.append(category, evidence, uncertainty);
+    list.append(item);
+  }
+  wrapper.append(list);
+  const caution = document.createElement("p");
+  caution.className = "privacy-note";
+  caution.textContent = "These are model-generated review cues, not a fraud or safety verdict.";
+  wrapper.append(caution);
+  return wrapper;
+}
+
+function renderActivity(file, job) {
+  const wrapper = document.createElement("div");
+  const status = document.createElement("p");
+  status.textContent = statusDetail(file, job);
+  wrapper.append(status);
+  if ((statusOf(file) === "FAILED" || statusOf(file) === "DEAD_LETTER") && file.errorMessage) {
+    const error = document.createElement("p");
+    error.className = "file-error";
+    error.textContent = file.errorMessage;
+    wrapper.append(error);
+  }
+  const events = [
+    ["Uploaded", file.uploadedAt],
+    ["Screened", job?.screenedAt],
+    ["Reviewed", job?.reviewedAt],
+    ["Indexed", job?.indexedAt]
+  ].filter(([, timestamp]) => timestamp);
+  if (events.length) {
+    const list = document.createElement("p");
+    list.textContent = events.map(([label, timestamp]) =>
+      `${label}: ${new Date(timestamp).toLocaleString()}`).join(" · ");
+    wrapper.append(list);
+  }
+  if (job?.attemptCount > 0) {
+    const attempts = document.createElement("p");
+    attempts.textContent = `Processing attempt ${job.attemptCount} of 4`;
+    wrapper.append(attempts);
+  }
+  return wrapper;
+}
+
+async function loadTextChunk(file, indexedDocument, chunk) {
+  try {
+    showNotice("Loading indexed text…");
+    const query = new URLSearchParams({ chunk: String(chunk) });
+    const response = await apiRequest(
+      `/api/documents/${encodeURIComponent(indexedDocument.id)}/content?${query}`);
+    if (selectedFileKey !== file.key) return;
+    selectedChunk = chunk;
+    previewText = response.text;
+    renderDetail(file);
+    showNotice(`Loaded indexed text from ${file.filename}.`);
+  } catch (error) {
+    handleActionError(error);
+  }
+}
+
+function selectFile(key) {
+  selectedFileKey = key;
+  selectedChunk = 0;
+  previewText = undefined;
+  renderFiles();
+  updateMobileReviewView();
+  if (mobileReviewMedia.matches) document.getElementById("detail-heading").focus();
+  document.getElementById("detail-panel").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+async function submitForScreening(file) {
+  if (bulkInProgress) return;
+  try {
+    showNotice(`Submitting ${file.filename} for screening…`);
+    await apiRequest("/api/indexing-jobs/s3", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify({ key: file.key })
+    });
+    showNotice(`${file.filename} was submitted. Review it after screening completes.`);
+    await refreshData();
+  } catch (error) {
+    handleActionError(error);
+  }
+}
+
+async function reviewJobAction(job, action) {
+  if (bulkInProgress) return;
+  const isReject = action === "reject";
+  if (isReject && !window.confirm("Reject this file? Its extracted text will be discarded and not indexed.")) return;
+  try {
+    showNotice(isReject ? "Rejecting file…" : "Approving file for indexing…");
+    await apiRequest(`/api/indexing-jobs/${encodeURIComponent(job.id)}/${action}`, { method: "POST" });
+    showNotice(isReject ? "File rejected; it was not indexed." : "Approved. Indexing has started.");
+    await refreshData();
+  } catch (error) {
+    handleActionError(error);
+  }
+}
+
+async function deleteFile(file) {
+  if (!window.confirm(`Delete "${file.filename}" from storage and remove its indexed data? This cannot be undone.`)) return;
+  try {
+    await apiRequest(`/api/uploads?${new URLSearchParams({ key: file.key })}`, { method: "DELETE" });
+    selectedKeys.delete(file.key);
+    if (selectedFileKey === file.key) {
+      selectedFileKey = undefined;
+      previewText = undefined;
+    }
+    showNotice(`${file.filename} was deleted.`);
+    await refreshData();
+  } catch (error) {
+    handleActionError(error);
+  }
+}

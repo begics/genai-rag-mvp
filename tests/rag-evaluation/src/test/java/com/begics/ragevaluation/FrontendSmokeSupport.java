@@ -53,11 +53,17 @@ abstract class FrontendSmokeSupport {
 
   static Path publicDirectory;
 
+  static Path nextPublicDirectory;
+
   static Map<String, String> securityHeaders;
 
   static HttpServer server;
 
+  static HttpServer nextServer;
+
   static String baseUrl;
+
+  static String nextBaseUrl;
 
   static Playwright playwright;
 
@@ -81,14 +87,19 @@ abstract class FrontendSmokeSupport {
 
   @BeforeAll
   static void serveFrontendAndStartBrowser() throws IOException {
-    Path frontend = RagEvaluationSession.findRepositoryRoot(Path.of(System.getProperty("user.dir")))
-        .resolve("frontend-service");
+    Path repository = RagEvaluationSession.findRepositoryRoot(Path.of(System.getProperty("user.dir")));
+    Path frontend = repository.resolve("frontend-service");
     publicDirectory = frontend.resolve("public").toRealPath();
+    nextPublicDirectory = repository.resolve("frontend-next-service/public").toRealPath();
     securityHeaders = readSecurityHeaders(frontend.resolve("nginx/security-headers.conf"));
     server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
-    server.createContext("/", FrontendSmokeSupport::handle);
+    server.createContext("/", exchange -> handle(exchange, publicDirectory));
     server.start();
     baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
+    nextServer = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+    nextServer.createContext("/", exchange -> handle(exchange, nextPublicDirectory));
+    nextServer.start();
+    nextBaseUrl = "http://127.0.0.1:" + nextServer.getAddress().getPort();
     playwright = Playwright.create();
     browser = playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(true));
   }
@@ -98,6 +109,7 @@ abstract class FrontendSmokeSupport {
     if (browser != null) browser.close();
     if (playwright != null) playwright.close();
     if (server != null) server.stop(0);
+    if (nextServer != null) nextServer.stop(0);
   }
 
   @BeforeEach
@@ -155,7 +167,7 @@ abstract class FrontendSmokeSupport {
     return headers;
   }
 
-  static void handle(HttpExchange exchange) throws IOException {
+  static void handle(HttpExchange exchange, Path frontendDirectory) throws IOException {
     try (exchange) {
       String path = exchange.getRequestURI().getPath();
       if (path.startsWith("/api/")) {
@@ -179,8 +191,13 @@ abstract class FrontendSmokeSupport {
         case "/ops" -> "ops.html";
         default -> path.substring(1);
       };
-      Path file = publicDirectory.resolve(resource).normalize();
-      if (!file.startsWith(publicDirectory) || !Files.isRegularFile(file)) {
+      Path assetRoot = frontendDirectory;
+      Path file = assetRoot.resolve(resource).normalize();
+      if (!Files.isRegularFile(file)) {
+        assetRoot = assetRoot.equals(nextPublicDirectory) ? publicDirectory : nextPublicDirectory;
+        file = assetRoot.resolve(resource).normalize();
+      }
+      if (!file.startsWith(assetRoot) || !Files.isRegularFile(file)) {
         respond(exchange, 404, "text/plain; charset=utf-8", "Not found");
         return;
       }

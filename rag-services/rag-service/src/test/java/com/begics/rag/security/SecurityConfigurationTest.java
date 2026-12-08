@@ -64,6 +64,7 @@ import org.springframework.web.server.ResponseStatusException;
         RagController.class, AgentController.class, FeedbackController.class,
         PipelineInfoController.class, SelfImprovementController.class, ProviderUsageController.class,
         com.begics.rag.api.OpsMetricsController.class,
+        com.begics.rag.api.OpsReadinessController.class,
         com.begics.rag.api.OpsIncidentController.class, com.begics.rag.api.UserBudgetController.class
 }, properties = {
         "spring.security.oauth2.client.registration.keycloak.client-id=test-client",
@@ -91,6 +92,9 @@ class SecurityConfigurationTest {
 
     @MockitoBean
     private com.begics.rag.service.OpsMetricsService opsMetricsService;
+
+    @MockitoBean
+    private com.begics.rag.service.OpsReadinessService opsReadinessService;
 
     @MockitoBean
     private com.begics.rag.service.OpsIncidentService opsIncidentService;
@@ -147,6 +151,8 @@ class SecurityConfigurationTest {
                 .andExpect(status().isUnauthorized());
         mvc.perform(get("/api/ops/incidents"))
                 .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/ops/readiness"))
+                .andExpect(status().isUnauthorized());
         mvc.perform(withCsrf(post("/api/query"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"question\":\"test\"}"))
@@ -166,6 +172,21 @@ class SecurityConfigurationTest {
                                 new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN"),
                                 new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_FULL_ACCESS"))))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void protectsOpsReadinessWithFullAccess() throws Exception {
+        when(opsReadinessService.readiness()).thenReturn(new com.begics.rag.contract.ApiModels.OpsReadinessResponse(
+                com.begics.rag.contract.ApiModels.OpsReadinessState.HEALTHY, Instant.parse("2026-12-07T20:00:00Z")));
+
+        mvc.perform(get("/api/ops/readiness").with(oidcLogin().authorities(
+                new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_USER"))))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/ops/readiness").with(fullAccessLogin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").value("HEALTHY"))
+                .andExpect(jsonPath("$.checkedAt").value("2026-12-07T20:00:00Z"))
+                .andExpect(jsonPath("$.components").doesNotExist());
     }
 
     @Test

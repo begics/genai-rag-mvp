@@ -139,6 +139,8 @@ public final class ApiModels {
       @NotBlank @Size(max = 40) String version,
       @NotBlank @Size(max = 20_000) String instruction) {}
   public record ImprovementEventResponse(String eventType, String detail, Instant createdAt) {}
+  public enum OpsReadinessState { HEALTHY, DEGRADED, UNAVAILABLE, UNKNOWN }
+  public record OpsReadinessResponse(OpsReadinessState state, Instant checkedAt) {}
 
   // Document-Store Service DTOs
   public record DocumentDto(

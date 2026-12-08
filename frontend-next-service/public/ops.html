@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#f6f2e8">
+  <title>Operations · RAG assistant - begic.ai</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/data-display.css">
+  <link rel="stylesheet" href="/files.css">
+  <link rel="stylesheet" href="/ops-metrics.css">
+  <link rel="stylesheet" href="/how-map.css">
+  <link rel="stylesheet" href="/app-shell.css">
+  <script src="/pwa.js" defer></script>
+  <script src="/auth-status.js" defer></script>
+  <script src="/how-map.js" defer></script>
+  <script src="/api-client.js" defer></script>
+  <script src="/ops-incidents.js" defer></script>
+  <script src="/ops.js" defer></script>
+  <script src="/app-shell.js" defer></script>
+</head>
+<body class="ops-page">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">R</div>
+      <div>
+        <div class="brand-name">begic.ai</div>
+        <div class="brand-caption">Your private knowledge workspace</div>
+      </div>
+    </div>
+    <div class="account-actions">
+      <nav class="app-nav" aria-label="Primary navigation">
+        <a class="account-link" href="/assistant">Ask</a>
+        <a class="account-link" href="/files" data-full-access hidden>Files</a>
+        <a class="account-link" href="/ops" data-full-access hidden>Ops</a>
+      </nav>
+      <span class="account-name" id="account-name"></span>
+      <a class="account-link" id="login-link" href="/sign-in?returnTo=ops">Sign in</a>
+      <button class="account-button" id="logout-button" type="button" hidden>Sign out</button>
+    </div>
+  </header>
+  <main>
+    <div class="page-heading">
+      <div><div class="eyebrow">Workspace operations</div><h1>Operations</h1>
+        <p>Feedback is a signal, not a correctness score. These figures are not service health.</p></div>
+    </div>
+    <section class="panel ops-overview" id="ops-overview" aria-labelledby="ops-overview-heading">
+      <div>
+        <div class="eyebrow">A compact guide</div>
+        <h2 id="ops-overview-heading">How RAG works</h2>
+        <p>Files are scanned, read, screened, and approved by a person before their passages are indexed. A question searches approved passages; the answer is returned with its supporting sources.</p>
+      </div>
+      <ol class="ops-flow" aria-label="RAG workflow">
+        <li><strong>Prepare</strong><span>Upload · screen · approve</span></li>
+        <li><strong>Index</strong><span>Split · embed · store</span></li>
+        <li><strong>Retrieve</strong><span>Search · rank passages</span></li>
+        <li><strong>Answer</strong><span>Respond · show sources</span></li>
+      </ol>
+      <details class="ops-stage-details">
+        <summary>Explore the stages</summary>
+        <div id="ops-guide-map"></div>
+      </details>
+    </section>
+    <section class="panel ops-readiness" id="ops-readiness" aria-labelledby="ops-readiness-heading">
+      <div class="readiness-heading">
+        <div>
+          <div class="eyebrow">Application signal</div>
+          <h2 id="ops-readiness-heading">Overall readiness</h2>
+        </div>
+        <span id="ops-readiness-state" class="readiness-state unknown" role="status" aria-live="polite">Unknown</span>
+      </div>
+      <p id="ops-readiness-copy">The readiness check has not completed yet.</p>
+      <p id="ops-readiness-checked-at">Last checked: not available</p>
+    </section>
+    <div class="ops-controls">
+      <label for="ops-workspace">Workspace</label>
+      <select id="ops-workspace" disabled><option>Loading workspaces…</option></select>
+      <label for="ops-period">Period</label>
+      <select id="ops-period"><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></select>
+    </div>
+    <p id="ops-status" role="status" aria-live="polite">Loading workspace metrics…</p>
+    <a id="ops-login" href="/sign-in?returnTo=ops" hidden>Sign in</a>
+    <div class="ops-metrics-grid" id="ops-tiles" hidden>
+      <article class="ops-metric"><h2>Helpful feedback</h2><p class="ops-metric-value not-measured" id="ops-feedback">Not measured</p><p class="ops-metric-note" id="ops-feedback-note"></p><span class="ops-metric-status">Not a correctness test</span></article>
+      <article class="ops-metric"><h2>Cost per query</h2><p class="ops-metric-value not-measured" id="ops-cost">Not measured</p><p class="ops-metric-note" id="ops-cost-note"></p><span class="ops-metric-status">Estimate only</span></article>
+      <article class="ops-metric"><h2>Speed</h2><p class="ops-metric-value not-measured" id="ops-speed">Not measured</p><p class="ops-metric-note" id="ops-speed-note"></p></article>
+      <article class="ops-metric"><h2>Completed</h2><p class="ops-metric-value not-measured" id="ops-answered">Not measured</p><p class="ops-metric-note" id="ops-answered-note"></p></article>
+    </div>
+    <p class="ops-metrics-intro">Query figures cover recorded execution attempts since this feature was enabled.
+      They include refusals and cached responses as completed, exclude requests rejected before execution,
+      and can be incomplete if recording fails. They are not uptime.</p>
+    <section class="ops-records" aria-labelledby="incident-title">
+      <h2 id="incident-title">Incident workflow</h2>
+      <p>Notice → diagnose → fix → verify → write down. Fixes are deliberate administrator actions, not automated here.</p>
+      <p>Notes and feedback are visible to workspace members. Avoid credentials and sensitive personal information.
+        Records are limited to 100 each; failed execution measurements contain no question. New generation failures
+        can link to their diagnostic while it is retained; earlier failures may have no diagnostic.
+        New failures may show the observed planner, search or rerank stage and elapsed time; the stage is not a diagnosis.
+        Requests rejected before execution and failures to record are not included.</p>
+      <p id="incident-status" role="status" aria-live="polite">Loading incident records…</p>
+      <button type="button" id="incident-retry">Refresh incidents</button>
+      <h3>Untriaged signals</h3>
+      <ul id="incident-signals"></ul>
+      <h3>Incident notes</h3>
+      <ul id="incident-list"></ul>
+      <h3>Recent file-processing outcomes</h3>
+      <p>These are current states from the 20 most recently updated jobs, not filtered by the selected period. Rejected and stopped files are not necessarily failures. See Files for details.</p>
+      <ul id="incident-jobs"></ul>
+      <button type="button" id="incident-new" disabled>New manual note</button>
+      <form id="incident-form" hidden>
+        <h3 id="incident-form-title">Incident note</h3>
+        <p id="incident-source"></p>
+        <label>Stage
+          <select name="stage">
+            <option value="unknown">Unknown / not established</option>
+            <option value="upload">Upload</option><option value="scan">Virus scan</option>
+            <option value="extract">Extract text</option><option value="screen">Screen</option>
+            <option value="review">Review</option><option value="chunk">Chunk</option>
+            <option value="embed">Embed</option><option value="index">Index</option>
+            <option value="access">Sign-in and workspace</option><option value="plan">Plan</option>
+            <option value="search">Search</option><option value="rerank">Rerank</option>
+            <option value="answer">Answer</option><option value="check">Grounding check</option>
+            <option value="respond">Answer and sources</option>
+          </select>
+        </label>
+        <p id="incident-guidance" aria-live="polite"></p>
+        <label>What broke <textarea name="symptom" required maxlength="2000"></textarea></label>
+        <label>Cause <textarea name="cause" maxlength="4000"></textarea></label>
+        <label>Action taken <textarea name="action" maxlength="4000"></textarea></label>
+        <label>Verification and result <textarea name="verification" maxlength="4000"></textarea></label>
+        <label>Open follow-ups <textarea name="followUp" maxlength="4000"></textarea></label>
+        <label>Status <select name="status"><option value="OPEN">Open</option><option value="RESOLVED">Resolved</option></select></label>
+        <button type="submit">Save note</button><button type="button" id="incident-cancel">Cancel</button>
+        <p id="incident-save-status" role="status" aria-live="polite"></p>
+      </form>
+      <h3>Debrief</h3>
+      <p>Numbered markers group open notes by user-selected stage and file jobs by recorded stage when unambiguous. Hollow markers mean no linked item in these limited results, not that the stage is healthy. Unassigned notes and untriaged signals remain unknown.</p>
+      <div class="incident-debrief-layout">
+        <div id="incident-map"></div>
+        <ol id="incident-debrief" aria-label="Debrief items"></ol>
+      </div>
+    </section>
+    <section class="ops-records" aria-labelledby="ops-changes-title">
+      <h2 id="ops-changes-title">Changes and current settings</h2>
+      <p>Read-only workspace records. History is limited to recorded improvement events; prompt and retrieval settings show their current state, not a complete change history.</p>
+      <p id="ops-changes-status" role="status" aria-live="polite">Loading workspace records…</p>
+      <div id="ops-changes" hidden>
+        <h3>Retrieval settings</h3><p id="ops-retrieval"></p>
+        <h3>Prompt versions</h3><ul id="ops-prompts"></ul>
+        <h3>Recent improvement events</h3><ul id="ops-events"></ul>
+      </div>
+    </section>
+    <p class="author-credit">Author: Slaven Begic · <a href="mailto:slaven@begic.ai">slaven@begic.ai</a></p>
+  </main>
+</body>
+</html>
