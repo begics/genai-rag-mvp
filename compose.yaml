@@ -126,7 +126,7 @@ services:
     networks:
       - rag-network
   s3-init:
-    image: amazon/aws-cli:2.42.3@sha256:271de464e935f765aa2afb6ec69881e9f4a9afd3e978214a2b5f5ddcbbc161b5
+    image: amazon/aws-cli:2.43.3@sha256:60216609894490414bd7b7e59738bd5fccbc885d131dd2d862c704766307c25d
     depends_on:
       rustfs:
         condition: service_healthy
