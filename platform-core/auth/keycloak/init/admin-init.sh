@@ -56,6 +56,16 @@ logout_redirect_uris="http://localhost:8080/*##https://app.localhost/*##https://
   -s "webOrigins=$web_origins" \
   -s "attributes={\"pkce.code.challenge.method\":\"S256\",\"post.logout.redirect.uris\":\"$logout_redirect_uris\"}"
 
+basic_scope_id=$(/opt/keycloak/bin/kcadm.sh get client-scopes -r rag \
+  | sed -n '/"name" : "basic"/ {x;p;x;}; /"id" : /h' \
+  | sed -n 's/.*"id" : "\([^"]*\)".*/\1/p')
+if [ -z "$basic_scope_id" ]; then
+  echo "Unable to find the Keycloak basic client scope." >&2
+  exit 1
+fi
+/opt/keycloak/bin/kcadm.sh update "clients/$client_id/default-client-scopes/$basic_scope_id" \
+  -r rag -n -b '{}'
+
 ensure_mapper() {
   name=$1
   mapper=$2

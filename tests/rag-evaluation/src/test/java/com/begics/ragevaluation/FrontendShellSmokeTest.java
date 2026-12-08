@@ -45,6 +45,29 @@ class FrontendShellSmokeTest extends FrontendSmokeSupport {
   }
 
   @Test
+  void rotatedCsrfTokenIsRefreshedAndTheStateChangingRequestReplayed() {
+    for (String base : List.of(baseUrl, nextBaseUrl)) {
+      apiCalls.clear();
+      page.navigate(base + "/assistant",
+          new Page.NavigateOptions().setWaitUntil(com.microsoft.playwright.options.WaitUntilState.NETWORKIDLE));
+      page.evaluate("() => RagApi.getCsrfToken()");
+      activeCsrfToken = "rotated-" + base.hashCode();
+      try {
+        Object status = page.evaluate("""
+            async () => (await RagApi.request('/api/indexing-jobs/s3', {
+              method: 'POST', headers: {'X-Workspace-ID': 'w'}, body: '{}'})).status""");
+        assertEquals(202, ((Number) status).intValue(), base);
+        long posts = apiCalls.stream()
+            .filter(c -> c.method().equals("POST") && c.path().equals("/api/indexing-jobs/s3")).count();
+        assertEquals(2, posts, "first POST is rejected with 403, the replay succeeds");
+      } finally {
+        activeCsrfToken = CSRF_TOKEN;
+        browserErrors.clear();
+      }
+    }
+  }
+
+  @Test
   void servesPagesWithTheNginxSecurityHeaders() {
     var response = page.navigate(baseUrl + "/assistant");
 

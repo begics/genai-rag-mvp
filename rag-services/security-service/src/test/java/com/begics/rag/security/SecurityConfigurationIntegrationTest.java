@@ -51,6 +51,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 class SecurityConfigurationIntegrationTest {
   private static HttpServer backend;
   private static final AtomicReference<String> authorization = new AtomicReference<>();
+  private static final AtomicReference<String> workspaceHeader = new AtomicReference<>();
 
   @Autowired
   private MockMvc mvc;
@@ -79,6 +80,18 @@ class SecurityConfigurationIntegrationTest {
       authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
       exchange.getResponseBody();
       exchange.sendResponseHeaders(HttpStatus.CREATED.value(), -1);
+      exchange.close();
+    });
+    backend.createContext("/api/uploads", exchange -> {
+      authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+      workspaceHeader.set(exchange.getRequestHeaders().getFirst("X-Workspace-ID"));
+      exchange.sendResponseHeaders(HttpStatus.CREATED.value(), -1);
+      exchange.close();
+    });
+    backend.createContext("/api/indexing-jobs", exchange -> {
+      authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+      workspaceHeader.set(exchange.getRequestHeaders().getFirst("X-Workspace-ID"));
+      exchange.sendResponseHeaders(HttpStatus.ACCEPTED.value(), -1);
       exchange.close();
     });
     backend.start();
@@ -188,6 +201,36 @@ class SecurityConfigurationIntegrationTest {
     mvc.perform(post("/api/workspaces").with(oidcLogin()).with(csrf()))
         .andExpect(status().isCreated());
     assertThat(authorization.get()).startsWith("Bearer ");
+  }
+
+  @Test
+  void relaysWorkflowPostsWithTheTokenIssuedByTheCsrfEndpoint() throws Exception {
+    var csrfResult = mvc.perform(get("/security/csrf").with(oidcLogin()))
+        .andExpect(status().isOk()).andReturn();
+    Cookie cookie = csrfResult.getResponse().getCookie("XSRF-TOKEN");
+    assertThat(cookie).isNotNull();
+    String token = com.jayway.jsonpath.JsonPath.read(
+        csrfResult.getResponse().getContentAsString(), "$.token");
+    for (String path : List.of("/api/uploads/batch", "/api/indexing-jobs/s3",
+        "/api/indexing-jobs/job-1/approve")) {
+      workspaceHeader.set(null);
+      mvc.perform(post(path).with(oidcLogin()).cookie(cookie)
+              .header("X-XSRF-TOKEN", token).header("X-Workspace-ID", "workspace-1"))
+          .andExpect(status().is2xxSuccessful());
+      assertThat(workspaceHeader.get()).as(path).isEqualTo("workspace-1");
+      assertThat(authorization.get()).startsWith("Bearer ");
+    }
+  }
+
+  @Test
+  void rejectsWorkflowPostsWithAStaleOrMissingCsrfToken() throws Exception {
+    for (String path : List.of("/api/workspaces", "/api/uploads/batch", "/api/indexing-jobs/s3")) {
+      mvc.perform(post(path).with(oidcLogin())
+              .cookie(new Cookie("XSRF-TOKEN", "current"))
+              .header("X-XSRF-TOKEN", "stale"))
+          .andExpect(status().isForbidden());
+      mvc.perform(post(path).with(oidcLogin())).andExpect(status().isForbidden());
+    }
   }
 
   @Test

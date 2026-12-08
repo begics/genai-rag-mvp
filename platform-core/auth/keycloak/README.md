@@ -78,7 +78,11 @@ does not hold the `ADMIN` role. Setting only one of the two values fails the dep
 The app uses its own `rag-assistant` OIDC client for sign-in. Keycloak adds the
 `rag-api` audience to its access tokens, and `rag-service` requires that
 audience for bearer-token API requests; browser OIDC sessions use the same
-client and are not subject to the resource-server audience check. Other bearer
+client and are not subject to the resource-server audience check. The client's
+default `basic` scope adds the stable subject (`sub`) to access tokens so
+workspace ownership can be resolved. The bootstrap also attaches this scope
+to existing realms; users must sign in again to obtain a corrected token.
+Other bearer
 clients must request an access token with a Keycloak audience mapper for
 `rag-api`. The bootstrap adds the mapper idempotently to existing realms.
 

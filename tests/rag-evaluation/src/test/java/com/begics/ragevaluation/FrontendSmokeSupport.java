@@ -71,6 +71,8 @@ abstract class FrontendSmokeSupport {
 
   static volatile boolean signedIn;
 
+  static volatile String activeCsrfToken = CSRF_TOKEN;
+
   static volatile boolean legacyWorker;
 
   static volatile String documentStatistics;
@@ -221,7 +223,7 @@ abstract class FrontendSmokeSupport {
     apiCalls.add(new ApiCall(method, path, headers, body));
 
     if (path.equals("/api/csrf")) {
-      json(exchange, 200, "{\"token\":\"" + CSRF_TOKEN + "\"}");
+      json(exchange, 200, "{\"token\":\"" + activeCsrfToken + "\"}");
       return;
     }
     if (!signedIn) {
@@ -229,7 +231,7 @@ abstract class FrontendSmokeSupport {
       exchange.sendResponseHeaders(401, -1);
       return;
     }
-    if (!method.equals("GET") && !CSRF_TOKEN.equals(headers.get("x-xsrf-token"))) {
+    if (!method.equals("GET") && !activeCsrfToken.equals(headers.get("x-xsrf-token"))) {
       json(exchange, 403, "{\"detail\":\"Invalid CSRF token\"}");
       return;
     }

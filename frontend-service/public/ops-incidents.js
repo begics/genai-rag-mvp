@@ -262,12 +262,12 @@
     form.querySelector('button[type="submit"]').disabled = true;
     saveStatus.textContent = "Saving…";
     try {
-      const csrfToken = await RagApi.getCsrfToken();
-      await json(id ? `/api/ops/incidents/${encodeURIComponent(id)}` : "/api/ops/incidents", {
+      const response = await RagApi.request(id ? `/api/ops/incidents/${encodeURIComponent(id)}` : "/api/ops/incidents", {
         method: id ? "PUT" : "POST",
-        headers: { "Content-Type": "application/json", "X-XSRF-TOKEN": csrfToken, "X-Workspace-ID": selected },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(note)
-      });
+      }, selected);
+      if (!response.ok) throw new Error(`Request failed (${response.status})`);
       if (revision !== formRevision || workspace.value !== selected) return;
       form.hidden = true;
       await load();

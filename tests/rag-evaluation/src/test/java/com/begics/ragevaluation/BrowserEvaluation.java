@@ -23,6 +23,13 @@ final class BrowserEvaluation {
     String code = "LUMEN-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
     String body = "Synthetic test document. The fictional project LUMEN has reference code " + code + ".";
     var page = session.page();
+    java.util.List<String> apiFailures = new java.util.concurrent.CopyOnWriteArrayList<>();
+    page.onResponse(candidate -> {
+      if (candidate.url().contains("/api/") && candidate.status() >= 400) {
+        apiFailures.add(candidate.request().method() + " " + java.net.URI.create(candidate.url()).getPath()
+            + " -> " + candidate.status());
+      }
+    });
     // Created before the page loads so the workspace is in the selector.
     String workspace = session.createWorkspace("JUnit browser " + UUID.randomUUID());
     page.navigate(session.baseUrl() + "/files");
@@ -62,6 +69,7 @@ final class BrowserEvaluation {
       assertCompletedTool(answer, "planner");
       assertCompletedTool(answer, "evidence-and-answer");
     }
+    assertTrue(apiFailures.isEmpty(), "The workflow hit failing API calls: " + apiFailures);
   }
 
 

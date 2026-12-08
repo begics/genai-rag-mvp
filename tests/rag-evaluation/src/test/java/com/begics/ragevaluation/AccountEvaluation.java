@@ -22,6 +22,10 @@ final class AccountEvaluation {
    * Checks full administrator access and the limited access of any configured test accounts.
    */
   static void runTestUsersEvaluation(RagEvaluationSession admin) {
+    assertFalse(admin.api("GET", "/api/me", null, null, null).path("subject").asText().isBlank(),
+        "The administrator access token must carry a subject.");
+    assertEquals(200, admin.apiStatus("GET", "/api/workspaces", null, null),
+        "The administrator must be able to load workspaces after signing in.");
     assertTrue(authorities(admin).contains("ROLE_ADMIN"), "The administrator must hold the ADMIN role.");
     assertTrue(authorities(admin).contains("ROLE_FULL_ACCESS"), "The administrator must have full access.");
     assertBrowserLoginLifecycle(admin, "KEYCLOAK_ADMIN_USERNAME", "KEYCLOAK_ADMIN_PASSWORD", true);
@@ -87,7 +91,7 @@ final class AccountEvaluation {
       page.onResponse(response -> {
         if (response.url().contains("/api/")) {
           apiResponses.add(response.request().method() + " " + response.status() + " "
-              + response.url() + " " + response.text());
+              + java.net.URI.create(response.url()).getPath());
         }
       });
       page.navigate(settings.baseUrl() + "/");
@@ -113,7 +117,7 @@ final class AccountEvaluation {
             headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'csrf must reject'})})).status
           """), "A signed-in browser still requires CSRF for mutations");
       try {
-        page.locator("#question:not([disabled])").waitFor(
+        page.locator("#question:not([disabled]):visible, #preparation-panel:visible").first().waitFor(
             new Locator.WaitForOptions().setTimeout(10_000));
       } catch (com.microsoft.playwright.TimeoutError error) {
         throw new AssertionError("The Assistant did not finish loading after login. URL: "
