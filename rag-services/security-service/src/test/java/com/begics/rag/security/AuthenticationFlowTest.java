@@ -34,7 +34,9 @@ class AuthenticationFlowTest {
 
   @Test
   void signInOnlyStoresAnAllowlistedDestination() throws Exception {
-    for (String destination : List.of("assistant", "files", "ops")) {
+    for (String destination : List.of(
+        "assistant", "files", "ops", "mockup-answer-notebook", "mockup-search-library",
+        "mockup-evidence-review-desk")) {
       var result = mvc.perform(get("/sign-in").param("returnTo", destination))
           .andExpect(status().is3xxRedirection())
           .andExpect(redirectedUrl("/oauth2/authorization/keycloak"))
@@ -75,6 +77,21 @@ class AuthenticationFlowTest {
         .onAuthenticationSuccess(request, response, authentication);
 
     assertThat(response.getRedirectedUrl()).isEqualTo("/files");
+    assertThat(request.getSession().getAttribute(SignInReturnPath.SESSION_ATTRIBUTE)).isNull();
+  }
+
+  @Test
+  void fullAccessLoginReturnsToEvidenceReviewDesk() throws Exception {
+    var request = new org.springframework.mock.web.MockHttpServletRequest();
+    request.getSession().setAttribute(SignInReturnPath.SESSION_ATTRIBUTE, "mockup-evidence-review-desk");
+    var response = new org.springframework.mock.web.MockHttpServletResponse();
+    var authentication = new org.springframework.security.authentication.TestingAuthenticationToken(
+        "admin", null, "ROLE_FULL_ACCESS");
+
+    new ApplicationAuthenticationSuccessHandler()
+        .onAuthenticationSuccess(request, response, authentication);
+
+    assertThat(response.getRedirectedUrl()).isEqualTo("/mockups/evidence-review-desk.html");
     assertThat(request.getSession().getAttribute(SignInReturnPath.SESSION_ATTRIBUTE)).isNull();
   }
 

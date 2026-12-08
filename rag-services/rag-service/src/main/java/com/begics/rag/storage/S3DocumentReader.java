@@ -129,6 +129,7 @@ public class S3DocumentReader {
       throw e;
     }
 
+    stageUpdater.accept(ReadStage.SCANNING);
     tracing.span("document.malware_scan", () -> malwareScanner.scan(content));
     if (TranscriptionFormats.supports(key)) {
       if (!transcription.available()) {
@@ -283,6 +284,6 @@ public class S3DocumentReader {
   }
 
   public enum ReadStage {
-    DOCLING
+    SCANNING, DOCLING
   }
 }

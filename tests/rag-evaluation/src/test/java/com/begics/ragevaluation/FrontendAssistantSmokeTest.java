@@ -99,6 +99,18 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
   }
 
   @Test
+  void reviewStepExplainsWhyApprovalIsNeeded() {
+    page.addInitScript("sessionStorage.setItem('rag-preparation-job-id',"
+        + " 'aaaaaaaa-0000-0000-0000-000000000001');");
+    page.navigate(nextBaseUrl + "/assistant");
+    assertThat(page.locator("#wizard-review-step")).isVisible();
+    assertThat(page.locator(".why-approval summary")).hasText("Why approval is needed");
+    assertThat(page.locator(".why-approval")).containsText("Data protection");
+    assertThat(page.locator(".why-approval")).containsText("Control over the index");
+    assertThat(page.locator(".why-approval")).containsText("Audit trail");
+  }
+
+  @Test
   void reviewErrorsAreVisibleAndInvalidFindingsCannotBeApproved() {
     page.addInitScript("sessionStorage.setItem('rag-preparation-job-id',"
         + " 'aaaaaaaa-0000-0000-0000-000000000001');");

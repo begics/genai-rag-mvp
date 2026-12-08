@@ -163,6 +163,14 @@
         <section class="wizard-step" id="wizard-review-step" aria-labelledby="wizard-review-title" hidden>
           <h3 id="wizard-review-title">3. Review the screening</h3>
           <p>Read the quoted findings and uncertainty. Approval is your decision; screening is not a safety verdict.</p>
+          <details class="why-approval" open>
+            <summary>Why approval is needed</summary>
+            <ul>
+              <li><strong>Data protection:</strong> once approved, the document is chunked and embedded into the search index, and the Assistant can quote it to anyone with access to this workspace. A person should check the findings before sensitive content becomes searchable.</li>
+              <li><strong>Control over the index:</strong> if you reject the document, nothing is chunked or indexed.</li>
+              <li><strong>Audit trail:</strong> your approval is the recorded decision that the document may be used.</li>
+            </ul>
+          </details>
           <ul class="job-list" id="indexing-job-list" aria-live="polite"></ul>
         </section>
         <section class="wizard-step" id="wizard-indexing-step" aria-labelledby="wizard-indexing-title" hidden>

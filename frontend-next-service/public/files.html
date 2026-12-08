@@ -24,6 +24,7 @@
   <script src="/files-bulk.js" defer></script>
   <script src="/files-upload.js" defer></script>
   <script src="/files-budget.js" defer></script>
+  <script src="/files-progress.js" defer></script>
   <script src="/files.js" defer></script>
 </head>
 <body>
@@ -124,6 +125,11 @@
       <article class="summary-card"><span>In progress</span><strong id="active-count">—</strong></article>
       <article class="summary-card needs-review"><span>Needs review</span><strong id="approval-count">—</strong></article>
       <article class="summary-card searchable"><span>Searchable</span><strong id="indexed-count">—</strong></article>
+    </section>
+
+    <section class="panel" id="live-progress" aria-labelledby="live-progress-heading" aria-live="polite" hidden>
+      <h2 id="live-progress-heading">Live processing</h2>
+      <ul id="live-progress-list" class="live-list"></ul>
     </section>
 
     <section class="panel upload-panel" id="upload-panel" aria-labelledby="upload-heading">

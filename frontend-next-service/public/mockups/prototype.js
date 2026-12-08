@@ -39,6 +39,7 @@
   const view = views[url.searchParams.get("view")] ? url.searchParams.get("view") : concept.defaultView;
   document.title = `${concept.name} · ${views[view].title} · GUI concepts`;
   document.querySelector(".prototype-brand small").textContent = `${concept.name} concept`;
+  loginLink.href = `/sign-in?returnTo=mockup-${document.body.dataset.concept}`;
   document.querySelectorAll("[data-view]").forEach((link) => {
     link.href = `${url.pathname}?view=${link.dataset.view}`;
     if (link.dataset.view === view) link.setAttribute("aria-current", "page");

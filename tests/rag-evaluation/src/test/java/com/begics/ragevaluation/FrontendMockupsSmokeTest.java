@@ -25,6 +25,7 @@ class FrontendMockupsSmokeTest extends FrontendSmokeSupport {
       assertThat(page.locator("body")).hasAttribute("data-concept", concept[0]);
       assertThat(page.locator(".prototype-brand small")).hasText(concept[2] + " concept");
       assertThat(page.locator(".live-data-note")).containsText("affect real data");
+      assertThat(page.locator("#login-link")).hasAttribute("href", "/sign-in?returnTo=mockup-" + concept[0]);
       assertThat(page.locator(".prototype-nav a[aria-current=page]")).hasCount(1);
       assertThat(page.locator(".prototype-nav a[data-full-access]")).hasCount(2);
       assertThat(page.locator(".prototype-nav a[data-full-access]").first()).isVisible();

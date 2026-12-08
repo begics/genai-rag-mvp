@@ -85,6 +85,20 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
   }
 
   @Test
+  void nextFilesShowsLiveProcessingForTheVirusScanAndDoclingStages() {
+    String scanning = JOB.formatted("aaaaaaaa-0000-0000-0000-000000000003", UPLOADS + "scan.pdf",
+        "PROCESSING", "SCANNING", "null", "null");
+    page.route("**/api/indexing-jobs", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("[" + scanning + "]")));
+    page.navigate(nextBaseUrl + "/files");
+    assertThat(page.locator("#live-progress")).isVisible();
+    assertThat(page.locator("#live-progress-list")).containsText("scan.pdf");
+    assertThat(page.locator("#live-progress-list li[aria-current='step']")).hasText("Virus scan");
+    assertThat(page.locator("#live-progress-list .live-elapsed")).containsText("Virus scan");
+  }
+
+  @Test
   void filesShowsAdvisoryBudgetAndSubmitsAnApprovalRequest() {
     page.navigate(baseUrl + "/files");
     assertThat(page.locator("#budget-amount")).hasText("CHF 1.00");

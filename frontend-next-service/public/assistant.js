@@ -235,6 +235,7 @@
 
     const stageLabels = {
       QUEUED: "Waiting in the database queue",
+      SCANNING: "Scanning for malware with ClamAV",
       READING: "ClamAV scan passed; extracting text with Docling or UTF-8",
       TRANSCRIBING: "ClamAV scan passed; transcribing audio/video with configured service",
       OCR: "Extracting scanned document text with Docling",

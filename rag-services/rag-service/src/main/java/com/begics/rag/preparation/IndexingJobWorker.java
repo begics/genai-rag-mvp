@@ -154,6 +154,7 @@ public class IndexingJobWorker {
                     ? Stage.TRANSCRIBING : Stage.READING);
                 DocumentParser.Result extracted = documents.readWithLayout(job.objectKey(), readStage ->
                     jobs.updateStage(claim, switch (readStage) {
+                      case SCANNING -> Stage.SCANNING;
                       case DOCLING -> Stage.READING;
                     }));
                 if (extracted == null || extracted.markdown() == null || extracted.markdown().isBlank()) {

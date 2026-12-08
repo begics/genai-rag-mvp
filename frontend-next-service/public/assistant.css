@@ -435,3 +435,6 @@
       .chat-log { max-height: 58vh; }
       .source-reference summary { min-height: 44px; display: flex; align-items: center; }
     }
+    .why-approval { margin: 0 0 14px; padding: 10px 14px; border: 1px solid #d8d2c4; border-radius: 8px; background: #faf8f2; line-height: 1.5; }
+    .why-approval summary { cursor: pointer; font-weight: 600; }
+    .why-approval ul { margin: 8px 0 0; padding-left: 20px; }

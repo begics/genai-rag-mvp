@@ -8,7 +8,10 @@ public final class SignInReturnPath {
   private static final Map<String, String> PATHS = Map.of(
       "assistant", "/assistant",
       "files", "/files",
-      "ops", "/ops");
+      "ops", "/ops",
+      "mockup-answer-notebook", "/mockups/answer-notebook.html",
+      "mockup-search-library", "/mockups/search-library.html",
+      "mockup-evidence-review-desk", "/mockups/evidence-review-desk.html");
 
   private SignInReturnPath() {}
 

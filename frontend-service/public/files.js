@@ -21,7 +21,8 @@ let maxUploadBatchBytes = 250 * 1024 * 1024;
 const storageLimitBytes = 1_000_000_000;
 const stageLabels = {
   QUEUED: "Waiting to start",
-  READING: "Scanning and extracting text",
+  READING: "Extracting text with Docling",
+  SCANNING: "Scanning for malware (ClamAV)",
   TRANSCRIBING: "Transcribing audio or video with the configured service",
   OCR: "Extracting scanned document text with Docling",
   VISUAL_ANALYSIS: "Extracting document text with Docling",
