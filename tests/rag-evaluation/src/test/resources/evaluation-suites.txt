@@ -1,8 +1,8 @@
-# suite-id          handler       provider-contract
-rag-live            RAG           INFOMANIAK
-agent-live          AGENT         INFOMANIAK
-ragas-live          RAGAS         INFOMANIAK
-extraction-live     EXTRACTION    INFOMANIAK
-browser-live        BROWSER       INFOMANIAK
-test-users          TEST_USERS    INFOMANIAK
-github-login        GITHUB_LOGIN  INFOMANIAK
+# suite-id          handler       provider-contract cost-category
+rag-live            RAG           INFOMANIAK        PAID
+agent-live          AGENT         INFOMANIAK        PAID
+ragas-live          RAGAS         INFOMANIAK        PAID
+extraction-live     EXTRACTION    INFOMANIAK        PAID
+browser-live        BROWSER       INFOMANIAK        PAID
+test-users          TEST_USERS    INFOMANIAK        NO_INFERENCE
+github-login        GITHUB_LOGIN  INFOMANIAK        NO_INFERENCE

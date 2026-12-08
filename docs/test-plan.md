@@ -13,12 +13,19 @@ current deployment status is recorded in [HANDOFF.md](../HANDOFF.md).
 deployment: Keycloak browser login, role access, shared session across the two
 frontend ports, and cross-port logout. It does not deploy, rebuild, tear down,
 or invoke a model provider. Use `scripts/local-development/deploy-dev-test-2.sh`
-to deploy separately; `scripts/testing/live-gate.sh` is a separate, paid
-evaluation gate that runs against the already-running stack and does not
+to deploy separately; `scripts/testing/live-gate.sh` runs selected evaluation
+suites against the already-running stack and does not
 deploy or tear it down. It refuses to run unless
-`RAG_CONFIRM_PAID_EVALUATION=YES` is set explicitly.
+`RAG_CONFIRM_PAID_EVALUATION=YES` is set explicitly when the selected suites
+can invoke inference. Suite IDs, provider contracts, and cost categories are
+maintained together in `evaluation-suites.txt`: model-capable suites are
+`PAID`, while login-only suites are `NO_INFERENCE`. Listing and dry-run validate
+the exact catalog entry without requiring consent or contacting the deployment.
+The shell runner and direct JUnit dispatch both refuse paid suites before
+opening an evaluation session unless the confirmation variable is exactly
+`YES`.
 
-The active suite IDs, dispatch handlers, and provider contracts are maintained
+The active suite IDs, dispatch handlers, provider contracts, and cost categories are maintained
 in `tests/rag-evaluation/src/test/resources/evaluation-suites.txt`; both
 `scripts/testing/test.sh eval --list` and the JUnit dispatcher read that file.
 The previous preprod suite IDs are retired, not executable. `AbstentionEvaluation`
@@ -61,6 +68,12 @@ requests to `/api/me` and `/api/workspaces` receive
 Run `sh scripts/testing/test.sh eval test-users` for the authenticated account,
 role and workspace-isolation checks; it makes no model calls. This suite does
 not replace testing the signed-out API responses and live browser OIDC flow.
+The `environment-test.sh dev_test_2` browser check compares the nonblank
+`/api/me` subject across the distinct legacy and parallel frontend origins,
+then checks workspace access, role restrictions and cross-port logout; matching
+roles alone are not proof of account continuity. It is an isolated, no-provider
+acceptance check against an already-running stack and test accounts, separate
+from paid evaluation and deployment.
 
 CI configures Maven Resolver to retry transient repository downloads up to
 three times, with each retry wait capped at 30 seconds. If artifact resolution

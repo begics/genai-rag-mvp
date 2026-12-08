@@ -1,6 +1,7 @@
 package com.begics.ragevaluation;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -28,6 +29,30 @@ class RagEvaluationSupportTest {
   private static final ObjectMapper JSON = new ObjectMapper();
 
   @TempDir Path temporaryDirectory;
+
+  @Test
+  void evaluationCatalogRequiresKnownCostCategoriesAndSeparatesProviderContracts() {
+    assertEquals(EvaluationSuites.Cost.PAID, EvaluationSuites.require("rag-live").cost());
+    assertEquals(EvaluationSuites.Cost.PAID, EvaluationSuites.require("browser-live").cost());
+    assertEquals(EvaluationSuites.Cost.NO_INFERENCE, EvaluationSuites.require("test-users").cost());
+    assertEquals(EvaluationSuites.Cost.NO_INFERENCE, EvaluationSuites.require("github-login").cost());
+    assertEquals(EvaluationSuites.Provider.INFOMANIAK, EvaluationSuites.require("test-users").provider());
+    assertThrows(IllegalStateException.class,
+        () -> EvaluationSuites.parseEntry("unknown-cost RAG INFOMANIAK FREE"));
+    assertThrows(IllegalStateException.class,
+        () -> EvaluationSuites.parseEntry("missing-cost RAG INFOMANIAK"));
+    assertThrows(IllegalArgumentException.class, () -> EvaluationSuites.require(" rag-live "));
+  }
+
+  @Test
+  void paidEvaluationRequiresExplicitConsentButLoginOnlySuitesDoNot() {
+    var paid = EvaluationSuites.require("rag-live");
+    assertThrows(IllegalStateException.class, () -> EvaluationSuites.requireConsent(paid, null));
+    assertThrows(IllegalStateException.class, () -> EvaluationSuites.requireConsent(paid, "yes"));
+    assertDoesNotThrow(() -> EvaluationSuites.requireConsent(paid, "YES"));
+    assertDoesNotThrow(() -> EvaluationSuites.requireConsent(EvaluationSuites.require("test-users"), null));
+    assertDoesNotThrow(() -> EvaluationSuites.requireConsent(EvaluationSuites.require("github-login"), null));
+  }
 
   @Test
   void pairedComparisonStopsForUnknownCostsUnfinishedWorkAndOversizedFixtures() throws IOException {
@@ -427,6 +452,23 @@ class RagEvaluationSupportTest {
         () -> RagEvaluationSession.parallelFrontendUrl("https://app.localhost", "https://example.com", "9444"));
     assertThrows(IllegalArgumentException.class,
         () -> RagEvaluationSession.parallelFrontendUrl("https://app.localhost", "", "70000"));
+    assertThrows(IllegalArgumentException.class,
+        () -> RagEvaluationSession.parallelFrontendUrl("https://app.localhost", "https://app.localhost:443", "9444"));
+    assertThrows(IllegalArgumentException.class,
+        () -> RagEvaluationSession.parallelFrontendUrl("https://app.localhost:9444", "", "9444"));
+  }
+
+  @Test
+  void browserSessionMustReportTheSameSubjectAcrossBothFrontends() {
+    Map<String, Object> primary = Map.of("subject", "same-user", "authorities", List.of("ROLE_USER"));
+    Map<String, Object> parallel = Map.of("subject", "same-user", "authorities", List.of("ROLE_USER"));
+    assertDoesNotThrow(() -> AccountEvaluation.assertSameBrowserSubject(primary, parallel));
+
+    Map<String, Object> differentSubject = Map.of("subject", "another-user", "authorities", List.of("ROLE_USER"));
+    assertThrows(AssertionError.class,
+        () -> AccountEvaluation.assertSameBrowserSubject(primary, differentSubject));
+    assertThrows(AssertionError.class,
+        () -> AccountEvaluation.assertSameBrowserSubject(Map.of("subject", " "), parallel));
   }
 
   @ParameterizedTest(name = "accepts Infomaniak suite: {0}")

@@ -1,17 +1,21 @@
 FROM node:24-alpine AS mockup-views
-WORKDIR /public
-COPY frontend-next-service/public/ /public/
-RUN node mockups/generate-views.mjs /public /public/mockups/views.generated.js
+WORKDIR /generator
+COPY frontend-next-service/public/index.html ./index.html
+COPY frontend-next-service/public/files.html ./files.html
+COPY frontend-next-service/public/ops.html ./ops.html
+COPY frontend-next-service/public/mockups/generate-views.mjs ./generate-views.mjs
+RUN mkdir -p /generated && node ./generate-views.mjs /generator /generated/views.generated.js
 
 FROM nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e AS shell
 USER root
 COPY frontend-service/public/ /legacy/
 COPY frontend-next-service/public/ /new/
 COPY frontend-next-service/shared-assets.txt /shared-assets.txt
-COPY --from=mockup-views /public/mockups/views.generated.js /new/mockups/views.generated.js
+COPY --from=mockup-views /generated/views.generated.js /new/mockups/views.generated.js
 RUN set -eu; \
     mkdir -p /build; \
     cp -R /new/. /build/; \
+    rm -f /build/mockups/generate-views.mjs; \
     while IFS= read -r asset || [ -n "$asset" ]; do \
       case "$asset" in ''|\#*) continue ;; /*|*..*) echo "Invalid shared asset path: $asset" >&2; exit 1 ;; esac; \
       if [ ! -f "/legacy/$asset" ]; then echo "Missing approved legacy asset: $asset" >&2; exit 1; fi; \

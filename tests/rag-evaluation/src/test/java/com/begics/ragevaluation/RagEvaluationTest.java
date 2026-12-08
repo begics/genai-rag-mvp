@@ -15,10 +15,11 @@ class RagEvaluationTest {
   @Test
   void runsConfiguredEvaluationAgainstAuthenticatedApplication() throws Exception {
     String suiteName = System.getProperty("rag.evaluation.suite",
-        System.getenv().getOrDefault("RAG_EVAL_SUITE", "")).trim();
+        System.getenv().getOrDefault("RAG_EVAL_SUITE", ""));
     assertFalse(suiteName.isBlank(), "Set -Drag.evaluation.suite to one of: "
         + String.join(", ", EvaluationSuites.all().keySet()) + ".");
     EvaluationSuites.Suite suite = EvaluationSuites.require(suiteName);
+    EvaluationSuites.requireConsent(suite, System.getenv("RAG_CONFIRM_PAID_EVALUATION"));
     try (RagEvaluationSession session = RagEvaluationSession.open()) {
       JsonNode pipeline = session.pipeline();
       EvaluationAssertions.assertProvider(suite, pipeline);

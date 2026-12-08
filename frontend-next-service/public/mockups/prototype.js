@@ -114,8 +114,17 @@
     const preview = section.querySelector("#prototype-document-preview");
     const selected = new Set();
     let documents = [];
+    let documentState = "loading";
+    let latestPreviewRequest = 0;
+
+    function showPreviewMessage(message) {
+      const text = document.createElement("p");
+      text.textContent = message;
+      preview.replaceChildren(text);
+    }
 
     function drawDocuments() {
+      if (documentState !== "ready") return;
       const query = filter.value.trim().toLocaleLowerCase();
       const matching = documents.filter((document) => document.source.toLocaleLowerCase().includes(query));
       count.textContent = `${matching.length} of ${documents.length} searchable files`;
@@ -139,25 +148,30 @@
         detail.textContent = `${indexedDocument.chunks} indexed passage${indexedDocument.chunks === 1 ? "" : "s"}`;
         button.append(name, detail);
         button.addEventListener("click", async () => {
-          if (selected.has(indexedDocument.id)) selected.delete(indexedDocument.id);
+          const deselected = selected.has(indexedDocument.id);
+          if (deselected) selected.delete(indexedDocument.id);
           else selected.add(indexedDocument.id);
           button.setAttribute("aria-pressed", String(selected.has(indexedDocument.id)));
-          preview.replaceChildren();
-          const loading = document.createElement("p");
-          loading.textContent = "Loading the first indexed passage…";
-          preview.append(loading);
+          const requestId = ++latestPreviewRequest;
+          showPreviewMessage(deselected
+            ? "Select a document to preview its first indexed passage."
+            : "Loading the first indexed passage…");
+          if (deselected) return;
           try {
             const response = await window.RagApi.request(
               `/api/documents/${encodeURIComponent(indexedDocument.id)}/content?chunk=0`,
               {}, indexedDocument.workspaceId);
             const result = await responseJson(response);
+            if (requestId !== latestPreviewRequest) return;
             const title = document.createElement("strong");
             title.textContent = result.filename || name.textContent;
             const excerpt = document.createElement("pre");
             excerpt.textContent = result.text || "No passage text was returned.";
             preview.replaceChildren(title, excerpt);
           } catch (error) {
-            preview.textContent = `Preview could not be loaded: ${error.message}`;
+            if (requestId === latestPreviewRequest) {
+              showPreviewMessage(`Preview could not be loaded: ${error.message}`);
+            }
           }
         });
         item.append(button);
@@ -168,12 +182,15 @@
     let latestDocumentRequest = 0;
 
     async function refreshDocuments(workspaceId) {
-      if (!workspaceId) return;
       const requestId = ++latestDocumentRequest;
+      latestPreviewRequest++;
       documents = [];
       selected.clear();
-      count.textContent = "Loading documents…";
+      documentState = workspaceId ? "loading" : "empty";
+      count.textContent = workspaceId ? "Loading documents…" : "Select a workspace to browse files.";
       results.replaceChildren();
+      showPreviewMessage("Select a document to preview its first indexed passage.");
+      if (!workspaceId) return;
       const loading = document.createElement("li");
       loading.className = "prototype-search-loading";
       loading.textContent = "Loading indexed documents…";
@@ -184,9 +201,11 @@
         if (!Array.isArray(result)) throw new Error("The document list response was invalid.");
         if (requestId !== latestDocumentRequest) return;
         documents = result.map((item) => ({ ...item, workspaceId }));
+        documentState = "ready";
         drawDocuments();
       } catch (error) {
         if (requestId !== latestDocumentRequest) return;
+        documentState = "error";
         count.textContent = `Could not load documents: ${error.message}`;
         results.replaceChildren();
         const item = document.createElement("li");
@@ -229,8 +248,10 @@
     if (!staticView?.markup) throw new Error(`${views[view].title} view markup is unavailable.`);
 
     await loadStyles(staticView.styles);
-    const importedMain = document.createElement("main");
-    importedMain.innerHTML = staticView.markup;
+    const template = document.createElement("template");
+    template.innerHTML = staticView.markup;
+    const importedMain = template.content.querySelector("main");
+    if (!importedMain) throw new Error(`${views[view].title} view does not contain a main landmark.`);
     content.replaceChildren(importedMain);
     if (concept === concepts["search-library"] && view === "ask") appendSearchLibrary(importedMain);
     status.hidden = true;

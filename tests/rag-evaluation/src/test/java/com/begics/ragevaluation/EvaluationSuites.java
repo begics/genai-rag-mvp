@@ -35,9 +35,7 @@ final class EvaluationSuites {
       while ((line = reader.readLine()) != null) {
         String entry = line.strip();
         if (entry.isEmpty() || entry.startsWith("#")) continue;
-        String[] fields = entry.split("\\s+");
-        if (fields.length != 3) throw new IllegalStateException("Invalid evaluation suite entry: " + entry);
-        Suite suite = new Suite(fields[0], Handler.valueOf(fields[1]), Provider.valueOf(fields[2]));
+        Suite suite = parseEntry(entry);
         if (suites.putIfAbsent(suite.name(), suite) != null) {
           throw new IllegalStateException("Duplicate evaluation suite: " + suite.name());
         }
@@ -49,7 +47,25 @@ final class EvaluationSuites {
     return Collections.unmodifiableMap(new LinkedHashMap<>(suites));
   }
 
-  record Suite(String name, Handler handler, Provider provider) {}
+  static Suite parseEntry(String entry) {
+    String[] fields = entry.strip().split("\\s+");
+    if (fields.length != 4 || !fields[0].matches("[a-z][a-z0-9-]*")) {
+      throw new IllegalStateException("Invalid evaluation suite entry: " + entry);
+    }
+    try {
+      return new Suite(fields[0], Handler.valueOf(fields[1]), Provider.valueOf(fields[2]), Cost.valueOf(fields[3]));
+    } catch (IllegalArgumentException exception) {
+      throw new IllegalStateException("Invalid evaluation suite entry: " + entry, exception);
+    }
+  }
+
+  static void requireConsent(Suite suite, String confirmation) {
+    if (suite.cost() == Cost.PAID && !"YES".equals(confirmation)) {
+      throw new IllegalStateException("Refusing paid evaluation without RAG_CONFIRM_PAID_EVALUATION=YES.");
+    }
+  }
+
+  record Suite(String name, Handler handler, Provider provider, Cost cost) {}
 
   enum Handler {
     RAG,
@@ -63,5 +79,10 @@ final class EvaluationSuites {
 
   enum Provider {
     INFOMANIAK
+  }
+
+  enum Cost {
+    NO_INFERENCE,
+    PAID
   }
 }

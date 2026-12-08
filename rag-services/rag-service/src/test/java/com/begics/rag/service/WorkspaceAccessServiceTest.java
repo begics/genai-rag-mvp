@@ -47,6 +47,7 @@ class WorkspaceAccessServiceTest {
     assertThatThrownBy(() -> service.resolve(authentication, "not-a-uuid"))
         .isInstanceOf(ResponseStatusException.class)
         .hasMessageContaining("Invalid workspace ID");
+    verifyNoMoreInteractions(jdbc);
 
     UUID foreignWorkspace = UUID.randomUUID();
     when(jdbc.queryForObject(anyString(), eq(Boolean.class), eq(foreignWorkspace), eq("keycloak-subject")))
@@ -55,6 +56,24 @@ class WorkspaceAccessServiceTest {
         .isInstanceOf(ResponseStatusException.class)
         .extracting(error -> ((ResponseStatusException) error).getStatusCode())
         .isEqualTo(HttpStatus.FORBIDDEN);
+    verify(jdbc).queryForObject(anyString(), eq(Boolean.class), eq(foreignWorkspace), eq("keycloak-subject"));
+    verifyNoMoreInteractions(jdbc);
+  }
+
+  @Test
+  void resolvesAnOwnedExplicitWorkspaceWithoutProvisioningPersonalWorkspace() {
+    JdbcTemplate jdbc = org.mockito.Mockito.mock(JdbcTemplate.class);
+    WorkspaceAccessService service = new WorkspaceAccessService(jdbc);
+    var authentication = UsernamePasswordAuthenticationToken.authenticated(
+        "keycloak-subject", "", List.of(new SimpleGrantedAuthority("ROLE_USER")));
+    UUID ownedWorkspace = UUID.randomUUID();
+    when(jdbc.queryForObject(anyString(), eq(Boolean.class), eq(ownedWorkspace), eq("keycloak-subject")))
+        .thenReturn(true);
+
+    assertThat(service.resolve(authentication, ownedWorkspace.toString())).isEqualTo(ownedWorkspace);
+
+    verify(jdbc).queryForObject(anyString(), eq(Boolean.class), eq(ownedWorkspace), eq("keycloak-subject"));
+    verifyNoMoreInteractions(jdbc);
   }
 
   @Test

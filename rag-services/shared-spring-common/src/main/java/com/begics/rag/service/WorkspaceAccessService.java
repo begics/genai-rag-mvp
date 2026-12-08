@@ -24,8 +24,8 @@ public class WorkspaceAccessService {
   @Transactional
   public UUID resolve(Authentication authentication, String requestedWorkspace) {
     String subject = requireSubject(authentication);
-    ensurePersonalWorkspace(subject);
     if (requestedWorkspace == null || requestedWorkspace.isBlank()) {
+      ensurePersonalWorkspace(subject);
       return personalWorkspaceId(subject);
     }
     UUID workspaceId;
@@ -34,10 +34,14 @@ public class WorkspaceAccessService {
     } catch (IllegalArgumentException exception) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid workspace ID");
     }
-    if (!isOwner(workspaceId, subject)) {
-      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Workspace access denied");
+    if (isOwner(workspaceId, subject)) {
+      return workspaceId;
     }
-    return workspaceId;
+    if (workspaceId.equals(personalWorkspaceId(subject))) {
+      ensurePersonalWorkspace(subject);
+      if (isOwner(workspaceId, subject)) return workspaceId;
+    }
+    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Workspace access denied");
   }
 
   @Transactional

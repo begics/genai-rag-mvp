@@ -11,7 +11,7 @@ set -eu
 #   scripts/testing/test.sh error         # error-path / fail-closed tests
 #   scripts/testing/test.sh negative      # negative / rejection tests
 #   scripts/testing/test.sh all           # everything, including load
-#   scripts/testing/test.sh eval rag-live # opt-in end-to-end evaluation against dev_test_2 (paid Infomaniak calls)
+#   RAG_CONFIRM_PAID_EVALUATION=YES scripts/testing/test.sh eval rag-live # paid evaluation against dev_test_2
 #   scripts/testing/test.sh eval --list   # list all available evaluation suites
 #   scripts/testing/test.sh eval --dry-run rag-live  # validate config without provider calls
 #   scripts/testing/test.sh frontend      # browser smoke test of the static frontend (stubbed backend)
@@ -27,6 +27,33 @@ discover_eval_suites() {
   awk 'NF && $1 !~ /^#/ {print $1}' tests/rag-evaluation/src/test/resources/evaluation-suites.txt
 }
 
+validate_eval_catalog() {
+  awk '
+    function fail(message) {
+      print "Invalid evaluation suite catalog: " message > "/dev/stderr"
+      failed = 1
+      exit 2
+    }
+    NF && $1 !~ /^#/ {
+      if (NF != 4) fail("expected four fields: " $0)
+      if ($1 !~ /^[a-z][a-z0-9-]*$/) fail("invalid suite ID: " $1)
+      if ($4 != "PAID" && $4 != "NO_INFERENCE") fail("unknown cost category for " $1 ": " $4)
+      if (seen[$1]++) fail("duplicate suite ID: " $1)
+      count++
+    }
+    END {
+      if (!failed && count == 0) fail("catalog is empty")
+    }
+  ' tests/rag-evaluation/src/test/resources/evaluation-suites.txt
+}
+
+lookup_eval_cost() {
+  awk -v requested="$1" '
+    NF && $1 !~ /^#/ && $1 == requested {print $4; found++}
+    END {if (found != 1) exit 2}
+  ' tests/rag-evaluation/src/test/resources/evaluation-suites.txt
+}
+
 profile=${1:-}
 shift 2>/dev/null || true
 
@@ -38,6 +65,7 @@ case "$profile" in
       echo "Run '$0 eval --list' to see available suites." >&2
       exit 2
     fi
+    validate_eval_catalog
     shift
 
     if [ "$suite" = "--list" ]; then
@@ -55,16 +83,26 @@ case "$profile" in
         exit 2
       fi
       shift
+      cost=$(lookup_eval_cost "$suite") || {
+        echo "Unknown evaluation suite: $suite" >&2
+        echo "Run '$0 eval --list' to see available suites." >&2
+        exit 2
+      }
       echo "[DRY-RUN] Would run evaluation suite: $suite"
+      echo "[DRY-RUN] Cost category: $cost"
       echo "[DRY-RUN] Env file: ${RAG_EVAL_ENV_FILE:-.env.dev_test_2}"
       echo "[DRY-RUN] Maven: ./mvnw -B -pl tests/rag-evaluation -Pevaluation -Drag.evaluation.suite=$suite test"
       exit 0
     fi
 
-    # Validate suite exists
-    if ! discover_eval_suites | grep -qx "$suite"; then
+    # Validate the exact suite ID and its cost classification before dispatch.
+    if ! cost=$(lookup_eval_cost "$suite"); then
       echo "Unknown evaluation suite: $suite" >&2
       echo "Run '$0 eval --list' to see available suites." >&2
+      exit 2
+    fi
+    if [ "$cost" = "PAID" ] && [ "${RAG_CONFIRM_PAID_EVALUATION:-}" != "YES" ]; then
+      echo "Refusing paid evaluation without RAG_CONFIRM_PAID_EVALUATION=YES." >&2
       exit 2
     fi
 

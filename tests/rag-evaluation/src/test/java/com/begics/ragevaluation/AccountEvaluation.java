@@ -143,6 +143,7 @@ final class AccountEvaluation {
       @SuppressWarnings("unchecked")
       Map<String, Object> parallelMe = (Map<String, Object>) page.evaluate(
           "async () => (await fetch('/api/me')).json()");
+      assertSameBrowserSubject(me, parallelMe);
       assertTrue(((List<?>) parallelMe.get("authorities")).contains(administrator ? "ROLE_ADMIN" : "ROLE_USER"),
           "The parallel frontend must reuse the signed-in account.");
       if (!administrator) {
@@ -162,6 +163,20 @@ final class AccountEvaluation {
       page.locator("input[name='username']").waitFor(
           new Locator.WaitForOptions().setTimeout(15_000));
     }
+  }
+
+  static void assertSameBrowserSubject(Map<String, Object> primary, Map<String, Object> parallel) {
+    String primarySubject = browserSubject(primary, "legacy frontend");
+    String parallelSubject = browserSubject(parallel, "parallel frontend");
+    assertEquals(primarySubject, parallelSubject,
+        "Both frontend origins must report the same signed-in subject.");
+  }
+
+  private static String browserSubject(Map<String, Object> account, String frontend) {
+    Object subject = account.get("subject");
+    assertTrue(subject instanceof String && !((String) subject).isBlank(),
+        "The " + frontend + " must report a nonblank browser subject.");
+    return (String) subject;
   }
 
   private static void assertOrdinaryUser(RagEvaluationSession user, RagEvaluationSession admin) {
