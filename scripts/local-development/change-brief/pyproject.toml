@@ -1,5 +1,0 @@
-[project]
-name = "maintainer-change-brief"
-version = "0.1.0"
-requires-python = ">=3.12,<3.15"
-dependencies = ["crewai==1.15.51", "github-copilot-sdk==1.0.35"]

@@ -56,3 +56,17 @@ boundary.
 Older, potentially contradictory notes are preserved in the
 [historical handoff](docs/history/handoff-2026-12-07.md); they are not current
 operating instructions.
+
+## Developer tooling
+
+- The AI developer team lives in its own repository,
+  [begics/virtualTeam](https://github.com/begics/virtualTeam), a reusable
+  LangGraph4j team. Its rules for this repository belong in a committed
+  `.devteam/profile.json`; virtualTeam's `examples/profiles/genai-rag-mvp.json`
+  is the template for this repository. The team reads the profile only from a
+  committed revision. It works in detached git worktrees under
+  `target/dev-team/`, pauses for human design and publish approval, and opens
+  only draft pull requests.
+- It has not yet been piloted on real issues of this repository. The earlier
+  CrewAI change-brief team (`scripts/local-development/change-brief/`) was
+  removed on 2026-12-10; recover it from git history if needed.
