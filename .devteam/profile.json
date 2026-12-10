@@ -1,0 +1,65 @@
+{
+  "name": "genai-rag-mvp",
+  "context": "Java 27, Spring Boot 4.2 and Spring AI 2.1 RAG application. rag-service owns ingestion, retrieval, generation, workspaces and workspace authorization, and validates bearer tokens itself. security-service owns browser OIDC login, sessions and CSRF and relays tokens. extractor-service wraps Docling extraction. frontend-next-service/public is the main static UI (plain HTML, CSS, JavaScript); frontend-service/public is the legacy UI whose assets frontend-next shares via shared-assets.txt. Storage is PostgreSQL with pgvector, RustFS (S3) and Keycloak. In rag-service keep controller -> service -> store/provider boundaries; stage code goes in preparation, retrieval or generation; ArchitectureTest enforces dependencies. Use constructor injection and explicit validation. Preserve offline mode (RAG_PROVIDER=offline); unit tests must not call providers or the network. Never log credentials. Add a new Flyway migration instead of editing an existing one.",
+  "publishBase": "main",
+  "roles": {
+    "backend-dev": {
+      "paths": ["rag-services/[a-z-]+/src/main/(java|resources)/.+"],
+      "suffixes": [".java", ".yml", ".yaml", ".properties", ".sql"],
+      "guidance": "Follow existing package layout; new Flyway files go in db/migration with the next V number."
+    },
+    "frontend-dev": {
+      "paths": ["frontend-next-service/public/.+", "frontend-service/public/.+"],
+      "suffixes": [".html", ".css", ".js", ".json", ".svg"],
+      "guidance": "Prefer frontend-next-service. Keep role=log/aria-live status regions, keyboard access and the 375px mobile layout."
+    },
+    "test-engineer": {
+      "paths": ["rag-services/[a-z-]+/src/test/.+", "tests/rag-evaluation/src/test/.+"],
+      "suffixes": [".java", ".json", ".txt", ".yml", ".properties"],
+      "guidance": "JUnit 5, AssertJ and Mockito. Browser smoke tests live in tests/rag-evaluation and are tagged frontend."
+    },
+    "docs-writer": {
+      "paths": ["docs/.+", "README\\.md", "HANDOFF\\.md", "[a-z-]+(/[a-z-]+)?/README\\.md"],
+      "suffixes": [".md", ".puml"],
+      "guidance": "Keep docs factual; distinguish implemented source from verified deployment."
+    }
+  },
+  "design": {
+    "structureFiles": "(pom\\.xml|[a-z-]+(/[a-z-]+)?/pom\\.xml|docs/[a-z-]+\\.md|frontend-next-service/public/[a-z-]+\\.html)",
+    "apiFiles": "rag-services/[a-z-]+/src/main/java/.+/(api/[A-Za-z]+|[A-Za-z]+Controller)\\.java",
+    "uiPages": "frontend-(next-)?service/public/[a-z-]+\\.html"
+  },
+  "checks": [
+    {
+      "name": "compile",
+      "level": "COMPILES",
+      "when": ["pom\\.xml", "(rag-services|tests)/.+"],
+      "command": ["./mvnw", "-B", "-q", "-pl", "{maven-modules}", "-am", "-DskipTests", "test-compile"],
+      "env": {"RAG_PROVIDER": "offline"},
+      "timeoutMinutes": 20,
+      "after": "",
+      "optIn": false
+    },
+    {
+      "name": "unit",
+      "level": "UNIT",
+      "when": ["pom\\.xml", "(rag-services|tests)/.+"],
+      "command": ["./mvnw", "-B", "-pl", "{maven-modules}", "-am", "test"],
+      "env": {"RAG_PROVIDER": "offline"},
+      "timeoutMinutes": 45,
+      "after": "compile",
+      "optIn": false
+    },
+    {
+      "name": "frontend-smoke",
+      "level": "SMOKE",
+      "when": ["frontend-(next-)?service/.+", "tests/rag-evaluation/src/test/java/.+/Frontend.+\\.java"],
+      "command": ["sh", "scripts/testing/test.sh", "frontend"],
+      "env": {"RAG_PROVIDER": "offline"},
+      "timeoutMinutes": 30,
+      "after": "",
+      "optIn": true
+    }
+  ],
+  "reviewOnly": ["docs/.+\\.(md|puml)", "README\\.md", "HANDOFF\\.md", "[a-z-]+(/[a-z-]+)?/README\\.md"]
+}
