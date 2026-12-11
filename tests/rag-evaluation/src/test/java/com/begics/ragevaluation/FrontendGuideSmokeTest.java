@@ -37,7 +37,7 @@ class FrontendGuideSmokeTest extends FrontendSmokeSupport {
       assertThat(page.locator("#workflow")).containsText("Review and approve");
       assertThat(page.locator("#pipeline")).containsText("searched by exact wording and by meaning");
       assertThat(page.locator("#limits")).containsText("A source citation is a lead to inspect");
-      assertThat(page.locator(".guide-source a[href^='https://']")).hasAttribute(
+      assertThat(page.locator(".guide-source-external")).hasAttribute(
           "href", "https://www.amazee.io/blog/post/data-pipelines-for-rag");
     }
   }
