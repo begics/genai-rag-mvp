@@ -10,7 +10,7 @@ local or pre-production settings.
 - `auth/keycloak/` — Keycloak realm and admin initialization
 - `certs/` — local TLS assets generated for development; never commit keys
 - `data/` — PostgreSQL and Redis configuration
-- `models/` — local Whisper, RAGAS, and llama.cpp setup/configuration
+- `models/` — local Whisper, Infomaniak RAGAS, and llama.cpp setup/configuration
 - Tracing configuration and the Langfuse stack live in root-level
   `compose.langfuse.yaml`; credentials stay in ignored environment files.
 - `processing/docling/` — local document parser configuration

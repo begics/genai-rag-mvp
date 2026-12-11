@@ -1,8 +1,11 @@
 package com.begics.rag.security;
 
 import java.time.Duration;
+import java.time.Clock;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,6 +31,8 @@ public class GithubOrganizationAdmission {
   private final String brokerTokenUri;
   private final String githubApiUri;
   private final Duration recheckInterval;
+  private final Clock clock;
+  private final ConcurrentMap<String, Long> activeMembershipChecks = new ConcurrentHashMap<>();
 
   @Autowired
   public GithubOrganizationAdmission(
@@ -38,18 +43,25 @@ public class GithubOrganizationAdmission {
       @Value("${rag.security.github-org.api-uri:https://api.github.com}") String githubApiUri,
       @Value("${rag.security.github-org.recheck-seconds:900}") long recheckSeconds) {
     this(RestClient.create(), enabled, organization, brokerTokenUri, githubApiUri,
-        Duration.ofSeconds(Math.max(1, Math.min(recheckSeconds, 900))));
+        Duration.ofSeconds(Math.max(1, Math.min(recheckSeconds, 900))), Clock.systemUTC());
   }
 
   GithubOrganizationAdmission(
       RestClient http, boolean enabled, String organization, String brokerTokenUri,
       String githubApiUri, Duration recheckInterval) {
+    this(http, enabled, organization, brokerTokenUri, githubApiUri, recheckInterval, Clock.systemUTC());
+  }
+
+  GithubOrganizationAdmission(
+      RestClient http, boolean enabled, String organization, String brokerTokenUri,
+      String githubApiUri, Duration recheckInterval, Clock clock) {
     this.http = http;
     this.enabled = enabled;
     this.organization = organization;
     this.brokerTokenUri = brokerTokenUri;
     this.githubApiUri = githubApiUri;
     this.recheckInterval = recheckInterval;
+    this.clock = clock;
   }
 
   public boolean enabled() {
@@ -63,6 +75,26 @@ public class GithubOrganizationAdmission {
   /** Returns the user's GitHub token when the user is an active organization member. */
   public Optional<String> admit(String keycloakAccessToken) {
     return fetchGithubToken(keycloakAccessToken).filter(this::isActiveMember);
+  }
+
+  public boolean isAdmitted(String identity, String keycloakAccessToken) {
+    if (!enabled) {
+      return true;
+    }
+    long now = clock.millis();
+    Long checkedAt = activeMembershipChecks.get(identity);
+    if (checkedAt != null && now - checkedAt < recheckInterval.toMillis()) {
+      return true;
+    }
+    boolean active = admit(keycloakAccessToken).isPresent();
+    if (active) {
+      activeMembershipChecks.put(identity, now);
+      activeMembershipChecks.entrySet().removeIf(
+          entry -> now - entry.getValue() >= recheckInterval.toMillis());
+    } else {
+      activeMembershipChecks.remove(identity);
+    }
+    return active;
   }
 
   public boolean isActiveMember(String githubToken) {

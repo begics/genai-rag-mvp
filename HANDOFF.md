@@ -31,6 +31,15 @@ boundary.
   Infomaniak model routing; service health, routing and authentication checks
   passed at that time. The later documentation-only commit `4a4cc62` does not
   establish a new deployment.
+- `integration_env` uses its own `.env.integration_env` and
+  `compose.integration_env.yaml`, runs Keycloak in production mode, and is
+  accessed only through SSH port 22 with loopback service forwards. Its Compose
+  project and persistent volumes are named `genai-rag-mvp-integration`.
+- The optional `ragas-service` persists private Operations evaluation jobs in
+  `ragas-data`. It has no public port; `rag-service` authenticates its token and
+  exposes workspace-scoped `/api/ops/ragas/*` endpoints to the Operations UI.
+  Infomaniak is used for both RAG answer generation and RAGAS judging; MLX is no
+  longer part of the RAGAS workflow.
 - Source cleanup removed the retired `dev_test` and preprod Compose/environment
   configurations and their active test runbooks; it did not stop the running
   `dev_test_2` stack or modify any remote deployment.

@@ -109,7 +109,7 @@ The assistant receives these statistics for documents whose passages were retrie
 
 PDFBox and Tesseract have been removed. The private CPU-only `docling-serve` service converts PDF (including scanned pages), DOCX, XLSX, PPTX, and PNG/JPEG uploads to Markdown locally. It receives original bytes only after ClamAV approves them; the application sends the returned text to the deployment-assigned Infomaniak screening model, then still requires explicit workspace-owner approval before indexing. Model assignments are not request-selectable.
 
-Start Docling with `docker compose --profile docling up -d`. Before storing a PDF, Office, or image upload, rag-service probes Docling's `/health` endpoint; an unconfigured or unavailable service returns `503` without storing the file. The Compose service has no published host port, runs one conversion worker, and limits input to 50 MiB and 100 PDF pages. Callback and remote-service features are disabled. The CPU image is about 4.4 GB and may download model artifacts on first startup; allow extra startup time and local disk/RAM. The first PDF conversion can also take several minutes while CPU models initialize; Compose allows 300 seconds for synchronous conversion and the application allows 310 seconds. When running Spring Boot outside Compose, set `DOCLING_BASE_URL=http://localhost:5001`. The app accepts up to 2.5 million extracted characters and caps the Docling JSON response at 40 MiB. Parsing still occurs in a service container, not a hardened per-document sandbox; resource limits should be added for production deployments.
+The main Compose stack starts Docling and the private extractor as required services; start it with `docker compose up -d` after configuring `.env`. Before storing a PDF, Office, or image upload, rag-service uses the private extractor, which probes Docling's `/health`; an unconfigured or unavailable service returns `503` without storing the file. Neither service publishes a host port. Docling runs one conversion worker and limits input to 50 MiB and 100 PDF pages. Callback and remote-service features are disabled. The CPU image is about 4.4 GB and may download model artifacts on first startup; allow extra startup time and local disk/RAM. The first PDF conversion can also take several minutes while CPU models initialize; Compose allows 300 seconds for synchronous conversion and the application allows 310 seconds. When running rag-service outside Compose, set `EXTRACTOR_BASE_URL` to the reachable private extractor; configure `DOCLING_BASE_URL=http://localhost:5001` in the extractor service if running that service natively. The app accepts up to 2.5 million extracted characters. Parsing occurs in a service container, not a hardened per-document sandbox; resource limits should be added for production deployments.
 
 ## Local audio/video transcription on Apple Silicon
 
@@ -117,19 +117,45 @@ Production audio/video transcription uses the deployment-assigned Infomaniak Whi
 
 The helper binds only to Mac loopback, requires the generated bearer token, writes temporary media to a temporary file, does not persist transcripts, and handles one inference at a time. Video support here means extracting and transcribing its audio track, not interpreting video frames; this standalone helper does not affect application provider configuration.
 
-## Local RAGAS evaluation with MLX Qwen3
+## RAGAS evaluation with Infomaniak
 
-The separate host-side evaluator uses `mlx-community/Qwen3-8B-4bit` through MLX-LM and RAGAS; it does not change the application's deployment-assigned Infomaniak models. Run `./scripts/local-models/setup-mlx-ragas.sh` once to create an isolated Python 3.12 environment and download the model into ignored `.mlx-ragas-cache`. Run `./scripts/local-models/run-mlx-ragas-eval.sh` to start the OpenAI-compatible MLX-LM server on `127.0.0.1:18800`, evaluate the synthetic fixture, write metric-only scores to ignored `tests/results/ragas/evaluation.json`, and stop the server. RAGAS telemetry and model-hub telemetry are disabled for the run. The initial setup downloads packages and model weights; evaluation requests are local.
+RAGAS now uses an Infomaniak-hosted judge model for both command-line and Ops
+evaluations; no MLX model, Python host setup, or local inference server is
+required. Configure
+`INFOMANIAK_AI_API_KEY`, `INFOMANIAK_AI_PRODUCT_ID`, and
+`INFOMANIAK_AI_RAGAS_MODEL` (falling back to `INFOMANIAK_AI_CHAT_MODEL`), then
+run `RAG_CONFIRM_PAID_EVALUATION=YES
+./scripts/local-models/run-infomaniak-ragas-eval.sh`. This submits the
+dataset to the running private `ragas-service` container. RAGAS telemetry is
+disabled. The default synthetic fixture writes metric-only scores to ignored
+`tests/results/ragas/evaluation.json`.
 
-To evaluate your own RAG runs, pass a local JSON file with a non-empty array of records containing `user_input`, `response`, `retrieved_contexts` (a non-empty array of passage strings), and `reference`, for example: `./scripts/local-models/run-mlx-ragas-eval.sh --dataset path/to/eval.json --output tests/results/ragas/my-run.json`. The evaluator reports faithfulness, context recall, context precision, and factual correctness. This evaluates the supplied records; it does not itself query the application or collect its retrieved passages. Use synthetic data for the initial check and keep private document contents in ignored local files. The 8B model shares the notebook's 24 GB unified memory with Ollama and Whisper, so avoid running large local model workloads concurrently.
+The optional `ragas-service` Compose profile runs the same evaluator as a
+persistent private job service. It has no published port and stores job state
+in `ragas-data`. The Operations UI submits prepared records through the
+authenticated `/api/ops/ragas/jobs` endpoints; `rag-service` relays to the
+private service with an independent `RAGAS_API_TOKEN`. Each record requires
+`user_input`, `response`, `retrieved_contexts`, and `reference`. Reports expose
+status, sanitized events, evaluator/model identity, and RAGAS mean scores.
+Provider credentials, records, and reports are never returned in frontend
+configuration.
+
+The Operations page also exposes a registered-dataset runner. It lists HSLU,
+synthetic planner, synthetic Epstein, ready synthetic RAGAS, synthetic grounding
+golden, DOJ grounding golden, and HSLU CAS grounding datasets. “All” creates a
+temporary admin-owned workspace, collects real RAG answers and passages where
+needed, keeps golden checks as pass/fail regressions, submits live RAGAS
+records to the persistent evaluator, and persists a combined run report.
+Starting a registered run requires explicit paid-run confirmation; malformed
+upload and seed/generation files remain test tooling rather than Ops datasets.
 
 The authenticated browser evaluation runs against `dev_test_2` with
 `sh scripts/testing/test.sh eval browser-live` (paid Infomaniak calls). The
 separate HSLU RAGAS workflow uses the legacy five-file fixture and collects
 Infomaniak-backed answers and retrieved passages into the ignored
 `tests/results/ragas/hslu-live-dataset.json`; score it with
-`sh scripts/testing/run-local-hslu-ragas.sh`. Only the separate RAGAS evaluator
-runs locally; the application must be running on `dev_test_2`. The old
+`sh scripts/testing/run-infomaniak-hslu-ragas.sh`. Both application answers and
+RAGAS judgments use Infomaniak. The old
 `hslu-live` evaluation suite has been retired; the course golden JSONL exports
 are staged separately under `tests/results/hslu-course-upload/golden-data/`.
 
@@ -212,7 +238,7 @@ Besides the administrator, Compose can create up to two limited non-admin accoun
 
 ### Sign in with GitHub
 
-Keycloak can offer GitHub on its login page. Create a GitHub OAuth app whose callback URL is `<KEYCLOAK_PUBLIC_URL>/realms/rag/broker/github/endpoint`, set `KEYCLOAK_GITHUB_CLIENT_ID` and `KEYCLOAK_GITHUB_CLIENT_SECRET` in the ignored `.env`, and redeploy; details are in `platform-core/auth/keycloak/README.md`. Each environment needs its own OAuth app. GitHub users can use the Assistant and workspace-scoped document workflows but cannot access Files, Operations, or admin APIs, even if linked to an admin. GitHub sign-in requires active membership in the GitHub organization `begic-ai` (`RAG_GITHUB_ORG`, check toggle `RAG_GITHUB_ORG_CHECK_ENABLED`), verified at login and re-checked at most every 15 minutes; a removed member's session ends. The check fails closed. `sh scripts/testing/test.sh eval github-login` checks the handover to GitHub, not a complete sign-in.
+Keycloak can offer GitHub on its login page. Create a GitHub OAuth app whose callback URL is `<KEYCLOAK_PUBLIC_URL>/realms/rag/broker/github/endpoint`, set `KEYCLOAK_GITHUB_CLIENT_ID` and `KEYCLOAK_GITHUB_CLIENT_SECRET` in the ignored `.env`, and redeploy; details are in `platform-core/auth/keycloak/README.md`. Each environment needs its own OAuth app. GitHub users can use the Assistant and workspace-scoped document workflows but cannot access Files, Operations, or admin APIs, even if linked to an admin. GitHub sign-in and brokered bearer-token API requests require active membership in the GitHub organization `begic-ai` (`RAG_GITHUB_ORG`, check toggle `RAG_GITHUB_ORG_CHECK_ENABLED`). Browser sessions and bearer-token checks are revalidated at most every 15 minutes; a removed member is denied after the current check window. Membership lookup failures deny access. `sh scripts/testing/test.sh eval github-login` checks the handover to GitHub, not a complete sign-in.
 
 ### Code quality with SonarQube
 
@@ -264,6 +290,14 @@ Each user has a 1 GB (1,000,000,000-byte) S3 object quota and a separate 1 GB in
 Copy `.env.example` to `.env` for local development. Langfuse and LangSmith are optional tracing integrations for the maintained `dev_test_2` stack; their settings belong in ignored environment files. The self-hosted Langfuse services use dedicated PostgreSQL, Redis, ClickHouse, and RustFS event/media storage. Keep the project API keys, Basic authorization header, and 64-hex-character encryption key aligned.
 
 Install `mkcert` (`brew install mkcert` on macOS), then run `./scripts/local-development/setup-local-tls.sh` once to create a locally trusted certificate for `app.localhost` and `auth.localhost`. The maintained local `dev_test_2` stack serves HTTPS on loopback port 4443 and HTTP on 4080; `RAG_HTTPS_PORT` and `RAG_HTTP_PORT` can override them. Traefik is the only published app/identity entry point; application and Keycloak services have no direct host-published ports. Local certificates and private keys live under ignored `platform-core/certs/`.
+
+For an Infomaniak Cloud integration VM, copy `.env.integration_env.example` to
+the ignored `.env.integration_env` file and deploy with
+`scripts/local-development/deploy-integration-env.sh`. `integration_env` keeps
+the same loopback ports and public hostnames as `dev_test_2`, but uses the
+`genai-rag-mvp-integration` Compose project and starts Keycloak in production
+mode. Access the VM only through SSH port 22 and forward the loopback service
+ports through that connection.
 
 The local HTTPS hostnames and proxy topology are intended to mirror a TLS-terminating production reverse proxy; the local `mkcert` certificate is not a production certificate or a production TLS configuration. Trusting mkcert's local CA may require macOS administrator approval; if setup is run non-interactively, run `mkcert -install` in a user Terminal and approve the prompt. Keep production certificate issuance, trusted proxy/firewall rules, Keycloak production mode, and the public issuer/redirect URLs configured for the actual deployment. PostgreSQL, RustFS, and the operational UIs remain loopback-only; Redis, ClamAV, and the model reranker are private to the Compose network.
 
@@ -466,12 +500,13 @@ Set `-Drag.evaluation.agentic=false` on `browser-live` for direct queries. The
 The old `*-local`, `ollama-context`, and `local-model-browser` suites are retired;
 the offline provider cannot measure real answer quality.
 
-To score actual HSLU responses and retrieved passages with local RAGAS, run
-`sh scripts/testing/run-local-hslu-ragas.sh` against `dev_test_2`. This uses
-Infomaniak for the application and MLX Qwen3 locally for scoring; it indexes
+To score actual HSLU responses and retrieved passages with RAGAS, run
+`sh scripts/testing/run-infomaniak-hslu-ragas.sh` against the selected
+Infomaniak environment. This uses Infomaniak for both application answers and
+scoring; it indexes
 the manifested HSLU and synthetic error-case documents, cleans up its workspace,
-and saves scores under ignored `tests/results/ragas/`. It requires the MLX RAGAS
-model setup above and makes paid Infomaniak calls.
+and saves scores under ignored `tests/results/ragas/`. It makes paid
+Infomaniak calls and requires explicit paid-evaluation consent.
 
 The same RAGAS command also indexes four synthetic error-case documents from `tests/evaluation-documents/rag-error-cases/`: conflicting approved values, a superseded policy version, a missing response deadline, and an ambiguous OCR amount. Their reference cases expect conflict recognition, current-version selection, abstention, and explicit uncertainty respectively. Deliberately malformed PDF/PNG/JPEG files live separately under `tests/upload-validation/invalid-files/`; the upload unit test checks they are rejected before storage, since malformed binary files cannot be meaningfully evaluated by RAGAS.
 

@@ -18,6 +18,7 @@
   <script src="/how-map.js" defer></script>
   <script src="/api-client.js" defer></script>
   <script src="/ops-incidents.js" defer></script>
+  <script src="/ops-ragas.js" defer></script>
   <script src="/ops.js" defer></script>
   <script src="/app-shell.js" defer></script>
 </head>
@@ -94,6 +95,36 @@
       They include refusals and cached responses as completed, exclude requests rejected before execution,
       and can be incomplete if recording fails. They are not uptime. AI-judged scores are heuristic;
       sampled content is sent to Infomaniak only for explicitly allowlisted workspaces.</p>
+    <section class="panel ops-records" aria-labelledby="ragas-title">
+      <h2 id="ragas-title">RAGAS evaluation jobs</h2>
+      <p>Submit a prepared dataset to the private Infomaniak-backed RAGAS service. Credentials stay
+        inside the integration stack; Ops shows only job events and aggregate scores.</p>
+      <form id="evaluation-catalog-form">
+        <label>Registered dataset
+          <select id="evaluation-dataset" disabled><option>Loading datasets…</option></select>
+        </label>
+        <label><input id="evaluation-paid-confirmed" type="checkbox"> I confirm this paid Infomaniak run.</label>
+        <button id="evaluation-start" type="submit" disabled>Run dataset or all</button>
+      </form>
+      <p id="evaluation-status" role="status" aria-live="polite">Loading registered evaluation datasets…</p>
+      <ol id="evaluation-runs"></ol>
+      <form id="ragas-form">
+        <label>Dataset name
+          <input id="ragas-dataset" name="dataset" maxlength="120" required
+            value="hslu-and-error-cases">
+        </label>
+        <label>Prepared records JSON
+          <input id="ragas-file" name="records" type="file" accept="application/json,.json" required>
+        </label>
+        <p>The JSON must be an array, or an object with a <code>records</code> array. Each record requires
+          <code>user_input</code>, <code>response</code>, <code>retrieved_contexts</code>, and
+          <code>reference</code>.</p>
+        <button id="ragas-start" type="submit">Start evaluation</button>
+      </form>
+      <p id="ragas-status" role="status" aria-live="polite">Loading RAGAS jobs…</p>
+      <button id="ragas-refresh" type="button">Refresh jobs</button>
+      <ol id="ragas-jobs"></ol>
+    </section>
     <section class="ops-records" aria-labelledby="incident-title">
       <h2 id="incident-title">Incident workflow</h2>
       <p>Notice → diagnose → fix → verify → write down. Fixes are deliberate administrator actions, not automated here.</p>

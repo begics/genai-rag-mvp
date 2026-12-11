@@ -2,6 +2,7 @@ package com.begics.ragevaluation;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -68,6 +69,39 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
         }
         """);
     assertThat(page.locator("#upload-button")).hasText("1 file(s) exceed 4 B");
+  }
+
+  @Test
+  void splitsLargeUploadSelectionIntoSmallerRequests() {
+    page.navigate(baseUrl + "/files");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage");
+    page.evaluate("""
+        () => {
+          const files = Array.from({length: 2}, (_, index) => {
+            const file = new File(["x"], `large-${index}.txt`, {type: "text/plain"});
+            Object.defineProperty(file, "size", {configurable: true, value: 50 * 1024 * 1024});
+            return file;
+          });
+          Object.defineProperty(document.getElementById("file-input"), "files", {
+            configurable: true, value: files
+          });
+          renderUploadQueue();
+        }
+        """);
+
+    page.locator("#upload-button").click();
+    page.waitForFunction("() => !isUploading");
+
+    List<ApiCall> uploads = apiCalls.stream()
+        .filter(call -> call.method().equals("POST") && call.path().equals("/api/uploads/batch"))
+        .toList();
+    assertEquals(2, uploads.size());
+    assertTrue(uploads.get(0).body().contains("filename=\"large-0.txt\""));
+    assertTrue(uploads.get(0).body().contains("name=\"relativePaths\""));
+    assertTrue(uploads.get(1).body().contains("filename=\"large-1.txt\""));
+    assertNotNull(uploads.get(0).headers().get("idempotency-key"));
+    assertNotEquals(uploads.get(0).headers().get("idempotency-key"),
+        uploads.get(1).headers().get("idempotency-key"));
   }
 
   @Test

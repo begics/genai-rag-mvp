@@ -224,9 +224,11 @@ wrapper also tears down the stack when it finishes.
 
 There is no maintained offline `dev_test` overlay or remote `preprod_test`
 runner. Do not use historical commands or suites for those targets. For local
-RAGAS scoring, run `sh scripts/testing/run-local-hslu-ragas.sh` against the
-running `dev_test_2` app; this also makes paid provider calls and requires the
-local MLX RAGAS setup.
+RAGAS scoring, run `sh scripts/testing/run-infomaniak-hslu-ragas.sh` against the
+selected Infomaniak environment; this makes paid calls for both answer
+generation and judging. The persistent `ragas-service` provides the same
+Infomaniak-backed evaluator to the Operations UI through authenticated private
+proxy endpoints.
 
 ### Answer diagnostics and metrics
 

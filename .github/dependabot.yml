@@ -23,7 +23,7 @@ updates:
       interval: weekly
   - package-ecosystem: pip
     directories:
-      - /platform-core/models/offline/mlx-ragas/config
+      - /rag-services/ragas-service
       - /platform-core/models/offline/mlx-whisper/config
       - /scripts/local-models/whisper
     schedule:

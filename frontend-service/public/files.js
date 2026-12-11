@@ -237,7 +237,7 @@ async function loadWorkspaces() {
     maxUploadBatchFiles = limits.batchFiles;
     maxUploadBatchBytes = limits.batchBytes;
     document.getElementById("upload-limits").textContent =
-      `${formatBytes(maxUploadFileBytes)}/file · ${formatBytes(maxUploadBatchBytes)}/batch · ${maxUploadBatchFiles} files`;
+      `Max ${formatUploadBytes(maxUploadFileBytes)}/file · ${formatUploadBytes(maxUploadBatchBytes)}/batch · ${maxUploadBatchFiles} files`;
     if (!workspaces.length) throw new Error("No workspace is assigned to this account.");
     workspaceSelect.replaceChildren();
     for (const workspace of workspaces) {

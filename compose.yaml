@@ -54,6 +54,39 @@ services:
       start_period: 30s
     networks:
       - rag-network
+  ragas-service:
+    image: ${RAGAS_SERVICE_IMAGE:-genai-rag-ragas-service:local}
+    build:
+      context: .
+      dockerfile: rag-services/ragas-service/docker/Dockerfile
+    profiles:
+      - ragas
+    restart: unless-stopped
+    mem_limit: 1g
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    environment:
+      RAGAS_API_TOKEN: ${RAGAS_API_TOKEN:-}
+      INFOMANIAK_AI_API_KEY: ${INFOMANIAK_AI_API_KEY:-}
+      INFOMANIAK_AI_PRODUCT_ID: ${INFOMANIAK_AI_PRODUCT_ID:-}
+      INFOMANIAK_AI_CHAT_MODEL: ${INFOMANIAK_AI_CHAT_MODEL:-}
+      INFOMANIAK_AI_RAGAS_MODEL: ${INFOMANIAK_AI_RAGAS_MODEL:-}
+      INFOMANIAK_AI_REQUEST_TIMEOUT_MS: ${INFOMANIAK_AI_REQUEST_TIMEOUT_MS:-60000}
+    volumes:
+      - ragas-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - rag-network
   keycloak-admin-init:
     image: quay.io/keycloak/keycloak:26.8@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
     depends_on:
@@ -259,6 +292,9 @@ services:
       RAG_QUALITY_AGENT_MAX_PER_DAY: ${RAG_QUALITY_AGENT_MAX_PER_DAY:-10}
       RAG_QUALITY_AGENT_BATCH_SIZE: ${RAG_QUALITY_AGENT_BATCH_SIZE:-100}
       RAG_QUALITY_AGENT_INTERNAL_TOKEN: ${RAG_QUALITY_AGENT_INTERNAL_TOKEN:-}
+      RAGAS_BASE_URL: ${RAGAS_BASE_URL:-http://ragas-service:8080}
+      RAGAS_API_TOKEN: ${RAGAS_API_TOKEN:-}
+      RAG_EVALUATION_DATA_DIR: /app/evaluation-datasets
       RAG_GUARDRAILS_DENIED_TOPICS: ${RAG_GUARDRAILS_DENIED_TOPICS:-}
       RAG_EMBEDDING_DIMENSIONS: ${RAG_EMBEDDING_DIMENSIONS:-800}
       RAG_CACHE_REDIS_HOST: redis
@@ -450,3 +486,4 @@ volumes:
   rag-data:
   rustfs-data:
   portainer-data:
+  ragas-data:

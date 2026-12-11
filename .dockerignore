@@ -5,9 +5,7 @@
 !.env.example
 target
 # Local tooling and model caches are not needed to build the image.
-.venv-mlx-ragas
 .venv-mlx-whisper
-.mlx-ragas-cache
 .mlx-whisper-cache
 tests
 !tests/
@@ -15,6 +13,18 @@ tests/*
 !tests/rag-evaluation/
 tests/rag-evaluation/*
 !tests/rag-evaluation/pom.xml
+!tests/evaluation-cases/
+!tests/evaluation-cases/**
+!tests/evaluation-documents/
+!tests/evaluation-documents/**
+!tests/rag-evaluation/src/
+tests/rag-evaluation/src/*
+!tests/rag-evaluation/src/test/
+tests/rag-evaluation/src/test/*
+!tests/rag-evaluation/src/test/resources/
+tests/rag-evaluation/src/test/resources/*
+!tests/rag-evaluation/src/test/resources/golden/
+!tests/rag-evaluation/src/test/resources/golden/**
 .local-certs
 platform-core/certs
 **/__pycache__

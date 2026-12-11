@@ -14,6 +14,83 @@ import org.junit.jupiter.api.Test;
 @Tag("frontend")
 class FrontendOpsSmokeTest extends FrontendSmokeSupport {
   @Test
+  void operationsStartsRegisteredReusableEvaluationRun() {
+    AtomicInteger starts = new AtomicInteger();
+    page.route("**/api/ops/evaluations", route -> {
+      if (route.request().method().equals("POST")) {
+        starts.incrementAndGet();
+        assertEquals(WORKSPACE_ID, route.request().headers().get("x-workspace-id"));
+        assertTrue(route.request().postData().contains("\"dataset\":\"all\""));
+        assertTrue(route.request().postData().contains("\"paidRunConfirmed\":true"));
+        route.fulfill(new com.microsoft.playwright.Route.FulfillOptions().setStatus(202)
+            .setContentType("application/json").setBody("""
+                {"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab","dataset":"all","mode":"ALL",
+                 "status":"QUEUED","totalCases":515,"completedCases":0,"events":[]}
+                """));
+      } else {
+        route.fulfill(new com.microsoft.playwright.Route.FulfillOptions()
+            .setContentType("application/json").setBody("[]"));
+      }
+    });
+    page.route("**/api/ops/evaluations/datasets", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("[{\"id\":\"all\",\"description\":\"All datasets\",\"mode\":\"ALL\","
+                + "\"documentCount\":34,\"questionCount\":515,\"available\":true}]")));
+    page.navigate(baseUrl + "/ops");
+    page.locator("#evaluation-dataset").selectOption("all");
+    page.locator("#evaluation-paid-confirmed").check();
+    page.waitForResponse(response -> response.url().endsWith("/api/ops/evaluations")
+            && response.request().method().equals("POST"),
+        () -> page.getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+            new Page.GetByRoleOptions().setName("Run dataset or all")).click());
+    assertEquals(1, starts.get());
+    assertThat(page.locator("#evaluation-status")).containsText("queued");
+  }
+
+  @Test
+  void operationsStartsAndDisplaysRagasJobsWithWorkspaceAndCsrf() {
+    AtomicInteger starts = new AtomicInteger();
+    page.route("**/api/ops/ragas/jobs", route -> {
+      if (route.request().method().equals("POST")) {
+        starts.incrementAndGet();
+        assertEquals(WORKSPACE_ID, route.request().headers().get("x-workspace-id"));
+        assertEquals(CSRF_TOKEN, route.request().headers().get("x-xsrf-token"));
+        assertTrue(route.request().postData().contains("\"dataset\":\"all-fixtures\""));
+        route.fulfill(new com.microsoft.playwright.Route.FulfillOptions().setStatus(202)
+            .setContentType("application/json").setBody("""
+                {"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","workspaceId":"11111111-2222-3333-4444-555555555555",
+                 "dataset":"all-fixtures","status":"COMPLETED","recordCount":1,"events":[
+                  {"at":"2026-01-01T00:00:00Z","message":"Infomaniak RAGAS evaluation completed."}],
+                 "report":{"evaluator_model":"judge-model","mean_scores":{"faithfulness":1.0,"context_recall":1.0,
+                  "context_precision":1.0,"factual_correctness":0.9}}}
+                """));
+      } else {
+        route.fulfill(new com.microsoft.playwright.Route.FulfillOptions()
+            .setContentType("application/json").setBody("""
+                [{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","dataset":"all-fixtures",
+                  "status":"COMPLETED","recordCount":1,"events":[],
+                  "report":{"evaluator_model":"judge-model","mean_scores":{"faithfulness":1.0}}}]
+                """));
+      }
+    });
+    page.navigate(baseUrl + "/ops");
+    page.locator("#ragas-dataset").fill("all-fixtures");
+    page.locator("#ragas-file").setInputFiles(new com.microsoft.playwright.options.FilePayload(
+        "records.json", "application/json", """
+            [{"user_input":"Question?","response":"Answer.","retrieved_contexts":["Evidence."],
+              "reference":"Reference."}]
+            """.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    page.waitForResponse(response -> response.url().endsWith("/api/ops/ragas/jobs")
+            && response.request().method().equals("POST"),
+        () -> page.getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+            new Page.GetByRoleOptions().setName("Start evaluation")).click());
+
+    assertThat(page.locator("#ragas-jobs")).containsText("all-fixtures · COMPLETED · 1 records");
+    assertThat(page.locator("#ragas-jobs")).containsText("judge-model");
+    assertEquals(1, starts.get());
+  }
+
+  @Test
   void incidentNotesUseWorkspaceAndCsrfAndShowRecordedStage() {
     page.route("**/api/ops/signals?*", route -> route.fulfill(
         new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")

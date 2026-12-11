@@ -52,6 +52,11 @@ app:
     base-url: ${EXTRACTOR_BASE_URL}
     api-token: ${EXTRACTOR_API_TOKEN}
     timeout-ms: ${EXTRACTOR_TIMEOUT_MS:320000}
+  ragas:
+    base-url: ${RAGAS_BASE_URL:}
+    api-token: ${RAGAS_API_TOKEN:}
+  evaluation:
+    data-dir: ${RAG_EVALUATION_DATA_DIR:tests}
   chunking:
     chunk-size: ${RAG_CHUNK_SIZE:800}
     chunk-overlap: ${RAG_CHUNK_OVERLAP:100}

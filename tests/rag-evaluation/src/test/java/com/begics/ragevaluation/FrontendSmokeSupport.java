@@ -395,6 +395,7 @@ abstract class FrontendSmokeSupport {
       case "GET /api/budget/requests" -> json(exchange, 200,
           "[{\"requestedChf\":5.00,\"status\":\"PENDING\"}]");
       case "POST /api/budget/requests" -> { exchange.sendResponseHeaders(201, -1); }
+      case "POST /api/uploads/batch" -> json(exchange, 201, "[]");
       case "GET /api/workspaces" -> json(exchange, 200,
           "[{\"id\":\"" + WORKSPACE_ID + "\",\"name\":\"Personal workspace\",\"role\":\"OWNER\"}]");
       case "GET /api/ops/metrics" -> json(exchange, 200, """
@@ -408,6 +409,20 @@ abstract class FrontendSmokeSupport {
       case "GET /api/ops/readiness" -> json(exchange, 200,
           "{\"state\":\"HEALTHY\",\"checkedAt\":\"2026-01-08T00:00:00Z\"}");
       case "GET /api/ops/signals", "GET /api/ops/incidents" -> json(exchange, 200, "[]");
+      case "GET /api/ops/ragas/jobs" -> json(exchange, 200, "[]");
+      case "GET /api/ops/evaluations/datasets" -> json(exchange, 200,
+          "[{\"id\":\"synthetic-ragas\",\"description\":\"Synthetic RAGAS\","
+              + "\"mode\":\"RAGAS\",\"documentCount\":0,\"questionCount\":2,\"available\":true},"
+              + "{\"id\":\"all\",\"description\":\"All datasets\",\"mode\":\"ALL\","
+              + "\"documentCount\":0,\"questionCount\":-1,\"available\":true}]");
+      case "GET /api/ops/evaluations" -> json(exchange, 200, "[]");
+      case "POST /api/ops/evaluations" -> json(exchange, 202,
+          "{\"id\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab\",\"dataset\":\"synthetic-ragas\","
+              + "\"mode\":\"RAGAS\",\"status\":\"QUEUED\",\"totalCases\":2,\"completedCases\":0,"
+              + "\"createdAt\":\"2026-01-01T00:00:00Z\",\"events\":[]}");
+      case "POST /api/ops/ragas/jobs" -> json(exchange, 202,
+          "{\"id\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\"status\":\"QUEUED\","
+              + "\"dataset\":\"evaluation\",\"recordCount\":1,\"events\":[]}");
       case "GET /api/self-improvement/retrieval-config" -> json(exchange, 200,
           "{\"maxResults\":5,\"candidateResults\":20}");
       case "GET /api/self-improvement/prompts" -> json(exchange, 200,

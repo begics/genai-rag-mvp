@@ -59,6 +59,14 @@ public class WorkspaceAccessService {
   @Transactional
   public Workspace create(Authentication authentication, String name) {
     String subject = requireSubject(authentication);
+    return createForSubject(subject, name);
+  }
+
+  @Transactional
+  public Workspace createForSubject(String subject, String name) {
+    if (subject == null || subject.isBlank()) {
+      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
+    }
     UUID id = UUID.randomUUID();
     jdbc.update("insert into workspaces(id, name) values (?, ?)", id, name.trim());
     jdbc.update("insert into workspace_members(workspace_id, subject, role) values (?, ?, 'OWNER')",

@@ -36,6 +36,7 @@ import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
@@ -51,6 +52,7 @@ public class SecurityConfiguration {
   SecurityFilterChain bearerSecurityFilterChain(
       HttpSecurity http,
       RateLimitFilter rateLimitFilter,
+      GithubOrganizationAdmission githubAdmission,
       @Qualifier("apiJwtDecoder") JwtDecoder apiJwtDecoder) throws Exception {
     return http
         .securityMatcher(request -> MixedCredentialFilter.hasBearerAuthorization(
@@ -64,6 +66,8 @@ public class SecurityConfiguration {
             jwt.decoder(apiJwtDecoder).jwtAuthenticationConverter(jwtAuthenticationConverter())))
         .addFilterBefore(new MixedCredentialFilter(), UsernamePasswordAuthenticationFilter.class)
         .addFilterBefore(rateLimitFilter, UsernamePasswordAuthenticationFilter.class)
+        .addFilterAfter(
+            new GithubOrganizationBearerFilter(githubAdmission), BearerTokenAuthenticationFilter.class)
         .build();
   }
 

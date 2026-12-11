@@ -5,18 +5,21 @@ set -eu
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 
-if [ "${1:-}" != "dev_test_2" ]; then
-  echo "Usage: $0 dev_test_2" >&2
+environment=${1:-}
+case "$environment" in
+  dev_test_2) env_file=.env.dev_test_2 ;;
+  integration_env) env_file=.env.integration_env ;;
+  *)
+    echo "Usage: $0 dev_test_2|integration_env" >&2
+    exit 2
+    ;;
+esac
+
+if [ ! -f .env ] || [ ! -f "$env_file" ]; then
+  echo "Required ignored environment files are missing: .env and $env_file" >&2
   exit 2
 fi
 
-for file in .env .env.dev_test_2; do
-  if [ ! -f "$file" ]; then
-    echo "Required ignored environment file is missing: $file" >&2
-    exit 1
-  fi
-done
-
-echo "Checking the running dev_test_2 application, Keycloak login, shared frontend session, and logout."
+echo "Checking the running $environment application, Keycloak login, shared frontend session, and logout."
 echo "This check does not deploy, rebuild, tear down, or call a model provider."
-RAG_EVAL_ENV_FILE=.env.dev_test_2 sh scripts/testing/test.sh eval test-users
+RAG_EVAL_ENV_FILE="$env_file" sh scripts/testing/test.sh eval test-users

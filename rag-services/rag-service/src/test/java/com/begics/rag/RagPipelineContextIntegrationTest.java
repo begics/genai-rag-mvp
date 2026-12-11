@@ -19,6 +19,7 @@ import com.begics.rag.observability.TraceOperations;
 import com.begics.rag.observability.UsageContext;
 import com.begics.rag.preparation.IndexingJobService;
 import com.begics.rag.retrieval.HybridRetriever;
+import com.begics.rag.storage.ExtractorClient;
 import com.begics.rag.storage.FileMalwareScanner;
 import com.jayway.jsonpath.JsonPath;
 import com.zaxxer.hikari.HikariDataSource;
@@ -106,7 +107,7 @@ class RagPipelineContextIntegrationTest {
   @MockitoBean
   private DocumentRiskScreening screening;
   @MockitoBean
-  private DocumentParser parser;
+  private ExtractorClient extractor;
   @MockitoBean
   private FileMalwareScanner malwareScanner;
   @MockitoSpyBean
@@ -133,7 +134,7 @@ class RagPipelineContextIntegrationTest {
         throw NoSuchKeyException.builder().message("missing " + request.key()).build();
       }
       return new ResponseInputStream<>(
-          GetObjectResponse.builder().contentLength((long) content.length).build(),
+          GetObjectResponse.builder().contentLength((long) content.length).eTag("test-etag").build(),
           AbortableInputStream.create(new ByteArrayInputStream(content)));
     });
     when(s3.deleteObject(any(DeleteObjectRequest.class))).thenAnswer(invocation -> {
@@ -327,8 +328,7 @@ class RagPipelineContextIntegrationTest {
     var layout = new DocumentLayout(3, 2, 1, List.of(
         new DocumentLayout.PageSpan(3, 22, 1),
         new DocumentLayout.PageSpan(second, text.length(), 3)), DocumentLayout.textHash(text));
-    when(parser.available()).thenReturn(true);
-    when(parser.extractWithLayout(anyString(), anyString(), any(byte[].class)))
+    when(extractor.extractWithLayout(anyString(), anyString()))
         .thenReturn(new DocumentParser.Result(text, layout));
 
     String jobId = JsonPath.read(mvc.perform(asUser(post("/api/indexing-jobs/s3"))
@@ -373,8 +373,7 @@ class RagPipelineContextIntegrationTest {
     String key = "uploads/" + workspaceId + "/slides-" + java.util.UUID.randomUUID() + ".pptx";
     objects.put(key, new byte[] {1, 2, 3});
     String text = "Alpine signal amber\n\nOcean signal violet";
-    when(parser.available()).thenReturn(true);
-    when(parser.extractWithLayout(anyString(), anyString(), any(byte[].class)))
+    when(extractor.extractWithLayout(anyString(), anyString()))
         .thenReturn(new DocumentParser.Result(text, new DocumentLayout(null, 0, 0, List.of(), null, 3)));
 
     String jobId = JsonPath.read(mvc.perform(asUser(post("/api/indexing-jobs/s3"))

@@ -27,12 +27,13 @@ Cached responses preserve the configured model identity of the generation that
 created them; legacy cache entries disclose the cache hit without guessing a
 model ID. Usage attribution and diagnostics use the same deployment assignments.
 
-## Current state: three Spring services, seven Maven modules
+## Current state: four Spring services, one Python evaluation service, seven Maven modules
 
-The Maven reactor contains six application/shared modules and one standalone
+The Maven reactor contains seven application/shared modules and one standalone
 evaluation module: `rag-services/shared-libs-and-api`,
 `rag-services/shared-spring-common`, `rag-services/shared-docling-client`, `rag-services/rag-service`,
-`rag-services/security-service`, `rag-services/extractor-service`, and
+`rag-services/security-service`, `rag-services/quality-agent`,
+`rag-services/extractor-service`, and
 `tests/rag-evaluation`. `security-service` is the private browser/API
 security BFF and is the Compose OIDC, session, CSRF and logout boundary. The
 `shared-libs-and-api` module holds shared
@@ -45,7 +46,10 @@ required, private, standalone Spring Boot service that reads an object from Rust
 converts it with Docling, and writes `extracted/<key>.md` back to RustFS
 (bearer-token protected, no published port; `rag-service` delegates PDF, Office and image
 conversion to it after its own malware scan; there is no in-process parsing fallback and the extractor does not run ClamAV). The evaluation
-module is test tooling, not a deployed service. The former `file-service` was
+module is test tooling, not a deployed service. `ragas-service` is an optional
+Python evaluation service with no public port; authenticated Operations APIs in
+`rag-service` submit prepared RAGAS records and read persisted job status.
+The former `file-service` was
 merged into `rag-service` (Phase 4A), which removes the private
 service-to-service hop and its shared token:
 
@@ -62,9 +66,22 @@ rag-services/
      -> 3 Generation / agent (augment -> LLM -> grounding -> answer + sources)
   extractor-service: private RustFS object -> Docling -> Markdown (optionally extracted/<key>.md)
      <- required by rag-service after its malware scan
+  ragas-service: private persistent Infomaniak RAGAS evaluation jobs
+     <- called only through rag-service Operations APIs
 tests/
   rag-evaluation: standalone JUnit and Playwright evaluation suites
 ```
+
+Operations evaluation runs use immutable packaged corpora/manifests in the
+`rag-service` image. `rag-service` creates a temporary owner workspace, uploads
+and indexes registered documents, auto-approves only those operator-selected
+evaluation fixtures, records actual answers and retrieved passages, submits
+RAGAS records to `ragas-service`, and deletes temporary upload/index state.
+Golden datasets run through the same live collector but are reported as
+deterministic required-value/abstention checks rather than flattened into the
+RAGAS mean. Run metadata, generated records, sanitized events and combined
+reports persist in the RAG database; provider credentials remain deployment
+secrets.
 
 - `rag-service` owns all three stages (after Hamza Abbas, "RAG from scratch"):
   - **Data Preparation** (`preparation` package: `DocumentUploadService`,
@@ -267,13 +284,17 @@ definitions that can drift from the full stack.
   dependencies. The maintained local test environment is `dev_test_2`
   (Infomaniak for every model call, no local model;
   `scripts/local-development/deploy-dev-test-2.sh`). Published Compose ports
-  stay bound to loopback.
+  stay bound to loopback. The maintained SSH-only Infomaniak Cloud integration
+  environment uses `compose.integration_env.yaml`, the
+  `genai-rag-mvp-integration` Compose project, and Keycloak production mode.
+  It uses the same loopback ports as `dev_test_2`; access is provided only
+  through SSH port 22 forwarding.
 - **Code quality**: an optional local SonarQube server (`compose.sonarqube.yaml`, separate Compose
   project, loopback port 19000) analyses the Java modules through Maven and the frontend through a
   scanner container. It is not part of the application stacks or CI.
-- **External deployments**: this repository no longer maintains a dedicated
-  pre-production Compose overlay. Deployment configuration and authorization
-  must be supplied and reviewed by the operator; do not change infrastructure
+- **External deployments**: `integration_env` is the maintained private
+  integration target. Deployment configuration and authorization for any other
+  environment must be supplied and reviewed by the operator; do not change infrastructure
   without explicit authorization.
 
 Docker Compose is the maintained runtime definition. No Kubernetes deployment

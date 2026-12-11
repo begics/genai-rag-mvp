@@ -1,0 +1,38 @@
+[
+  {
+    "id": "planner-lens-frequency",
+    "user_input": "How often does the North Dome observatory test its Asterion telescope lens?",
+    "reference": "The North Dome observatory tests its Asterion telescope lens every 17 days.",
+    "source": "synthetic-planner-seed.txt"
+  },
+  {
+    "id": "planner-ledger",
+    "user_input": "Where does the technician record completed lens tests for the Asterion telescope?",
+    "reference": "Completed lens tests are recorded in the blue maintenance ledger.",
+    "source": "synthetic-planner-seed.txt"
+  },
+  {
+    "id": "planner-calibration-plate",
+    "user_input": "What is the size of the calibration plate used by the Asterion telescope, and where is it stored?",
+    "reference": "The Asterion telescope uses a 12-centimeter calibration plate, stored in cabinet C-14 in the North Dome instrument room.",
+    "source": "synthetic-planner-seed.txt"
+  },
+  {
+    "id": "planner-gallery-hours",
+    "user_input": "What are the operating hours and days for the visitor gallery?",
+    "reference": "The visitor gallery is open Monday through Saturday from 09:30 to 16:45 and is closed Sunday.",
+    "source": "synthetic-planner-seed.txt"
+  },
+  {
+    "id": "planner-projector",
+    "user_input": "What is the name of the backup projector, where is it located, and what is its test image?",
+    "reference": "The backup projector is Lumen-3, in storage room B-2, and uses a purple spiral test image.",
+    "source": "synthetic-planner-seed.txt"
+  },
+  {
+    "id": "planner-wind-closure",
+    "user_input": "Under what weather condition does the outdoor viewing deck close, and does this affect the indoor visitor gallery?",
+    "reference": "The outdoor viewing deck closes above 40 kilometers per hour; the indoor visitor gallery remains open.",
+    "source": "synthetic-planner-seed.txt"
+  }
+]

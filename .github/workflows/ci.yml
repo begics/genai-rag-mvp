@@ -60,6 +60,10 @@ jobs:
           SONARQUBE_DB_PASSWORD=ci-placeholder docker compose -f compose.sonarqube.yaml --profile scan config --quiet
           docker compose --env-file .env --env-file .env.dev_test_2.example $profiles \
             -f compose.yaml -f compose.dev_test_2.yaml config --quiet
+          docker compose --env-file .env --env-file .env.integration_env.example $profiles \
+            -f compose.yaml -f compose.integration_env.yaml config --quiet
+          docker compose --env-file .env --env-file .env.integration_env.example --profile ragas \
+            -f compose.yaml -f compose.integration_env.yaml config --quiet
 
       - name: Check operations summary and scraper contracts offline
         run: python3 -m unittest discover -s scripts/testing -p "test_*.py"
@@ -167,7 +171,7 @@ jobs:
 
       - name: Build application images
         if: steps.changes.outputs.build == 'true'
-        run: docker compose --profile docling build rag-service rag-quality-agent security-service frontend frontend-next extractor-service keycloak
+        run: docker compose --profile docling --profile ragas build rag-service rag-quality-agent ragas-service security-service frontend frontend-next extractor-service keycloak
 
       - name: Test frontend image with restrictive source permissions
         if: steps.changes.outputs.build == 'true'

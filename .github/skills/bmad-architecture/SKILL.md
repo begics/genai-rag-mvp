@@ -67,7 +67,21 @@ The pipeline follows three stages: Data Preparation (load → heading-aware chun
   brokered and non-admin sessions can use Assistant and workspace-scoped APIs.
   The working local environment is `dev_test_2` (Infomaniak only, deployed with
   `scripts/local-development/deploy-dev-test-2.sh`); it uses Keycloak's local
-  development mode and has no local model containers.
+  development mode and has no local model containers. The SSH-only Infomaniak
+  Cloud integration environment uses `compose.integration_env.yaml` and
+  `.env.integration_env`; it preserves the same loopback ports, but starts
+  Keycloak in production mode and uses the `genai-rag-mvp-integration` Compose
+  project.
+- `ragas-service` is an optional persistent Python job service for
+  Infomaniak-backed RAGAS scoring. It has no published port, receives only
+  prepared evaluation records through authenticated `rag-service` Operations
+  APIs, and persists sanitized job state in its private `ragas-data` volume.
+  It does not access application databases or storage.
+  `rag-service` additionally owns a registered evaluation runner: it creates a
+  temporary workspace, uploads/indexes packaged datasets, collects real answer
+  and source-passage records, runs golden assertions separately, submits RAGAS
+  records to the private evaluator, and persists run/report metadata in the RAG
+  database. Temporary workspace uploads are deleted when a run finishes.
 
 Cover service ownership and contracts, synchronous or job-based calls between
 services, schema and Flyway ownership in the shared `rag` database, shared

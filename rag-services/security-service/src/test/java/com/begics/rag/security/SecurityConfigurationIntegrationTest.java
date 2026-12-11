@@ -1,6 +1,8 @@
 package com.begics.rag.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
@@ -20,6 +22,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -63,6 +66,11 @@ class SecurityConfigurationIntegrationTest {
 
   @Autowired
   private ClientRegistrationRepository registrations;
+
+  @BeforeEach
+  void enableGithubMembershipCheck() {
+    when(githubOrganizationAdmission.enabled()).thenReturn(true);
+  }
 
   @BeforeAll
   static void startBackend() throws IOException {
@@ -135,6 +143,33 @@ class SecurityConfigurationIntegrationTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.ok").value(true));
     assertThat(authorization.get()).isEqualTo("Bearer agent-token");
+    verify(githubOrganizationAdmission).isAdmitted(
+        "http://localhost/realms/rag|agent-token-subject", "agent-token");
+  }
+
+  @Test
+  void rejectsBrokeredBearerRequestsWithoutActiveOrganizationMembership() throws Exception {
+    token("unapproved-token", List.of("USER"), "broker");
+    when(githubOrganizationAdmission.isAdmitted(
+        "http://localhost/realms/rag|unapproved-token-subject", "unapproved-token"))
+        .thenReturn(false);
+    authorization.set(null);
+
+    mvc.perform(get("/api/limits").header("Authorization", "Bearer unapproved-token"))
+        .andExpect(status().isForbidden());
+
+    assertThat(authorization.get()).isNull();
+  }
+
+  @Test
+  void doesNotCallGithubMembershipForNonBrokerTokens() throws Exception {
+    token("local-token", List.of("USER"), "local");
+
+    mvc.perform(get("/api/limits").header("Authorization", "Bearer local-token"))
+        .andExpect(status().isOk());
+
+    verify(githubOrganizationAdmission, never()).isAdmitted(
+        "http://localhost/realms/rag|local-token-subject", "local-token");
   }
 
   @Test
@@ -256,6 +291,7 @@ class SecurityConfigurationIntegrationTest {
     Instant now = Instant.now();
     when(apiJwtDecoder.decode(value)).thenReturn(Jwt.withTokenValue(value)
         .header("alg", "none")
+        .issuer("http://localhost/realms/rag")
         .claim("sub", value + "-subject")
         .claim("aud", List.of("rag-api"))
         .claim("realm_access", Map.of("roles", roles))
@@ -263,5 +299,7 @@ class SecurityConfigurationIntegrationTest {
         .issuedAt(now)
         .expiresAt(now.plusSeconds(60))
         .build());
+    when(githubOrganizationAdmission.isAdmitted(
+        "http://localhost/realms/rag|" + value + "-subject", value)).thenReturn(true);
   }
 }

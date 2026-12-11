@@ -36,5 +36,8 @@ COPY --from=build /workspace/extracted/dependencies/ ./
 COPY --from=build /workspace/extracted/spring-boot-loader/ ./
 COPY --from=build /workspace/extracted/snapshot-dependencies/ ./
 COPY --from=build /workspace/extracted/application/ ./
+COPY tests/evaluation-documents /app/evaluation-datasets/evaluation-documents
+COPY tests/evaluation-cases /app/evaluation-datasets/evaluation-cases
+COPY tests/rag-evaluation/src/test/resources/golden /app/evaluation-datasets/rag-evaluation/src/test/resources/golden
 USER 10001
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-jar", "app.jar"]

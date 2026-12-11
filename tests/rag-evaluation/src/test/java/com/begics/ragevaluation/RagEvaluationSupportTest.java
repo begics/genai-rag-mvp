@@ -45,6 +45,18 @@ class RagEvaluationSupportTest {
   }
 
   @Test
+  void evaluationEnvironmentFileIsRestrictedToNamedEnvironments() {
+    assertEquals(".env.dev_test_2",
+        RagEvaluationSession.validateEvaluationEnvFile(".env.dev_test_2"));
+    assertEquals(".env.integration_env",
+        RagEvaluationSession.validateEvaluationEnvFile(".env.integration_env"));
+    assertThrows(IllegalArgumentException.class,
+        () -> RagEvaluationSession.validateEvaluationEnvFile(".env"));
+    assertThrows(IllegalArgumentException.class,
+        () -> RagEvaluationSession.validateEvaluationEnvFile("../.env.integration_env"));
+  }
+
+  @Test
   void paidEvaluationRequiresExplicitConsentButLoginOnlySuitesDoNot() {
     var paid = EvaluationSuites.require("rag-live");
     assertThrows(IllegalStateException.class, () -> EvaluationSuites.requireConsent(paid, null));

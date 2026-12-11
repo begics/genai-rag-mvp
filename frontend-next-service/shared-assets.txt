@@ -20,5 +20,6 @@ manifest.webmanifest
 offline.css
 offline.html
 ops-incidents.js
+ops-ragas.js
 pwa.js
 rag-flow.css

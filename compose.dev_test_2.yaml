@@ -1,7 +1,7 @@
 services:
   rag-service:
     environment:
-      RAG_TEST_ENVIRONMENT: dev_test_2
+      RAG_TEST_ENVIRONMENT: ${RAG_TEST_ENVIRONMENT:?set RAG_TEST_ENVIRONMENT in the selected environment file}
       RAG_PROVIDER: infomaniak
       INFOMANIAK_AI_API_KEY: ${INFOMANIAK_AI_API_KEY:?set INFOMANIAK_AI_API_KEY in .env.dev_test_2}
       INFOMANIAK_AI_PRODUCT_ID: ${INFOMANIAK_AI_PRODUCT_ID:?set INFOMANIAK_AI_PRODUCT_ID in .env.dev_test_2}

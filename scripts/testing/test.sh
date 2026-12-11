@@ -15,6 +15,7 @@ set -eu
 #   scripts/testing/test.sh eval --list   # list all available evaluation suites
 #   scripts/testing/test.sh eval --dry-run rag-live  # validate config without provider calls
 #   scripts/testing/test.sh frontend      # browser smoke test of the static frontend (stubbed backend)
+#   RAG_PROXY_BASE_URL=https://rag.example scripts/testing/test.sh proxy-upload
 #   scripts/testing/test.sh               # default: everything except integration and load
 #
 # Any extra arguments are forwarded to Maven (e.g. `scripts/testing/test.sh unit -Dtest=FooTest`).
@@ -118,6 +119,9 @@ case "$profile" in
     node frontend-next-service/public/mockups/generate-views.mjs frontend-next-service/public
     ./mvnw -B -pl tests/rag-evaluation -Pfrontend test "$@"
     ;;
+  proxy-upload)
+    python3 scripts/testing/upload-proxy-smoke.py
+    ;;
   unit|integration|security|load|error|negative|all)
     ./mvnw -B -P"$profile" test "$@"
     ;;
@@ -126,7 +130,7 @@ case "$profile" in
     ;;
   *)
     echo "Unknown test profile: $profile" >&2
-    echo "Valid profiles: unit, integration, security, load, error, negative, all, frontend, eval" >&2
+    echo "Valid profiles: unit, integration, security, load, error, negative, all, frontend, proxy-upload, eval" >&2
     exit 2
     ;;
 esac

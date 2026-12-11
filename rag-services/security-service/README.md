@@ -18,11 +18,12 @@ Single-instance sessions are in memory: a gateway restart requires browser
 reauthentication, and multiple replicas require an explicitly designed shared
 session store before being enabled.
 
-GitHub organization admission: brokered logins are accepted only for active
-members of `rag.security.github-org.name` (checked through the Keycloak stored
-GitHub token, scope `read:org`). `GithubOrganizationRecheckFilter` re-checks at
-most every 15 minutes and invalidates the session of removed members. Any
-failure denies access.
+GitHub organization admission: brokered logins and brokered bearer-token API
+requests are accepted only for active members of `rag.security.github-org.name`
+(checked through the Keycloak stored GitHub token, scope `read:org`). Browser
+sessions are re-checked at most every 15 minutes and invalidated when membership
+is removed; positive bearer checks are cached for the same maximum interval.
+Non-brokered local identities are unaffected. Any lookup failure denies access.
 
 ## Verify
 

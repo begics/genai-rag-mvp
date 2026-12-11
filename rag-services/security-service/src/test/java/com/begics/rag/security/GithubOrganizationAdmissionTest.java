@@ -52,6 +52,18 @@ class GithubOrganizationAdmissionTest {
   }
 
   @Test
+  void cachesPositiveMembershipChecksForTheRecheckWindow() {
+    server.expect(requestTo(BROKER))
+        .andRespond(withSuccess("access_token=gho_cached", MediaType.TEXT_PLAIN));
+    server.expect(requestTo(MEMBERSHIP))
+        .andRespond(withSuccess("{\"state\":\"active\"}", MediaType.APPLICATION_JSON));
+
+    assertThat(admission.isAdmitted("issuer|subject", "kc")).isTrue();
+    assertThat(admission.isAdmitted("issuer|subject", "kc")).isTrue();
+    server.verify();
+  }
+
+  @Test
   void deniesPendingMember() {
     server.expect(requestTo(MEMBERSHIP))
         .andRespond(withSuccess("{\"state\":\"pending\"}", MediaType.APPLICATION_JSON));

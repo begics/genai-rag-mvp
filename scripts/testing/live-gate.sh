@@ -1,6 +1,6 @@
 #!/bin/sh
-# Runs live evaluation suites against an already-running dev_test_2, then prints a result table.
-# May make paid Infomaniak calls. Deploy separately with deploy-dev-test-2.sh.
+# Runs live evaluation suites against an already-running Infomaniak environment.
+# May make paid Infomaniak calls. Deploy separately with the matching deploy script.
 # Run a subset with RAG_LIVE_SUITES="rag-live agent-live".
 # Explicitly set RAG_CONFIRM_PAID_EVALUATION=YES to authorize provider calls.
 set -eu
@@ -8,6 +8,7 @@ set -eu
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 
+env_file=${RAG_LIVE_ENV_FILE:-.env.dev_test_2}
 suites=${RAG_LIVE_SUITES:-test-users rag-live agent-live extraction-live browser-live}
 requires_paid_consent=0
 for suite in $suites; do
@@ -25,14 +26,14 @@ if [ "$requires_paid_consent" -eq 1 ] && [ "${RAG_CONFIRM_PAID_EVALUATION:-}" !=
   exit 2
 fi
 
-for file in .env .env.dev_test_2; do
+for file in .env "$env_file"; do
   if [ ! -f "$file" ]; then
     echo "Required ignored environment file is missing: $file" >&2
     exit 1
   fi
 done
 
-echo "Using the existing dev_test_2 deployment; this script will not deploy or tear it down."
+echo "Using the existing deployment configured by $env_file; this script will not deploy or tear it down."
 
 RAG_USAGE_RUN_ID=${RAG_USAGE_RUN_ID:-$(uuidgen | tr '[:upper:]' '[:lower:]')}
 export RAG_USAGE_RUN_ID
@@ -42,8 +43,8 @@ failed=0
 for suite in $suites; do
   echo "Running $suite ..."
   started=$(date +%s)
-  # The application URL comes from RAG_APP_URL in .env.dev_test_2.
-  if RAG_EVAL_ENV_FILE=.env.dev_test_2 sh scripts/testing/test.sh eval "$suite" >"$logs/$suite.log" 2>&1; then
+  # The application URL comes from RAG_APP_URL in the selected environment file.
+  if RAG_EVAL_ENV_FILE="$env_file" sh scripts/testing/test.sh eval "$suite" >"$logs/$suite.log" 2>&1; then
     status=passed
   else
     status=FAILED

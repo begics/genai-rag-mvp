@@ -154,6 +154,8 @@ progress::-moz-progress-bar { border-radius: 999px; background: #315ee8; }
 @keyframes upload-progress { to { background-position: -220% 0; } }
 .queue-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .queue-heading strong { color: #354359; font-size: .78rem; }
+.queue-size-summary { margin: 8px 0; color: var(--muted); font-size: .72rem; }
+.queue-size-summary.over-limit, .upload-list li span.file-size-over-limit { color: #a12622; font-weight: 650; }
 .upload-list { display: grid; gap: 6px; max-height: 190px; overflow: auto; margin: 8px 0 12px; padding: 0; list-style: none; }
 .upload-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; border-radius: 8px; background: #f5f7fa; color: #526174; font-size: .72rem; }
 .upload-list li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

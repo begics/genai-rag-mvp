@@ -33,6 +33,18 @@
       "category": "evaluation"
     },
     {
+      "path": "tests/evaluation-cases/synthetic-planner-ragas.json",
+      "sha256": "ceb498cf433514f06c8195a28d4cc25f8755ca2bb4546811ad0732ecc7153e0c",
+      "description": "Question/reference manifest for reusable synthetic planner RAGAS evaluation",
+      "category": "evaluation"
+    },
+    {
+      "path": "tests/evaluation-cases/synthetic-ragas-records.json",
+      "sha256": "1d22e153b8af3019cc3a75dcc0cac2c7c7746f3334f289353f6d23d30981a32a",
+      "description": "Prepared synthetic RAGAS record set with one correct and one incorrect answer",
+      "category": "evaluation"
+    },
+    {
       "path": "tests/evaluation-documents/hslu/manifest.json",
       "sha256": "f61709f12b962b184c76d674a2506e60aee638cc9769f1fbafd0710bb02cdf69",
       "description": "HSLU corpus manifest listing all course documents and RAGAS questions",

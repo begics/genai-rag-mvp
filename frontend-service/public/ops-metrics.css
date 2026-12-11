@@ -19,6 +19,16 @@
 #incident-form textarea { min-height: 5rem; resize: vertical; font: inherit; }
 #incident-form button { justify-self: start; }
 #incident-signals li, #incident-list li, #incident-debrief li { margin: 8px 0; overflow-wrap: anywhere; }
+#ragas-form { display: grid; gap: 10px; max-width: 46rem; min-width: 0; }
+#ragas-form label { display: grid; gap: 4px; min-width: 0; font-size: .85rem; }
+#ragas-form input { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; font: inherit; }
+#ragas-form button { justify-self: start; }
+#ragas-jobs, #ragas-jobs ul { max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
+#evaluation-catalog-form { display: grid; gap: 10px; max-width: 46rem; min-width: 0; }
+#evaluation-catalog-form select { box-sizing: border-box; min-width: 0; max-width: 100%; }
+#evaluation-catalog-form button { justify-self: start; }
+#evaluation-runs { overflow-wrap: anywhere; }
+#ragas-jobs > li { margin: 10px 0; }
 @media (min-width: 1100px) {
   .incident-debrief-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(15rem, 1fr); gap: 20px; align-items: start; }
   .incident-debrief-layout #incident-map { min-width: 0; }

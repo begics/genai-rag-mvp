@@ -12,8 +12,6 @@ kubeconfig
 /platform-core/certs/*.pem
 .venv-mlx-whisper/
 .mlx-whisper-cache/
-.venv-mlx-ragas/
-.mlx-ragas-cache/
 __pycache__/
 *.pyc
 

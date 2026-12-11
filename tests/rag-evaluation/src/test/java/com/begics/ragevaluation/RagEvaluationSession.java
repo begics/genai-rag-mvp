@@ -25,6 +25,8 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Assertions;
 
 final class RagEvaluationSession implements AutoCloseable {
+  private static final java.util.Set<String> ALLOWED_EVALUATION_ENV_FILES =
+      java.util.Set.of(".env.dev_test_2", ".env.integration_env");
   private static final ObjectMapper JSON = new ObjectMapper();
   private static final Pattern UUID_PATTERN = Pattern.compile(
       "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
@@ -564,13 +566,19 @@ final class RagEvaluationSession implements AutoCloseable {
     readEnvFile(root.resolve(".env"), result);
     String selected = System.getenv("RAG_EVAL_ENV_FILE");
     if (selected != null && !selected.isBlank()) {
-      if (!".env.dev_test_2".equals(selected)) {
-        throw new IllegalArgumentException("RAG_EVAL_ENV_FILE must name .env.dev_test_2.");
-      }
+      validateEvaluationEnvFile(selected);
       readEnvFile(root.resolve(selected), result);
     }
     System.getenv().forEach(result::put);
     return result;
+  }
+
+  static String validateEvaluationEnvFile(String selected) {
+    if (!ALLOWED_EVALUATION_ENV_FILES.contains(selected)) {
+      throw new IllegalArgumentException(
+          "RAG_EVAL_ENV_FILE must name .env.dev_test_2 or .env.integration_env.");
+    }
+    return selected;
   }
 
   private static void readEnvFile(Path file, Map<String, String> destination) {
@@ -670,7 +678,12 @@ final class RagEvaluationSession implements AutoCloseable {
     String envFile = settings.getOrDefault("RAG_EVAL_ENV_FILE", "");
     command.addAll(List.of("docker", "compose", "--env-file", ".env"));
     if (!envFile.isBlank()) {
-      command.addAll(List.of("--env-file", ".env.dev_test_2", "-f", "compose.yaml", "-f", "compose.dev_test_2.yaml"));
+      String overlay = switch (validateEvaluationEnvFile(envFile)) {
+        case ".env.dev_test_2" -> "compose.dev_test_2.yaml";
+        case ".env.integration_env" -> "compose.integration_env.yaml";
+        default -> throw new IllegalStateException("Unexpected evaluation environment: " + envFile);
+      };
+      command.addAll(List.of("--env-file", envFile, "-f", "compose.yaml", "-f", overlay));
     } else {
       command.addAll(List.of("-f", "compose.yaml"));
     }
