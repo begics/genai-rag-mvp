@@ -91,7 +91,7 @@ public class ExtractionService {
     }
     byte[] content = read(key, etag);
     if (content.length == 0) {
-      throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Object is empty");
+      throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, "Object is empty");
     }
     String filename = filenameFor(key);
     String mediaType;

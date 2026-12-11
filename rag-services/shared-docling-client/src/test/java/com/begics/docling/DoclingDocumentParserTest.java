@@ -277,7 +277,7 @@ class DoclingDocumentParserTest {
   void reportsSanitizedDoclingRequestValidationDetails() {
     expectHealthy();
     server.expect(requestTo("http://localhost:5001/v1/convert/file"))
-        .andRespond(withStatus(HttpStatus.UNPROCESSABLE_ENTITY)
+        .andRespond(withStatus(HttpStatus.UNPROCESSABLE_CONTENT)
             .contentType(MediaType.APPLICATION_JSON)
             .body("""
                 {"detail":[{"type":"list_type","loc":["body","to_formats"],
@@ -299,7 +299,7 @@ class DoclingDocumentParserTest {
   void ignoresMalformedValidationDetailsWhilePreservingTheErrorBoundary() {
     expectHealthy();
     server.expect(requestTo("http://localhost:5001/v1/convert/file"))
-        .andRespond(withStatus(HttpStatus.UNPROCESSABLE_ENTITY)
+        .andRespond(withStatus(HttpStatus.UNPROCESSABLE_CONTENT)
             .contentType(MediaType.APPLICATION_JSON)
             .body("""
                 {"detail":[

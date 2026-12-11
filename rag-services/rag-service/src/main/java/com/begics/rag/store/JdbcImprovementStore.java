@@ -109,6 +109,78 @@ public class JdbcImprovementStore implements ImprovementStore {
   }
 
   @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void saveRetrievalRecommendation(
+      UUID workspaceId, UUID id, RetrievalConfig current, RetrievalConfig proposed) {
+    jdbc.update("""
+        insert into retrieval_recommendations(
+            id, workspace_id, base_max_results, base_candidate_results,
+            proposed_max_results, proposed_candidate_results)
+        values (?, ?, ?, ?, ?, ?)
+        """, id, workspaceId, current.maxResults(), current.candidateResults(),
+        proposed.maxResults(), proposed.candidateResults());
+  }
+
+  @Override
+  public List<RetrievalRecommendation> retrievalRecommendations(UUID workspaceId, int limit) {
+    return jdbc.query("""
+        select id, base_max_results, base_candidate_results,
+               proposed_max_results, proposed_candidate_results, status,
+               created_at, decided_at, decided_by
+        from retrieval_recommendations
+        where workspace_id = ?
+        order by created_at desc
+        limit ?
+        """, JdbcImprovementStore::retrievalRecommendation, workspaceId, limit);
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public Optional<RetrievalRecommendation> retrievalRecommendationForUpdate(UUID workspaceId, UUID id) {
+    return jdbc.query("""
+        select id, base_max_results, base_candidate_results,
+               proposed_max_results, proposed_candidate_results, status,
+               created_at, decided_at, decided_by
+        from retrieval_recommendations
+        where workspace_id = ? and id = ?
+        for update
+        """, rs -> rs.next() ? Optional.of(retrievalRecommendation(rs, 0)) : Optional.empty(),
+        workspaceId, id);
+  }
+
+  private static RetrievalRecommendation retrievalRecommendation(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
+    java.sql.Timestamp decidedAt = rs.getTimestamp("decided_at");
+    return new RetrievalRecommendation(
+        rs.getObject("id", UUID.class),
+        new RetrievalConfig(rs.getInt("base_max_results"), rs.getInt("base_candidate_results")),
+        new RetrievalConfig(rs.getInt("proposed_max_results"), rs.getInt("proposed_candidate_results")),
+        rs.getString("status"), rs.getTimestamp("created_at").toInstant(),
+        decidedAt == null ? null : decidedAt.toInstant(), rs.getString("decided_by"));
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void decideRetrievalRecommendation(UUID workspaceId, UUID id, String decision, String actor) {
+    String status = switch (decision) {
+      case "APPLY" -> "APPLIED";
+      case "REJECT" -> "REJECTED";
+      default -> throw new IllegalArgumentException("Unknown retrieval recommendation decision");
+    };
+    int updated = jdbc.update("""
+        update retrieval_recommendations
+        set status = ?, decided_at = now(), decided_by = ?
+        where workspace_id = ? and id = ? and status = 'PENDING'
+        """, status, actor, workspaceId, id);
+    if (updated != 1) {
+      throw new IllegalStateException("Retrieval recommendation is no longer pending");
+    }
+    jdbc.update("""
+        insert into improvement_events(workspace_id, event_type, detail)
+        values (?, ?, jsonb_build_object('recommendationId', ?::text, 'decision', ?::text, 'actor', ?::text))
+        """, workspaceId, "RETRIEVAL_RECOMMENDATION_" + status, id, decision, actor);
+  }
+
+  @Override
   public RetrievalConfig retrievalConfig(UUID workspaceId) {
     return retrievalConfigs.get(workspaceId, this::loadRetrievalConfig);
   }

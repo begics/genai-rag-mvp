@@ -2,37 +2,37 @@ package com.begics.rag.preparation;
 
 
 import com.begics.rag.contract.ApiModels;
-import com.begics.rag.domain.SpeechTranscription;
-import com.begics.rag.domain.DocumentParser;
 import com.begics.rag.domain.IdempotencyConflictException;
 import com.begics.rag.domain.IdempotencyKeys;
+import com.begics.rag.domain.SpeechTranscription;
 import com.begics.rag.failure.DocumentLimits;
 import com.begics.rag.storage.S3ObjectWriter;
 import com.begics.rag.store.UploadedObjectStore;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.UUID;
-import java.util.HexFormat;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
+
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @Service
@@ -45,16 +45,16 @@ public class DocumentUploadService {
       Map.entry("txt", new FileType("text/plain", true)),
       Map.entry("md", new FileType("text/markdown", true)),
       Map.entry("csv", new FileType("text/csv", true)),
-      Map.entry("pdf", new FileType("application/pdf", true, false, true)),
-      Map.entry("png", new FileType("image/png", true, false, true)),
-      Map.entry("jpg", new FileType("image/jpeg", true, false, true)),
-      Map.entry("jpeg", new FileType("image/jpeg", true, false, true)),
+      Map.entry("pdf", new FileType("application/pdf", true)),
+      Map.entry("png", new FileType("image/png", true)),
+      Map.entry("jpg", new FileType("image/jpeg", true)),
+      Map.entry("jpeg", new FileType("image/jpeg", true)),
       Map.entry("docx", new FileType(
-          "application/vnd.openxmlformats-officedocument.wordprocessingml.document", true, false, true)),
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document", true)),
       Map.entry("pptx", new FileType(
-          "application/vnd.openxmlformats-officedocument.presentationml.presentation", true, false, true)),
+          "application/vnd.openxmlformats-officedocument.presentationml.presentation", true)),
       Map.entry("xlsx", new FileType(
-          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", true, false, true)),
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", true)),
       Map.entry("mp4", new FileType("video/mp4", false, true)),
       Map.entry("webm", new FileType("video/webm", false, true)),
       Map.entry("mp3", new FileType("audio/mpeg", false, true)),
@@ -70,28 +70,26 @@ public class DocumentUploadService {
   private final UploadedObjectStore uploadedObjects;
   private final StorageQuotaService storageQuota;
   private final SpeechTranscription transcription;
-  private final DocumentParser documentParser;
   private final TransactionOperations transactions;
   private final DocumentLimits limits;
 
   @org.springframework.beans.factory.annotation.Autowired
   public DocumentUploadService(
       S3ObjectWriter objectWriter, UploadedObjectStore uploadedObjects, StorageQuotaService storageQuota,
-      SpeechTranscription transcription, DocumentParser documentParser, TransactionOperations transactions,
+      SpeechTranscription transcription, TransactionOperations transactions,
       DocumentLimits limits) {
     this.objectWriter = objectWriter;
     this.uploadedObjects = uploadedObjects;
     this.storageQuota = storageQuota;
     this.transcription = transcription;
-    this.documentParser = documentParser;
     this.transactions = transactions;
     this.limits = limits;
   }
 
   public DocumentUploadService(
       S3ObjectWriter objectWriter, UploadedObjectStore uploadedObjects, StorageQuotaService storageQuota,
-      SpeechTranscription transcription, DocumentParser documentParser, TransactionOperations transactions) {
-    this(objectWriter, uploadedObjects, storageQuota, transcription, documentParser, transactions, DocumentLimits.defaults());
+      SpeechTranscription transcription, TransactionOperations transactions) {
+    this(objectWriter, uploadedObjects, storageQuota, transcription, transactions, DocumentLimits.defaults());
   }
 
   public ApiModels.UploadResponse upload(MultipartFile file, UUID workspaceId, String subject) {
@@ -119,7 +117,7 @@ public class DocumentUploadService {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose at least one file to upload");
     }
     if (files.size() > limits.batchFiles()) {
-      throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE,
+      throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE,
           "An upload batch can contain at most " + limits.batchFiles() + " files. Select fewer files and retry.");
     }
     if (relativePaths != null && relativePaths.size() != files.size()) {
@@ -136,13 +134,13 @@ public class DocumentUploadService {
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose non-empty files to upload");
       }
       if (file.getSize() > limits.fileBytes()) {
-        throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE,
+        throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE,
             "A file exceeds the " + limits.fileBytes() + " byte limit. Choose a smaller file and retry.");
       }
       totalBytes = Math.addExact(totalBytes, file.getSize());
       if (totalBytes > limits.batchBytes()) {
         throw new ResponseStatusException(
-            HttpStatus.PAYLOAD_TOO_LARGE,
+            HttpStatus.CONTENT_TOO_LARGE,
             "The batch exceeds " + limits.batchBytes() + " bytes. Select fewer or smaller files and retry.");
       }
     }
@@ -170,7 +168,7 @@ public class DocumentUploadService {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a non-empty file to upload");
     }
     if (file.getSize() > limits.fileBytes()) {
-      throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE,
+      throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE,
           "The file exceeds the " + limits.fileBytes() + " byte limit. Choose a smaller file and retry.");
     }
 
@@ -185,10 +183,6 @@ public class DocumentUploadService {
     if (fileType == null) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
           "Supported file types are text, PDF, DOCX/XLSX/PPTX, PNG/JPEG images, video, and audio files");
-    }
-    if (fileType.requiresDocling() && !documentParser.available()) {
-      throw new ResponseStatusException(
-          HttpStatus.SERVICE_UNAVAILABLE, "PDF, image, and Office indexing requires the local Docling service");
     }
     validateContent(file, extension);
     String objectPath = objectPath(relativePath, filename);
@@ -438,13 +432,9 @@ public class DocumentUploadService {
       MultipartFile file, UUID workspaceId, String subject, String filename, FileType fileType,
       String objectPath, String keyHash, String fingerprint, ApiModels.UploadResponse existing) {}
 
-  private record FileType(String contentType, boolean indexable, boolean transcribable, boolean requiresDocling) {
+  private record FileType(String contentType, boolean indexable, boolean transcribable) {
     FileType(String contentType, boolean indexable) {
-      this(contentType, indexable, false, false);
-    }
-
-    FileType(String contentType, boolean indexable, boolean transcribable) {
-      this(contentType, indexable, transcribable, false);
+      this(contentType, indexable, false);
     }
   }
 }

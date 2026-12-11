@@ -3,8 +3,8 @@ package com.begics.rag.generation;
 import com.begics.rag.cache.RagQueryCache;
 import com.begics.rag.contract.ApiModels;
 import com.begics.rag.domain.RetrievedChunk;
-import com.begics.rag.observability.TraceOperations;
 import com.begics.rag.observability.QueryDiagnosticContext;
+import com.begics.rag.observability.TraceOperations;
 import com.begics.rag.store.DocumentStatisticsStore;
 import com.begics.rag.store.QueryDiagnosticsStore;
 import io.opentelemetry.api.OpenTelemetry;
@@ -38,10 +38,21 @@ public class GroundedGenerator implements Generator {
   private final Consumer<Diagnostic> diagnostics;
 
   record Diagnostic(int schemaVersion, UUID id, String traceId, UUID workspaceId, String question,
-           String effectiveQuestion, String context, List<RetrievedChunk> retrievedChunks,
-           String draft, ApiModels.QueryResponse response, String verification, String errorType,
-           String answerModelId, String groundingModelId, Long answerDurationMs, Long groundingDurationMs,
-           Long searchDurationMs, Long rerankDurationMs, Long plannerDurationMs, String plannerModelId) {
+            String effectiveQuestion, String context, List<RetrievedChunk> retrievedChunks,
+            String draft, ApiModels.QueryResponse response, String verification, String errorType,
+            String answerModelId, String groundingModelId, Long answerDurationMs, Long groundingDurationMs,
+            Long searchDurationMs, Long rerankDurationMs, Long plannerDurationMs, String plannerModelId) {
+  }
+
+  private record GenerationDecision(
+      GenerationResult result, String draft, String verification,
+      Long answerDurationMs, Long groundingDurationMs) {
+  }
+
+  private static final class GenerationAttempt {
+    private String draft;
+    private Long answerDurationMs;
+    private Long groundingDurationMs;
   }
 
   @Autowired
@@ -121,66 +132,81 @@ public class GroundedGenerator implements Generator {
           cachedMetadata.groundingModelId(), true, diagnosticId, traceId);
       ApiModels.QueryResponse response =
           new ApiModels.QueryResponse(cached.answer(), cached.sources(), cacheHitMetadata);
-      recordDiagnostic(diagnosticId, traceId, request, effectiveQuestion, context,
-          null, response, "CACHE_HIT_NO_NEW_VERIFICATION", null, chat, null, null);
-      return new GenerationResult(
-          response,
-          GenerationResult.Outcome.CACHED);
+      GenerationDecision decision = new GenerationDecision(
+          new GenerationResult(response, GenerationResult.Outcome.CACHED),
+          null, "CACHE_HIT_NO_NEW_VERIFICATION", null, null);
+      recordDecision(diagnosticId, traceId, request, effectiveQuestion, context, decision);
+      return decision.result();
     }
-    String draft = null;
-    Long answerDurationMs = null;
-    Long groundingDurationMs = null;
+    GenerationAttempt attempt = new GenerationAttempt();
     try {
-      String answer;
-      long answerStarted = System.nanoTime();
-      try {
-        answer = tracing.span("rag.answer", span -> {
-          span.setAttribute("rag.model_role", "answer");
-          span.setAttribute("rag.answer.model", chat.modelId());
-          span.setAttribute("rag.answer.source_count", sources.size());
-          return chat.answer(effectiveQuestion, context, onDraft);
-        });
-      } finally {
-        answerDurationMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - answerStarted);
+      GenerationDecision decision = decideFreshAnswer(
+          request, onDraft, sources, context, effectiveQuestion, diagnosticId, traceId, attempt);
+      recordDecision(diagnosticId, traceId, request, effectiveQuestion, context, decision);
+      if (decision.result().outcome() == GenerationResult.Outcome.ANSWERED) {
+        queryCache.cacheAnswer(answerCacheKey, decision.result().response());
       }
-      draft = answer;
-      boolean grounded;
-      long groundingStarted = System.nanoTime();
-      try {
-        grounded = tracing.span("rag.grounding", span -> {
-          span.setAttribute("rag.grounding.source_count", sources.size());
-          span.setAttribute("rag.grounding.model", groundingVerifier.modelId());
-          boolean verdict = groundingVerifier.isGrounded(request.question(), answer, context);
-          span.setAttribute("rag.grounding.accepted", verdict);
-          return verdict;
-        });
-      } finally {
-        groundingDurationMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - groundingStarted);
-      }
-      if (!grounded) {
-        ApiModels.QueryResponse response = new ApiModels.QueryResponse(
-            UNGROUNDED_ANSWER, sources, executionMetadata(chat, false, diagnosticId, traceId));
-        recordDiagnostic(diagnosticId, traceId, request, effectiveQuestion, context,
-            answer, response, "REJECTED", null, chat, answerDurationMs, groundingDurationMs);
-        return new GenerationResult(
-            response,
-            GenerationResult.Outcome.UNGROUNDED);
-      }
-      ApiModels.QueryResponse response =
-          new ApiModels.QueryResponse(answer, sources, executionMetadata(chat, false, diagnosticId, traceId));
-      recordDiagnostic(diagnosticId, traceId, request, effectiveQuestion, context,
-          answer, response, "ACCEPTED_NOT_PROOF_OF_CORRECTNESS", null, chat, answerDurationMs, groundingDurationMs);
-      queryCache.cacheAnswer(answerCacheKey, response);
-      return new GenerationResult(response, GenerationResult.Outcome.ANSWERED);
+      return decision.result();
     } catch (RuntimeException | Error failure) {
       try {
         recordDiagnostic(diagnosticId, traceId, request, effectiveQuestion, context,
-            draft, null, "ERROR", failure.getClass().getName(), chat, answerDurationMs, groundingDurationMs);
+            attempt.draft, null, "ERROR", failure.getClass().getName(), chat,
+            attempt.answerDurationMs, attempt.groundingDurationMs);
       } catch (RuntimeException recordingFailure) {
         failure.addSuppressed(recordingFailure);
       }
       throw failure;
     }
+  }
+
+  private GenerationDecision decideFreshAnswer(
+      GenerationRequest request, Consumer<String> onDraft, List<ApiModels.SourceReference> sources,
+      String context, String effectiveQuestion, UUID diagnosticId, String traceId, GenerationAttempt attempt) {
+    String answer;
+    long answerStarted = System.nanoTime();
+    try {
+      answer = tracing.span("rag.answer", span -> {
+        span.setAttribute("rag.model_role", "answer");
+        span.setAttribute("rag.answer.model", chat.modelId());
+        span.setAttribute("rag.answer.source_count", sources.size());
+        return chat.answer(effectiveQuestion, context, onDraft);
+      });
+    } finally {
+      attempt.answerDurationMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - answerStarted);
+    }
+    attempt.draft = answer;
+    long groundingStarted = System.nanoTime();
+    boolean grounded;
+    try {
+      grounded = tracing.span("rag.grounding", span -> {
+        span.setAttribute("rag.grounding.source_count", sources.size());
+        span.setAttribute("rag.grounding.model", groundingVerifier.modelId());
+        boolean verdict = groundingVerifier.isGrounded(request.question(), answer, context);
+        span.setAttribute("rag.grounding.accepted", verdict);
+        return verdict;
+      });
+    } finally {
+      attempt.groundingDurationMs =
+          java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - groundingStarted);
+    }
+    if (!grounded) {
+      ApiModels.QueryResponse response = new ApiModels.QueryResponse(
+          UNGROUNDED_ANSWER, sources, executionMetadata(chat, false, diagnosticId, traceId));
+      return new GenerationDecision(new GenerationResult(response, GenerationResult.Outcome.UNGROUNDED),
+          answer, "REJECTED", attempt.answerDurationMs, attempt.groundingDurationMs);
+    }
+    ApiModels.QueryResponse response =
+        new ApiModels.QueryResponse(answer, sources, executionMetadata(chat, false, diagnosticId, traceId));
+    return new GenerationDecision(new GenerationResult(response, GenerationResult.Outcome.ANSWERED),
+        answer, "ACCEPTED_NOT_PROOF_OF_CORRECTNESS", attempt.answerDurationMs, attempt.groundingDurationMs);
+  }
+
+  private void recordDecision(
+      UUID diagnosticId, String traceId, GenerationRequest request, String effectiveQuestion,
+      String context, GenerationDecision decision) {
+    recordDiagnostic(diagnosticId, traceId, request, effectiveQuestion, context, decision.draft(),
+        decision.result().response(), decision.verification(), null, chat,
+        decision.answerDurationMs(), decision.groundingDurationMs());
   }
 
   private void recordDiagnostic(UUID id, String traceId, GenerationRequest request,

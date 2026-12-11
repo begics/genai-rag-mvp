@@ -21,6 +21,15 @@ public interface ImprovementStore {
 
   List<KnowledgeGap> topKnowledgeGaps(UUID workspaceId, int limit);
 
+  void saveRetrievalRecommendation(
+      UUID workspaceId, UUID id, RetrievalConfig current, RetrievalConfig proposed);
+
+  List<RetrievalRecommendation> retrievalRecommendations(UUID workspaceId, int limit);
+
+  Optional<RetrievalRecommendation> retrievalRecommendationForUpdate(UUID workspaceId, UUID id);
+
+  void decideRetrievalRecommendation(UUID workspaceId, UUID id, String decision, String actor);
+
   RetrievalConfig retrievalConfig(UUID workspaceId);
 
   /** Read the uncached configuration while serializing workspace changes in the current transaction. */
@@ -51,6 +60,10 @@ public interface ImprovementStore {
   record UnhelpfulFeedback(long id, String question, String answer, String comment) {}
 
   record KnowledgeGap(String topic, String representativeQuestion, int unhelpfulCount) {}
+
+  record RetrievalRecommendation(
+      UUID id, RetrievalConfig current, RetrievalConfig proposed, String status,
+      java.time.Instant createdAt, java.time.Instant decidedAt, String decidedBy) {}
 
   record PromptVersion(String version, String instruction, String status) {}
 

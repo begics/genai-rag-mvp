@@ -182,16 +182,16 @@ public class DoclingDocumentParser implements DocumentParser {
     JsonNode root = objectMapper.readTree(responseBody);
     if (root == null || !"success".equalsIgnoreCase(root.path("status").asText())) {
       throw new ResponseStatusException(
-          HttpStatus.UNPROCESSABLE_ENTITY, "Docling could not convert the uploaded document");
+          HttpStatus.UNPROCESSABLE_CONTENT, "Docling could not convert the uploaded document");
     }
     String markdown = root.path("document").path("md_content").asText("");
     if (markdown.isBlank()) {
       throw new ResponseStatusException(
-          HttpStatus.UNPROCESSABLE_ENTITY, "Docling returned no readable document text");
+          HttpStatus.UNPROCESSABLE_CONTENT, "Docling returned no readable document text");
     }
     if (markdown.length() > MAX_EXTRACTED_CHARACTERS) {
       throw new ResponseStatusException(
-          HttpStatus.PAYLOAD_TOO_LARGE, "Document exceeds the 2,500,000 character extraction limit");
+          HttpStatus.CONTENT_TOO_LARGE, "Document exceeds the 2,500,000 character extraction limit");
     }
     JsonNode json = root.path("document").path("json_content");
     Integer pages = null;

@@ -182,20 +182,21 @@ sh scripts/local-development/deploy-dev-test-2.sh   # build and start the stack
 sh scripts/testing/live-gate.sh                     # deploy, then test-users/rag/agent/extraction/browser live suites
 ```
 
-The deploy script starts the `docling` profile, routes PDF, Office and image
-conversion through extractor-service (`EXTRACTOR_BASE_URL=` empty calls
-Docling directly), sets the denied-topic marker used by `agent-live`, and
-disables trace sampling because this stack has no Langfuse.
+The deploy script starts Docling and the private extractor as required
+services, sets the denied-topic marker used by `agent-live`, and disables trace
+sampling because this stack has no Langfuse.
 
 #### Extractor service
 
-`rag-services/extractor-service` is a standalone, private service (Compose profile `docling`, no published port). `POST /api/extractions` with JSON `{"key":"<object key>"}` reads the object from the configured RustFS bucket, converts it with Docling, writes the Markdown to `extracted/<key>.md` in the same bucket, and returns it. Calls require `Authorization: Bearer $EXTRACTOR_API_TOKEN` (at least 32 characters, set in `.env`); `/actuator/health` is exempt. Objects are limited to 50 MiB, and more than `EXTRACTOR_MAX_CONCURRENT` (default 2) parallel extractions get `503`; retry later. It does not run ClamAV, so pass only objects that were already scanned. Optional request fields: `"store": false` returns the Markdown without writing it, and `"etag"` makes the extraction fail with `409` unless the object still has that ETag.
+`rag-services/extractor-service` is a required, standalone private service (no published port). `POST /api/extractions` with JSON `{"key":"<object key>"}` reads the object from the configured RustFS bucket, converts it with Docling, writes the Markdown to `extracted/<key>.md` in the same bucket, and returns it. Calls require `Authorization: Bearer $EXTRACTOR_API_TOKEN` (at least 32 characters, set in `.env`); `/actuator/health` is exempt. Objects are limited to 50 MiB, and more than `EXTRACTOR_MAX_CONCURRENT` (default 2) parallel extractions get `503`; retry later. It does not run ClamAV, so pass only objects that were already scanned. Optional request fields: `"store": false` returns the Markdown without writing it, and `"etag"` makes the extraction fail with `409` unless the object still has that ETag.
 
-When `EXTRACTOR_BASE_URL` is set, rag-service scans each PDF, Office, or image
-object with ClamAV and asks the extractor to convert it, sending `store:false`
-and the scanned ETag so the original is not sent to Docling from rag-service.
-A busy extractor (`503`) is retried by the indexing job. Without
-`EXTRACTOR_BASE_URL`, rag-service calls Docling directly.
+`rag-service` scans each PDF, Office, or image object with ClamAV and asks the
+required extractor to convert it, sending `store:false` and the scanned ETag so
+the original is not sent to Docling from `rag-service`. Startup requires
+`EXTRACTOR_BASE_URL` and `EXTRACTOR_API_TOKEN`; Compose starts the private
+extractor and Docling services and waits for them to become healthy. A busy or
+unavailable extractor fails the job safely for retry; there is no in-process
+parsing fallback.
 
 #### Running the environment test gate
 
@@ -306,7 +307,7 @@ RAG query caching uses private Redis as a shared L2 cache across application rep
 
 The GitHub Actions `CI` workflow runs the Maven suite and image build for pull requests and pushes to `main`; it does not call external model providers, publish images, or deploy. Optional live Infomaniak evaluations are available through the JUnit commands documented above and may incur provider charges.
 
-The upload API accepts batches of up to 50 files, with a maximum of 50 MiB per file and 250 MiB total per batch. PDF, Office, and image uploads require a healthy local Docling service; upload validation probes `/health` and returns `503` before storing the file if Docling is unconfigured or unavailable. Before extracting or transcribing an uploaded file, the indexing worker scans its original bytes with the private ClamAV service. Malware detections and scanner outages both block the job; detected files remain stored but are not sent to AI or indexed, and an administrator should restore scanning before retrying. Files that pass the scan are extracted (and supported audio/video is transcribed by the configured service), screened with the configured provider's screening model, and placed in a workspace review queue. Extracted text or transcripts may contain up to 2.5 million characters. Every document requires explicit approval by the workspace owner. Screening returns indicator categories, exact source quotations, extracted-text locations where available, and uncertainty or missing context. It does not classify a document as fraudulent or safe; inspect the original and verify important claims with a trusted source before approval. Antivirus reduces malware risk but does not detect every threat, and approved text may still contain false claims.
+The upload API accepts batches of up to 50 files, with a maximum of 50 MiB per file and 250 MiB total per batch. The required private extractor and Docling services are checked at application startup; indexing jobs never switch to in-process parsing. Before extracting or transcribing an uploaded file, the indexing worker scans its original bytes with the private ClamAV service. Malware detections and scanner outages both block the job; detected files remain stored but are not sent to AI or indexed, and an administrator should restore scanning before retrying. Files that pass the scan are extracted (and supported audio/video is transcribed by the configured service), screened with the configured provider's screening model, and placed in a workspace review queue. Extracted text or transcripts may contain up to 2.5 million characters. Every document requires explicit approval by the workspace owner. Screening returns indicator categories, exact source quotations, extracted-text locations where available, and uncertainty or missing context. It does not classify a document as fraudulent or safe; inspect the original and verify important claims with a trusted source before approval. Antivirus reduces malware risk but does not detect every threat, and approved text may still contain false claims.
 
 Existing indexed chunks remain searchable after the limits are reduced. Previously stored originals that exceed the new file or extracted-text limits cannot be reprocessed through the shared document reader; PDF and Office reprocessing is also subject to Docling's new limits. Storage quotas are unchanged.
 
@@ -506,7 +507,7 @@ Chromium and Keycloak admin credentials, uploads a unique synthetic text file,
 screens and approves it, checks a cited answer, and removes the file and index
 after any active job finishes. This test makes paid provider calls.
 
-Local RustFS stores original files; the application reads UTF-8 text and sends PDF, Office, and PNG/JPEG originals to the private Docling service for Markdown extraction. Other binary formats, distributed workers, ingress/DNS/TLS and backup automation are intentionally deferred from this MVP. Configure TLS at the ingress or reverse proxy before exposing the API beyond a trusted private network.
+Local RustFS stores original files; the application reads UTF-8 text and sends PDF, Office, and PNG/JPEG originals through the required private extractor to Docling for Markdown extraction. Other binary formats, distributed workers, ingress/DNS/TLS and backup automation are intentionally deferred from this MVP. Configure TLS at the ingress or reverse proxy before exposing the API beyond a trusted private network.
 
 The Compose stack also includes Portainer CE at `https://localhost:9443` for Docker management. Its port is bound to loopback; connect to the VM through SSH port forwarding rather than exposing the UI publicly. Portainer has access to the Docker socket and therefore effectively has host-level control.
 

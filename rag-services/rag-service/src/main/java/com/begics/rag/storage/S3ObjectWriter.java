@@ -70,7 +70,7 @@ public class S3ObjectWriter {
     }
     if (text.length() > MAX_APPROVED_TEXT_CHARACTERS) {
       throw new ResponseStatusException(
-          HttpStatus.PAYLOAD_TOO_LARGE, "Document exceeds the 5,000,000 character extraction limit");
+          HttpStatus.CONTENT_TOO_LARGE, "Document exceeds the 5,000,000 character extraction limit");
     }
     String key = "approved-text/" + workspaceId + "/" + jobId + ".txt";
     byte[] content = text.getBytes(StandardCharsets.UTF_8);
@@ -93,7 +93,7 @@ public class S3ObjectWriter {
     }
     if (content.length > MAX_APPROVED_CHUNKS_BYTES) {
       throw new ResponseStatusException(
-          HttpStatus.PAYLOAD_TOO_LARGE, "Approved chunk artifact exceeds the configured size limit");
+          HttpStatus.CONTENT_TOO_LARGE, "Approved chunk artifact exceeds the configured size limit");
     }
     String key = chunkKey(artifact.workspaceId(), artifact.indexingJobId());
     s3.putObject(PutObjectRequest.builder()
@@ -114,7 +114,7 @@ public class S3ObjectWriter {
       content = object.readNBytes(MAX_APPROVED_CHUNKS_BYTES + 1);
       if (content.length > MAX_APPROVED_CHUNKS_BYTES) {
         throw new ResponseStatusException(
-            HttpStatus.PAYLOAD_TOO_LARGE, "Approved chunk artifact exceeds the configured size limit");
+            HttpStatus.CONTENT_TOO_LARGE, "Approved chunk artifact exceeds the configured size limit");
       }
     } catch (NoSuchKeyException exception) {
       throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Approved chunk artifact not found", exception);
@@ -166,7 +166,7 @@ public class S3ObjectWriter {
       totalCharacters = Math.addExact(totalCharacters, chunk.content().length());
       if (totalCharacters > MAX_APPROVED_TEXT_CHARACTERS * 2) {
         throw new ResponseStatusException(
-            HttpStatus.PAYLOAD_TOO_LARGE, "Approved chunks exceed the configured document character limit");
+            HttpStatus.CONTENT_TOO_LARGE, "Approved chunks exceed the configured document character limit");
       }
     }
   }
@@ -184,7 +184,7 @@ public class S3ObjectWriter {
       content = object.readNBytes(MAX_APPROVED_TEXT_BYTES + 1);
       if (content.length > MAX_APPROVED_TEXT_BYTES) {
         throw new ResponseStatusException(
-            HttpStatus.PAYLOAD_TOO_LARGE, "Approved text artifact exceeds the configured size limit");
+            HttpStatus.CONTENT_TOO_LARGE, "Approved text artifact exceeds the configured size limit");
       }
     } catch (NoSuchKeyException exception) {
       throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Approved text artifact not found", exception);
@@ -204,7 +204,7 @@ public class S3ObjectWriter {
           .toString();
       if (text.length() > MAX_APPROVED_TEXT_CHARACTERS) {
         throw new ResponseStatusException(
-            HttpStatus.PAYLOAD_TOO_LARGE, "Approved text artifact exceeds the configured character limit");
+            HttpStatus.CONTENT_TOO_LARGE, "Approved text artifact exceeds the configured character limit");
       }
       return text;
     } catch (CharacterCodingException exception) {

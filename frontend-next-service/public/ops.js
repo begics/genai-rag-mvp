@@ -116,6 +116,20 @@
       }
       return `Previous value not recorded. Recorded new value: ${event.detail}`;
     }
+    if (event.eventType === "RETRIEVAL_RECOMMENDED") {
+      try {
+        const detail = JSON.parse(event.detail);
+        const valid = config => config && Number.isInteger(config.maxResults)
+          && Number.isInteger(config.candidateResults);
+        const format = config => `maximum results ${config.maxResults}, candidates ${config.candidateResults}`;
+        if (typeof detail.recommendationId === "string" && valid(detail.from) && valid(detail.to)) {
+          return `Pending human review (${detail.recommendationId}). Current: ${format(detail.from)}. Proposed: ${format(detail.to)}.`;
+        }
+      } catch (error) {
+        return `Recommendation details could not be parsed: ${event.detail}`;
+      }
+      return `Recommendation details are incomplete: ${event.detail}`;
+    }
     if (event.eventType !== "RETRIEVAL_TUNED" && event.eventType !== "RETRIEVAL_CONFIG_SET") return event.detail;
     let detail;
     try {

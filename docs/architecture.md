@@ -40,12 +40,11 @@ transport DTOs, pure domain types, and service ports. `shared-spring-common`
 contains reusable Spring HTTP, security, observability, and workspace
 components. `shared-docling-client` holds the single Docling HTTP client
 (`DoclingDocumentParser`), registered by Spring Boot auto-configuration and
-used by both services. `rag-service` is the main Spring Boot application. `extractor-service` is a
-small, private, standalone Spring Boot service that reads an object from RustFS,
+used by `extractor-service`. `rag-service` is the main Spring Boot application. `extractor-service` is a
+required, private, standalone Spring Boot service that reads an object from RustFS,
 converts it with Docling, and writes `extracted/<key>.md` back to RustFS
 (bearer-token protected, no published port; `rag-service` delegates PDF, Office and image
-conversion to it after its own malware scan when `EXTRACTOR_BASE_URL` is set, otherwise it calls Docling directly;
-no ClamAV scan). The evaluation
+conversion to it after its own malware scan; there is no in-process parsing fallback and the extractor does not run ClamAV). The evaluation
 module is test tooling, not a deployed service. The former `file-service` was
 merged into `rag-service` (Phase 4A), which removes the private
 service-to-service hop and its shared token:
@@ -62,7 +61,7 @@ rag-services/
      -> 2 Retrieval (query prep -> embed -> hybrid search -> dedup -> rerank)
      -> 3 Generation / agent (augment -> LLM -> grounding -> answer + sources)
   extractor-service: private RustFS object -> Docling -> Markdown (optionally extracted/<key>.md)
-     <- called by rag-service after its malware scan when EXTRACTOR_BASE_URL is set
+     <- required by rag-service after its malware scan
 tests/
   rag-evaluation: standalone JUnit and Playwright evaluation suites
 ```

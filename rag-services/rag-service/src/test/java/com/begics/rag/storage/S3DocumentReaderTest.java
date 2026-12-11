@@ -1,21 +1,9 @@
 package com.begics.rag.storage;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
-
 import com.begics.rag.domain.DocumentParser;
 import com.begics.rag.domain.SpeechTranscription;
 import com.begics.rag.failure.DocumentLimits;
 import com.begics.rag.observability.TraceOperations;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.springframework.http.HttpStatus;
@@ -29,16 +17,24 @@ import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 
+import javax.imageio.ImageIO;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
 class S3DocumentReaderTest {
   private final S3Client s3 = mock(S3Client.class);
   private final SpeechTranscription transcription = mock(SpeechTranscription.class);
   private final FileMalwareScanner malwareScanner = mock(FileMalwareScanner.class);
-  private final DocumentParser documentParser = mock(DocumentParser.class);
-  {
-    org.mockito.Mockito.doCallRealMethod().when(documentParser).extractWithLayout(any(), any(), any());
-  }
+  private final ExtractorClient extractor = mock(ExtractorClient.class);
   private final S3DocumentReader reader =
-      new S3DocumentReader(s3, "rag-documents", transcription, malwareScanner, documentParser);
+      new S3DocumentReader(s3, "rag-documents", transcription, malwareScanner, extractor);
 
   @Test
   void readsUtf8ObjectFromConfiguredBucketAndKey() {
@@ -51,8 +47,8 @@ class S3DocumentReaderTest {
   @Test
   void rejectsTextAboveTheConfiguredExtractionLimit() {
     when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream("abcdef".getBytes(StandardCharsets.UTF_8)));
-    var limited = new S3DocumentReader(s3, "rag-documents", transcription, malwareScanner, documentParser,
-        null, TraceOperations.noop(), new DocumentLimits(10, 2, 20, 100, 100, 5));
+    var limited = new S3DocumentReader(s3, "rag-documents", transcription, malwareScanner, extractor,
+        TraceOperations.noop(), new DocumentLimits(10, 2, 20, 100, 100, 5));
 
     assertThatThrownBy(() -> limited.read("notes.txt"))
         .isInstanceOf(ResponseStatusException.class)
@@ -64,12 +60,12 @@ class S3DocumentReaderTest {
   void rejectsDoclingAndTranscriptionAboveTheConfiguredExtractionLimit() {
     byte[] pdf = "%PDF-1.7 fixture".getBytes(StandardCharsets.US_ASCII);
     when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(pdf), stream(new byte[] {1}));
-    when(documentParser.available()).thenReturn(true);
-    when(documentParser.extract("report.pdf", "application/pdf", pdf)).thenReturn("abcdef");
+    when(extractor.extractWithLayout("report.pdf", "test-etag"))
+        .thenReturn(new DocumentParser.Result("abcdef", null));
     when(transcription.available()).thenReturn(true);
     when(transcription.transcribe("clip.mp3", new byte[] {1})).thenReturn("abcdef");
-    var limited = new S3DocumentReader(s3, "rag-documents", transcription, malwareScanner, documentParser,
-        null, TraceOperations.noop(), new DocumentLimits(10, 2, 20, 100, 100, 5));
+    var limited = new S3DocumentReader(s3, "rag-documents", transcription, malwareScanner, extractor,
+        TraceOperations.noop(), new DocumentLimits(10, 2, 20, 100, 100, 5));
 
     assertThatThrownBy(() -> limited.read("report.pdf")).hasMessageContaining("5 character extraction limit");
     assertThatThrownBy(() -> limited.read("clip.mp3")).hasMessageContaining("5 character extraction limit");
@@ -82,67 +78,60 @@ class S3DocumentReaderTest {
     when(s3.getObject(any(GetObjectRequest.class)))
         .thenReturn(stream(pdf))
         .thenReturn(stream(image));
-    when(documentParser.available()).thenReturn(true);
-    when(documentParser.extract("report.pdf", "application/pdf", pdf)).thenReturn("# PDF text");
-    when(documentParser.extract("scan.png", "image/png", image)).thenReturn("# OCR text");
+    when(extractor.extractWithLayout("report.pdf", "test-etag"))
+        .thenReturn(new DocumentParser.Result("# PDF text", null));
+    when(extractor.extractWithLayout("uploads/workspace/scan.png", "test-etag"))
+        .thenReturn(new DocumentParser.Result("# OCR text", null));
 
     assertThat(reader.read("report.pdf")).isEqualTo("# PDF text");
     assertThat(reader.read("uploads/workspace/scan.png")).isEqualTo("# OCR text");
 
-    InOrder order = org.mockito.Mockito.inOrder(malwareScanner, documentParser);
+    InOrder order = org.mockito.Mockito.inOrder(malwareScanner, extractor);
     order.verify(malwareScanner).scan(pdf);
-    order.verify(documentParser).available();
-    order.verify(documentParser).extract("report.pdf", "application/pdf", pdf);
+    order.verify(extractor).extractWithLayout("report.pdf", "test-etag");
     order.verify(malwareScanner).scan(image);
-    order.verify(documentParser).available();
-    order.verify(documentParser).extract("scan.png", "image/png", image);
+    order.verify(extractor).extractWithLayout("uploads/workspace/scan.png", "test-etag");
   }
 
   @Test
   void sendsOfficeDocumentsThroughDocling() {
     byte[] content = new byte[] {'P', 'K', 3, 4, 0};
     when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(content));
-    when(documentParser.available()).thenReturn(true);
-    when(documentParser.extract(
-        "brief.docx",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        content)).thenReturn("# Extracted heading\nOffice document text");
+    when(extractor.extractWithLayout("uploads/workspace/brief.docx", "test-etag"))
+        .thenReturn(new DocumentParser.Result("# Extracted heading\nOffice document text", null));
 
     assertThat(reader.read("uploads/workspace/brief.docx"))
         .isEqualTo("# Extracted heading\nOffice document text");
   }
 
   @Test
-  void delegatesExtractionOfTheScannedVersionToTheExtractorWhenItIsConfigured() {
+  void delegatesExtractionOfTheScannedVersionToTheExtractorAfterMalwareScan() {
     byte[] pdf = "%PDF-1.7".getBytes(StandardCharsets.US_ASCII);
     ExtractorClient extractor = mock(ExtractorClient.class);
-    when(extractor.configured()).thenReturn(true);
     when(extractor.extractWithLayout("uploads/w/report.pdf", "\"v1\""))
         .thenReturn(new DocumentParser.Result("# Report", null));
     when(s3.getObject(any(GetObjectRequest.class))).thenReturn(new ResponseInputStream<>(
         GetObjectResponse.builder().eTag("\"v1\"").build(),
         AbortableInputStream.create(new ByteArrayInputStream(pdf))));
     S3DocumentReader delegating =
-        new S3DocumentReader(s3, "rag-documents", transcription, malwareScanner, documentParser, extractor);
+        new S3DocumentReader(s3, "rag-documents", transcription, malwareScanner, extractor);
 
     assertThat(delegating.read("uploads/w/report.pdf")).isEqualTo("# Report");
 
     InOrder order = org.mockito.Mockito.inOrder(malwareScanner, extractor);
     order.verify(malwareScanner).scan(pdf);
     order.verify(extractor).extractWithLayout("uploads/w/report.pdf", "\"v1\"");
-    org.mockito.Mockito.verifyNoInteractions(documentParser);
   }
 
   @Test
   void neverCallsTheExtractorForADocumentThatFailsTheMalwareScan() {
     ExtractorClient extractor = mock(ExtractorClient.class);
-    when(extractor.configured()).thenReturn(true);
     when(s3.getObject(any(GetObjectRequest.class)))
         .thenReturn(stream("%PDF-1.7".getBytes(StandardCharsets.US_ASCII)));
-    org.mockito.Mockito.doThrow(new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Malware detected"))
+    org.mockito.Mockito.doThrow(new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, "Malware detected"))
         .when(malwareScanner).scan(any());
     S3DocumentReader delegating =
-        new S3DocumentReader(s3, "rag-documents", transcription, malwareScanner, documentParser, extractor);
+        new S3DocumentReader(s3, "rag-documents", transcription, malwareScanner, extractor);
 
     assertThatThrownBy(() -> delegating.read("uploads/w/report.pdf")).isInstanceOf(ResponseStatusException.class);
     verify(extractor, org.mockito.Mockito.never()).extractWithLayout(any(), any());
@@ -152,10 +141,10 @@ class S3DocumentReaderTest {
   void rejectsDelegationWhenTheScannedObjectHasNoVersion() {
     byte[] pdf = "%PDF-1.7".getBytes(StandardCharsets.US_ASCII);
     ExtractorClient extractor = mock(ExtractorClient.class);
-    when(extractor.configured()).thenReturn(true);
-    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(pdf));
+    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(new ResponseInputStream<>(
+        GetObjectResponse.builder().build(), AbortableInputStream.create(new ByteArrayInputStream(pdf))));
     S3DocumentReader delegating =
-        new S3DocumentReader(s3, "rag-documents", transcription, malwareScanner, documentParser, extractor);
+        new S3DocumentReader(s3, "rag-documents", transcription, malwareScanner, extractor);
 
     assertThatThrownBy(() -> delegating.read("report.pdf"))
         .isInstanceOfSatisfying(ResponseStatusException.class, error -> {
@@ -167,40 +156,38 @@ class S3DocumentReaderTest {
   }
 
   @Test
-  void failsClearlyWhenDoclingIsNotConfigured() throws IOException {
-    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(png()));
+  void sendsImagesThroughTheRequiredExtractorAfterMalwareScan() throws IOException {
+    byte[] image = png();
+    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(image));
+    when(extractor.extractWithLayout("photo.png", "test-etag"))
+        .thenReturn(new DocumentParser.Result("OCR text", null));
 
-    assertThatThrownBy(() -> reader.read("photo.png"))
-        .isInstanceOf(ResponseStatusException.class)
-        .hasMessageContaining("requires the local Docling service")
-        .extracting(error -> ((ResponseStatusException) error).getStatusCode())
-        .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-    verify(malwareScanner).scan(any(byte[].class));
-    verify(documentParser).available();
-    org.mockito.Mockito.verifyNoMoreInteractions(documentParser);
+    assertThat(reader.read("photo.png")).isEqualTo("OCR text");
+
+    InOrder order = org.mockito.Mockito.inOrder(malwareScanner, extractor);
+    order.verify(malwareScanner).scan(image);
+    order.verify(extractor).extractWithLayout("photo.png", "test-etag");
   }
 
   @Test
   void rejectsDoclingResultsAboveTheExtractionCharacterLimit() {
     byte[] pdf = "%PDF-1.7 fixture".getBytes(StandardCharsets.US_ASCII);
     when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(pdf));
-    when(documentParser.available()).thenReturn(true);
-    when(documentParser.extract("large.pdf", "application/pdf", pdf))
-        .thenReturn("a".repeat(S3DocumentReader.MAX_EXTRACTED_CHARACTERS + 1));
+    when(extractor.extractWithLayout("large.pdf", "test-etag"))
+        .thenReturn(new DocumentParser.Result("a".repeat(S3DocumentReader.MAX_EXTRACTED_CHARACTERS + 1), null));
 
     assertThatThrownBy(() -> reader.read("large.pdf"))
         .isInstanceOf(ResponseStatusException.class)
         .extracting(error -> ((ResponseStatusException) error).getStatusCode())
-        .isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+        .isEqualTo(HttpStatus.CONTENT_TOO_LARGE);
   }
 
   @Test
   void acceptsDoclingResultsAtTheExtractionCharacterLimit() {
     byte[] pdf = "%PDF-1.7 fixture".getBytes(StandardCharsets.US_ASCII);
     when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(pdf));
-    when(documentParser.available()).thenReturn(true);
-    when(documentParser.extract("large.pdf", "application/pdf", pdf))
-        .thenReturn("a".repeat(S3DocumentReader.MAX_EXTRACTED_CHARACTERS));
+    when(extractor.extractWithLayout("large.pdf", "test-etag"))
+        .thenReturn(new DocumentParser.Result("a".repeat(S3DocumentReader.MAX_EXTRACTED_CHARACTERS), null));
 
     assertThat(reader.read("large.pdf")).hasSize(2_500_000);
   }
@@ -215,7 +202,7 @@ class S3DocumentReaderTest {
     assertThatThrownBy(() -> reader.read("large.pdf"))
         .isInstanceOf(ResponseStatusException.class)
         .extracting(error -> ((ResponseStatusException) error).getStatusCode())
-        .isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+        .isEqualTo(HttpStatus.CONTENT_TOO_LARGE);
     verify(body, org.mockito.Mockito.never()).read(any(byte[].class), org.mockito.ArgumentMatchers.anyInt(),
         org.mockito.ArgumentMatchers.anyInt());
   }
@@ -228,7 +215,7 @@ class S3DocumentReaderTest {
     assertThatThrownBy(() -> reader.read("large.txt"))
         .isInstanceOf(ResponseStatusException.class)
         .extracting(error -> ((ResponseStatusException) error).getStatusCode())
-        .isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+        .isEqualTo(HttpStatus.CONTENT_TOO_LARGE);
   }
 
   @Test
@@ -240,7 +227,7 @@ class S3DocumentReaderTest {
         .isInstanceOf(ResponseStatusException.class)
         .hasMessageContaining("Only files up to 50 MiB can be indexed")
         .extracting(error -> ((ResponseStatusException) error).getStatusCode())
-        .isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+        .isEqualTo(HttpStatus.CONTENT_TOO_LARGE);
   }
 
   @Test
@@ -271,14 +258,14 @@ class S3DocumentReaderTest {
     byte[] pdf = "%PDF-1.7 fixture".getBytes(StandardCharsets.US_ASCII);
     when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(pdf));
     org.mockito.Mockito.doThrow(new ResponseStatusException(
-        HttpStatus.UNPROCESSABLE_ENTITY, "Antivirus detected malware; indexing is blocked"))
+        HttpStatus.UNPROCESSABLE_CONTENT, "Antivirus detected malware; indexing is blocked"))
         .when(malwareScanner).scan(pdf);
 
     assertThatThrownBy(() -> reader.read("report.pdf"))
         .isInstanceOf(ResponseStatusException.class)
         .extracting(error -> ((ResponseStatusException) error).getStatusCode())
-        .isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
-    org.mockito.Mockito.verifyNoInteractions(documentParser);
+        .isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT);
+    verify(extractor, org.mockito.Mockito.never()).extractWithLayout(any(), any());
   }
 
   @Test
@@ -294,7 +281,7 @@ class S3DocumentReaderTest {
 
   private static ResponseInputStream<GetObjectResponse> stream(byte[] bytes) {
     return new ResponseInputStream<>(
-        GetObjectResponse.builder().build(),
+        GetObjectResponse.builder().eTag("test-etag").build(),
         AbortableInputStream.create(new ByteArrayInputStream(bytes)));
   }
 

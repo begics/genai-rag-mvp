@@ -73,10 +73,14 @@ class SharedContractCoverageTest {
         new ApiModels.StorageFileResponse(
             "key", "file", 1, true, true, 1, 1, "INDEXED", "COMPLETED", null),
         new ApiModels.StorageUsageResponse(1, 2, 1, 2, List.of()),
-        new ApiModels.SelfImprovementCycleResponse(1, java.util.Map.of("NONE", 1), 1, true),
+        new ApiModels.SelfImprovementCycleResponse(1, java.util.Map.of("NONE", 1), 1, null),
         new ApiModels.KnowledgeGapResponse("topic", "question", 1),
         new ApiModels.RetrievalConfigResponse(5, 20),
         new ApiModels.RetrievalConfigRequest(5, 20),
+        new ApiModels.RetrievalRecommendationDecisionRequest(ApiModels.RetrievalRecommendationDecision.APPLY),
+        new ApiModels.RetrievalRecommendationResponse(
+            id, new ApiModels.RetrievalConfigResponse(5, 20), new ApiModels.RetrievalConfigResponse(6, 30),
+            "PENDING", java.time.Instant.EPOCH, null, null),
         new ApiModels.PromptVersionResponse("v1", "instruction", "ACTIVE"),
         new ApiModels.PromptVersionRequest("v1", "instruction"),
         new ApiModels.ImprovementEventResponse("event", "detail", now));

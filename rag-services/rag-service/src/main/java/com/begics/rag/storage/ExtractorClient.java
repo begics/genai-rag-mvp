@@ -30,14 +30,13 @@ public class ExtractorClient {
   static final int MAX_RESPONSE_BYTES = 40 * 1024 * 1024;
   private static final int MIN_TOKEN_LENGTH = 32;
 
-  private final boolean configured;
   private final RestClient restClient;
   private final ObjectMapper objectMapper;
 
   @Autowired
   public ExtractorClient(
-      @Value("${app.extractor.base-url:}") String baseUrl,
-      @Value("${app.extractor.api-token:}") String apiToken,
+      @Value("${app.extractor.base-url}") String baseUrl,
+      @Value("${app.extractor.api-token}") String apiToken,
       @Value("${app.extractor.timeout-ms:320000}") int timeoutMillis,
       ObjectMapper objectMapper) {
     this(baseUrl, apiToken, objectMapper, RestClient.builder().requestFactory(requestFactory(timeoutMillis)));
@@ -46,11 +45,9 @@ public class ExtractorClient {
   ExtractorClient(String baseUrl, String apiToken, ObjectMapper objectMapper, RestClient.Builder builder) {
     String url = baseUrl == null ? "" : baseUrl.strip();
     String token = apiToken == null ? "" : apiToken.strip();
-    this.configured = !url.isEmpty();
     this.objectMapper = objectMapper;
-    if (!configured) {
-      this.restClient = null;
-      return;
+    if (url.isEmpty()) {
+      throw new IllegalStateException("EXTRACTOR_BASE_URL must be configured");
     }
     validateBaseUrl(url);
     if (token.length() < MIN_TOKEN_LENGTH) {
@@ -60,25 +57,19 @@ public class ExtractorClient {
     this.restClient = builder.baseUrl(url).defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + token).build();
   }
 
-  public boolean configured() {
-    return configured;
-  }
-
   /** Returns the Markdown for the object and requires the extractor to persist a copy. */
   public String extract(String key, String etag) {
     return extractWithLayout(key, etag).markdown();
   }
 
   public DocumentParser.Result extractWithLayout(String key, String etag) {
-    if (!configured) {
-      throw new IllegalStateException("The extractor service is not configured");
+    if (etag == null || etag.isBlank()) {
+      throw new IllegalArgumentException("A scanned S3 object ETag is required for extraction");
     }
     Map<String, Object> body = new LinkedHashMap<>();
     body.put("key", key);
     body.put("store", true);
-    if (etag != null && !etag.isBlank()) {
-      body.put("etag", etag);
-    }
+    body.put("etag", etag);
     try {
       return restClient.post()
           .uri("/api/extractions")

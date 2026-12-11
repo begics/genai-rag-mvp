@@ -26,7 +26,7 @@ import com.begics.rag.contract.ApiModels.QueryResponse;
 import com.begics.rag.model.DocumentRiskScreening;
 import com.begics.rag.model.EmbeddingModel;
 import com.begics.rag.domain.SpeechTranscription;
-import com.begics.rag.service.AgentService;
+import com.begics.rag.service.QueryCoordinator;
 import com.begics.rag.improvement.AnswerFeedbackService;
 import com.begics.rag.service.PipelineInfoService;
 import com.begics.rag.improvement.PromptVersionService;
@@ -75,7 +75,7 @@ class SecurityConfigurationTest {
     private MockMvc mvc;
 
     @MockitoBean
-    private RagService queryCoordinator;
+    private QueryCoordinator queryCoordinator;
 
     @MockitoBean
     private com.begics.rag.store.OpsMetricsStore opsMetricsStore;
@@ -97,9 +97,6 @@ class SecurityConfigurationTest {
 
     @MockitoBean
     private WorkspaceAccessService workspaces;
-
-    @MockitoBean
-    private AgentService agentService;
 
     @MockitoBean
     private AnswerFeedbackService answerFeedbackService;
@@ -317,7 +314,7 @@ class SecurityConfigurationTest {
     @Test
     void runsAgentQueriesAndFeedbackSummaryWithinTheAuthenticatedWorkspace() throws Exception {
         when(workspaces.resolve(any(), any())).thenReturn(WORKSPACE_ID);
-        when(agentService.query(any(), eq(WORKSPACE_ID))).thenReturn(new AgentQueryResponse(
+        when(queryCoordinator.agentQuery(any(), eq(WORKSPACE_ID), any())).thenReturn(new AgentQueryResponse(
                 "Grounded answer", List.of(), List.of(
                 new AgentStepResponse("planner", "completed", "Plan the task", "Selected one search query.", 2)),
                 5));

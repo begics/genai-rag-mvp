@@ -128,12 +128,18 @@ public final class ApiModels {
       List<StorageFileResponse> files) {}
 
   public record SelfImprovementCycleResponse(
-      int classified, java.util.Map<String, Integer> failureModes, int gapsRecorded, boolean retrievalTuned) {}
+      int classified, java.util.Map<String, Integer> failureModes, int gapsRecorded, UUID retrievalRecommendationId) {}
   public record KnowledgeGapResponse(String topic, String representativeQuestion, int unhelpfulCount) {}
   public record RetrievalConfigResponse(int maxResults, int candidateResults) {}
   public record RetrievalConfigRequest(
       @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(20) int maxResults,
       @jakarta.validation.constraints.Min(5) @jakarta.validation.constraints.Max(100) int candidateResults) {}
+  public enum RetrievalRecommendationDecision { APPLY, REJECT }
+  public record RetrievalRecommendationDecisionRequest(
+      @jakarta.validation.constraints.NotNull RetrievalRecommendationDecision decision) {}
+  public record RetrievalRecommendationResponse(
+      UUID id, RetrievalConfigResponse current, RetrievalConfigResponse proposed, String status,
+      Instant createdAt, Instant decidedAt, String decidedBy) {}
   public record PromptVersionResponse(String version, String instruction, String status) {}
   public record PromptVersionRequest(
       @NotBlank @Size(max = 40) String version,

@@ -22,15 +22,13 @@ if [ -n "$other" ]; then
   exit 1
 fi
 
-# PDF, Office and image conversion goes through extractor-service; set EXTRACTOR_BASE_URL= (empty)
-# to call Docling directly instead.
-export EXTRACTOR_BASE_URL="${EXTRACTOR_BASE_URL-http://extractor-service:8080}"
+# PDF, Office and image conversion always uses the required private extractor service.
 # The marker the agent-live guardrail check asks about.
 export RAG_GUARDRAILS_DENIED_TOPICS="${RAG_GUARDRAILS_DENIED_TOPICS-synthetic blocked marker}"
 # This stack has no Langfuse to receive traces; sampling nothing avoids a failed export every few seconds.
 export RAG_TRACING_SAMPLING_PROBABILITY="${RAG_TRACING_SAMPLING_PROBABILITY-0}"
 
-docker compose --env-file .env --env-file .env.dev_test_2 --profile docling \
+docker compose --env-file .env --env-file .env.dev_test_2 \
   -f compose.yaml -f compose.dev_test_2.yaml up -d --build --wait --wait-timeout 1200 "$@"
 
 app_url=$(awk -F= '$1 == "RAG_APP_URL" {sub(/^[^=]*=/, ""); print; exit}' .env.dev_test_2)

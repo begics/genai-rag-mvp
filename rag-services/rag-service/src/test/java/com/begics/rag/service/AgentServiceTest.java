@@ -7,26 +7,12 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.begics.rag.contract.ApiModels;
-import com.begics.rag.domain.RetrievedChunk;
-import com.begics.rag.generation.GenerationResult;
-import com.begics.rag.generation.Generator;
 import com.begics.rag.model.AgentPlanner;
-import com.begics.rag.retrieval.RetrievalResult;
-import com.begics.rag.retrieval.Retriever;
 import com.begics.rag.store.DocumentStore;
-import io.opentelemetry.api.common.AttributeKey;
-import io.opentelemetry.sdk.OpenTelemetrySdk;
-import io.opentelemetry.sdk.testing.exporter.InMemorySpanExporter;
-import io.opentelemetry.sdk.trace.SdkTracerProvider;
-import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor;
 import java.util.List;
 import java.util.UUID;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.MethodSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
@@ -35,143 +21,28 @@ class AgentServiceTest {
   private static final UUID WORKSPACE_ID = UUID.randomUUID();
   private final AgentPlanner planner = Mockito.mock(AgentPlanner.class);
   private final DocumentStore documents = Mockito.mock(DocumentStore.class);
-  private final RagService coordinator = Mockito.mock(RagService.class);
-  private final AgentService service = new AgentService(planner, documents, coordinator);
+  private final AgentService service = new AgentService(planner, documents);
 
   @Test
-  void usesDeploymentConfiguredPlannerAndFixedAnswerModel() {
-    when(planner.modelId()).thenReturn("planner-deployment-model");
-    when(planner.plan(eq("Question?"), any())).thenReturn(
-        new AgentPlanner.AgentPlan(List.of("search")));
-    when(coordinator.execute(any(QueryCommand.class)))
-        .thenReturn(new QueryExecutionResult(
-            new ApiModels.QueryResponse("Configured answer", List.of(),
-                new ApiModels.ExecutionMetadata("answer-deployment-model", null, "grounding-model", false)),
-            QueryExecutionResult.Outcome.ANSWERED));
-    var result = service.query(new ApiModels.AgentQueryRequest("Question?", null, null, null), WORKSPACE_ID);
-    assertThat(result.answer()).isEqualTo("Configured answer");
-    assertThat(result.executionMetadata()).isEqualTo(
-        new ApiModels.ExecutionMetadata(
-            "answer-deployment-model", "planner-deployment-model", "grounding-model", false));
-    verify(planner).plan(eq("Question?"), any());
-    verify(planner).modelId();
-  }
-
-  @Test
-  void rejectsConfiguredTopicsBeforeListingDocumentsOrCallingThePlanner() {
-    Mockito.doThrow(new ResponseStatusException(HttpStatus.BAD_REQUEST, "restricted topic"))
-        .when(coordinator).validateQuestion("restricted topic");
-
-    assertThatThrownBy(() -> service.query(
-        new ApiModels.AgentQueryRequest("restricted topic", null, null, null), WORKSPACE_ID))
-        .isInstanceOf(ResponseStatusException.class)
-        .hasMessageContaining("restricted topic");
-
-    verify(coordinator).validateQuestion("restricted topic");
-    Mockito.verifyNoMoreInteractions(coordinator);
-    Mockito.verifyNoInteractions(planner, documents);
-  }
-
-  @Test
-  void executesPlannerSearchPlanAndReturnsVisibleTrace() {
+  void buildsAValidatedPlanFromIndexedWorkspaceDocuments() {
     when(documents.listIndexedDocumentsForPlanning(WORKSPACE_ID, 100)).thenReturn(List.of(
-        new DocumentStore.IndexedDocument("doc-1", "uploads/" + WORKSPACE_ID + "/manual.txt", 2, 100)));
+        new DocumentStore.IndexedDocument("empty", "empty.txt", 0, 10),
+        new DocumentStore.IndexedDocument("manual", "uploads/manual.PDF", 2, 100)));
+    when(planner.modelId()).thenReturn("planner-model");
     when(planner.plan(eq("How does setup work?"), any())).thenReturn(
-        new AgentPlanner.AgentPlan(List.of("setup overview", "setup prerequisites")));
-    when(coordinator.execute(any(QueryCommand.class)))
-        .thenReturn(new QueryExecutionResult(new ApiModels.QueryResponse("Grounded response", List.of()),
-            QueryExecutionResult.Outcome.ANSWERED));
+        new AgentPlanner.AgentPlan(List.of(" setup ", "setup", "prerequisites")));
 
-    List<String> reported = new java.util.ArrayList<>();
-    var result = service.query(new ApiModels.AgentQueryRequest("How does setup work?", null, null, null),
-        WORKSPACE_ID, new AnswerProgress() {
-          @Override
-          public void step(ApiModels.AgentStepResponse step) {
-            reported.add(step.tool());
-          }
-        });
+    AgentService.PlanningResult result = service.plan("How does setup work?", WORKSPACE_ID);
 
-    assertThat(result.answer()).isEqualTo("Grounded response");
-    assertThat(reported).containsExactlyElementsOf(
-        result.steps().stream().map(ApiModels.AgentStepResponse::tool).toList());
-    assertThat(result.steps()).extracting(ApiModels.AgentStepResponse::tool)
-        .containsExactly("planner", "workspace-search", "workspace-search",
-            "evidence-and-answer");
-    assertThat(result.steps()).extracting(ApiModels.AgentStepResponse::status)
-        .containsOnly("completed");
-    var command = org.mockito.ArgumentCaptor.forClass(QueryCommand.class);
-    verify(coordinator).execute(command.capture());
-    assertThat(command.getValue().searchQueries())
-        .containsExactly("setup overview", "setup prerequisites");
-    assertThat(command.getValue().workspaceId()).isEqualTo(WORKSPACE_ID);
+    assertThat(result.searchQueries()).containsExactly("setup", "prerequisites");
+    assertThat(result.plannerModelId()).isEqualTo("planner-model");
+    assertThat(result.documentCount()).isEqualTo(1);
+    ArgumentCaptor<List<AgentPlanner.AgentDocument>> documentsCaptor = ArgumentCaptor.forClass(List.class);
+    verify(planner).plan(eq("How does setup work?"), documentsCaptor.capture());
+    assertThat(documentsCaptor.getValue()).containsExactly(
+        new AgentPlanner.AgentDocument("manual", "manual.PDF", "pdf"));
+    verify(documents).listIndexedDocumentsForPlanning(WORKSPACE_ID, 100);
   }
-
-  @ParameterizedTest
-  @MethodSource("queryOutcomes")
-  void reportsQueryOutcomesWithoutInterpretingAnswerText(
-      GenerationResult.Outcome generated, String answer, String detail,
-      String ragOutcome, String agentOutcome) {
-    var retriever = Mockito.mock(Retriever.class);
-    var generator = Mockito.mock(Generator.class);
-    var exporter = InMemorySpanExporter.create();
-    try (var tracerProvider = SdkTracerProvider.builder()
-        .addSpanProcessor(SimpleSpanProcessor.create(exporter)).build()) {
-      var telemetry = OpenTelemetrySdk.builder().setTracerProvider(tracerProvider).build();
-      var pipeline = new RagService(retriever, generator, new RequestGuardrails(""), telemetry);
-      var tracedAgent = new AgentService(planner, documents, pipeline, telemetry);
-      when(planner.plan(eq("What was verified?"), any())).thenReturn(
-          new AgentPlanner.AgentPlan(List.of("verification")));
-      List<ApiModels.SourceReference> sources = generated == null ? List.of()
-          : List.of(new ApiModels.SourceReference("doc-1", "manual.txt", 0, "Evidence"));
-      if (generated == null) {
-        when(retriever.retrieve(any())).thenReturn(new RetrievalResult(List.of(), 0));
-      } else {
-        when(retriever.retrieve(any())).thenReturn(new RetrievalResult(
-            List.of(new RetrievedChunk("doc-1", "manual.txt", 0, "Evidence", 0.9)), 1));
-        when(generator.generate(any(), any())).thenReturn(new GenerationResult(
-            new ApiModels.QueryResponse(answer, sources,
-                new ApiModels.ExecutionMetadata("answer-model", null, "grounding-model",
-                    generated == GenerationResult.Outcome.CACHED)),
-            generated));
-      }
-
-      var result = tracedAgent.query(
-          new ApiModels.AgentQueryRequest("What was verified?", null, null, null), WORKSPACE_ID);
-
-      assertThat(result.answer()).isEqualTo(answer);
-      assertThat(result.sources()).isEqualTo(sources);
-      assertThat(result.executionMetadata().answerCacheHit()).isEqualTo(
-          generated == null ? null : generated == GenerationResult.Outcome.CACHED);
-      assertThat(result.steps().getLast().detail()).contains(detail);
-      var spans = exporter.getFinishedSpanItems();
-      assertThat(spans).filteredOn(span -> span.getName().equals("rag.query")).singleElement()
-          .satisfies(span -> {
-            assertThat(span.getAttributes().get(AttributeKey.stringKey("rag.outcome"))).isEqualTo(ragOutcome);
-            assertThat(span.getAttributes().get(AttributeKey.booleanKey("rag.answer.cache_hit")))
-                .isEqualTo(generated == null ? null : generated == GenerationResult.Outcome.CACHED);
-          });
-      assertThat(spans).filteredOn(span -> span.getName().equals("agent.query")).singleElement()
-          .satisfies(span -> assertThat(span.getAttributes().get(AttributeKey.stringKey("agent.outcome")))
-              .isEqualTo(agentOutcome));
-      if (generated == null) {
-        Mockito.verifyNoInteractions(generator);
-      }
-    }
-  }
-
-  private static Stream<Arguments> queryOutcomes() {
-    return Stream.of(
-        Arguments.of(null, RagService.NO_EVIDENCE_ANSWER, "no supporting passages", "no_evidence", "no_evidence"),
-        Arguments.of(GenerationResult.Outcome.UNGROUNDED, "The passages do not support an answer.",
-            "grounding verification did not confirm support", "ungrounded", "ungrounded"),
-        Arguments.of(GenerationResult.Outcome.ANSWERED, "I could not verify the old value; the current value is 30.",
-            "answer with source references", "answered", "answered"),
-        Arguments.of(GenerationResult.Outcome.CACHED, "I could not verify the old value; the current value is 30.",
-            "answer with source references", "cached", "answered"));
-  }
-
-
-
 
   @Test
   void rejectsPlansWithTooManySearchQueries() {
@@ -179,42 +50,30 @@ class AgentServiceTest {
     when(planner.plan(any(), any())).thenReturn(
         new AgentPlanner.AgentPlan(List.of("one", "two", "three", "four")));
 
-    assertThatThrownBy(() -> service.query(
-        new ApiModels.AgentQueryRequest("question", null, null, null), WORKSPACE_ID))
+    assertThatThrownBy(() -> service.plan("question", WORKSPACE_ID))
         .isInstanceOf(ResponseStatusException.class)
         .hasMessageContaining("invalid search plan");
   }
 
   @Test
-  void rejectsPlaceholderPlansBeforeSearching() {
+  void rejectsPlaceholderAndOversizedSearchQueries() {
     when(documents.listIndexedDocumentsForPlanning(WORKSPACE_ID, 100)).thenReturn(List.of());
-    for (String placeholder : List.of("null", "none", "n/a", "/")) {
-      when(planner.plan(any(), any())).thenReturn(
-          new AgentPlanner.AgentPlan(List.of(placeholder)));
-      assertThatThrownBy(() -> service.query(
-          new ApiModels.AgentQueryRequest("question", null, null, null), WORKSPACE_ID))
-          .isInstanceOf(ResponseStatusException.class).hasMessageContaining("invalid search query");
+    for (String query : List.of("null", "none", "n/a", "/", "x".repeat(501))) {
+      when(planner.plan(any(), any())).thenReturn(new AgentPlanner.AgentPlan(List.of(query)));
+      assertThatThrownBy(() -> service.plan("question", WORKSPACE_ID))
+          .isInstanceOf(ResponseStatusException.class)
+          .hasMessageContaining("invalid search query");
     }
-    verify(coordinator, Mockito.times(4)).validateQuestion("question");
-    Mockito.verifyNoMoreInteractions(coordinator);
   }
 
   @Test
-  void rejectsOversizedPlannerSearchQueriesBeforeRunningTools() {
+  void mapsPlannerAvailabilityFailureToServiceUnavailable() {
     when(documents.listIndexedDocumentsForPlanning(WORKSPACE_ID, 100)).thenReturn(List.of());
-    when(planner.plan(any(), any())).thenReturn(
-        new AgentPlanner.AgentPlan(List.of("x".repeat(501))));
+    when(planner.plan(any(), any())).thenThrow(
+        new AgentPlanner.PlannerUnavailableException("offline", new IllegalStateException("offline")));
 
-    assertThatThrownBy(() -> service.query(
-        new ApiModels.AgentQueryRequest("question", null, null, null), WORKSPACE_ID))
-        .isInstanceOf(ResponseStatusException.class)
-        .hasMessageContaining("invalid search query");
-
-    verify(coordinator).validateQuestion("question");
-    Mockito.verifyNoMoreInteractions(coordinator);
+    assertThatThrownBy(() -> service.plan("question", WORKSPACE_ID))
+        .isInstanceOfSatisfying(ResponseStatusException.class,
+            exception -> assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
   }
-
-
-
-
 }

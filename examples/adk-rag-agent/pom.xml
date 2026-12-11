@@ -8,7 +8,7 @@
   <name>Standalone Infomaniak-backed Google ADK RAG demo</name>
 
   <properties>
-    <maven.compiler.release>17</maven.compiler.release>
+    <maven.compiler.release>27</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <google-adk.version>1.14.0</google-adk.version>
     <spring-ai.version>2.0.1</spring-ai.version>

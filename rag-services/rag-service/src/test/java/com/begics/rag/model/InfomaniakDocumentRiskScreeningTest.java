@@ -248,6 +248,6 @@ class InfomaniakDocumentRiskScreeningTest {
         InfomaniakDocumentRiskScreening.MAX_SCREENING_CHARACTERS + 1)))
         .isInstanceOf(ResponseStatusException.class)
         .extracting(error -> ((ResponseStatusException) error).getStatusCode())
-        .isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+        .isEqualTo(HttpStatus.CONTENT_TOO_LARGE);
   }
 }

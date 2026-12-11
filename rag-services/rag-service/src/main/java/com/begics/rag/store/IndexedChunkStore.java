@@ -190,7 +190,7 @@ public class IndexedChunkStore {
         """, Long.class, owner);
     long indexedBytes = bytes == null ? 0 : bytes;
     if (indexedBytes > limits.indexBytes()) {
-      throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE,
+      throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE,
           operation + " would increase indexed data to " + StorageLimits.formatBytes(indexedBytes)
               + ", above your " + StorageLimits.formatBytes(limits.indexBytes())
               + " limit. Delete indexed files to free space, then try again.");

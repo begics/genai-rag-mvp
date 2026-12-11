@@ -25,10 +25,13 @@ import com.begics.rag.contract.ApiModels.OpsReadinessState;
 import com.begics.rag.contract.ApiModels.PromptVersionResponse;
 import com.begics.rag.contract.ApiModels.RetrievalConfigRequest;
 import com.begics.rag.contract.ApiModels.RetrievalConfigResponse;
+import com.begics.rag.contract.ApiModels.RetrievalRecommendationDecision;
+import com.begics.rag.contract.ApiModels.RetrievalRecommendationDecisionRequest;
+import com.begics.rag.contract.ApiModels.RetrievalRecommendationResponse;
 import com.begics.rag.contract.ApiModels.SelfImprovementCycleResponse;
 import com.begics.rag.contract.ApiModels.StorageUsageResponse;
 import com.begics.rag.preparation.StorageQuotaService;
-import com.begics.rag.service.AgentService;
+import com.begics.rag.service.QueryCoordinator;
 import com.begics.rag.improvement.AnswerFeedbackService;
 import com.begics.rag.document.DocumentContentService;
 import com.begics.rag.document.IndexedDocumentService;
@@ -62,7 +65,7 @@ class WorkspaceScopedControllersTest {
   private final AnswerFeedbackService feedback = mock(AnswerFeedbackService.class);
   private final SelfImprovementService selfImprovement = mock(SelfImprovementService.class);
   private final PromptVersionService promptVersions = mock(PromptVersionService.class);
-  private final AgentService agent = mock(AgentService.class);
+  private final QueryCoordinator coordinator = mock(QueryCoordinator.class);
   private final com.begics.rag.service.QueryDiagnosticsService diagnostics =
       mock(com.begics.rag.service.QueryDiagnosticsService.class);
   private final com.begics.rag.service.OpsMetricsService opsMetrics =
@@ -76,7 +79,7 @@ class WorkspaceScopedControllersTest {
       new WorkspaceController(workspaces, documents, storage),
       new FeedbackController(feedback, workspaces),
       new SelfImprovementController(selfImprovement, promptVersions, workspaces),
-      new AgentController(agent, workspaces, tools.jackson.databind.json.JsonMapper.builder().build(),
+      new AgentController(coordinator, workspaces, tools.jackson.databind.json.JsonMapper.builder().build(),
           new com.begics.rag.service.OpsQueryRecorder(mock(com.begics.rag.store.OpsMetricsStore.class))),
       new QueryDiagnosticsController(diagnostics, workspaces),
       new OpsMetricsController(opsMetrics, workspaces),
@@ -233,12 +236,20 @@ class WorkspaceScopedControllersTest {
   @Test
   void runsSelfImprovementAndReadsItsStateWithDefaultLimits() throws Exception {
     when(selfImprovement.runCycle(WORKSPACE_ID))
-        .thenReturn(new SelfImprovementCycleResponse(2, Map.of("RETRIEVAL_MISS", 2), 1, true));
+        .thenReturn(new SelfImprovementCycleResponse(2, Map.of("RETRIEVAL_MISS", 2), 1, UUID.randomUUID()));
     when(selfImprovement.knowledgeGaps(WORKSPACE_ID, 20))
         .thenReturn(List.of(new KnowledgeGapResponse("billing", "How do refunds work?", 3)));
     when(selfImprovement.events(WORKSPACE_ID, 5))
-        .thenReturn(List.of(new ImprovementEventResponse("RETRIEVAL_TUNED", "raised", Instant.EPOCH)));
+        .thenReturn(List.of(new ImprovementEventResponse("RETRIEVAL_RECOMMENDED", "raised", Instant.EPOCH)));
     when(selfImprovement.retrievalConfig(WORKSPACE_ID)).thenReturn(new RetrievalConfigResponse(5, 20));
+    UUID recommendationId = UUID.randomUUID();
+    var recommendation = new RetrievalRecommendationResponse(recommendationId,
+        new RetrievalConfigResponse(5, 20), new RetrievalConfigResponse(6, 30),
+        "PENDING", Instant.EPOCH, null, null);
+    when(selfImprovement.retrievalRecommendations(WORKSPACE_ID, 20)).thenReturn(List.of(recommendation));
+    when(selfImprovement.decideRetrievalRecommendation(WORKSPACE_ID, recommendationId,
+        new RetrievalRecommendationDecisionRequest(RetrievalRecommendationDecision.APPLY), "user-1"))
+        .thenReturn(recommendation);
 
     mvc.perform(json(post("/api/self-improvement/cycle"), "{}"))
         .andExpect(status().isOk())
@@ -248,10 +259,19 @@ class WorkspaceScopedControllersTest {
         .andExpect(jsonPath("$[0].topic").value("billing"));
     mvc.perform(asUser(get("/api/self-improvement/events")).param("limit", "5"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$[0].eventType").value("RETRIEVAL_TUNED"));
+        .andExpect(jsonPath("$[0].eventType").value("RETRIEVAL_RECOMMENDED"));
     mvc.perform(asUser(get("/api/self-improvement/retrieval-config")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.candidateResults").value(20));
+    mvc.perform(asUser(get("/api/self-improvement/retrieval-recommendations")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].status").value("PENDING"));
+    mvc.perform(json(post("/api/self-improvement/retrieval-recommendations/" + recommendationId + "/decision"),
+        "{\"decision\":\"APPLY\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.id").value(recommendationId.toString()));
+    verify(selfImprovement).decideRetrievalRecommendation(WORKSPACE_ID, recommendationId,
+        new RetrievalRecommendationDecisionRequest(RetrievalRecommendationDecision.APPLY), "user-1");
   }
 
   @Test
@@ -290,7 +310,7 @@ class WorkspaceScopedControllersTest {
 
   @Test
   void answersAgentQueriesAndRejectsBlankQuestions() throws Exception {
-    when(agent.query(any(AgentQueryRequest.class), org.mockito.ArgumentMatchers.eq(WORKSPACE_ID)))
+    when(coordinator.agentQuery(any(AgentQueryRequest.class), org.mockito.ArgumentMatchers.eq(WORKSPACE_ID), any()))
         .thenReturn(new AgentQueryResponse("agent answer", List.of(), List.of(), 4));
 
     mvc.perform(json(post("/api/agent/query"), "{\"question\":\"Compare the contracts\"}"))

@@ -1,5 +1,16 @@
 package com.begics.rag.storage;
 
+import com.begics.rag.domain.DocumentLayout;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.json.JsonMapper;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
@@ -8,17 +19,6 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
-
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import com.begics.rag.domain.DocumentLayout;
-import org.springframework.http.HttpMethod;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
-import org.springframework.test.web.client.MockRestServiceServer;
-import org.springframework.web.client.RestClient;
-import org.springframework.web.server.ResponseStatusException;
-import tools.jackson.databind.json.JsonMapper;
 
 class ExtractorClientTest {
   private static final String TOKEN = "0123456789abcdef0123456789abcdef";
@@ -34,11 +34,10 @@ class ExtractorClientTest {
   }
 
   @Test
-  void isOffWithoutABaseUrl() {
-    ExtractorClient client = new ExtractorClient(" ", "", JsonMapper.builder().build(), builder);
-
-    assertThat(client.configured()).isFalse();
-    assertThatThrownBy(() -> client.extract("a.pdf", null)).isInstanceOf(IllegalStateException.class);
+  void requiresABaseUrlAtConstruction() {
+    assertThatThrownBy(() -> new ExtractorClient(" ", TOKEN, JsonMapper.builder().build(), builder))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("EXTRACTOR_BASE_URL");
   }
 
   @Test
@@ -67,6 +66,13 @@ class ExtractorClientTest {
 
     assertThat(client().extract("uploads/w/report.pdf", "\"v1\"")).isEqualTo("# Report");
     server.verify();
+  }
+
+  @Test
+  void refusesToExtractWithoutTheScannedObjectVersion() {
+    assertThatThrownBy(() -> client().extract("uploads/w/report.pdf", null))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("scanned S3 object ETag");
   }
 
   @Test
@@ -146,7 +152,7 @@ class ExtractorClientTest {
     server.expect(requestTo(URL)).andRespond(withStatus(HttpStatus.UNAUTHORIZED));
     ExtractorClient client = client();
 
-    assertThatThrownBy(() -> client.extract("a.pdf", null))
+    assertThatThrownBy(() -> client.extract("a.pdf", "etag"))
         .isInstanceOfSatisfying(ResponseStatusException.class, error -> {
           assertThat(error.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
           assertThat(error.getReason()).isEqualTo("Extractor: Extractor is busy; retry later");
@@ -154,7 +160,7 @@ class ExtractorClientTest {
     assertThatThrownBy(() -> client.extract("a.pdf", "\"old\""))
         .isInstanceOfSatisfying(ResponseStatusException.class,
             error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
-    assertThatThrownBy(() -> client.extract("a.pdf", null))
+    assertThatThrownBy(() -> client.extract("a.pdf", "etag"))
         .isInstanceOfSatisfying(ResponseStatusException.class, error -> {
           assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
           assertThat(error.getReason()).doesNotContain(TOKEN);
@@ -165,7 +171,7 @@ class ExtractorClientTest {
   void rejectsAResponseWithoutMarkdown() {
     server.expect(requestTo(URL)).andRespond(withSuccess("{\"key\":\"a.pdf\"}", MediaType.APPLICATION_JSON));
 
-    assertThatThrownBy(() -> client().extract("a.pdf", null))
+    assertThatThrownBy(() -> client().extract("a.pdf", "etag"))
         .isInstanceOfSatisfying(ResponseStatusException.class,
             error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY));
   }
@@ -176,7 +182,7 @@ class ExtractorClientTest {
         {"key":"a.pdf","outputKey":null,"characters":2,"markdown":"ok"}
         """, MediaType.APPLICATION_JSON));
 
-    assertThatThrownBy(() -> client().extract("a.pdf", null))
+    assertThatThrownBy(() -> client().extract("a.pdf", "etag"))
         .isInstanceOfSatisfying(ResponseStatusException.class,
             error -> {
               assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);

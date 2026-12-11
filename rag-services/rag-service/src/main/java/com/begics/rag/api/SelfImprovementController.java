@@ -11,6 +11,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -56,6 +57,22 @@ public class SelfImprovementController {
       @RequestHeader(name = "X-Workspace-ID", required = false) String workspace,
       @Valid @RequestBody ApiModels.RetrievalConfigRequest request) {
     return selfImprovement.updateRetrievalConfig(workspaces.resolve(authentication, workspace), request);
+  }
+
+  @GetMapping("/retrieval-recommendations")
+  public List<ApiModels.RetrievalRecommendationResponse> retrievalRecommendations(Authentication authentication,
+      @RequestHeader(name = "X-Workspace-ID", required = false) String workspace,
+      @RequestParam(defaultValue = "20") int limit) {
+    return selfImprovement.retrievalRecommendations(workspaces.resolve(authentication, workspace), limit);
+  }
+
+  @PostMapping("/retrieval-recommendations/{recommendationId}/decision")
+  public ApiModels.RetrievalRecommendationResponse decideRetrievalRecommendation(Authentication authentication,
+      @RequestHeader(name = "X-Workspace-ID", required = false) String workspace,
+      @PathVariable UUID recommendationId,
+      @Valid @RequestBody ApiModels.RetrievalRecommendationDecisionRequest request) {
+    return selfImprovement.decideRetrievalRecommendation(
+        workspaces.resolve(authentication, workspace), recommendationId, request, authentication.getName());
   }
 
   @GetMapping("/prompts")

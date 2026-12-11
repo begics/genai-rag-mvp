@@ -156,7 +156,6 @@ services:
       - rag-network
   docling:
     image: quay.io/docling-project/docling-serve-cpu:v1.41.0@sha256:01150ae379e663bfd8667a499d056f0ec6464fc2952c5ca01f7af58216239453
-    profiles: ["docling"]
     restart: unless-stopped
     mem_limit: 6g
     environment:
@@ -224,7 +223,6 @@ services:
         condition: service_healthy
       extractor-service:
         condition: service_healthy
-        required: false
     env_file:
       - .env
     healthcheck:
@@ -246,8 +244,8 @@ services:
       CLAMAV_TIMEOUT_MS: "30000"
       DOCLING_BASE_URL: http://docling:5001
       DOCLING_TIMEOUT_MS: "310000"
-      EXTRACTOR_BASE_URL: ${EXTRACTOR_BASE_URL:-}
-      EXTRACTOR_API_TOKEN: ${EXTRACTOR_API_TOKEN:-}
+      EXTRACTOR_BASE_URL: http://extractor-service:8080
+      EXTRACTOR_API_TOKEN: ${EXTRACTOR_API_TOKEN:?set EXTRACTOR_API_TOKEN}
       RAG_CHUNK_SIZE: ${RAG_CHUNK_SIZE:-800}
       RAG_CHUNK_OVERLAP: ${RAG_CHUNK_OVERLAP:-100}
       RAG_ENRICHMENT_ENABLED: ${RAG_ENRICHMENT_ENABLED:-false}
@@ -351,7 +349,6 @@ services:
     build:
       context: .
       dockerfile: rag-services/extractor-service/docker/Dockerfile
-    profiles: ["docling"]
     restart: unless-stopped
     mem_limit: 768m
     security_opt:

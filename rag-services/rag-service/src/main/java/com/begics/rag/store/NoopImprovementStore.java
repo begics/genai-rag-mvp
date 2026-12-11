@@ -32,6 +32,24 @@ public final class NoopImprovementStore implements ImprovementStore {
   }
 
   @Override
+  public void saveRetrievalRecommendation(UUID workspaceId, UUID id, RetrievalConfig current, RetrievalConfig proposed) {
+  }
+
+  @Override
+  public List<RetrievalRecommendation> retrievalRecommendations(UUID workspaceId, int limit) {
+    return List.of();
+  }
+
+  @Override
+  public Optional<RetrievalRecommendation> retrievalRecommendationForUpdate(UUID workspaceId, UUID id) {
+    return Optional.empty();
+  }
+
+  @Override
+  public void decideRetrievalRecommendation(UUID workspaceId, UUID id, String decision, String actor) {
+  }
+
+  @Override
   public RetrievalConfig retrievalConfig(UUID workspaceId) {
     return RetrievalConfig.defaults();
   }

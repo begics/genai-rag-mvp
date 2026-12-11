@@ -6,8 +6,8 @@ import com.begics.rag.domain.DocumentLayout;
 import com.begics.rag.domain.DocumentParser;
 import com.begics.rag.model.DocumentRiskScreening;
 import com.begics.rag.model.ScreeningResponseException;
-import com.begics.rag.observability.TraceOperations;
 import com.begics.rag.observability.JobContext;
+import com.begics.rag.observability.TraceOperations;
 import com.begics.rag.storage.S3DocumentReader;
 import com.begics.rag.storage.S3ObjectWriter;
 import com.begics.rag.store.IndexingJobStore;
@@ -135,12 +135,7 @@ public class IndexingJobWorker {
           .orElseThrow(() -> new IllegalStateException("Indexing job disappeared: " + id));
       span.setAttribute("indexing.job_type", job.jobType());
       if ("REEMBED".equals(job.jobType())) {
-        jobs.updateStage(claim, Stage.REINDEXING);
-        int chunks = tracing.span("indexing.reembed", ignored ->
-            indexingTarget.reindexMissingEmbeddings(new IndexingTarget.ReindexRequest(job.workspaceId()))
-                .chunksEmbedded());
-        jobs.complete(claim, chunks);
-        span.setAttribute("indexing.chunk_count", chunks);
+        reembed(job, claim, span);
       } else {
         contentRef = job.contentRef();
         chunksRef = job.chunksRef();
@@ -152,23 +147,7 @@ public class IndexingJobWorker {
           } else if (job.content() != null) {
             text = job.content();
           } else {
-            DocumentParser.Result extraction = tracing.span("indexing.read_and_extract", readSpan -> {
-                readSpan.setAttribute("indexing.source_type", sourceType(job.objectKey()));
-                jobs.updateStage(claim, S3DocumentReader.isTranscribable(job.objectKey())
-                    ? Stage.TRANSCRIBING : Stage.READING);
-                DocumentParser.Result extracted = documents.readWithLayout(job.objectKey(), readStage ->
-                    jobs.updateStage(claim, switch (readStage) {
-                      case SCANNING -> Stage.SCANNING;
-                      case DOCLING -> Stage.READING;
-                    }));
-                if (extracted == null || extracted.markdown() == null || extracted.markdown().isBlank()) {
-                  throw new ResponseStatusException(
-                      org.springframework.http.HttpStatus.BAD_REQUEST,
-                      "S3 document contains no extractable text");
-                }
-                readSpan.setAttribute("indexing.extracted_character_count", extracted.markdown().length());
-                return extracted;
-              });
+            DocumentParser.Result extraction = extractDocument(job, claim);
             text = extraction.markdown();
             layout = extraction.layout();
           }
@@ -184,46 +163,18 @@ public class IndexingJobWorker {
           }
         }
         if (job.screenedAt() == null) {
-          jobs.updateStage(claim, Stage.SCREENING);
           String screeningText = text;
-          DocumentRiskScreening.ScreeningResult result = tracing.span("indexing.screening", screeningSpan -> {
-            screeningSpan.setAttribute("indexing.screening.input_character_count", screeningText.length());
-            return screening.screen(screeningText, () -> jobs.requireLease(claim));
-          });
-          String findings;
-          try {
-            findings = objectMapper.writeValueAsString(result.findings());
-          } catch (Exception exception) {
-            throw new IllegalStateException("Could not serialize document screening findings", exception);
-          }
-          jobs.awaitApproval(claim, contentRef, findings);
+          screenAndAwaitApproval(claim, contentRef, screeningText);
           awaitingApproval = true;
         } else {
           if (job.reviewedAt() == null) {
             throw new IllegalStateException("Indexing job has not been approved");
           }
           if (chunksRef == null) {
-            if (text == null || text.isBlank()) {
-              throw new IllegalStateException("Approved document text is not available for chunking");
-            }
-            jobs.updateStage(claim, Stage.CHUNKING);
             DocumentLayout approvedLayout = jobs.documentLayout(id, job.workspaceId()).orElse(null);
-            var chunks = chunkEnricher.enrich(chunker.split(text, approvedLayout));
-            if (chunks.isEmpty()) {
-              throw new ResponseStatusException(
-                  org.springframework.http.HttpStatus.BAD_REQUEST, "Document contains no extractable text");
-            }
-            if (approvedTextObjects != null) {
-              DocumentLayout counts = approvedLayout == null ? null
-                  : new DocumentLayout(approvedLayout.physicalPages(), approvedLayout.detectedPictures(),
-                      approvedLayout.detectedTables(), List.of(), null, approvedLayout.slideCount());
-              chunksRef = approvedTextObjects.writeApprovedChunks(
-                  new IndexingChunkArtifact(job.workspaceId(), id, chunks, ExtractedTextStatistics.calculate(text),
-                      counts));
-              jobs.saveChunksReference(claim, chunksRef);
-            }
+            chunksRef = prepareApprovedChunks(job, claim, text, approvedLayout, chunksRef);
           } else {
-            jobs.updateStage(claim, Stage.CHUNKING);
+            chunksRef = prepareApprovedChunks(job, claim, text, null, chunksRef);
           }
           var result = tracing.span("indexing.index_approved_document", ignored ->
               indexingTarget.indexDocument(
@@ -273,6 +224,76 @@ public class IndexingJobWorker {
       }
       logger.warn("Indexing job {} failed ({})", id, exception.getClass().getSimpleName());
     }
+  }
+
+  private void reembed(IndexingJob job, Claim claim, Span span) {
+    jobs.updateStage(claim, Stage.REINDEXING);
+    int chunks = tracing.span("indexing.reembed", ignored ->
+        indexingTarget.reindexMissingEmbeddings(new IndexingTarget.ReindexRequest(job.workspaceId()))
+            .chunksEmbedded());
+    jobs.complete(claim, chunks);
+    span.setAttribute("indexing.chunk_count", chunks);
+  }
+
+  private DocumentParser.Result extractDocument(IndexingJob job, Claim claim) {
+    return tracing.span("indexing.read_and_extract", readSpan -> {
+      readSpan.setAttribute("indexing.source_type", sourceType(job.objectKey()));
+      jobs.updateStage(claim, S3DocumentReader.isTranscribable(job.objectKey())
+          ? Stage.TRANSCRIBING : Stage.READING);
+      DocumentParser.Result extracted = documents.readWithLayout(job.objectKey(), readStage ->
+          jobs.updateStage(claim, switch (readStage) {
+            case SCANNING -> Stage.SCANNING;
+            case DOCLING -> Stage.READING;
+          }));
+      if (extracted == null || extracted.markdown() == null || extracted.markdown().isBlank()) {
+        throw new ResponseStatusException(
+            org.springframework.http.HttpStatus.BAD_REQUEST,
+            "S3 document contains no extractable text");
+      }
+      readSpan.setAttribute("indexing.extracted_character_count", extracted.markdown().length());
+      return extracted;
+    });
+  }
+
+  private void screenAndAwaitApproval(Claim claim, String contentRef, String text) {
+    jobs.updateStage(claim, Stage.SCREENING);
+    DocumentRiskScreening.ScreeningResult result = tracing.span("indexing.screening", screeningSpan -> {
+      screeningSpan.setAttribute("indexing.screening.input_character_count", text.length());
+      return screening.screen(text, () -> jobs.requireLease(claim));
+    });
+    String findings;
+    try {
+      findings = objectMapper.writeValueAsString(result.findings());
+    } catch (Exception exception) {
+      throw new IllegalStateException("Could not serialize document screening findings", exception);
+    }
+    jobs.awaitApproval(claim, contentRef, findings);
+  }
+
+  private String prepareApprovedChunks(
+      IndexingJob job, Claim claim, String text, DocumentLayout approvedLayout, String chunksRef) {
+    jobs.updateStage(claim, Stage.CHUNKING);
+    if (chunksRef != null) {
+      return chunksRef;
+    }
+    if (text == null || text.isBlank()) {
+      throw new IllegalStateException("Approved document text is not available for chunking");
+    }
+    var chunks = chunkEnricher.enrich(chunker.split(text, approvedLayout));
+    if (chunks.isEmpty()) {
+      throw new ResponseStatusException(
+          org.springframework.http.HttpStatus.BAD_REQUEST, "Document contains no extractable text");
+    }
+    if (approvedTextObjects == null) {
+      return null;
+    }
+    DocumentLayout counts = approvedLayout == null ? null
+        : new DocumentLayout(approvedLayout.physicalPages(), approvedLayout.detectedPictures(),
+            approvedLayout.detectedTables(), List.of(), null, approvedLayout.slideCount());
+    String result = approvedTextObjects.writeApprovedChunks(
+        new IndexingChunkArtifact(job.workspaceId(), job.id(), chunks, ExtractedTextStatistics.calculate(text), counts));
+    jobs.saveChunksReference(claim, result);
+    return result;
   }
 
   private static boolean leaseLost(Throwable exception) {

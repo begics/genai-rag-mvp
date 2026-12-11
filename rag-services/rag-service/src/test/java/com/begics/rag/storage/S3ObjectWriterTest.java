@@ -130,7 +130,7 @@ class S3ObjectWriterTest {
     assertThatThrownBy(() -> writer.writeApprovedText(UUID.randomUUID(), UUID.randomUUID(),
         "x".repeat(S3ObjectWriter.MAX_APPROVED_TEXT_CHARACTERS + 1)))
         .isInstanceOfSatisfying(ResponseStatusException.class,
-            exception -> assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE));
+            exception -> assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.CONTENT_TOO_LARGE));
     org.mockito.Mockito.verifyNoInteractions(s3);
   }
 

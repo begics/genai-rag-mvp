@@ -5,6 +5,7 @@ import com.begics.rag.domain.DocumentParser;
 import com.begics.rag.domain.SpeechTranscription;
 import com.begics.rag.model.DocumentRiskScreening;
 import com.begics.rag.observability.TraceOperations;
+import com.begics.rag.storage.ExtractorClient;
 import com.begics.rag.storage.FileMalwareScanner;
 import com.begics.rag.storage.S3DocumentReader;
 import com.begics.rag.store.IndexingJobStore;
@@ -79,8 +80,7 @@ class DocumentIngestionPipelineTest {
     when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(content));
     FileMalwareScanner scanner = mock(FileMalwareScanner.class);
     SpeechTranscription transcription = mock(SpeechTranscription.class);
-    DocumentParser documentParser = mock(DocumentParser.class);
-    org.mockito.Mockito.doCallRealMethod().when(documentParser).extractWithLayout(any(), any(), any());
+    ExtractorClient extractor = mock(ExtractorClient.class);
     List<String> pipelineEvents = new ArrayList<>();
     List<Stage> stages = new ArrayList<>();
     doAnswer(invocation -> {
@@ -88,10 +88,9 @@ class DocumentIngestionPipelineTest {
       return null;
     }).when(scanner).scan(content);
     if (useDocling) {
-      when(documentParser.available()).thenReturn(true);
-      when(documentParser.extract(eq(filename), any(String.class), eq(content))).thenAnswer(invocation -> {
+      when(extractor.extractWithLayout(any(String.class), eq("test-etag"))).thenAnswer(invocation -> {
         pipelineEvents.add("docling");
-        return extractedValue;
+        return new DocumentParser.Result(extractedValue, null);
       });
     }
     if (isAudio) {
@@ -102,7 +101,7 @@ class DocumentIngestionPipelineTest {
       });
     }
     S3DocumentReader reader = new S3DocumentReader(
-        s3, "rag-documents", transcription, scanner, documentParser, null, TraceOperations.noop());
+        s3, "rag-documents", transcription, scanner, extractor, TraceOperations.noop());
 
     IndexingJobStore jobs = mock(IndexingJobStore.class);
     IndexingTarget indexingTarget = mock(IndexingTarget.class);
@@ -141,9 +140,9 @@ class DocumentIngestionPipelineTest {
     if (useDocling) {
       assertThat(stages).containsSubsequence(Stage.READING, Stage.SCREENING);
       assertThat(pipelineEvents).containsSubsequence("scan", "docling", "screen");
-      verify(documentParser).extract(eq(filename), any(String.class), eq(content));
+      verify(extractor).extractWithLayout(any(String.class), eq("test-etag"));
     } else {
-      org.mockito.Mockito.verifyNoInteractions(documentParser);
+      org.mockito.Mockito.verifyNoInteractions(extractor);
       if (isAudio) {
         assertThat(pipelineEvents).containsSubsequence("scan", "transcribe", "screen");
         verify(transcription).transcribe(filename, content);
@@ -179,7 +178,7 @@ class DocumentIngestionPipelineTest {
 
   private static ResponseInputStream<GetObjectResponse> stream(byte[] bytes) {
     return new ResponseInputStream<>(
-        GetObjectResponse.builder().build(),
+        GetObjectResponse.builder().eTag("test-etag").build(),
         AbortableInputStream.create(new ByteArrayInputStream(bytes)));
   }
 

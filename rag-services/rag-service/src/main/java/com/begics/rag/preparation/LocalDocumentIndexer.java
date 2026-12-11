@@ -124,7 +124,7 @@ public class LocalDocumentIndexer implements IndexingTarget {
       }
       totalCharacters = Math.addExact(totalCharacters, chunk.content().length());
       if (totalCharacters > MAX_TOTAL_CHUNK_CHARACTERS) {
-        throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Approved chunks exceed the size limit");
+        throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE, "Approved chunks exceed the size limit");
       }
     }
     return artifact.chunks().stream().map(IndexingChunk::searchableContent).toList();

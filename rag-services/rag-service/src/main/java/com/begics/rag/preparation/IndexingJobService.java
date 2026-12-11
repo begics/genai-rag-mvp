@@ -83,7 +83,7 @@ public class IndexingJobService {
   public ApiModels.IndexingJobResponse enqueueText(
       ApiModels.IngestRequest request, UUID workspaceId, String submittedBy, String idempotencyKey) {
     if (request.text() != null && request.text().length() > limits.extractedCharacters()) {
-      throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE,
+      throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE,
           "Text exceeds the " + limits.extractedCharacters()
               + " character limit. Split or shorten it, then submit it again.");
     }

@@ -21,11 +21,13 @@ public final class RagQueryClient {
 
   private final HttpClient httpClient;
   private final URI queryUri;
+  private final URI agentQueryUri;
   private final String accessToken;
   private final UUID workspaceId;
 
   public RagQueryClient(URI baseUri, String accessToken, UUID workspaceId) {
-    this.queryUri = queryUri(baseUri);
+    this.queryUri = endpointUri(baseUri, "/api/query");
+    this.agentQueryUri = endpointUri(baseUri, "/api/agent/query");
     this.accessToken = requireAccessToken(accessToken);
     this.workspaceId = java.util.Objects.requireNonNull(workspaceId, "workspaceId");
     this.httpClient = HttpClient.newBuilder()
@@ -35,12 +37,20 @@ public final class RagQueryClient {
   }
 
   public ToolResult query(String question) {
+    return query(queryUri, question, false);
+  }
+
+  public ToolResult agentQuery(String question) {
+    return query(agentQueryUri, question, true);
+  }
+
+  private ToolResult query(URI uri, String question, boolean agentic) {
     if (question == null || question.isBlank() || question.length() > MAX_QUESTION_LENGTH) {
       return ToolResult.error("The question must contain between 1 and 10,000 characters.");
     }
     try {
       String body = JSON.writeValueAsString(Map.of("question", question));
-      HttpRequest request = HttpRequest.newBuilder(queryUri)
+      HttpRequest request = HttpRequest.newBuilder(uri)
           .timeout(REQUEST_TIMEOUT)
           .header("Authorization", "Bearer " + accessToken)
           .header("X-Workspace-ID", workspaceId.toString())
@@ -53,7 +63,7 @@ public final class RagQueryClient {
       if (response.statusCode() != 200) {
         return ToolResult.error(errorMessage(response.statusCode()));
       }
-      return parseResponse(response.body());
+      return parseResponse(response.body(), agentic);
     } catch (InterruptedException exception) {
       Thread.currentThread().interrupt();
       return ToolResult.error("The RAG request was interrupted. Do not answer without a successful workspace search.");
@@ -62,7 +72,7 @@ public final class RagQueryClient {
     }
   }
 
-  private static ToolResult parseResponse(String body) throws IOException {
+  private static ToolResult parseResponse(String body, boolean agentic) throws IOException {
     JsonNode response = JSON.readTree(body);
     JsonNode answerNode = response == null ? null : response.get("answer");
     JsonNode sourcesNode = response == null ? null : response.get("sources");
@@ -87,9 +97,33 @@ public final class RagQueryClient {
     if (answer.isBlank()) {
       throw new IOException("Empty RAG answer");
     }
+    List<AgentStep> agentSteps = agentic ? parseAgentSteps(response.get("steps")) : List.of();
     return citations.isEmpty()
-        ? ToolResult.abstained(answer)
-        : ToolResult.answered(answer, List.copyOf(citations));
+        ? ToolResult.abstained(answer, agentSteps)
+        : ToolResult.answered(answer, List.copyOf(citations), agentSteps);
+  }
+
+  private static List<AgentStep> parseAgentSteps(JsonNode stepsNode) throws IOException {
+    if (stepsNode == null || !stepsNode.isArray()) {
+      throw new IOException("Unexpected RAG agent steps");
+    }
+    List<AgentStep> steps = new ArrayList<>();
+    for (JsonNode step : stepsNode) {
+      JsonNode tool = step.get("tool");
+      JsonNode status = step.get("status");
+      JsonNode title = step.get("title");
+      JsonNode detail = step.get("detail");
+      JsonNode durationMillis = step.get("durationMillis");
+      if (tool == null || !tool.isTextual() || status == null || !status.isTextual()
+          || title == null || !title.isTextual() || detail == null || !detail.isTextual()
+          || durationMillis == null || !durationMillis.canConvertToLong()
+          || durationMillis.asLong() < 0) {
+        throw new IOException("Unexpected RAG agent step");
+      }
+      steps.add(new AgentStep(tool.asText(), status.asText(), title.asText(), detail.asText(),
+          durationMillis.asLong()));
+    }
+    return List.copyOf(steps);
   }
 
   private static String errorMessage(int statusCode) {
@@ -100,7 +134,7 @@ public final class RagQueryClient {
     return "The RAG service returned HTTP " + statusCode + ". Do not answer without a successful workspace search.";
   }
 
-  private static URI queryUri(URI baseUri) {
+  private static URI endpointUri(URI baseUri, String endpointPath) {
     java.util.Objects.requireNonNull(baseUri, "baseUri");
     String scheme = baseUri.getScheme();
     String host = baseUri.getHost();
@@ -114,7 +148,7 @@ public final class RagQueryClient {
     }
     String path = baseUri.getPath() == null ? "" : baseUri.getPath().replaceAll("/+$", "");
     try {
-      return new URI(scheme, null, host, baseUri.getPort(), path + "/api/query", null, null);
+      return new URI(scheme, null, host, baseUri.getPort(), path + endpointPath, null, null);
     } catch (java.net.URISyntaxException exception) {
       throw new IllegalArgumentException("Invalid RAG_API_BASE_URL.", exception);
     }
@@ -136,18 +170,30 @@ public final class RagQueryClient {
 
   public record Citation(String documentId, String source, int chunk, Integer pageNumber) {}
 
-  public record ToolResult(String status, String answer, List<Citation> citations, String message) {
+  public record AgentStep(
+      String tool, String status, String title, String detail, long durationMillis) {}
+
+  public record ToolResult(
+      String status, String answer, List<Citation> citations, List<AgentStep> steps, String message) {
     static ToolResult answered(String answer, List<Citation> citations) {
-      return new ToolResult("answered", answer, citations, null);
+      return answered(answer, citations, List.of());
+    }
+
+    static ToolResult answered(String answer, List<Citation> citations, List<AgentStep> steps) {
+      return new ToolResult("answered", answer, citations, steps, null);
     }
 
     static ToolResult abstained(String answer) {
-      return new ToolResult("abstained", answer, List.of(),
+      return abstained(answer, List.of());
+    }
+
+    static ToolResult abstained(String answer, List<AgentStep> steps) {
+      return new ToolResult("abstained", answer, List.of(), steps,
           "No supporting passages were returned. Do not answer from general knowledge.");
     }
 
     static ToolResult error(String message) {
-      return new ToolResult("error", null, List.of(), message);
+      return new ToolResult("error", null, List.of(), List.of(), message);
     }
 
     public Map<String, Object> asToolOutput() {
@@ -165,6 +211,17 @@ public final class RagQueryClient {
           if (citation.pageNumber() != null) {
             value.put("pageNumber", citation.pageNumber());
           }
+          return value;
+        }).toList());
+      }
+      if (!steps.isEmpty()) {
+        output.put("agentSteps", steps.stream().map(step -> {
+          Map<String, Object> value = new LinkedHashMap<>();
+          value.put("tool", step.tool());
+          value.put("status", step.status());
+          value.put("title", step.title());
+          value.put("detail", step.detail());
+          value.put("durationMillis", step.durationMillis());
           return value;
         }).toList());
       }

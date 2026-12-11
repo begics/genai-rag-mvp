@@ -1,32 +1,29 @@
 package com.begics.rag.preparation;
 
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.times;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.verifyNoInteractions;
-
 import com.begics.rag.domain.SpeechTranscription;
-import com.begics.rag.domain.DocumentParser;
 import com.begics.rag.failure.DocumentLimits;
 import com.begics.rag.storage.S3ObjectWriter;
 import com.begics.rag.store.UploadedObjectStore;
-import org.springframework.http.HttpStatus;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.BeforeEach;
+import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
+
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
 
 @Tag("negative")
 class DocumentUploadServiceTest {
@@ -36,15 +33,9 @@ class DocumentUploadServiceTest {
   private final UploadedObjectStore uploadedObjects = org.mockito.Mockito.mock(UploadedObjectStore.class);
   private final StorageQuotaService storageQuota = org.mockito.Mockito.mock(StorageQuotaService.class);
   private final SpeechTranscription transcription = org.mockito.Mockito.mock(SpeechTranscription.class);
-  private final DocumentParser documentParser = org.mockito.Mockito.mock(DocumentParser.class);
   private final DocumentUploadService service =
-      new DocumentUploadService(objectWriter, uploadedObjects, storageQuota, transcription, documentParser,
+      new DocumentUploadService(objectWriter, uploadedObjects, storageQuota, transcription,
           org.springframework.transaction.support.TransactionOperations.withoutTransaction());
-
-  @BeforeEach
-  void configureDoclingForUploadTests() {
-    org.mockito.Mockito.when(documentParser.available()).thenReturn(true);
-  }
 
   @Test
   void uploadsTextAndPdfAsIndexableFiles() {
@@ -84,8 +75,7 @@ class DocumentUploadServiceTest {
   }
 
   @Test
-  void uploadsOfficeDocumentsWhenDoclingIsConfigured() {
-    org.mockito.Mockito.when(documentParser.available()).thenReturn(true);
+  void acceptsOfficeDocumentsForTheRequiredExtractorPipeline() {
     for (String filename : new String[] {"brief.docx", "slides.pptx", "budget.xlsx"}) {
       MockMultipartFile file = new MockMultipartFile(
           "file", filename, "application/octet-stream", new byte[] {'P', 'K', 3, 4, 0});
@@ -98,19 +88,6 @@ class DocumentUploadServiceTest {
     }
   }
 
-  @Test
-  void rejectsOfficeDocumentsBeforeStorageWhenDoclingIsDisabled() {
-    org.mockito.Mockito.when(documentParser.available()).thenReturn(false);
-    MockMultipartFile file = new MockMultipartFile(
-        "file", "brief.docx", "application/octet-stream", new byte[] {'P', 'K', 3, 4, 0});
-
-    assertThatThrownBy(() -> service.upload(file, WORKSPACE, SUBJECT))
-        .isInstanceOf(ResponseStatusException.class)
-        .hasMessageContaining("requires the local Docling service")
-        .extracting(error -> ((ResponseStatusException) error).getStatusCode())
-        .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-    verifyNoInteractions(objectWriter);
-  }
 
   @Test
   void acceptsFilesAtTheFiftyMebibyteUploadLimit() throws IOException {
@@ -132,7 +109,7 @@ class DocumentUploadServiceTest {
           .isInstanceOf(ResponseStatusException.class)
           .hasMessageContaining("52428800 byte limit")
           .extracting(error -> ((ResponseStatusException) error).getStatusCode())
-          .isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+          .isEqualTo(HttpStatus.CONTENT_TOO_LARGE);
     }
     verifyNoInteractions(objectWriter);
   }
@@ -183,7 +160,7 @@ class DocumentUploadServiceTest {
   @Test
   void enforcesConfiguredFileCountAndBatchLimitsBeforeStorage() {
     var configured = new DocumentUploadService(objectWriter, uploadedObjects, storageQuota, transcription,
-        documentParser, org.springframework.transaction.support.TransactionOperations.withoutTransaction(),
+        org.springframework.transaction.support.TransactionOperations.withoutTransaction(),
         new DocumentLimits(4, 2, 6, 100, 100, 20));
     var small = textFile("small.txt", 3);
     var large = textFile("large.txt", 5);
@@ -515,7 +492,7 @@ class DocumentUploadServiceTest {
     var unsupported = new MockMultipartFile("files", "b.exe", "application/octet-stream", new byte[] {1});
     var transactions = org.mockito.Mockito.mock(org.springframework.transaction.support.TransactionOperations.class);
     var transactional = new DocumentUploadService(
-        objectWriter, uploadedObjects, storageQuota, transcription, documentParser, transactions);
+        objectWriter, uploadedObjects, storageQuota, transcription, transactions);
 
     assertThatThrownBy(() -> transactional.uploadBatch(List.of(valid, unsupported), null, WORKSPACE, "owner", null))
         .isInstanceOfSatisfying(ResponseStatusException.class,

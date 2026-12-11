@@ -1,7 +1,8 @@
 # Google ADK RAG demo
 
-This standalone Java 17 project adds a small Google ADK agent that can query one
-operator-selected workspace through the existing `POST /api/query` endpoint.
+This standalone Java 27 project adds a small Google ADK agent that can query one
+operator-selected workspace through the existing `POST /api/query` and
+`POST /api/agent/query` endpoints.
 ADK orchestration uses the Infomaniak OpenAI-compatible endpoint and the
 `INFOMANIAK_AI_AGENT_PLANNER_MODEL` setting from `.env.dev_test_2` (falling back
 to `INFOMANIAK_AI_CHAT_MODEL`). In the current `dev_test_2` configuration this
@@ -17,7 +18,7 @@ API key into ADK Web chat.
 
 ## Prerequisites
 
-- Java 17 or newer and the repository's Maven wrapper.
+- Java 27 and the repository's Maven wrapper.
 - A running RAG deployment reachable through its trusted HTTPS URL (for example
   `https://app.localhost:4443` when the local development certificate is trusted).
 - A Keycloak access token obtained using the documented Authorization Code +
@@ -48,11 +49,11 @@ same provider key and model selection as `dev_test_2`; it honors the backend's
 the same 60-second and one-retry defaults. It does not read or need
 `GOOGLE_API_KEY`.
 
-`RAG_API_BASE_URL` is the scheme/host and optional base path, not the full
-`/api/query` URL. The client attaches the token and `X-Workspace-ID` header,
-sends only `{"question":"..."}`, and does not follow redirects. HTTPS uses the
-normal JVM trust store; do not disable certificate verification. For plain HTTP
-the client permits only a loopback host for local development.
+`RAG_API_BASE_URL` is the scheme/host and optional base path, not a full API
+path. The client attaches the token and `X-Workspace-ID` header, sends only
+`{"question":"..."}`, and does not follow redirects. HTTPS uses the normal JVM
+trust store; do not disable certificate verification. For plain HTTP the client
+permits only a loopback host for local development.
 
 Start the web UI from this directory:
 
@@ -65,10 +66,15 @@ cd examples/adk-rag-agent
 
 Open [http://127.0.0.1:8000](http://127.0.0.1:8000), choose
 `workspace-rag-agent`, and ask a question answerable by an approved, indexed test
-document. The tool returns the existing server-verified answer and citation
-identifiers (source, chunk, and page when available); it does not return source
-excerpts. It explicitly reports abstentions and service/authentication errors,
-and instructs the agent not to fill gaps from general knowledge.
+document. For a simple lookup, the agent uses `queryWorkspace`, which calls
+`/api/query`. For a complex, multi-part, comparison, tracing, or cross-document
+question, it uses `queryWorkspaceAgentic`, which calls `/api/agent/query` so the
+backend can plan up to three searches. It calls only one RAG tool for each
+question. Both tools return the server-verified answer and citation identifiers
+(source, chunk, and page when present); agentic results also include the
+backend's completed tool steps. They do not return source excerpts. The agent
+reports abstentions and service/authentication errors and does not fill gaps
+from general knowledge.
 
 The workspace is fixed by the operator's environment variables for every tool
 call. RAG still validates the bearer token and workspace membership on every
@@ -84,6 +90,6 @@ contacting a live RAG deployment:
 ./mvnw -f examples/adk-rag-agent/pom.xml test
 ```
 
-The tests use an in-process HTTP server to check request shape, workspace and
-authorization headers, citation handling, abstention, error redaction, and
-transport restrictions.
+The tests use an in-process HTTP server to check both RAG endpoints, request
+shape, workspace and authorization headers, citation and agent-step handling,
+abstention, error redaction, and transport restrictions.

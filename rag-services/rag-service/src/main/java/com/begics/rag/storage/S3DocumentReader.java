@@ -1,25 +1,10 @@
 package com.begics.rag.storage;
 
-import com.begics.docling.DoclingDocumentParser;
 import com.begics.rag.domain.DocumentParser;
 import com.begics.rag.domain.SpeechTranscription;
 import com.begics.rag.domain.TranscriptionFormats;
 import com.begics.rag.failure.DocumentLimits;
 import com.begics.rag.observability.TraceOperations;
-
-import java.io.ByteArrayInputStream;
-import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.charset.CharacterCodingException;
-import java.nio.charset.CodingErrorAction;
-import java.nio.charset.StandardCharsets;
-import java.util.Iterator;
-import java.util.Locale;
-import java.util.function.Consumer;
-import javax.imageio.ImageIO;
-import javax.imageio.ImageReader;
-import javax.imageio.stream.ImageInputStream;
-
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -29,8 +14,22 @@ import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.S3Exception;
+
+import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.util.Iterator;
+import java.util.Locale;
+import java.util.function.Consumer;
 
 @Component
 public class S3DocumentReader {
@@ -43,7 +42,6 @@ public class S3DocumentReader {
   private final String bucket;
   private final SpeechTranscription transcription;
   private final FileMalwareScanner malwareScanner;
-  private final DocumentParser documentParser;
   private final ExtractorClient extractor;
   private final TraceOperations tracing;
   private final DocumentLimits limits;
@@ -54,7 +52,6 @@ public class S3DocumentReader {
       @Value("${app.s3.bucket}") String bucket,
       SpeechTranscription transcription,
       FileMalwareScanner malwareScanner,
-      DocumentParser documentParser,
       ExtractorClient extractor,
       TraceOperations tracing,
       DocumentLimits limits) {
@@ -62,16 +59,15 @@ public class S3DocumentReader {
     this.bucket = bucket;
     this.transcription = transcription;
     this.malwareScanner = malwareScanner;
-    this.documentParser = documentParser;
-    this.extractor = extractor;
+    this.extractor = java.util.Objects.requireNonNull(extractor, "Extractor client is required");
     this.tracing = tracing;
     this.limits = limits;
   }
 
   public S3DocumentReader(
       S3Client s3, String bucket, SpeechTranscription transcription, FileMalwareScanner malwareScanner,
-      DocumentParser documentParser, ExtractorClient extractor, TraceOperations tracing) {
-    this(s3, bucket, transcription, malwareScanner, documentParser, extractor, tracing, DocumentLimits.defaults());
+      ExtractorClient extractor, TraceOperations tracing) {
+    this(s3, bucket, transcription, malwareScanner, extractor, tracing, DocumentLimits.defaults());
   }
 
   S3DocumentReader(
@@ -79,18 +75,8 @@ public class S3DocumentReader {
       String bucket,
       SpeechTranscription transcription,
       FileMalwareScanner malwareScanner,
-      DocumentParser documentParser) {
-    this(s3, bucket, transcription, malwareScanner, documentParser, null);
-  }
-
-  S3DocumentReader(
-      S3Client s3,
-      String bucket,
-      SpeechTranscription transcription,
-      FileMalwareScanner malwareScanner,
-      DocumentParser documentParser,
       ExtractorClient extractor) {
-    this(s3, bucket, transcription, malwareScanner, documentParser, extractor, TraceOperations.noop());
+    this(s3, bucket, transcription, malwareScanner, extractor, TraceOperations.noop());
   }
 
   public String read(String key) {
@@ -140,47 +126,41 @@ public class S3DocumentReader {
         span.setAttribute("document.media_type", "audio_video");
         String text = transcription.transcribe(key.substring(key.lastIndexOf('/') + 1), content);
         if (text == null || text.isBlank()) {
-          throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Transcription returned no text");
+          throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, "Transcription returned no text");
         }
         if (text.length() > limits.extractedCharacters()) {
           throw new ResponseStatusException(
-              HttpStatus.PAYLOAD_TOO_LARGE, extractionLimitMessage());
+              HttpStatus.CONTENT_TOO_LARGE, extractionLimitMessage());
         }
         return new DocumentParser.Result(text, null);
       });
     }
     if (isDoclingDocument(key, content)) {
       String filename = key.substring(key.lastIndexOf('/') + 1);
-      String mediaType = DoclingDocumentParser.mediaTypeFor(filename, isPdf(content));
-      if (mediaType.startsWith("image/")) {
+      if (filename.toLowerCase(Locale.ROOT).endsWith(".png")
+          || filename.toLowerCase(Locale.ROOT).endsWith(".jpg")
+          || filename.toLowerCase(Locale.ROOT).endsWith(".jpeg")) {
         validateImage(content);
       }
-      boolean delegated = extractor != null && extractor.configured();
-      if (!delegated && !documentParser.available()) {
-        throw new ResponseStatusException(
-            HttpStatus.SERVICE_UNAVAILABLE, "PDF, image, and Office extraction requires the local Docling service");
-      }
       stageUpdater.accept(ReadStage.DOCLING);
-      if (delegated && (etag == null || etag.isBlank())) {
+      if (etag == null || etag.isBlank()) {
         throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Cannot pin scanned object for extraction");
       }
       return tracing.span("document.docling.extraction", span -> {
-        span.setAttribute("document.extraction_route", delegated ? "extractor-service" : "docling");
+        span.setAttribute("document.extraction_route", "extractor-service");
         // The ETag pins the extractor to the exact object version that was scanned above.
-        DocumentParser.Result result = delegated
-            ? extractor.extractWithLayout(key, etag)
-            : documentParser.extractWithLayout(filename, mediaType, content);
+        DocumentParser.Result result = extractor.extractWithLayout(key, etag);
         if (result == null) {
           throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Document extractor returned no result");
         }
         String text = result.markdown();
         if (text == null || text.isBlank()) {
           throw new ResponseStatusException(
-              HttpStatus.UNPROCESSABLE_ENTITY, "Docling returned no readable document text");
+              HttpStatus.UNPROCESSABLE_CONTENT, "Docling returned no readable document text");
         }
         if (text.length() > limits.extractedCharacters()) {
           throw new ResponseStatusException(
-              HttpStatus.PAYLOAD_TOO_LARGE, extractionLimitMessage());
+              HttpStatus.CONTENT_TOO_LARGE, extractionLimitMessage());
         }
         span.setAttribute("document.extracted_character_count", text.length());
         return result;
@@ -195,7 +175,7 @@ public class S3DocumentReader {
           .toString();
       if (text.length() > limits.extractedCharacters()) {
         throw new ResponseStatusException(
-            HttpStatus.PAYLOAD_TOO_LARGE, extractionLimitMessage());
+            HttpStatus.CONTENT_TOO_LARGE, extractionLimitMessage());
       }
       return new DocumentParser.Result(text, null);
     } catch (CharacterCodingException e) {
@@ -256,7 +236,7 @@ public class S3DocumentReader {
         int height = reader.getHeight(0);
         if (width < 1 || height < 1 || (long) width * height > MAX_IMAGE_PIXELS) {
           throw new ResponseStatusException(
-              HttpStatus.PAYLOAD_TOO_LARGE, "Image exceeds the 20-megapixel processing limit");
+              HttpStatus.CONTENT_TOO_LARGE, "Image exceeds the 20-megapixel processing limit");
         }
         String format = reader.getFormatName().toLowerCase(Locale.ROOT);
         if (!format.equals("png") && !format.equals("jpeg") && !format.equals("jpg")) {
@@ -272,7 +252,7 @@ public class S3DocumentReader {
 
   private static ResponseStatusException tooLargeToIndex() {
     return new ResponseStatusException(
-        HttpStatus.PAYLOAD_TOO_LARGE, "Only files up to 50 MiB can be indexed.");
+        HttpStatus.CONTENT_TOO_LARGE, "Only files up to 50 MiB can be indexed.");
   }
 
   private static ResponseStatusException invalidImage() {

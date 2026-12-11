@@ -11,11 +11,13 @@ import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Orchestrates one self-improvement cycle for a workspace:
- * classify unhelpful feedback, cluster knowledge gaps, and (subject to the
- * regression guardrail) tune retrieval parameters. Deterministic and
+ * classify unhelpful feedback, cluster knowledge gaps, and recommend retrieval
+ * parameter changes for human review. Deterministic and
  * offline-safe; prompt promotion is intentionally left to an explicit,
  * verified action rather than auto-applied.
  */
@@ -55,29 +57,30 @@ public class SelfImprovementService {
       }
     }
 
-    boolean retrievalTuned = false;
+    UUID recommendationId = null;
     int knowledgeGaps = counts.getOrDefault(FailureMode.KNOWLEDGE_GAP, 0);
     if (knowledgeGaps >= GAP_EVIDENCE_THRESHOLD) {
       RetrievalConfig current = store.retrievalConfigForUpdate(workspaceId);
       RetrievalConfig proposed = tuner.propose(current, FailureMode.KNOWLEDGE_GAP);
       if (!proposed.equals(current)) {
-        store.saveRetrievalConfig(workspaceId, proposed);
-        store.recordEvent(workspaceId, "RETRIEVAL_TUNED",
-            retrievalChange(current, proposed));
-        retrievalTuned = true;
+        recommendationId = UUID.randomUUID();
+        store.saveRetrievalRecommendation(workspaceId, recommendationId, current, proposed);
+        store.recordEvent(workspaceId, "RETRIEVAL_RECOMMENDED",
+            recommendationDetail(recommendationId, current, proposed));
       }
     }
 
     if (!feedback.isEmpty()) {
       store.recordEvent(workspaceId, "CYCLE_COMPLETED",
           "{\"classified\":" + feedback.size() + ",\"gapsRecorded\":" + gapsRecorded
-              + ",\"retrievalTuned\":" + retrievalTuned + "}");
+              + ",\"retrievalRecommendationId\":"
+              + (recommendationId == null ? "null" : "\"" + recommendationId + "\"") + "}");
     }
 
     Map<String, Integer> modes = new LinkedHashMap<>();
     counts.forEach((mode, count) -> modes.put(mode.name(), count));
     return new ApiModels.SelfImprovementCycleResponse(
-        feedback.size(), modes, gapsRecorded, retrievalTuned);
+        feedback.size(), modes, gapsRecorded, recommendationId);
   }
 
   public List<ApiModels.KnowledgeGapResponse> knowledgeGaps(UUID workspaceId, int limit) {
@@ -102,12 +105,65 @@ public class SelfImprovementService {
     return new ApiModels.RetrievalConfigResponse(config.maxResults(), config.candidateResults());
   }
 
+  public List<ApiModels.RetrievalRecommendationResponse> retrievalRecommendations(UUID workspaceId, int limit) {
+    int boundedLimit = Math.max(1, Math.min(limit, 100));
+    return store.retrievalRecommendations(workspaceId, boundedLimit).stream()
+        .map(SelfImprovementService::recommendationResponse)
+        .toList();
+  }
+
+  @Transactional
+  public ApiModels.RetrievalRecommendationResponse decideRetrievalRecommendation(
+      UUID workspaceId, UUID recommendationId,
+      ApiModels.RetrievalRecommendationDecisionRequest request, String actor) {
+    store.lockWorkspace(workspaceId);
+    ImprovementStore.RetrievalRecommendation recommendation = store
+        .retrievalRecommendationForUpdate(workspaceId, recommendationId)
+        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Retrieval recommendation not found"));
+    if (!"PENDING".equals(recommendation.status())) {
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "Retrieval recommendation has already been decided");
+    }
+
+    if (request.decision() == ApiModels.RetrievalRecommendationDecision.APPLY) {
+      RetrievalConfig current = store.retrievalConfigForUpdate(workspaceId);
+      if (!current.equals(recommendation.current())) {
+        throw new ResponseStatusException(
+            HttpStatus.CONFLICT, "Retrieval settings changed since this recommendation was created");
+      }
+      store.saveRetrievalConfig(workspaceId, recommendation.proposed());
+      store.recordEvent(workspaceId, "RETRIEVAL_CONFIG_SET",
+          retrievalChange(current, recommendation.proposed()));
+    }
+
+    store.decideRetrievalRecommendation(workspaceId, recommendationId, request.decision().name(), actor);
+    return store.retrievalRecommendationForUpdate(workspaceId, recommendationId)
+        .map(SelfImprovementService::recommendationResponse)
+        .orElseThrow(() -> new IllegalStateException("Decided retrieval recommendation disappeared"));
+  }
+
   private static String retrievalChange(RetrievalConfig from, RetrievalConfig to) {
     return "{\"maxResults\":" + to.maxResults() + ",\"candidateResults\":" + to.candidateResults()
         + ",\"atomic\":true,\"from\":{\"maxResults\":" + from.maxResults()
         + ",\"candidateResults\":" + from.candidateResults()
         + "},\"to\":{\"maxResults\":" + to.maxResults()
         + ",\"candidateResults\":" + to.candidateResults() + "}}";
+  }
+
+  private static String recommendationDetail(UUID id, RetrievalConfig current, RetrievalConfig proposed) {
+    return "{\"recommendationId\":\"" + id + "\",\"from\":{\"maxResults\":" + current.maxResults()
+        + ",\"candidateResults\":" + current.candidateResults() + "},\"to\":{\"maxResults\":"
+        + proposed.maxResults() + ",\"candidateResults\":" + proposed.candidateResults() + "}}";
+  }
+
+  private static ApiModels.RetrievalRecommendationResponse recommendationResponse(
+      ImprovementStore.RetrievalRecommendation recommendation) {
+    return new ApiModels.RetrievalRecommendationResponse(
+        recommendation.id(),
+        new ApiModels.RetrievalConfigResponse(
+            recommendation.current().maxResults(), recommendation.current().candidateResults()),
+        new ApiModels.RetrievalConfigResponse(
+            recommendation.proposed().maxResults(), recommendation.proposed().candidateResults()),
+        recommendation.status(), recommendation.createdAt(), recommendation.decidedAt(), recommendation.decidedBy());
   }
 
   public List<ApiModels.ImprovementEventResponse> events(UUID workspaceId, int limit) {

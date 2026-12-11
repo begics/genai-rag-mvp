@@ -14,7 +14,7 @@ import com.begics.rag.preparation.DocumentUploadService;
 import com.begics.rag.preparation.IndexingJobService;
 import com.begics.rag.preparation.StorageQuotaService;
 import com.begics.rag.service.OpsQueryRecorder;
-import com.begics.rag.service.RagService;
+import com.begics.rag.service.QueryCoordinator;
 import com.begics.rag.service.WorkspaceAccessService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,7 +42,7 @@ class ApiContractTest {
   @MockitoBean DocumentContentService documentContent;
   @MockitoBean IndexedDocumentService indexedDocuments;
   @MockitoBean StorageQuotaService storageQuota;
-  @MockitoBean RagService queryCoordinator;
+  @MockitoBean QueryCoordinator queryCoordinator;
   @MockitoBean OpsQueryRecorder queryRecorder;
   @MockitoBean IndexingJobService indexingJobs;
 

@@ -110,7 +110,7 @@ class ExtractionServiceTest {
     assertStatus("big.pdf", HttpStatus.CONTENT_TOO_LARGE);
 
     stubObject("empty.pdf", new byte[0]);
-    assertStatus("empty.pdf", HttpStatus.UNPROCESSABLE_ENTITY);
+    assertStatus("empty.pdf", HttpStatus.UNPROCESSABLE_CONTENT);
   }
 
   @Test

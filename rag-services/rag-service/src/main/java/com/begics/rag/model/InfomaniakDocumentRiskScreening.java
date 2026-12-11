@@ -61,7 +61,7 @@ public class InfomaniakDocumentRiskScreening implements DocumentRiskScreening {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Document contains no text to screen");
     }
     if (text.length() > MAX_SCREENING_CHARACTERS) {
-      throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE,
+      throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE,
           "AI screening requests are limited to 100,000 extracted characters");
     }
     String providerText = redactor.redact(text);

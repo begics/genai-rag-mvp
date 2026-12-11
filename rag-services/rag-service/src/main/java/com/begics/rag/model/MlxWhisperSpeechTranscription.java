@@ -54,7 +54,7 @@ final class MlxWhisperSpeechTranscription implements SpeechTranscription {
     }
     if (content.length > MAX_FILE_BYTES) {
       throw new ResponseStatusException(
-          HttpStatus.PAYLOAD_TOO_LARGE, "Audio/video transcription requires a file up to 100 MiB");
+          HttpStatus.CONTENT_TOO_LARGE, "Audio/video transcription requires a file up to 100 MiB");
     }
     String extension = filename.substring(filename.lastIndexOf('.') + 1).toLowerCase(java.util.Locale.ROOT);
     Transcript response = restClient.post()

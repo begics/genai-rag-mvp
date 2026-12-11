@@ -383,4 +383,45 @@ class JdbcImprovementStoreIntegrationTest {
     assertThat(events.get(0).eventType()).isEqualTo("CYCLE_COMPLETED");
     assertThat(events.get(0).detail()).contains("classified");
   }
+
+  @Test
+  void appliesWorkspaceScopedRecommendationsAndPersistsTheDecisionAudit() {
+    UUID recommendationId = UUID.randomUUID();
+    UUID otherWorkspace = UUID.randomUUID();
+    jdbc.update("insert into workspaces(id, name) values (?, ?)", otherWorkspace, "Other");
+    RetrievalConfig current = RetrievalConfig.defaults();
+    RetrievalConfig proposed = new RetrievalConfig(6, 30);
+    var transactions = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
+    transactions.executeWithoutResult(status ->
+        store.saveRetrievalRecommendation(workspaceId, recommendationId, current, proposed));
+
+    var pending = store.retrievalRecommendations(workspaceId, 10).getFirst();
+    assertThat(pending.id()).isEqualTo(recommendationId);
+    assertThat(pending.current()).isEqualTo(current);
+    assertThat(pending.proposed()).isEqualTo(proposed);
+    assertThat(pending.status()).isEqualTo("PENDING");
+    java.util.Optional<ImprovementStore.RetrievalRecommendation> outsideWorkspace = transactions.execute(
+        status -> store.retrievalRecommendationForUpdate(otherWorkspace, recommendationId));
+    assertThat(outsideWorkspace).isEmpty();
+
+    transactions.executeWithoutResult(status -> {
+      assertThat(store.retrievalRecommendationForUpdate(workspaceId, recommendationId)).isPresent();
+      assertThat(store.retrievalConfigForUpdate(workspaceId)).isEqualTo(current);
+      store.saveRetrievalConfig(workspaceId, proposed);
+      store.decideRetrievalRecommendation(workspaceId, recommendationId, "APPLY", "reviewer");
+    });
+
+    assertThat(store.retrievalConfig(workspaceId)).isEqualTo(proposed);
+    var decided = store.retrievalRecommendations(workspaceId, 10).getFirst();
+    assertThat(decided.status()).isEqualTo("APPLIED");
+    assertThat(decided.decidedBy()).isEqualTo("reviewer");
+    assertThat(decided.decidedAt()).isNotNull();
+    assertThat(store.improvementEvents(workspaceId, 10))
+        .anySatisfy(event -> assertThat(event.detail()).contains(recommendationId.toString(), "APPLY", "reviewer"));
+
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> transactions.executeWithoutResult(status ->
+        store.decideRetrievalRecommendation(workspaceId, recommendationId, "REJECT", "reviewer")))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("no longer pending");
+  }
 }

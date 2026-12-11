@@ -47,14 +47,10 @@ app:
     host: ${CLAMAV_HOST:localhost}
     port: ${CLAMAV_PORT:3310}
     timeout-ms: ${CLAMAV_TIMEOUT_MS:30000}
-  docling:
-    base-url: ${DOCLING_BASE_URL:}
-    timeout-ms: ${DOCLING_TIMEOUT_MS:310000}
   extractor:
-    # When set, PDF, Office and image objects are converted by extractor-service (after the malware
-    # scan here) instead of being sent to Docling from this process.
-    base-url: ${EXTRACTOR_BASE_URL:}
-    api-token: ${EXTRACTOR_API_TOKEN:}
+    # PDF, Office and image conversion always runs in the isolated service after this app scans the object.
+    base-url: ${EXTRACTOR_BASE_URL}
+    api-token: ${EXTRACTOR_API_TOKEN}
     timeout-ms: ${EXTRACTOR_TIMEOUT_MS:320000}
   chunking:
     chunk-size: ${RAG_CHUNK_SIZE:800}

@@ -22,6 +22,7 @@ import com.begics.rag.retrieval.RetrievalRequest;
 import com.begics.rag.retrieval.RetrievalResult;
 import com.begics.rag.retrieval.Retriever;
 import com.begics.rag.service.AgentService;
+import com.begics.rag.service.QueryCoordinator;
 import com.begics.rag.service.RagService;
 import com.begics.rag.service.RequestGuardrails;
 import com.begics.rag.service.WorkspaceAccessService;
@@ -60,9 +61,11 @@ class AgentPlanningFlowTest {
   private final WorkspaceAccessService workspaces = Mockito.mock(WorkspaceAccessService.class);
   private final AgentPlanner planner =
       new StructuredAgentPlanner(plannerChat, JsonMapper.builder().build());
-  private final AgentService agent = new AgentService(planner, documents,
-      new RagService(retriever, generator, new RequestGuardrails(""), OpenTelemetry.noop()));
-  private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new AgentController(agent, workspaces,
+  private final RagService rag =
+      new RagService(retriever, generator, new RequestGuardrails(""), OpenTelemetry.noop());
+  private final AgentService agent = new AgentService(planner, documents, OpenTelemetry.noop());
+  private final QueryCoordinator coordinator = new QueryCoordinator(rag, agent, OpenTelemetry.noop());
+  private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new AgentController(coordinator, workspaces,
       tools.jackson.databind.json.JsonMapper.builder().build(),
       new com.begics.rag.service.OpsQueryRecorder(Mockito.mock(com.begics.rag.store.OpsMetricsStore.class))))
       .setControllerAdvice(new ValidationAdvice())
@@ -101,10 +104,13 @@ class AgentPlanningFlowTest {
         return planner.plan(question, documents);
       }
     };
-    var service = new AgentService(configuredPlanner, documents,
-        new RagService(retriever, generator, new RequestGuardrails(""), OpenTelemetry.noop()));
+    var service = new AgentService(configuredPlanner, documents);
+    var coordinator = new QueryCoordinator(
+        new RagService(retriever, generator, new RequestGuardrails(""), OpenTelemetry.noop()),
+        service, OpenTelemetry.noop());
     try (var ignored = QueryDiagnosticContext.open()) {
-      service.query(new ApiModels.AgentQueryRequest("How do I set this up?", null, null, null), WORKSPACE_ID);
+      coordinator.agentQuery(new ApiModels.AgentQueryRequest("How do I set this up?", null, null, null),
+          WORKSPACE_ID, com.begics.rag.service.AnswerProgress.NONE);
       org.assertj.core.api.Assertions.assertThat(QueryDiagnosticContext.currentPlannerDurationMs())
           .isNotNull().isGreaterThanOrEqualTo(0);
       org.assertj.core.api.Assertions.assertThat(QueryDiagnosticContext.currentPlannerModelId()).isEqualTo("planner-test");
@@ -347,7 +353,9 @@ class AgentPlanningFlowTest {
             new IllegalStateException("connection refused")));
     try (var context = QueryDiagnosticContext.open()) {
       Throwable failure = org.assertj.core.api.Assertions.catchThrowable(() ->
-          agent.query(new ApiModels.AgentQueryRequest("Find something", null, null, null), WORKSPACE_ID));
+          coordinator.agentQuery(
+              new ApiModels.AgentQueryRequest("Find something", null, null, null),
+              WORKSPACE_ID, com.begics.rag.service.AnswerProgress.NONE));
       org.assertj.core.api.Assertions.assertThat(failure).isInstanceOf(ResponseStatusException.class);
       org.assertj.core.api.Assertions.assertThat(context.failureStage(failure)).isEqualTo("plan");
       org.assertj.core.api.Assertions.assertThat(context.failureStageDurationMs(failure)).isGreaterThanOrEqualTo(0);

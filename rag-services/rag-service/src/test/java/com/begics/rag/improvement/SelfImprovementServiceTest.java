@@ -1,6 +1,7 @@
 package com.begics.rag.improvement;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -15,7 +16,9 @@ import com.begics.rag.domain.FailureMode;
 import com.begics.rag.domain.RetrievalConfig;
 import com.begics.rag.store.ImprovementStore;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
@@ -48,7 +51,7 @@ class SelfImprovementServiceTest {
   }
 
   @Test
-  void tunesRetrievalWhenEnoughKnowledgeGaps() {
+  void recordsARecommendationWithoutApplyingItWhenEnoughKnowledgeGapsExist() {
     ImprovementStore.UnhelpfulFeedback gap =
         new ImprovementStore.UnhelpfulFeedback(1L, "q", "a", "missing");
     when(store.unclassifiedFeedback(workspaceId, 50))
@@ -63,8 +66,10 @@ class SelfImprovementServiceTest {
 
     ApiModels.SelfImprovementCycleResponse response = service.runCycle(workspaceId);
 
-    assertThat(response.retrievalTuned()).isTrue();
-    verify(store).saveRetrievalConfig(workspaceId, proposed);
+    assertThat(response.retrievalRecommendationId()).isNotNull();
+    verify(store).saveRetrievalRecommendation(workspaceId, response.retrievalRecommendationId(), current, proposed);
+    verify(store, never()).saveRetrievalConfig(eq(workspaceId), any());
+    verify(store).recordEvent(eq(workspaceId), eq("RETRIEVAL_RECOMMENDED"), anyString());
   }
 
   @Test
@@ -78,7 +83,7 @@ class SelfImprovementServiceTest {
 
     ApiModels.SelfImprovementCycleResponse response = service.runCycle(workspaceId);
 
-    assertThat(response.retrievalTuned()).isFalse();
+    assertThat(response.retrievalRecommendationId()).isNull();
     verify(store, never()).saveRetrievalConfig(eq(workspaceId), any());
   }
 
@@ -87,7 +92,7 @@ class SelfImprovementServiceTest {
     when(store.unclassifiedFeedback(workspaceId, 50)).thenReturn(List.of());
     ApiModels.SelfImprovementCycleResponse response = service.runCycle(workspaceId);
     assertThat(response.classified()).isZero();
-    assertThat(response.retrievalTuned()).isFalse();
+    assertThat(response.retrievalRecommendationId()).isNull();
   }
 
   @Test
@@ -101,5 +106,68 @@ class SelfImprovementServiceTest {
     verify(store).recordEvent(workspaceId, "RETRIEVAL_CONFIG_SET",
         "{\"maxResults\":7,\"candidateResults\":40,\"atomic\":true,\"from\":{\"maxResults\":5,\"candidateResults\":20},"
             + "\"to\":{\"maxResults\":7,\"candidateResults\":40}}");
+  }
+
+  @Test
+  void authorizedApplyUpdatesSettingsAndAuditsDecision() {
+    UUID recommendationId = UUID.randomUUID();
+    RetrievalConfig current = RetrievalConfig.defaults();
+    RetrievalConfig proposed = new RetrievalConfig(6, 30);
+    var pending = new ImprovementStore.RetrievalRecommendation(
+        recommendationId, current, proposed, "PENDING", Instant.EPOCH, null, null);
+    var applied = new ImprovementStore.RetrievalRecommendation(
+        recommendationId, current, proposed, "APPLIED", Instant.EPOCH, Instant.now(), "reviewer");
+    when(store.retrievalRecommendationForUpdate(workspaceId, recommendationId))
+        .thenReturn(Optional.of(pending), Optional.of(applied));
+    when(store.retrievalConfigForUpdate(workspaceId)).thenReturn(current);
+
+    var response = service.decideRetrievalRecommendation(workspaceId, recommendationId,
+        new ApiModels.RetrievalRecommendationDecisionRequest(ApiModels.RetrievalRecommendationDecision.APPLY),
+        "reviewer");
+
+    assertThat(response.status()).isEqualTo("APPLIED");
+    verify(store).lockWorkspace(workspaceId);
+    verify(store).saveRetrievalConfig(workspaceId, proposed);
+    verify(store).decideRetrievalRecommendation(workspaceId, recommendationId, "APPLY", "reviewer");
+    verify(store).recordEvent(eq(workspaceId), eq("RETRIEVAL_CONFIG_SET"), anyString());
+  }
+
+  @Test
+  void rejectLeavesActiveSettingsUntouchedAndAuditsDecision() {
+    UUID recommendationId = UUID.randomUUID();
+    var pending = new ImprovementStore.RetrievalRecommendation(
+        recommendationId, RetrievalConfig.defaults(), new RetrievalConfig(6, 30), "PENDING", Instant.EPOCH, null, null);
+    var rejected = new ImprovementStore.RetrievalRecommendation(
+        recommendationId, pending.current(), pending.proposed(), "REJECTED", Instant.EPOCH, Instant.now(), "reviewer");
+    when(store.retrievalRecommendationForUpdate(workspaceId, recommendationId))
+        .thenReturn(Optional.of(pending), Optional.of(rejected));
+
+    var response = service.decideRetrievalRecommendation(workspaceId, recommendationId,
+        new ApiModels.RetrievalRecommendationDecisionRequest(ApiModels.RetrievalRecommendationDecision.REJECT),
+        "reviewer");
+
+    assertThat(response.status()).isEqualTo("REJECTED");
+    verify(store, never()).retrievalConfigForUpdate(workspaceId);
+    verify(store, never()).saveRetrievalConfig(eq(workspaceId), any());
+    verify(store).decideRetrievalRecommendation(workspaceId, recommendationId, "REJECT", "reviewer");
+  }
+
+  @Test
+  void refusesToApplyARecommendationWhenSettingsHaveSinceChanged() {
+    UUID recommendationId = UUID.randomUUID();
+    RetrievalConfig current = RetrievalConfig.defaults();
+    var pending = new ImprovementStore.RetrievalRecommendation(
+        recommendationId, current, new RetrievalConfig(6, 30), "PENDING", Instant.EPOCH, null, null);
+    when(store.retrievalRecommendationForUpdate(workspaceId, recommendationId)).thenReturn(Optional.of(pending));
+    when(store.retrievalConfigForUpdate(workspaceId)).thenReturn(new RetrievalConfig(8, 40));
+
+    assertThatThrownBy(() -> service.decideRetrievalRecommendation(workspaceId, recommendationId,
+        new ApiModels.RetrievalRecommendationDecisionRequest(ApiModels.RetrievalRecommendationDecision.APPLY),
+        "reviewer"))
+        .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+        .extracting(error -> ((org.springframework.web.server.ResponseStatusException) error).getStatusCode())
+        .isEqualTo(org.springframework.http.HttpStatus.CONFLICT);
+    verify(store, never()).saveRetrievalConfig(eq(workspaceId), any());
+    verify(store, never()).decideRetrievalRecommendation(any(), any(), anyString(), anyString());
   }
 }

@@ -1,9 +1,9 @@
 package com.begics.rag.api;
 
 import com.begics.rag.contract.ApiModels;
-import com.begics.rag.service.RagService;
 import com.begics.rag.service.QueryCommand;
 import com.begics.rag.service.AnswerProgress;
+import com.begics.rag.service.QueryCoordinator;
 import com.begics.rag.service.OpsQueryRecorder;
 import com.begics.rag.service.WorkspaceAccessService;
 import jakarta.servlet.http.HttpServletResponse;
@@ -20,12 +20,12 @@ import tools.jackson.databind.ObjectMapper;
 @RestController
 @RequestMapping("/api")
 public class RagController {
-  private final RagService coordinator;
+  private final QueryCoordinator coordinator;
   private final WorkspaceAccessService workspaces;
   private final ObjectMapper objectMapper;
   private final OpsQueryRecorder recorder;
 
-  public RagController(RagService coordinator, WorkspaceAccessService workspaces, ObjectMapper objectMapper,
+  public RagController(QueryCoordinator coordinator, WorkspaceAccessService workspaces, ObjectMapper objectMapper,
       OpsQueryRecorder recorder) {
     this.coordinator = coordinator;
     this.workspaces = workspaces;

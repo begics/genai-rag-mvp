@@ -71,6 +71,58 @@ class RagQueryClientTest {
   }
 
   @Test
+  void agentQueryUsesAgentEndpointAndReturnsCompletedSteps() throws Exception {
+    AtomicReference<String> requestPath = new AtomicReference<>();
+    AtomicReference<String> requestBody = new AtomicReference<>();
+    withServer(server -> {
+      server.createContext("/api/agent/query", exchange -> {
+        requestPath.set(exchange.getRequestURI().getPath());
+        requestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+        respond(exchange, 200, """
+            {"answer":"Contract B extends the term by six months.","sources":[
+              {"documentId":"doc-456","source":"contract-b.pdf","chunk":7,"pageNumber":12,
+               "excerpt":"not passed to the agent"}],
+             "steps":[
+              {"tool":"planner","status":"completed","title":"Plan the task",
+               "detail":"Selected 2 workspace search queries.","durationMillis":125},
+              {"tool":"workspace-search","status":"completed","title":"Search workspace knowledge",
+               "detail":"Planned query: Contract B renewal term.","durationMillis":0}]}
+            """);
+      });
+
+      RagQueryClient.ToolResult result = client(server).agentQuery(
+          "Compare the renewal terms in contracts A and B.");
+
+      assertEquals("answered", result.status());
+      assertEquals("/api/agent/query", requestPath.get());
+      JsonNode body = JSON.readTree(requestBody.get());
+      assertEquals("Compare the renewal terms in contracts A and B.", body.get("question").asText());
+      assertEquals(1, body.size());
+      assertEquals(2, result.steps().size());
+      assertEquals("planner", result.steps().getFirst().tool());
+      assertTrue(result.asToolOutput().get("agentSteps").toString()
+          .contains("Planned query: Contract B renewal term."));
+      assertFalse(result.asToolOutput().toString().contains("not passed to the agent"));
+    });
+  }
+
+  @Test
+  void agentQueryRejectsMalformedAgentSteps() throws Exception {
+    withServer(server -> {
+      server.createContext("/api/agent/query", exchange -> respond(exchange, 200, """
+          {"answer":"The renewal term is six months.","sources":[
+            {"documentId":"doc-456","source":"contract-b.pdf","chunk":7,"pageNumber":12}],
+           "steps":[{"tool":"planner","status":"completed"}]}
+          """));
+
+      RagQueryClient.ToolResult result = client(server).agentQuery("Compare the renewal terms.");
+
+      assertEquals("error", result.status());
+      assertTrue(result.message().contains("invalid response"));
+    });
+  }
+
+  @Test
   void authorizationFailureDoesNotExposeBackendBodyOrToken() throws Exception {
     withServer(server -> {
       server.createContext("/api/query", exchange -> respond(exchange, 401,

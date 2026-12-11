@@ -83,13 +83,13 @@ class IndexingJobServiceTest {
   void rejectsOversizedObjectsBeforeCreatingOrStartingAnIndexingJob() {
     UUID workspaceId = UUID.randomUUID();
     String key = "uploads/" + workspaceId + "/large.txt";
-    doThrow(new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "too large"))
+    doThrow(new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE, "too large"))
         .when(documents).validateIndexableSize(key);
 
     assertThatThrownBy(() -> service.enqueueS3(new ApiModels.S3IngestRequest(key), workspaceId))
         .isInstanceOf(ResponseStatusException.class)
         .extracting(error -> ((ResponseStatusException) error).getStatusCode())
-        .isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+        .isEqualTo(HttpStatus.CONTENT_TOO_LARGE);
 
     verifyNoInteractions(jobs, worker);
   }

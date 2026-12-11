@@ -53,7 +53,7 @@ public class StorageQuotaService {
     requireOwnedWorkspace(subject, workspaceId);
     long used = s3Usage(ownedWorkspaces(subject));
     if (incomingBytes > limits.storageBytes() - used) {
-      throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE,
+      throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE,
           "Your S3 storage limit is " + StorageLimits.formatBytes(limits.storageBytes())
               + ". Current usage is " + StorageLimits.formatBytes(used)
               + "; this upload needs " + StorageLimits.formatBytes(incomingBytes)

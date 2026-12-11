@@ -64,7 +64,7 @@ class StorageQuotaServiceIntegrationTest {
 
     assertThatThrownBy(() -> quota.checkS3Upload("owner", workspaceId, 100_000_001L))
         .isInstanceOfSatisfying(ResponseStatusException.class, exception -> {
-          assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+          assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.CONTENT_TOO_LARGE);
           assertThat(exception.getReason()).contains("Delete old files");
         });
   }
