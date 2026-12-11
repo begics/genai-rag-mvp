@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#f6f2e8">
+  <meta name="description" content="Learn how begic.ai prepares documents, retrieves evidence, and produces cited answers in your private RAG workspace.">
+  <title>How it works · begic.ai</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <script src="/pwa.js" defer></script>
+  <link rel="stylesheet" href="/assistant.css">
+  <link rel="stylesheet" href="/how-it-works.css">
+</head>
+<body class="guide-page">
+  <header class="topbar">
+    <a class="brand" href="/assistant" aria-label="begic.ai home">
+      <span class="brand-mark" aria-hidden="true">B</span>
+      <span>
+        <span class="brand-name">begic.ai</span>
+        <span class="brand-caption">Your private knowledge workspace</span>
+      </span>
+    </a>
+    <div class="account-actions">
+      <nav class="app-nav" aria-label="Primary navigation">
+        <a class="account-link" href="/assistant">Ask</a>
+        <a class="account-link" href="/how-it-works" aria-current="page">How it works</a>
+        <a class="account-link" href="/files" data-full-access hidden>Files</a>
+        <a class="account-link" href="/ops" data-full-access hidden>Operations</a>
+      </nav>
+      <span class="account-name" id="account-name"></span>
+      <a class="account-link" id="login-link" href="/sign-in?returnTo=how-it-works">Sign in</a>
+      <button class="account-button" id="logout-button" type="button" hidden>Sign out</button>
+    </div>
+  </header>
+
+  <main class="guide-main">
+    <section class="guide-hero" aria-labelledby="guide-title">
+      <div class="eyebrow">begic.ai · data pipelines for RAG</div>
+      <h1 id="guide-title">How your documents become answers</h1>
+      <p>begic.ai turns approved files into searchable evidence, then uses only the most relevant passages to answer each question. The result is a grounded, inspectable answer — not a guess from a model’s training data.</p>
+      <div class="guide-actions">
+        <a class="guide-button primary" href="/assistant">Ask your documents</a>
+        <a class="guide-button" href="/files" data-full-access hidden>Prepare a document</a>
+      </div>
+      <div class="guide-hero-signals" aria-label="begic.ai pipeline guarantees">
+        <span>Workspace-scoped</span>
+        <span>Human approval</span>
+        <span>Source-visible answers</span>
+        <span>Grounding checks</span>
+      </div>
+    </section>
+
+    <nav class="guide-toc panel" aria-label="On this page">
+      <strong>On this page</strong>
+      <a href="#overview">Pipeline at a glance</a>
+      <a href="#workflow">The user workflow</a>
+      <a href="#pipeline">Ingestion and inference</a>
+      <a href="#limits">How to verify an answer</a>
+      <a href="#privacy">Privacy and control</a>
+      <a href="#glossary">Glossary</a>
+    </nav>
+
+    <section class="guide-section" id="overview" aria-labelledby="overview-title">
+      <div class="guide-section-heading">
+        <span class="guide-kicker">The begic.ai pipeline</span>
+        <h2 id="overview-title">One pipeline. Two focused stages.</h2>
+        <p>Good answers begin with well-prepared data. begic.ai separates document preparation from question-time retrieval so each stage can be checked and improved independently.</p>
+      </div>
+      <div class="guide-pipeline-map" role="img" aria-label="The begic.ai RAG pipeline runs from approved files through preparation and indexing, then through retrieval, reranking, generation, and cited answers.">
+        <div class="guide-map-group guide-map-ingest">
+          <div class="guide-map-label"><span>Stage 1</span>Ingestion</div>
+          <ol class="guide-map-steps">
+            <li><span aria-hidden="true">01</span><strong>Collect</strong><small>Files and media</small></li>
+            <li><span aria-hidden="true">02</span><strong>Prepare</strong><small>Scan, extract, review</small></li>
+            <li><span aria-hidden="true">03</span><strong>Structure</strong><small>Chunk and enrich</small></li>
+            <li><span aria-hidden="true">04</span><strong>Index</strong><small>Embed and store</small></li>
+          </ol>
+        </div>
+        <div class="guide-map-arrow" aria-hidden="true">→</div>
+        <div class="guide-map-group guide-map-infer">
+          <div class="guide-map-label"><span>Stage 2</span>Inference</div>
+          <ol class="guide-map-steps">
+            <li><span aria-hidden="true">05</span><strong>Search</strong><small>Wording + meaning</small></li>
+            <li><span aria-hidden="true">06</span><strong>Rank</strong><small>Select evidence</small></li>
+            <li><span aria-hidden="true">07</span><strong>Answer</strong><small>Draft + verify</small></li>
+            <li><span aria-hidden="true">08</span><strong>Explain</strong><small>Sources + controls</small></li>
+          </ol>
+        </div>
+      </div>
+      <div class="guide-callout">
+        <strong>Why the pipeline matters</strong>
+        <p>Weak extraction, oversized chunks, poor retrieval, or missing evaluation can damage an answer even when the language model is capable. begic.ai makes these stages visible so failures are easier to find and correct.</p>
+      </div>
+    </section>
+
+    <section class="guide-section" id="workflow" aria-labelledby="workflow-title">
+      <div class="guide-section-heading">
+        <span class="guide-kicker">Start here</span>
+        <h2 id="workflow-title">The user workflow</h2>
+      </div>
+      <ol class="guide-workflow">
+        <li><span>1</span><div><h3>Choose a workspace</h3><p>Workspaces separate files, searches, feedback, and access. A question searches only the active workspace that your account is allowed to use.</p></div></li>
+        <li><span>2</span><div><h3>Upload and prepare a file</h3><p>The server checks the file, scans the original for malware, and extracts readable text. Supported audio and video can also be transcribed.</p></div></li>
+        <li><span>3</span><div><h3>Review and approve</h3><p>Configured screening reports indicators and uncertainty. A person must review the findings and explicitly approve the file before it becomes searchable.</p></div></li>
+        <li><span>4</span><div><h3>Ask and inspect the evidence</h3><p>Ask one standalone question. The answer includes source passages so you can confirm the conclusion against the original material.</p></div></li>
+      </ol>
+    </section>
+
+    <section class="guide-section" id="pipeline" aria-labelledby="pipeline-title">
+      <div class="guide-section-heading">
+        <span class="guide-kicker">Behind the scenes</span>
+        <h2 id="pipeline-title">Ingestion prepares knowledge. Inference answers questions.</h2>
+        <p>begic.ai keeps both stages inside the controls of the active workspace.</p>
+      </div>
+      <div class="guide-stage-tabs" aria-label="RAG pipeline stages">
+        <span>Ingestion</span>
+        <span>Inference</span>
+      </div>
+      <div class="guide-pipeline guide-pipeline-ingestion">
+        <article class="panel guide-stage">
+          <span class="guide-stage-number">1</span>
+          <h3>Scan and extract</h3>
+          <p>Uploaded originals are checked for malware before readable text is extracted. Audio and video can be transcribed, while document structure is preserved where possible.</p>
+          <p class="guide-flow">Upload → malware scan → extraction or transcription</p>
+        </article>
+        <article class="panel guide-stage">
+          <span class="guide-stage-number">2</span>
+          <h3>Review and approve</h3>
+          <p>Screening highlights evidence-based indicators and uncertainty for a human reviewer. A file cannot become searchable until its owner explicitly approves it.</p>
+          <p class="guide-flow">Screen → review findings → approve or reject</p>
+        </article>
+        <article class="panel guide-stage">
+          <span class="guide-stage-number">3</span>
+          <h3>Chunk and enrich</h3>
+          <p>Approved content is divided into heading-aware, overlapping passages. Each passage is converted into an embedding and stored with searchable text in PostgreSQL/pgvector. The original file remains in object storage.</p>
+          <p>If context enrichment is enabled, a two- or three-pass model process generates and verifies question/answer pairs using neighbouring chunks as context. These pairs improve retrieval across section or page boundaries; they are not shown as source evidence.</p>
+          <p class="guide-flow">Approved text → chunk → enrich → embed → store</p>
+        </article>
+      </div>
+      <div class="guide-pipeline guide-pipeline-inference">
+        <article class="panel guide-stage">
+          <span class="guide-stage-number">4</span>
+          <h3>Retrieve the evidence</h3>
+          <p>The workspace is searched by exact wording and by meaning. Candidate passages are combined, duplicates are removed, and a reranker selects the most relevant context. Agent-assisted research may run up to three focused searches.</p>
+          <p class="guide-flow">Question → query preparation → hybrid search → deduplicate → rerank</p>
+        </article>
+        <article class="panel guide-stage">
+          <span class="guide-stage-number">5</span>
+          <h3>Generate and verify</h3>
+          <p>The answer model receives the question and selected passages. A separate grounding check tests whether the draft is supported. Unsupported drafts are replaced by a refusal, and supported answers return with source references.</p>
+          <p class="guide-flow">Question + evidence → draft → grounding check → answer + sources</p>
+        </article>
+        <article class="panel guide-stage">
+          <span class="guide-stage-number">6</span>
+          <h3>Inspect and improve</h3>
+          <p>Users can open every cited passage and submit answer feedback. That evidence helps distinguish retrieval gaps from generation problems and guides the next pipeline improvement.</p>
+          <p class="guide-flow">Citations + feedback → verification → measured improvements</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="guide-section guide-two-column" id="limits" aria-labelledby="limits-title">
+      <article class="panel guide-card">
+        <span class="guide-kicker">Best practice</span>
+        <h2 id="limits-title">How to verify an answer</h2>
+        <ol>
+          <li>Open every source passage that supports an important claim.</li>
+          <li>Check dates, units, names, exceptions, and whether a passage is being quoted in context.</li>
+          <li>Treat missing or weak sources as a reason to ask a narrower question, not as proof that the information does not exist.</li>
+          <li>Use feedback when an answer is unhelpful or misleading.</li>
+        </ol>
+      </article>
+      <article class="panel guide-card">
+        <span class="guide-kicker">Important limits</span>
+        <h2>What RAG does not guarantee</h2>
+        <ul>
+          <li>A source citation is a lead to inspect, not independent proof.</li>
+          <li>Relevant content can be missed during extraction, search, or reranking.</li>
+          <li>A grounding check can reject a correct answer, and it does not prove that an answer is complete.</li>
+          <li>Screening reports indicators and uncertainty; it is not a legal, fraud, or safety verdict.</li>
+        </ul>
+      </article>
+    </section>
+
+    <section class="guide-section" id="privacy" aria-labelledby="privacy-title">
+      <div class="guide-section-heading">
+        <span class="guide-kicker">Data and access</span>
+        <h2 id="privacy-title">Privacy and control</h2>
+      </div>
+      <div class="guide-principles">
+        <article><h3>Workspace boundaries</h3><p>Authentication and workspace membership are checked on the server. Searches, files, feedback, and operations use the active workspace only.</p></article>
+        <article><h3>Explicit approval</h3><p>Extraction is not indexing. A file remains unsearchable until the screening findings are reviewed and the file is approved.</p></article>
+        <article><h3>Visible provider routing</h3><p>The app shows the configured model and data route. Model selection is controlled by deployment configuration, not by a question or browser setting.</p></article>
+        <article><h3>Provider processing</h3><p>Extracted text can be sent to the configured screening and model provider. Original audio or video sent for transcription is not redacted. Review provider and retention policies before uploading sensitive material.</p></article>
+      </div>
+    </section>
+
+    <section class="guide-section guide-glossary" id="glossary" aria-labelledby="glossary-title">
+      <div class="guide-section-heading">
+        <span class="guide-kicker">Terms</span>
+        <h2 id="glossary-title">Short glossary</h2>
+      </div>
+      <dl class="panel">
+        <div><dt>RAG</dt><dd>Retrieval-augmented generation: answer a question using information retrieved from an external knowledge source.</dd></div>
+        <div><dt>Chunk</dt><dd>A smaller passage created from an approved document so the search can retrieve focused context.</dd></div>
+        <div><dt>Embedding</dt><dd>A numerical representation of text that helps find passages with similar meaning.</dd></div>
+        <div><dt>Hybrid search</dt><dd>A combination of wording-based search and meaning-based vector search.</dd></div>
+        <div><dt>Reranker</dt><dd>A model that scores candidate passages again to select the most relevant evidence.</dd></div>
+        <div><dt>Grounding</dt><dd>A check that asks whether claims in a draft answer are supported by the retrieved passages.</dd></div>
+      </dl>
+    </section>
+
+    <aside class="panel guide-source">
+      <div>
+        <span class="guide-kicker">Built around your knowledge</span>
+        <h2>Put the begic.ai pipeline to work</h2>
+        <p>Choose a workspace, approve your documents, and ask a question with visible evidence from the material you control.</p>
+      </div>
+      <a class="guide-button primary" href="/assistant">Start with begic.ai</a>
+    </aside>
+  </main>
+
+  <script src="/auth-status.js" defer></script>
+</body>
+</html>
