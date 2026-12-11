@@ -1,4 +1,6 @@
 .ops-metrics { margin-top: 20px; padding: 23px; }
+body.ops-page, body.ops-page main { max-width: 100%; overflow-x: clip; }
+body.ops-page main, body.ops-page main > * { min-width: 0; }
 .ops-metrics-intro { color: #43536b; font-size: .8rem; line-height: 1.5; }
 .ops-metrics-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .ops-metric { min-width: 0; padding: 14px; border: 1px solid #dce4ef; border-radius: 10px; background: #f8faff; }
