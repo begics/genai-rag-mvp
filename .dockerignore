@@ -22,3 +22,4 @@ platform-core/certs
 *.kubeconfig
 kubeconfig
 .sonar
+frontend-next-service/public/mockups/views.generated.js

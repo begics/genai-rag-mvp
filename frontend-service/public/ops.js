@@ -97,6 +97,16 @@
       setMetric("ops-answered", data.answered.completedPercent, value => `${value.toFixed(1)}%`);
       document.getElementById("ops-answered-note").textContent =
         `${data.answered.completed} completed of ${data.answered.sampleSize} recorded attempts.`;
+      const quality = data.quality || { sampleSize: 0 };
+      const scores = [quality.relevance, quality.groundedness, quality.citationSupport];
+      const overall = quality.sampleSize > 0 && scores.every(Number.isFinite)
+        ? scores.reduce((sum, score) => sum + score, 0) / scores.length : null;
+      setMetric("ops-quality", overall, value => `${value.toFixed(2)} / 4`);
+      document.getElementById("ops-quality-note").textContent = quality.sampleSize === 0
+        ? "No AI-judged samples in this period."
+        : `${quality.sampleSize} samples; relevance ${quality.relevance.toFixed(2)}, `
+          + `groundedness ${quality.groundedness.toFixed(2)}, citations ${quality.citationSupport.toFixed(2)} / 4. `
+          + `Judge tokens ${quality.inputTokens + quality.outputTokens}.`;
       status.textContent = `Period: ${new Date(data.from).toLocaleString()} to ${new Date(data.until).toLocaleString()}. Targets are not configured.`;
       tiles.hidden = false;
     } catch (error) {

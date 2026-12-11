@@ -3,6 +3,7 @@ package com.begics.rag.migration;
 import com.begics.rag.MigratedDatabase;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.DisplayName;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -20,6 +21,7 @@ import static org.assertj.core.api.Assertions.*;
  * checksums) and can be applied to a clean database. Runs against Testcontainers
  * PostgreSQL to validate migration SQL syntax.
  */
+@Tag("integration")
 @Testcontainers
 class FlywayValidateTest {
 

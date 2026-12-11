@@ -255,6 +255,12 @@ services:
       RAG_ENRICHMENT_CONTEXT_CHUNKS: ${RAG_ENRICHMENT_CONTEXT_CHUNKS:-1}
       RAG_ENRICHMENT_PASSES: ${RAG_ENRICHMENT_PASSES:-2}
       RAG_PROVIDER: infomaniak
+      RAG_QUALITY_AGENT_ENABLED: ${RAG_QUALITY_AGENT_ENABLED:-false}
+      RAG_QUALITY_AGENT_WORKSPACE_IDS: ${RAG_QUALITY_AGENT_WORKSPACE_IDS:-}
+      RAG_QUALITY_AGENT_SAMPLE_PERCENT: ${RAG_QUALITY_AGENT_SAMPLE_PERCENT:-1}
+      RAG_QUALITY_AGENT_MAX_PER_DAY: ${RAG_QUALITY_AGENT_MAX_PER_DAY:-10}
+      RAG_QUALITY_AGENT_BATCH_SIZE: ${RAG_QUALITY_AGENT_BATCH_SIZE:-100}
+      RAG_QUALITY_AGENT_INTERNAL_TOKEN: ${RAG_QUALITY_AGENT_INTERNAL_TOKEN:-}
       RAG_GUARDRAILS_DENIED_TOPICS: ${RAG_GUARDRAILS_DENIED_TOPICS:-}
       RAG_EMBEDDING_DIMENSIONS: ${RAG_EMBEDDING_DIMENSIONS:-800}
       RAG_CACHE_REDIS_HOST: redis
@@ -262,6 +268,43 @@ services:
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${RAG_TRACING_SAMPLING_PROBABILITY:-1.0}
       KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag
       KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/rag/protocol/openid-connect/certs
+    networks:
+      - rag-network
+  rag-quality-agent:
+    image: ${RAG_QUALITY_AGENT_IMAGE:-genai-rag-quality-agent:local}
+    build:
+      context: .
+      dockerfile: rag-services/quality-agent/docker/Dockerfile
+    restart: unless-stopped
+    mem_limit: 512m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    depends_on:
+      rag-service:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      RAG_QUALITY_AGENT_ENABLED: ${RAG_QUALITY_AGENT_ENABLED:-false}
+      RAG_QUALITY_AGENT_INTERNAL_TOKEN: ${RAG_QUALITY_AGENT_INTERNAL_TOKEN:-}
+      RAG_QUALITY_AGENT_RAG_API_BASE_URL: http://rag-service:8080
+      RAG_QUALITY_AGENT_POLL_INTERVAL_MS: ${RAG_QUALITY_AGENT_POLL_INTERVAL_MS:-60000}
+      RAG_QUALITY_AGENT_MODEL: ${RAG_QUALITY_AGENT_MODEL:-${INFOMANIAK_AI_CHAT_MODEL:-}}
+      INFOMANIAK_AI_API_KEY: ${INFOMANIAK_AI_API_KEY:-}
+      INFOMANIAK_AI_PRODUCT_ID: ${INFOMANIAK_AI_PRODUCT_ID:-}
+      INFOMANIAK_AI_CHAT_MODEL: ${INFOMANIAK_AI_CHAT_MODEL:-}
+      INFOMANIAK_AI_REQUEST_TIMEOUT_MS: ${INFOMANIAK_AI_REQUEST_TIMEOUT_MS:-60000}
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8081/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
     networks:
       - rag-network
   security-service:

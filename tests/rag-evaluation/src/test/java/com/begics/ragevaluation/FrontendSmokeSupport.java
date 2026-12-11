@@ -402,7 +402,8 @@ abstract class FrontendSmokeSupport {
            "feedback":{"helpfulPercent":75.0,"helpful":3,"sampleSize":4},
            "cost":{"medianChf":0.00025,"meanChf":0.0003,"knownTotalChf":0.0012,"pricedQueries":3,"sampleSize":4,"calls":9,"unpricedCalls":1},
            "speed":{"medianMs":200.0,"p95Ms":290.0,"sampleSize":3},
-           "answered":{"completedPercent":75.0,"completed":3,"sampleSize":4}}
+           "answered":{"completedPercent":75.0,"completed":3,"sampleSize":4},
+           "quality":{"sampleSize":2,"relevance":3.0,"groundedness":2.5,"citationSupport":3.5,"inputTokens":100,"outputTokens":20}}
           """);
       case "GET /api/ops/readiness" -> json(exchange, 200,
           "{\"state\":\"HEALTHY\",\"checkedAt\":\"2026-01-08T00:00:00Z\"}");

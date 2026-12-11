@@ -69,6 +69,11 @@ tests/
   results/                     Ignored generated evaluation results
 ```
 
+To try a separate Google ADK Web agent against one authenticated RAG workspace,
+see the [standalone ADK RAG demo](examples/adk-rag-agent/README.md). It uses the
+Infomaniak model settings from `dev_test_2` for ADK orchestration and leaves the
+RAG service's model assignments and authorization behavior unchanged.
+
 The local `hslu-cas-pdf/` and `synthetic-epstein/` corpora and generated
 `tests/results/` and `tests/rag-evaluation/tests/` outputs are ignored. Other
 local datasets are not necessarily ignored; check before adding files to Git.
@@ -127,6 +132,34 @@ Infomaniak-backed answers and retrieved passages into the ignored
 runs locally; the application must be running on `dev_test_2`. The old
 `hslu-live` evaluation suite has been retired; the course golden JSONL exports
 are staged separately under `tests/results/hslu-course-upload/golden-data/`.
+
+## Continuous answer-quality sampling
+
+Compose includes an optional `rag-quality-agent` sidecar, disabled by default.
+When enabled, rag-service selects a deterministic sample of successful,
+grounded, non-cached query diagnostics from the explicitly allowlisted workspace
+IDs. Defaults are 1% sampling and a hard limit of 10 judge calls per day across
+all allowed workspaces; polling runs once per minute. Configure
+`RAG_QUALITY_AGENT_ENABLED=true`, `RAG_QUALITY_AGENT_WORKSPACE_IDS`, and a
+random `RAG_QUALITY_AGENT_INTERNAL_TOKEN` in the ignored `.env`; keep the same
+secret in both Compose services (for example, generate it locally with
+`openssl rand -hex 32`). The agent has no database credentials and its private
+internal API enforces the workspace allowlist.
+
+The judge sends the question, answer, retrieved passages, and returned source
+identifiers to the existing Infomaniak chat model. Common email, phone, and
+payment-card patterns are masked and inputs are truncated, but this is not
+comprehensive anonymization; enable it only when the affected users and data
+are authorized for this additional provider processing. Provider calls may
+incur charges. Completed evaluations persist only three 0–4 scores, a fixed
+concern category, model name, and reported token counts—no free-text judge
+explanation. Evaluation rows are deleted with their seven-day query diagnostics.
+
+Scores and judge-token totals appear in the workspace Operations metrics. The
+judge is a heuristic signal, not a correctness guarantee, and does not tune
+prompts or retrieval automatically. Judge tokens are separate from the RAG
+per-query cost estimate; use the existing golden/abstention evaluation suites
+to validate quality changes against known cases.
 
 ## IntelliJ and local startup
 
@@ -196,8 +229,9 @@ Generated secrets are stored in the ignored `.env.sonarqube` (mode 600); sign in
 The `CI` workflow runs on pull requests and pushes to `main`. Three jobs run in
 parallel: `maven` validates the base, `dev_test_2`, and optional tracing Compose
 configurations and runs the Maven suite (including integration and load test
-tags), `frontend smoke` runs the Playwright smoke test, and `build images` builds the
-`rag-service`, `frontend`, `frontend-next`, `extractor-service`, and custom `keycloak` images.
+tags), `frontend smoke` runs the Playwright smoke test, and `build images` builds
+the `rag-service`, `rag-quality-agent`, `frontend`, `frontend-next`,
+`extractor-service`, and custom `keycloak` images.
 The `verify` job passes only when all three succeed, so it remains the
 single required check. CI does not publish images or deploy to
 a VM. As of 2026-12-02, the `main` ruleset requires the CI `verify` check and the
@@ -210,6 +244,19 @@ CI does not publish images or deploy to external environments. Any deployment
 outside the maintained local Compose stack requires a separately reviewed
 operator configuration; never place provider credentials in workflow inputs
 or logs.
+
+The separate `Scheduled RAG evaluation` workflow runs the synthetic `rag-live`
+suite weekly on Monday at 04:17 UTC against an already-running `dev_test_2`
+stack. It requires a repository-scoped Linux self-hosted runner labelled
+`dev-test`, with Docker access and Java 27; register it only for trusted
+workflows because it can access the local deployment. Keep ignored `.env` and
+`.env.dev_test_2` files (mode 600) in the runner's checkout directory; the
+workflow preserves these files and verifies that the checkout has no tracked
+changes before running. The suite creates and cleans up its own synthetic
+workspace, checks grounded answers, citations, and abstention, and makes paid
+Infomaniak calls. It does not evaluate user conversations. Run it manually from
+the `main` branch with **Actions → Scheduled RAG evaluation → Run workflow**;
+the benchmark command remains `sh scripts/testing/test.sh eval rag-live`.
 
 Each user has a 1 GB (1,000,000,000-byte) S3 object quota and a separate 1 GB indexed-data quota, aggregated across all owned workspaces. The UI shows both totals and lets users delete stored files (including their index) or submit supported files for AI screening and human approval before indexing. Indexed-data usage counts persisted chunk text, embeddings, and full-text search vectors; it does not include PostgreSQL table, WAL, or vector-index overhead.
 

@@ -30,3 +30,6 @@ target/
 
 # Local SonarQube scanner cache
 .sonar/
+
+# Generated frontend mockup bundle
+/frontend-next-service/public/mockups/views.generated.js

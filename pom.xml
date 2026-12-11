@@ -19,6 +19,7 @@
     <module>rag-services/shared-spring-common</module>
     <module>rag-services/shared-docling-client</module>
     <module>rag-services/rag-service</module>
+    <module>rag-services/quality-agent</module>
     <module>rag-services/extractor-service</module>
     <module>tests/rag-evaluation</module>
   </modules>

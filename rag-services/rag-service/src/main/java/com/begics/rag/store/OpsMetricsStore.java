@@ -92,6 +92,23 @@ public class OpsMetricsStore {
         workspaceId, java.sql.Timestamp.from(from), java.sql.Timestamp.from(until));
   }
 
+  public QualityCounts quality(UUID workspaceId, Instant from, Instant until) {
+    return jdbc.queryForObject("""
+        select count(*) as sample_size,
+               avg(relevance_score)::double precision as relevance,
+               avg(groundedness_score)::double precision as groundedness,
+               avg(citation_support_score)::double precision as citation_support,
+               coalesce(sum(input_tokens), 0) as input_tokens,
+               coalesce(sum(output_tokens), 0) as output_tokens
+          from rag_quality_evaluations
+         where workspace_id = ? and status = 'COMPLETED' and evaluated_at >= ? and evaluated_at < ?
+        """, (rs, row) -> new QualityCounts(rs.getLong("sample_size"),
+            rs.getObject("relevance", Double.class), rs.getObject("groundedness", Double.class),
+            rs.getObject("citation_support", Double.class), rs.getLong("input_tokens"),
+            rs.getLong("output_tokens")),
+        workspaceId, java.sql.Timestamp.from(from), java.sql.Timestamp.from(until));
+  }
+
   public int deleteExpired() {
     return jdbc.update("delete from ops_query_measurements where completed_at < now() - interval '90 days'");
   }
@@ -101,4 +118,6 @@ public class OpsMetricsStore {
                            java.math.BigDecimal medianChf, java.math.BigDecimal meanChf,
                            java.math.BigDecimal knownTotalChf) {}
   public record QueryCounts(long total, long completed, Double medianMs, Double p95Ms) {}
+  public record QualityCounts(long sampleSize, Double relevance, Double groundedness,
+                              Double citationSupport, long inputTokens, long outputTokens) {}
 }

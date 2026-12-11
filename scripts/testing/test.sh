@@ -115,6 +115,7 @@ case "$profile" in
     ;;
   frontend)
     # Needs a Playwright Chromium: sh scripts/testing/install-playwright-browser.sh
+    node frontend-next-service/public/mockups/generate-views.mjs frontend-next-service/public
     ./mvnw -B -pl tests/rag-evaluation -Pfrontend test "$@"
     ;;
   unit|integration|security|load|error|negative|all)

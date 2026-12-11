@@ -1,0 +1,27 @@
+server:
+  port: ${SERVER_PORT:8081}
+
+spring:
+  main:
+    banner-mode: off
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+rag:
+  quality-agent:
+    enabled: ${RAG_QUALITY_AGENT_ENABLED:false}
+    internal-token: ${RAG_QUALITY_AGENT_INTERNAL_TOKEN:}
+    rag-api-base-url: ${RAG_QUALITY_AGENT_RAG_API_BASE_URL:http://rag-service:8080}
+    poll-interval-ms: ${RAG_QUALITY_AGENT_POLL_INTERVAL_MS:60000}
+    request-timeout-ms: ${INFOMANIAK_AI_REQUEST_TIMEOUT_MS:60000}
+    model: ${RAG_QUALITY_AGENT_MODEL:${INFOMANIAK_AI_CHAT_MODEL:}}
+    api-key: ${INFOMANIAK_AI_API_KEY:}
+    product-id: ${INFOMANIAK_AI_PRODUCT_ID:}

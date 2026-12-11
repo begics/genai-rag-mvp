@@ -117,8 +117,8 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
     page.locator(".rag-overview summary").click();
     assertThat(page.locator(".rag-phase")).hasCount(3);
     assertThat(page.locator(".rag-phase-prepare")).containsText("Data preparation");
-    assertThat(page.locator(".rag-phase-retrieve")).containsText("Top-k chunks");
-    assertThat(page.locator(".rag-phase-generate")).containsText("Enough context?");
+    assertThat(page.locator(".rag-phase-retrieve")).containsText("searched by wording and by meaning");
+    assertThat(page.locator(".rag-phase-generate")).containsText("limited to evidence retrieved for this question");
   }
 
   @Test

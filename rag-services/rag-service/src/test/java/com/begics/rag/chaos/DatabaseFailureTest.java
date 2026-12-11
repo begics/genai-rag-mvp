@@ -1,6 +1,7 @@
 package com.begics.rag.chaos;
 
 import com.begics.rag.store.IndexingJobStore;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.DisplayName;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -12,6 +13,7 @@ import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
 import static org.assertj.core.api.Assertions.*;
 
+@Tag("integration")
 /**
  * Verifies that database connectivity issues are surfaced clearly rather than
  * causing silent failures. Uses an invalid JDBC URL to confirm connection failures

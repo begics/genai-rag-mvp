@@ -88,10 +88,12 @@
       <article class="ops-metric"><h2>Cost per query</h2><p class="ops-metric-value not-measured" id="ops-cost">Not measured</p><p class="ops-metric-note" id="ops-cost-note"></p><span class="ops-metric-status">Estimate only</span></article>
       <article class="ops-metric"><h2>Speed</h2><p class="ops-metric-value not-measured" id="ops-speed">Not measured</p><p class="ops-metric-note" id="ops-speed-note"></p></article>
       <article class="ops-metric"><h2>Completed</h2><p class="ops-metric-value not-measured" id="ops-answered">Not measured</p><p class="ops-metric-note" id="ops-answered-note"></p></article>
+      <article class="ops-metric"><h2>AI-judged quality</h2><p class="ops-metric-value not-measured" id="ops-quality">Not measured</p><p class="ops-metric-note" id="ops-quality-note"></p><span class="ops-metric-status">Heuristic, not ground truth</span></article>
     </div>
     <p class="ops-metrics-intro">Query figures cover recorded execution attempts since this feature was enabled.
       They include refusals and cached responses as completed, exclude requests rejected before execution,
-      and can be incomplete if recording fails. They are not uptime.</p>
+      and can be incomplete if recording fails. They are not uptime. AI-judged scores are heuristic;
+      sampled content is sent to Infomaniak only for explicitly allowlisted workspaces.</p>
     <section class="ops-records" aria-labelledby="incident-title">
       <h2 id="incident-title">Incident workflow</h2>
       <p>Notice → diagnose → fix → verify → write down. Fixes are deliberate administrator actions, not automated here.</p>

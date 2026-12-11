@@ -112,4 +112,45 @@ class OpsMetricsStoreIntegrationTest {
     assertThat(costs.meanChf()).isEqualByComparingTo("0.00025");
     assertThat(costs.knownTotalChf()).isEqualByComparingTo("0.0010");
   }
+
+  @Test
+  void summarizesOnlyCompletedQualityScoresForTheWorkspaceAndPeriod() {
+    JdbcTemplate jdbc = new JdbcTemplate(MigratedDatabase.reset(POSTGRES, 3));
+    UUID workspace = UUID.randomUUID();
+    UUID other = UUID.randomUUID();
+    jdbc.update("insert into workspaces(id, name) values (?, 'quality'), (?, 'other')", workspace, other);
+    UUID first = UUID.randomUUID();
+    UUID second = UUID.randomUUID();
+    UUID outsidePeriod = UUID.randomUUID();
+    UUID foreign = UUID.randomUUID();
+    String diagnostic = "insert into query_diagnostics(id, workspace_id, detail, created_at) values (?, ?, '{}', ?)";
+    jdbc.update(diagnostic, first, workspace, java.sql.Timestamp.from(Instant.parse("2026-01-01T12:00:00Z")));
+    jdbc.update(diagnostic, second, workspace, java.sql.Timestamp.from(Instant.parse("2026-01-02T12:00:00Z")));
+    jdbc.update(diagnostic, outsidePeriod, workspace,
+        java.sql.Timestamp.from(Instant.parse("2026-01-03T00:00:00Z")));
+    jdbc.update(diagnostic, foreign, other, java.sql.Timestamp.from(Instant.parse("2026-01-02T12:00:00Z")));
+    String evaluation = """
+        insert into rag_quality_evaluations(diagnostic_id, workspace_id, status, evaluated_at,
+            relevance_score, groundedness_score, citation_support_score, concern, input_tokens, output_tokens)
+        values (?, ?, 'COMPLETED', ?, ?, ?, ?, 'NONE', ?, ?)
+        """;
+    jdbc.update(evaluation, first, workspace, java.sql.Timestamp.from(Instant.parse("2026-01-01T12:00:00Z")),
+        4, 3, 2, 120, 24);
+    jdbc.update(evaluation, second, workspace, java.sql.Timestamp.from(Instant.parse("2026-01-02T12:00:00Z")),
+        2, 1, 4, 80, 16);
+    jdbc.update(evaluation, outsidePeriod, workspace, java.sql.Timestamp.from(Instant.parse("2026-01-03T00:00:00Z")),
+        0, 0, 0, 100, 10);
+    jdbc.update(evaluation, foreign, other, java.sql.Timestamp.from(Instant.parse("2026-01-02T12:00:00Z")),
+        0, 0, 0, 100, 10);
+
+    var counts = new OpsMetricsStore(jdbc).quality(workspace, Instant.parse("2026-01-01T00:00:00Z"),
+        Instant.parse("2026-01-03T00:00:00Z"));
+
+    assertThat(counts.sampleSize()).isEqualTo(2);
+    assertThat(counts.relevance()).isEqualTo(3.0);
+    assertThat(counts.groundedness()).isEqualTo(2.0);
+    assertThat(counts.citationSupport()).isEqualTo(3.0);
+    assertThat(counts.inputTokens()).isEqualTo(200);
+    assertThat(counts.outputTokens()).isEqualTo(40);
+  }
 }

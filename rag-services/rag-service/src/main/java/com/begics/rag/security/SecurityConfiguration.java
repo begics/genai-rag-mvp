@@ -48,10 +48,13 @@ public class SecurityConfiguration {
         .csrf(csrf -> csrf
             .csrfTokenRepository(csrfTokenRepository)
             .csrfTokenRequestHandler(csrfRequestHandler)
-            .ignoringRequestMatchers(SecurityConfiguration::isBearerRequest))
+            .ignoringRequestMatchers(SecurityConfiguration::isBearerRequest,
+                SecurityConfiguration::isQualityAgentRequest))
         .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
         .authorizeHttpRequests(authorize -> authorize
             .requestMatchers("/actuator/health", "/actuator/health/**")
+            .permitAll()
+            .requestMatchers("/internal/quality-evaluations/**")
             .permitAll()
             .requestMatchers(HttpMethod.GET, "/api/me", "/api/pipeline-info", "/api/csrf", "/api/limits",
                 "/api/workspaces", "/api/documents", "/api/storage", "/api/indexing-jobs",
@@ -118,5 +121,9 @@ public class SecurityConfiguration {
   private static boolean isBearerRequest(HttpServletRequest request) {
     String authorization = request.getHeader("Authorization");
     return authorization != null && authorization.regionMatches(true, 0, "Bearer ", 0, 7);
+  }
+
+  private static boolean isQualityAgentRequest(HttpServletRequest request) {
+    return request.getServletPath().startsWith("/internal/quality-evaluations/");
   }
 }

@@ -171,6 +171,8 @@ class FrontendOpsSmokeTest extends FrontendSmokeSupport {
     assertThat(page.locator("#ops-cost-note")).containsText("1 calls without a known price, so the true cost is higher");
     assertThat(page.locator("#ops-speed")).hasText("0.20 s");
     assertThat(page.locator("#ops-answered")).hasText("75.0%");
+    assertThat(page.locator("#ops-quality")).hasText("3.00 / 4");
+    assertThat(page.locator("#ops-quality-note")).containsText("2 samples; relevance 3.00, groundedness 2.50, citations 3.50 / 4. Judge tokens 120.");
     assertThat(page.locator("#ops-feedback")).not().hasClass(java.util.regex.Pattern.compile(".*not-measured.*"));
     assertThat(page.locator("#ops-retrieval")).containsText("Maximum results: 5; candidates: 20");
     assertThat(page.locator("#ops-prompts")).containsText("v1 · ACTIVE");
@@ -204,7 +206,8 @@ class FrontendOpsSmokeTest extends FrontendSmokeSupport {
     assertThat(page.locator("#ops-feedback")).hasText("Not measured");
     assertThat(page.locator("#ops-speed")).hasText("Not measured");
     assertThat(page.locator("#ops-answered")).hasText("Not measured");
-    assertThat(page.locator("#ops-tiles .not-measured")).hasCount(4);
+    assertThat(page.locator("#ops-quality")).hasText("Not measured");
+    assertThat(page.locator("#ops-tiles .not-measured")).hasCount(5);
     assertEquals("tabular-nums", page.locator("#ops-feedback").evaluate(
         "node => getComputedStyle(node).fontVariantNumeric"));
     assertThat(page.locator("#ops-answered-note")).hasText("0 completed of 0 recorded attempts.");
@@ -241,6 +244,7 @@ class FrontendOpsSmokeTest extends FrontendSmokeSupport {
     assertThat(page.locator("#ops-readiness-checked-at")).containsText("Last checked");
     assertThat(page.locator("#ops-readiness-copy")).containsText("does not test every provider");
     assertThat(page.locator("#ops-answered")).hasText("75.0%");
+    assertThat(page.locator("#ops-quality")).hasText("3.00 / 4");
     assertThat(page.locator("#incident-title")).hasText("Incident workflow");
     assertThat(page.locator("#ops-changes-title")).hasText("Changes and current settings");
     assertThat(page.locator("#ops-workspace")).isEnabled();

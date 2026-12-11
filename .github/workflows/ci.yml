@@ -167,7 +167,7 @@ jobs:
 
       - name: Build application images
         if: steps.changes.outputs.build == 'true'
-        run: docker compose --profile docling build rag-service security-service frontend frontend-next extractor-service keycloak
+        run: docker compose --profile docling build rag-service rag-quality-agent security-service frontend frontend-next extractor-service keycloak
 
       - name: Test frontend image with restrictive source permissions
         if: steps.changes.outputs.build == 'true'
