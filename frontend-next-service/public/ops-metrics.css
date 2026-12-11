@@ -1,5 +1,7 @@
 .ops-metrics { margin-top: 20px; padding: 23px; }
 .ops-metrics-intro { color: #777166; font-size: .8rem; line-height: 1.5; }
+body.ops-page, body.ops-page main { max-width: 100%; overflow-x: clip; }
+body.ops-page main, body.ops-page main > * { min-width: 0; }
 .ops-metrics-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .ops-metric { min-width: 0; padding: 14px; border: 1px solid #e5ddce; border-radius: 10px; background: #fbf9f3; }
 .ops-metric h2, .ops-metric h3 { margin: 0; color: #514c40; font-size: .78rem; }
@@ -19,6 +21,17 @@
 #incident-form textarea { min-height: 5rem; resize: vertical; font: inherit; }
 #incident-form button { justify-self: start; }
 #incident-signals li, #incident-list li, #incident-debrief li { margin: 8px 0; overflow-wrap: anywhere; }
+#ragas-form { display: grid; gap: 10px; width: min(46rem, calc(100vw - 64px)); max-width: 100%; min-width: 0; }
+#ragas-form label { display: grid; gap: 4px; min-width: 0; font-size: .85rem; }
+#ragas-form input { box-sizing: border-box; width: 100%; min-width: 0; max-width: calc(100vw - 64px); overflow: hidden; font: inherit; }
+#ragas-form button { justify-self: start; }
+#ragas-jobs, #ragas-jobs ul { max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
+#evaluation-catalog-form { display: grid; gap: 10px; width: 100%; max-width: 46rem; min-width: 0; overflow: hidden; }
+#evaluation-catalog-form > * { min-width: 0; max-width: 100%; }
+#evaluation-catalog-form select { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+#evaluation-catalog-form button { justify-self: start; }
+#evaluation-runs { overflow-wrap: anywhere; }
+#ragas-jobs > li { margin: 10px 0; }
 @media (min-width: 1100px) {
   .incident-debrief-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(15rem, 1fr); gap: 20px; align-items: start; }
   .incident-debrief-layout #incident-map { min-width: 0; }

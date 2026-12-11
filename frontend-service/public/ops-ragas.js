@@ -14,6 +14,9 @@
   const catalogStatus = document.getElementById("evaluation-status");
   const catalogRuns = document.getElementById("evaluation-runs");
   let pollTimer = null;
+  if ([workspace, form, fileInput, datasetInput, status, list, refresh, start,
+    catalogForm, catalogSelect, paidConfirmed, catalogStart, catalogStatus, catalogRuns]
+    .some(node => !node)) return;
 
   async function request(path, options = {}) {
     const response = await window.RagApi.request(path, options, workspace.value);

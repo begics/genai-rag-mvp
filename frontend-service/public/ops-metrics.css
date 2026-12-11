@@ -21,9 +21,9 @@ body.ops-page main, body.ops-page main > * { min-width: 0; }
 #incident-form textarea { min-height: 5rem; resize: vertical; font: inherit; }
 #incident-form button { justify-self: start; }
 #incident-signals li, #incident-list li, #incident-debrief li { margin: 8px 0; overflow-wrap: anywhere; }
-#ragas-form { display: grid; gap: 10px; max-width: 46rem; min-width: 0; }
+#ragas-form { display: grid; gap: 10px; width: min(46rem, calc(100vw - 64px)); max-width: 100%; min-width: 0; }
 #ragas-form label { display: grid; gap: 4px; min-width: 0; font-size: .85rem; }
-#ragas-form input { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; font: inherit; }
+#ragas-form input { box-sizing: border-box; width: 100%; min-width: 0; max-width: calc(100vw - 64px); overflow: hidden; font: inherit; }
 #ragas-form button { justify-self: start; }
 #ragas-jobs, #ragas-jobs ul { max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
 #evaluation-catalog-form { display: grid; gap: 10px; width: 100%; max-width: 46rem; min-width: 0; overflow: hidden; }
