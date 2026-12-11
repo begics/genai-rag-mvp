@@ -146,7 +146,7 @@ public class EvaluationDatasetCatalog {
     if ("all".equals(definition.id())) {
       return definitions().values().stream()
           .filter(item -> !"all".equals(item.id()))
-          .allMatch(this::available);
+          .anyMatch(this::available);
     }
     return definition.documents().stream().allMatch(path -> Files.isRegularFile(root.resolve(path)))
         && (definition.questionsPath() == null

@@ -75,7 +75,9 @@ check_status 404 "$base/index.html.gz"
 check_status 404 "$base/demo.js"
 check_status 404 -H 'Cookie: session=valid' "$base/case-comparison.html"
 check_status 404 "$base/files-compare.js"
-for path in /how-it-works /how-it-works.html /demo.html /case-invoice.html /case-answers.html /technical-workflow.html; do
+check_status 200 -H 'Cookie: session=valid' "$base/how-it-works"
+check_status 200 -H 'Cookie: session=valid' "$base/how-it-works.html"
+for path in /demo.html /case-invoice.html /case-answers.html /technical-workflow.html; do
   check_status 404 -H 'Cookie: session=valid' "$base$path"
 done
 check_status 302 "$base/sign-in?returnTo=assistant"

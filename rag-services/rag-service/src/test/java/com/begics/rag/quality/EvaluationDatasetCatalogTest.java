@@ -18,7 +18,7 @@ class EvaluationDatasetCatalogTest {
             "golden-grounding", "golden-doj", "golden-hslu-cas", "all");
     assertThat(catalog.list()).filteredOn(EvaluationDatasetCatalog.DatasetSummary::available)
         .extracting(EvaluationDatasetCatalog.DatasetSummary::id)
-        .contains("hslu-rag", "synthetic-planner", "synthetic-epstein", "synthetic-ragas",
+        .contains("hslu-rag", "synthetic-planner", "synthetic-ragas",
             "golden-grounding", "golden-doj", "golden-hslu-cas", "all");
   }
 

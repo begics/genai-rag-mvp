@@ -73,6 +73,8 @@ jobs:
       - name: Run Maven test suite
         env:
           RAG_PROVIDER: offline
+          EXTRACTOR_BASE_URL: http://127.0.0.1:8088
+          EXTRACTOR_API_TOKEN: ci-extractor-token-at-least-32-characters
           DATABASE_URL: jdbc:postgresql://localhost:5432/rag
           DATABASE_USERNAME: rag
           DATABASE_PASSWORD: rag
