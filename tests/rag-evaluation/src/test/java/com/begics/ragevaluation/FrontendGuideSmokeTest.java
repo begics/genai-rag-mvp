@@ -30,6 +30,19 @@ class FrontendGuideSmokeTest extends FrontendSmokeSupport {
   }
 
   @Test
+  void bothFrontendsPublishTheRagUserGuide() {
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      page.navigate(origin + "/how-it-works");
+      assertThat(page.locator("h1")).hasText("How your documents become answers");
+      assertThat(page.locator("#workflow")).containsText("Review and approve");
+      assertThat(page.locator("#pipeline")).containsText("searched by exact wording and by meaning");
+      assertThat(page.locator("#limits")).containsText("A source citation is a lead to inspect");
+      assertThat(page.locator(".guide-source a")).hasAttribute(
+          "href", "https://www.amazee.io/blog/post/data-pipelines-for-rag");
+    }
+  }
+
+  @Test
   void accessDeniedPageCanSignOutWithCsrfProtection() {
     var csrfHeader = new java.util.concurrent.atomic.AtomicReference<String>();
     page.route("**/logout", route -> {

@@ -1,6 +1,7 @@
 (() => {
   const labels = new Map([
     ["/assistant", "Ask"],
+    ["/how-it-works", "How it works"],
     ["/files", "Files"],
     ["/ops", "Ops"]
   ]);

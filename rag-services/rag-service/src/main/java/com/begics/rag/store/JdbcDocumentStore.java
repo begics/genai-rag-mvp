@@ -149,7 +149,8 @@ public class JdbcDocumentStore implements DocumentStore {
            order by score desc
            limit ?
         )
-        select d.id::text as doc_id, d.source, c.chunk_no, c.content, f.score, c.page_number
+        select d.id::text as doc_id, d.source, c.chunk_no, c.content, f.score, c.page_number,
+               c.search_content
           from fused f
           join chunks c on c.id = f.chunk_id
           join documents d on d.id = c.document_id
@@ -242,7 +243,8 @@ public class JdbcDocumentStore implements DocumentStore {
 
   private RetrievedChunk mapChunk(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
     return new RetrievedChunk(rs.getString(1), rs.getString(2),
-        rs.getInt(3), rs.getString(4), rs.getDouble(5), rs.getObject(6, Integer.class));
+        rs.getInt(3), rs.getString(4), rs.getDouble(5), rs.getObject(6, Integer.class),
+        rs.getString(7));
   }
 
   private static String vector(float[] values) {

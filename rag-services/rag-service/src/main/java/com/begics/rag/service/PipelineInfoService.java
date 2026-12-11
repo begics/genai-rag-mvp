@@ -24,14 +24,15 @@ public class PipelineInfoService {
         base.embeddingDimensions(), base.rerankService(), base.rerankModel(),
         base.chatService(), base.chatModel(), base.agentPlanner(), base.agentTools(),
         base.maxAgentSearches(), base.chatContextTokens(), base.agentPlannerContextTokens(),
-        base.transcriptionService(), stages(base));
+        base.transcriptionService(), stages(base, enrichmentLabel()));
   }
 
-  private static List<PipelineStage> stages(PipelineInfoResponse info) {
+  private static List<PipelineStage> stages(PipelineInfoResponse info, String enrichmentLabel) {
     return List.of(
         new PipelineStage("Data preparation", "com.begics.rag.preparation", List.of(
             "Load: S3 object storage + Docling extraction",
-            "Split: overlapping text chunks",
+            "Split: heading-aware overlapping text chunks",
+            enrichmentLabel,
             "Embed: " + info.embeddingModel(),
             "Store: PostgreSQL pgvector + full-text index")),
         new PipelineStage("Retrieval", "com.begics.rag.retrieval", List.of(
@@ -94,5 +95,15 @@ public class PipelineInfoService {
   private String agentPlannerModel() {
     String configured = environment.getProperty("rag.infomaniak.agent-planner-model");
     return configured == null || configured.isBlank() ? DEFAULT_AGENT_PLANNER_MODEL : configured;
+  }
+
+  private String enrichmentLabel() {
+    boolean enabled = environment.getProperty("rag.enrichment.enabled", Boolean.class, false);
+    if (!enabled) return "Context enrichment: disabled";
+    int maxChunks = environment.getProperty("rag.enrichment.max-chunks", Integer.class, 100);
+    int contextChunks = environment.getProperty("rag.enrichment.context-chunks", Integer.class, 1);
+    int passes = environment.getProperty("rag.enrichment.passes", Integer.class, 2);
+    return "Context enrichment: " + passes + "-pass verified Q/A · "
+        + maxChunks + " chunks · " + contextChunks + " adjacent chunk(s)";
   }
 }

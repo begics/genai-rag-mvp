@@ -10,8 +10,8 @@ code before proposing changes. Describe the current design first.
 
 Current topology (verify before relying on it):
 
-The pipeline follows three stages: Data Preparation (load → chunk → embed →
-store), Retrieval, and Generation.
+The pipeline follows three stages: Data Preparation (load → heading-aware chunk
+→ optional Q/A enrichment → embed → store), Retrieval, and Generation.
 
 - `rag-services/security-service` — the private Spring Cloud Gateway MVC BFF:
   Keycloak OIDC callback, PKCE, server-side browser session, CSRF, logout,
@@ -21,7 +21,9 @@ store), Retrieval, and Generation.
   `file-service` merged in Phase 4A). It independently validates relayed
   tokens, API roles and workspace ownership. Data Preparation (`preparation` package;
   Docling/scanners stay in `storage`): uploads, scanning, parsing, review,
-  lease-fenced indexing jobs (V21 `lease_expires_at`, `IndexingLeaseKeeper`), chunking, in-process embedding, and writing documents/chunks/vectors to
+  lease-fenced indexing jobs (V21 `lease_expires_at`, `IndexingLeaseKeeper`),
+  heading-aware chunking, optional bounded two-/three-pass Q/A enrichment with
+  adjacent-chunk context, in-process embedding, and writing documents/chunks/vectors to
   pgvector (`IndexedChunkStore`, `LocalDocumentIndexer`). Retrieval
   (`retrieval` package: `HybridRetriever` = query preparation → embed → hybrid
   search + metadata filter via `ChunkSearch`, concurrent per planned query →
@@ -45,7 +47,8 @@ store), Retrieval, and Generation.
   it with Docling, optionally writes `extracted/<key>.md`; bearer token
   `EXTRACTOR_API_TOKEN`; no ClamAV scan. When `EXTRACTOR_BASE_URL` is set
   (the maintained `dev_test_2` deploy script sets it), `rag-service` scans the object, then calls it with
-  `store:false` and the scanned ETag instead of calling Docling itself. The
+  persistence enabled and the scanned ETag instead of calling Docling itself. The
+  successful response must confirm `extracted/<key>.md` was stored. The
   response carries Markdown, optional PDF page, PPTX slide, picture and table counts, and
   conservative PDF page spans bound to the exact text hash. Counts and temporary
   provenance cross approval via the job; PPTX slide counts remain distinct from

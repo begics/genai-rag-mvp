@@ -32,6 +32,7 @@
     <div class="account-actions">
       <nav class="app-nav" aria-label="Primary navigation">
         <a class="account-link" href="/assistant" aria-current="page">Document Knowledge Search</a>
+        <a class="account-link" href="/how-it-works">How it works</a>
         <a class="account-link" href="/files" data-full-access hidden>Files</a>
         <a class="account-link" href="/ops" data-full-access hidden>Operations</a>
       </nav>
@@ -219,41 +220,40 @@
       <summary>How this works: from documents to cited answers</summary>
       <ol class="rag-overview-phases">
         <li class="rag-phase rag-phase-prepare">
-          <h3><span>1</span> Data preparation <em>offline · done ahead</em></h3>
-          <p>This is where the knowledge base is built, before a query arrives.</p>
+          <h3><span>1</span> Data preparation <em>before questions arrive</em></h3>
+          <p>Only reviewed and approved content is prepared for search.</p>
           <ul>
-            <li>Collect documents, PDFs and web content.</li>
-            <li>Split documents into smaller chunks.</li>
-            <li>Convert text into vectors using an embedding model.</li>
-            <li>Store the vectors in a vector database.</li>
-            <li>Make the indexed knowledge ready for search.</li>
+            <li>Scan, extract or transcribe the uploaded original.</li>
+            <li>Screen the content and wait for a person to approve it.</li>
+            <li>Split approved text into overlapping passages.</li>
+            <li>Embed and store those passages in PostgreSQL with pgvector.</li>
           </ul>
-          <p class="rag-flow">Docs / PDFs / Web → Chunking → Embedding model → Vector DB → Indexed knowledge</p>
+          <p class="rag-flow">Upload → scan → extract → review → approve → chunk → index</p>
         </li>
         <li class="rag-phase rag-phase-retrieve">
           <h3><span>2</span> Retrieval <em>at query time</em></h3>
-          <p>When a user asks a question, the system finds the most relevant information.</p>
+          <p>The active workspace is searched by wording and by meaning.</p>
           <ul>
-            <li>Convert the user query into an embedding.</li>
-            <li>Search the vector database for similar content.</li>
-            <li>Retrieve the top matching chunks.</li>
-            <li>Pass the relevant context to the LLM.</li>
+            <li>Prepare the question for search.</li>
+            <li>Combine full-text and vector matches.</li>
+            <li>Remove duplicates and rerank the candidate passages.</li>
+            <li>Optionally plan up to three focused searches.</li>
           </ul>
-          <p class="rag-flow">User query → Embed query → Vector search → Top-k chunks → Context</p>
+          <p class="rag-flow">Question → hybrid search → deduplicate → rerank → evidence</p>
         </li>
         <li class="rag-phase rag-phase-generate">
           <h3><span>3</span> Generation <em>at query time</em></h3>
-          <p>The LLM uses the retrieved context to create the final answer.</p>
+          <p>The answer model is limited to evidence retrieved for this question.</p>
           <ul>
-            <li>Combine the system prompt, user query and retrieved context.</li>
-            <li>Check whether enough context is available.</li>
-            <li>Generate the final response with citations.</li>
-            <li>If context is insufficient, apply additional steps such as memory, reranking or filters.</li>
+            <li>Combine the question, instructions, and selected passages.</li>
+            <li>Draft an answer from the retrieved context.</li>
+            <li>Check the draft for unsupported claims.</li>
+            <li>Return an answer and source passages, or a refusal.</li>
           </ul>
-          <p class="rag-flow">Prompt → LLM → Enough context? → Answer + citations</p>
+          <p class="rag-flow">Evidence → draft → grounding check → answer + sources</p>
           </li>
       </ol>
-      <p class="rag-flow-note"><strong>Key distinction:</strong> data preparation happens ahead of time; retrieval and generation happen when the user asks a question.</p>
+      <p class="rag-flow-note"><strong>Read the complete guide:</strong> <a href="/how-it-works">learn the workflow, limitations, privacy controls, and how to verify an answer</a>.</p>
     </details>
     <details class="ask-technical-details">
       <summary>How this workspace works</summary>

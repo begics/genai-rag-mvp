@@ -1,7 +1,8 @@
 # RAG Service
 
 The private RAG backend. It owns data preparation (uploads, screening, review,
-chunking, embedding, indexing), retrieval, answer generation, agent planning,
+heading-aware chunking, optional two-/three-pass Q/A enrichment, embedding,
+indexing), retrieval, answer generation, agent planning,
 self-improvement, workspace authorization, and the document/chunk store. It is
 an OAuth resource server behind `security-service`; it independently validates
 issuer, signature, expiry and `rag-api` audience, then enforces roles and

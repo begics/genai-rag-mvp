@@ -32,6 +32,8 @@ class InfomaniakRerankerTest {
     server.expect(requestTo(properties.rerankUrl()))
         .andExpect(method(HttpMethod.POST))
         .andExpect(header("Authorization", "Bearer test-secret"))
+        .andExpect(content().string(org.hamcrest.Matchers.containsString(
+            "Q: Why is the first passage relevant?")))
         .andRespond(withSuccess("""
             {"results":[
               {"index":1,"relevance_score":0.97},
@@ -45,7 +47,8 @@ class InfomaniakRerankerTest {
         builder, properties, new ProviderTextRedactor(), new ProviderCallLimiter(new SimpleMeterRegistry(), 2),
         TraceOperations.noop(), recorder);
     List<RetrievedChunk> candidates = List.of(
-        new RetrievedChunk("d1", "one.txt", 0, "first", 0.8),
+        new RetrievedChunk("d1", "one.txt", 0, "first", 0.8, null,
+            "Q: Why is the first passage relevant?\nA: It contains the answer."),
         new RetrievedChunk("d2", "two.txt", 1, "second", 0.7, 3));
 
     List<RetrievedChunk> ranked = reranker.rerank("question", candidates, 2);
@@ -55,6 +58,7 @@ class InfomaniakRerankerTest {
     assertThat(ranked).extracting(RetrievedChunk::score)
         .containsExactly(0.97, 0.42);
     assertThat(ranked).extracting(RetrievedChunk::pageNumber).containsExactly(3, null);
+    assertThat(ranked.get(1).searchContent()).contains("first passage relevant");
     verify(recorder).finish(callId, true, 15L, 0L, 1L);
     server.verify();
   }

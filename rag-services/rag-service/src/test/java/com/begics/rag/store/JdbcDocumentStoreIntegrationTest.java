@@ -154,6 +154,30 @@ class JdbcDocumentStoreIntegrationTest {
   }
 
   @Test
+  void searchesEnrichmentButReturnsTheOriginalSourcePassage() {
+    String id = writer.saveChunks(LEGACY, "guide.md",
+        List.of(new IndexedChunkStore.StoredChunk(
+            "Markdown is written to extracted storage.",
+            "Q: Where is converted Markdown persisted?\nA: Under the extracted prefix.",
+            null)),
+        List.of(vector(0, 1)), "test-model", null, null, null);
+    writer.save(LEGACY, "distractor.txt", List.of("unrelated content"),
+        List.of(vector(1, 0)), "test-model", null);
+
+    List<RetrievedChunk> results = store.search(
+        LEGACY, "converted Markdown persisted", vector(1, 0), "test-model", 2);
+
+    assertThat(results).first().satisfies(chunk -> {
+      assertThat(chunk.documentId()).isEqualTo(id);
+      assertThat(chunk.content()).isEqualTo("Markdown is written to extracted storage.");
+    });
+    assertThat(writer.findChunksWithStaleEmbeddings(LEGACY, "new-model", 1))
+        .singleElement()
+        .satisfies(chunk -> assertThat(chunk.content())
+            .contains("Markdown is written", "Q: Where is converted Markdown persisted?"));
+  }
+
+  @Test
   void preservesKnownAndUnknownPageLocationsThroughRetrievalAndReplacement() {
     String id = writer.saveChunks(LEGACY, "report.pdf",
         List.of(new IndexedChunkStore.StoredChunk("alpha", 1), new IndexedChunkStore.StoredChunk("beta", null)),

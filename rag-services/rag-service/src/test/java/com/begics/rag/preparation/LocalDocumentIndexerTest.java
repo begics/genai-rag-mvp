@@ -136,6 +136,23 @@ class LocalDocumentIndexerTest {
   }
 
   @Test
+  void embedsEnrichedTextButPersistsTheOriginalSourcePassage() {
+    approvedJob(CHUNKS_REF, Instant.now());
+    IndexingChunk chunk = new IndexingChunk(0, "Original passage.", 1, null, null,
+        "Q: Why was it approved?\nA: It contains a supported fact.");
+    when(objects.readApprovedChunks(CHUNKS_REF, WORKSPACE, JOB)).thenReturn(new IndexingChunkArtifact(
+        WORKSPACE, JOB, List.of(chunk)));
+    when(models.embedAll(List.of(chunk.searchableContent()))).thenReturn(vectors(1));
+    when(store.saveChunks(eq(WORKSPACE), eq("a.pdf"), eq(List.of(new IndexedChunkStore.StoredChunk(
+        "Original passage.",
+        "Q: Why was it approved?\nA: It contains a supported fact.",
+        1))), anyList(), eq("model-a"), eq(JOB), any(), any())).thenReturn("doc-1");
+
+    assertThat(indexer.indexDocument(new IndexDocumentRequest("a.pdf", WORKSPACE, JOB)).chunks()).isOne();
+    verify(models).embedAll(List.of(chunk.searchableContent()));
+  }
+
+  @Test
   void refusesJobsThatAreNotApproved() {
     approvedJob(CHUNKS_REF, null);
 

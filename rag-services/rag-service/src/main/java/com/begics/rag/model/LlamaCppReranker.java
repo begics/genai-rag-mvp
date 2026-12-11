@@ -32,7 +32,7 @@ final class LlamaCppReranker implements Reranker {
           .uri("/v1/rerank")
           .contentType(MediaType.APPLICATION_JSON)
           .body(new RerankRequest(
-              model, query, candidates.stream().map(RetrievedChunk::content).toList(), topN))
+              model, query, candidates.stream().map(RetrievedChunk::searchableContent).toList(), topN))
           .retrieve()
           .body(RerankResponse.class);
     } catch (RestClientException exception) {
@@ -55,7 +55,8 @@ final class LlamaCppReranker implements Reranker {
       }
       RetrievedChunk candidate = candidates.get(result.index());
       ranked.add(new RetrievedChunk(candidate.documentId(), candidate.source(),
-          candidate.chunk(), candidate.content(), result.relevanceScore(), candidate.pageNumber()));
+          candidate.chunk(), candidate.content(), result.relevanceScore(), candidate.pageNumber(),
+          candidate.searchContent()));
     }
     return List.copyOf(ranked);
   }

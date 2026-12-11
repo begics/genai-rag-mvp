@@ -45,6 +45,7 @@ public class IndexingJobWorker {
   private final S3DocumentReader documents;
   private final S3ObjectWriter approvedTextObjects;
   private final TextChunker chunker;
+  private final ChunkEnricher chunkEnricher;
   private final WindowedScreening screening;
   private final ObjectMapper objectMapper;
   private final IndexingJobDispatchTracker dispatchTracker;
@@ -56,13 +57,15 @@ public class IndexingJobWorker {
       IndexingJobStore jobs, IndexingTarget indexingTarget, S3DocumentReader documents,
       S3ObjectWriter approvedTextObjects, DocumentRiskScreening screening,
       ObjectMapper objectMapper, IndexingJobDispatchTracker dispatchTracker,
-      TextChunker chunker, OpenTelemetry openTelemetry, IndexingLeaseKeeper leases) {
+      TextChunker chunker, OpenTelemetry openTelemetry, IndexingLeaseKeeper leases,
+      ChunkEnricher chunkEnricher) {
     this.jobs = jobs;
     this.leases = leases;
     this.indexingTarget = indexingTarget;
     this.documents = documents;
     this.approvedTextObjects = approvedTextObjects;
     this.chunker = chunker;
+    this.chunkEnricher = chunkEnricher;
     this.screening = new WindowedScreening(screening);
     this.objectMapper = objectMapper;
     this.dispatchTracker = dispatchTracker;
@@ -75,7 +78,8 @@ public class IndexingJobWorker {
       DocumentRiskScreening screening,
       ObjectMapper objectMapper, IndexingJobDispatchTracker dispatchTracker) {
     this(jobs, indexingTarget, documents, approvedTextObjects, screening, objectMapper,
-        dispatchTracker, new TextChunker(), OpenTelemetry.noop(), new IndexingLeaseKeeper(jobs));
+        dispatchTracker, new TextChunker(), OpenTelemetry.noop(), new IndexingLeaseKeeper(jobs),
+        ChunkEnricher.disabled());
   }
 
   public IndexingJobWorker(
@@ -204,7 +208,7 @@ public class IndexingJobWorker {
             }
             jobs.updateStage(claim, Stage.CHUNKING);
             DocumentLayout approvedLayout = jobs.documentLayout(id, job.workspaceId()).orElse(null);
-            var chunks = chunker.split(text, approvedLayout);
+            var chunks = chunkEnricher.enrich(chunker.split(text, approvedLayout));
             if (chunks.isEmpty()) {
               throw new ResponseStatusException(
                   org.springframework.http.HttpStatus.BAD_REQUEST, "Document contains no extractable text");

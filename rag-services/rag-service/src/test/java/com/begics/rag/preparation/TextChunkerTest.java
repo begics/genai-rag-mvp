@@ -202,4 +202,74 @@ class TextChunkerTest {
     assertThat(content).contains("- First item\n  - Nested item\n- Second item");
     assertThat(content).contains("```yaml\ntimeout: 30\nretries: 3\n```");
   }
+
+  @Test
+  void delimitsChunksAtTheHighestHeadingLevelPresent() {
+    String firstSection = "# First\n\n" + "alpha ".repeat(500)
+        + "\n\n## Detail\n\n" + "detail ".repeat(100);
+    String secondSection = "# Second\n\n" + "beta ".repeat(500);
+
+    List<IndexingChunk> chunks = chunker.split(firstSection + "\n\n" + secondSection);
+
+    assertThat(chunks).hasSizeGreaterThanOrEqualTo(2);
+    assertThat(chunks).allSatisfy(chunk ->
+        assertThat(chunk.content()).startsWith("#"));
+    assertThat(chunks).filteredOn(chunk -> chunk.content().contains("alpha"))
+        .allMatch(chunk -> chunk.content().contains("## Detail") || !chunk.content().contains("detail"));
+    assertThat(chunks).noneMatch(chunk ->
+        chunk.content().contains("alpha") && chunk.content().contains("beta"));
+  }
+
+  @Test
+  void separatesPeerHeadingsEvenWhenTheDocumentFitsInOneTokenChunk() {
+    String markdown = """
+        # First
+
+        First section.
+
+        # Second
+
+        Second section.
+        """;
+
+    assertThat(chunker.split(markdown))
+        .extracting(IndexingChunk::content)
+        .containsExactly("# First\n\nFirst section.", "# Second\n\nSecond section.");
+  }
+
+  @Test
+  void usesDeeperHeadingsOnlyWhenAParentSectionExceedsTheTokenLimit() {
+    String firstChild = "## Child one\n\n" + "alpha ".repeat(900);
+    String secondChild = "## Child two\n\n" + "beta ".repeat(900);
+    String document = "# Parent\n\nParent introduction.\n\n" + firstChild + "\n\n" + secondChild;
+
+    List<IndexingChunk> chunks = chunker.split(document);
+
+    assertThat(chunks).noneMatch(chunk ->
+        chunk.content().contains("alpha") && chunk.content().contains("beta"));
+    assertThat(chunks).anyMatch(chunk -> chunk.content().startsWith("## Child one"));
+    assertThat(chunks).anyMatch(chunk -> chunk.content().startsWith("## Child two"));
+    assertThat(chunks).allMatch(chunk -> tokenCounter.estimate(chunk.content()) <= 800);
+  }
+
+  @Test
+  void doesNotTreatHeadingsInsideFencedCodeAsSectionBoundaries() {
+    String document = """
+        # Actual heading
+
+        ```markdown
+        # Example heading
+        ```
+
+        %s
+        ## Second section
+
+        %s
+        """.formatted("alpha ".repeat(800), "beta ".repeat(800));
+
+    List<IndexingChunk> chunks = chunker.split(document);
+
+    assertThat(chunks).noneMatch(chunk -> chunk.content().equals("# Example heading"));
+    assertThat(chunks).anyMatch(chunk -> chunk.content().startsWith("## Second section"));
+  }
 }

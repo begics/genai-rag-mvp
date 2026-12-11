@@ -52,15 +52,13 @@ public class TextChunker {
     if (!pages.isEmpty()) {
       List<IndexingChunk> chunks = new ArrayList<>();
       for (PageText page : pages) {
-        for (Document document : splitter.split(Document.builder().text(page.text()).build())) {
-          chunks.add(new IndexingChunk(chunks.size(), document.getText(), page.pageNumber(), null, null));
+        for (String content : splitPreservingHeadings(page.text())) {
+          chunks.add(new IndexingChunk(chunks.size(), content, page.pageNumber(), null, null));
         }
       }
       return List.copyOf(chunks);
     }
-    List<String> contents = splitter.split(Document.builder().text(normalized).build()).stream()
-        .map(Document::getText)
-        .toList();
+    List<String> contents = splitPreservingHeadings(normalized);
     return java.util.stream.IntStream.range(0, contents.size())
         .mapToObj(index -> new IndexingChunk(index, contents.get(index),
             pageForChunk(text, normalized, contents.get(index), contents.size(), layout, matchingText, matchingSpans),
@@ -69,6 +67,98 @@ public class TextChunker {
   }
 
   private record PageText(String text, int pageNumber) {}
+
+  private List<String> splitPreservingHeadings(String text) {
+    String stripped = text.strip();
+    if (stripped.isEmpty()) return List.of();
+    List<String> tokenChunks = splitByTokens(stripped);
+    List<Heading> headings = headings(stripped);
+    if (headings.isEmpty()) return tokenChunks;
+    int highestLevel = headings.stream().mapToInt(Heading::level).min().orElseThrow();
+    List<String> sections = splitAtHeadings(stripped, headings, highestLevel);
+    if (sections.size() <= 1) {
+      if (tokenChunks.size() <= 1) return List.of(stripped);
+      List<Heading> nestedHeadings = headings.stream()
+          .filter(heading -> heading.level() > highestLevel)
+          .toList();
+      if (nestedHeadings.isEmpty()) return tokenChunks;
+      int nestedLevel = nestedHeadings.stream().mapToInt(Heading::level).min().orElseThrow();
+      sections = splitAtHeadings(stripped, nestedHeadings, nestedLevel);
+      if (sections.size() <= 1) return tokenChunks;
+    }
+    return sections.stream()
+        .flatMap(section -> splitPreservingHeadings(section).stream())
+        .toList();
+  }
+
+  private List<String> splitByTokens(String text) {
+    return splitter.split(Document.builder().text(text).build()).stream()
+        .map(Document::getText)
+        .toList();
+  }
+
+  private static List<String> splitAtHeadings(
+      String text, List<Heading> headings, int headingLevel) {
+    List<Integer> boundaries = headings.stream()
+        .filter(heading -> heading.level() == headingLevel)
+        .map(Heading::start)
+        .toList();
+    List<String> sections = new ArrayList<>(boundaries.size() + 1);
+    int start = 0;
+    for (int boundary : boundaries) {
+      String section = text.substring(start, boundary).strip();
+      if (!section.isEmpty()) sections.add(section);
+      start = boundary;
+    }
+    String remainder = text.substring(start).strip();
+    if (!remainder.isEmpty()) sections.add(remainder);
+    return List.copyOf(sections);
+  }
+
+  private static List<Heading> headings(String markdown) {
+    List<Heading> headings = new ArrayList<>();
+    Character fenceMarker = null;
+    int fenceLength = 0;
+    int lineStart = 0;
+    while (lineStart < markdown.length()) {
+      int next = markdown.indexOf('\n', lineStart);
+      int lineEnd = next < 0 ? markdown.length() : next;
+      String line = markdown.substring(lineStart, lineEnd);
+      int indentation = 0;
+      while (indentation < line.length() && indentation < 4 && line.charAt(indentation) == ' ') {
+        indentation++;
+      }
+      if (indentation <= 3 && fenceMarker == null) {
+        int markerEnd = indentation;
+        char marker = markerEnd < line.length() ? line.charAt(markerEnd) : 0;
+        if ((marker == '`' || marker == '~')) {
+          while (markerEnd < line.length() && line.charAt(markerEnd) == marker) markerEnd++;
+          if (markerEnd - indentation >= 3) {
+            fenceMarker = marker;
+            fenceLength = markerEnd - indentation;
+          }
+        }
+        int headingEnd = headingMarkerEnd(markdown, lineStart, lineEnd);
+        if (markerEnd == indentation && headingEnd > lineStart) {
+          int markerStart = headingEnd - (headingEnd - lineStart);
+          while (markerStart < headingEnd && markdown.charAt(markerStart) == ' ') markerStart++;
+          headings.add(new Heading(lineStart, headingEnd - markerStart));
+        }
+      } else if (fenceMarker != null && indentation <= 3) {
+        char marker = fenceMarker;
+        int markerEnd = indentation;
+        while (markerEnd < line.length() && line.charAt(markerEnd) == marker) markerEnd++;
+        if (markerEnd - indentation >= fenceLength && line.substring(markerEnd).isBlank()) {
+          fenceMarker = null;
+          fenceLength = 0;
+        }
+      }
+      lineStart = next < 0 ? markdown.length() : next + 1;
+    }
+    return List.copyOf(headings);
+  }
+
+  private record Heading(int start, int level) {}
 
   private static boolean originalMatches(String text, DocumentLayout layout) {
     return DocumentLayout.textHash(text).equals(layout.pageTextHash());

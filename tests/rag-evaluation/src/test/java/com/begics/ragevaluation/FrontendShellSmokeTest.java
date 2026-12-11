@@ -134,7 +134,7 @@ class FrontendShellSmokeTest extends FrontendSmokeSupport {
           return urls;
         }""");
     assertTrue(cached.containsAll(List.of("/offline.html", "/files.js", "/ops-metrics.css",
-        "/how-map.js", "/how-map.css", "/api-client.js",
+        "/how-map.js", "/how-map.css", "/how-it-works.css", "/api-client.js",
         "/files-library.js", "/files-budget.js", "/assistant-answers.js", "/assistant-pipeline.js")), cached.toString());
     assertTrue(!cached.contains("/ops-guide.css"), cached.toString());
     assertTrue(cached.stream().noneMatch(path -> path.startsWith("/api/") || path.equals("/")

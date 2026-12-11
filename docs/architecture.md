@@ -178,9 +178,25 @@ until they expire.
 `IndexingJobWorker` depends on the shared `IndexingTarget` contract, which
 `LocalDocumentIndexer` implements. The worker reads, scans, parses, screens,
 and waits for review. The extracted text is staged in RustFS under a
-workspace/job key; the PostgreSQL job row keeps only its `content_ref`. After
+workspace/job key; the PostgreSQL job row keeps only its `content_ref`. When
+extraction is delegated to `extractor-service`, that service also persists the
+converted Markdown at `extracted/<original-key>.md`; `rag-service` rejects a
+successful response that does not confirm that output key. After
 owner approval, the approved text is chunked, an ordered chunk artifact is
 written to RustFS, and its reference is stored in `chunks_ref`.
+Chunking first preserves Markdown section boundaries at the highest heading
+level that fits: it uses a lower heading level only when a parent section
+exceeds the configured token limit, then falls back to overlapping token
+splits within an oversized leaf section. Heading-like text inside fenced code
+blocks is not treated as a section boundary.
+Optional provider-backed `ChunkEnricher` runs only after owner approval. It
+performs a generation pass and one or two verification passes over each target chunk plus
+bounded adjacent chunk context, producing supported question/answer text for
+search enrichment. The original passage remains the cited/generated context;
+enrichment is stored separately in `chunks.search_content` and participates
+in the chunk embedding, full-text index, and reranker input, but is not sent as
+generation evidence. The feature is disabled by
+default and bounded per document by `RAG_ENRICHMENT_MAX_CHUNKS`.
 `LocalDocumentIndexer` reads that artifact, embeds the chunks in-process in
 batches of at most 100 texts with the configured embedding model (the same
 model used for query embeddings), and `IndexedChunkStore` replaces the

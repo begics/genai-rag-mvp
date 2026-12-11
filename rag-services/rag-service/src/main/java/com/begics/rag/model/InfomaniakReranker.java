@@ -49,7 +49,8 @@ final class InfomaniakReranker implements Reranker {
         () -> ProviderUsageCall.execute(recorder, tracing, "rerank", model, false, call -> {
           call.trackHttpClientInvocations();
           RerankRequest request = new RerankRequest(redactor.redact(query),
-              candidates.stream().map(candidate -> redactor.redact(candidate.content())).toList(), model, limit);
+              candidates.stream().map(candidate -> redactor.redact(candidate.searchableContent())).toList(),
+              model, limit);
           call.httpClientInvocation();
           RerankResponse result = restClient.post()
               .uri(rerankUrl)
@@ -72,7 +73,8 @@ final class InfomaniakReranker implements Reranker {
                 }
                 RetrievedChunk candidate = candidates.get(item.index());
                 return new RetrievedChunk(candidate.documentId(), candidate.source(),
-                    candidate.chunk(), candidate.content(), item.relevanceScore(), candidate.pageNumber());
+                    candidate.chunk(), candidate.content(), item.relevanceScore(), candidate.pageNumber(),
+                    candidate.searchContent());
               })
               .toList();
         }));

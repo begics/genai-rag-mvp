@@ -189,6 +189,7 @@ abstract class FrontendSmokeSupport {
       String resource = switch (path) {
         case "/" -> "index.html";
         case "/assistant" -> "index.html";
+        case "/how-it-works" -> "how-it-works.html";
         case "/files" -> "files.html";
         case "/ops" -> "ops.html";
         default -> path.substring(1);

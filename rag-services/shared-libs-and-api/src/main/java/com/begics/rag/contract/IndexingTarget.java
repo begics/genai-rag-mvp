@@ -17,9 +17,25 @@ public interface IndexingTarget {
   record IndexingResult(String documentId, int chunks) {}
 
   record IndexingChunk(
-      int sequence, @NotBlank String content, Integer pageNumber, Long startTimeMillis, Long endTimeMillis) {
+      int sequence, @NotBlank String content, Integer pageNumber, Long startTimeMillis, Long endTimeMillis,
+      String searchContent) {
     public IndexingChunk(int sequence, String content) {
-      this(sequence, content, null, null, null);
+      this(sequence, content, null, null, null, null);
+    }
+
+    public IndexingChunk(int sequence, String content, Integer pageNumber,
+        Long startTimeMillis, Long endTimeMillis) {
+      this(sequence, content, pageNumber, startTimeMillis, endTimeMillis, null);
+    }
+
+    public IndexingChunk withSearchContent(String searchContent) {
+      return new IndexingChunk(sequence, content, pageNumber, startTimeMillis, endTimeMillis, searchContent);
+    }
+
+    public String searchableContent() {
+      return searchContent == null || searchContent.isBlank()
+          ? content
+          : content + "\n\n" + searchContent.strip();
     }
   }
 

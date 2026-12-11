@@ -45,6 +45,10 @@ boundary.
 
 - Model roles are deployment-configured; offline doubles are for testing, not
   answer-quality measurement. Live Infomaniak evaluations can incur charges.
+- Optional RAG Q/A enrichment is disabled by default. When enabled, indexing can
+  make two or three bounded structured-model passes per enriched chunk plus
+  adjacent-chunk context, so ingestion cost and latency increase. Existing
+  documents require reprocessing to gain enrichment.
 - Backups and end-to-end restoration remain manual; an archive listing alone
   does not prove a successful restore.
 - The optional extractor service is used by local deployment configuration.

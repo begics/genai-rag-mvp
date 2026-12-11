@@ -67,7 +67,8 @@ public class LocalDocumentIndexer implements IndexingTarget {
       jobs.updateStage(claim, IndexingJobStore.Stage.SAVING);
       String documentId = tracing.span("indexing.persist", ignored ->
           store.saveChunks(request.workspaceId(), request.source(), artifact.chunks().stream()
-                  .map(chunk -> new IndexedChunkStore.StoredChunk(chunk.content(), chunk.pageNumber())).toList(),
+                  .map(chunk -> new IndexedChunkStore.StoredChunk(
+                      chunk.content(), chunk.searchContent(), chunk.pageNumber())).toList(),
               embedded.vectors(), embedded.modelId(),
               request.indexingJobId(), artifact.textStatistics(), artifact.layout()));
       span.setAttribute("indexing.chunk_count", chunks.size());
@@ -126,7 +127,7 @@ public class LocalDocumentIndexer implements IndexingTarget {
         throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Approved chunks exceed the size limit");
       }
     }
-    return artifact.chunks().stream().map(IndexingChunk::content).toList();
+    return artifact.chunks().stream().map(IndexingChunk::searchableContent).toList();
   }
 
   private Embedded embedInBatches(List<String> chunks, IndexingJobStore.Claim claim) {

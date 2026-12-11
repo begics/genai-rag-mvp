@@ -53,15 +53,16 @@ class ExtractorClientTest {
   }
 
   @Test
-  void asksForTheScannedVersionWithoutStoringACopyAndReturnsTheMarkdown() {
+  void asksForTheScannedVersionPersistsACopyAndReturnsTheMarkdown() {
     server.expect(requestTo(URL))
         .andExpect(method(HttpMethod.POST))
         .andExpect(header("Authorization", "Bearer " + TOKEN))
         .andExpect(content().json("""
-            {"key":"uploads/w/report.pdf","store":false,"etag":"\\"v1\\""}
+            {"key":"uploads/w/report.pdf","store":true,"etag":"\\"v1\\""}
             """, org.springframework.test.json.JsonCompareMode.STRICT))
         .andRespond(withSuccess("""
-            {"key":"uploads/w/report.pdf","outputKey":null,"characters":8,"markdown":"# Report"}
+            {"key":"uploads/w/report.pdf","outputKey":"extracted/uploads/w/report.pdf.md",
+             "characters":8,"markdown":"# Report"}
             """, MediaType.APPLICATION_JSON));
 
     assertThat(client().extract("uploads/w/report.pdf", "\"v1\"")).isEqualTo("# Report");
@@ -71,14 +72,16 @@ class ExtractorClientTest {
   @Test
   void readsLayoutWhileKeepingLegacyResponsesUnknown() {
     server.expect(requestTo(URL)).andRespond(withSuccess("""
-        {"markdown":"scanned","layout":{"physicalPages":3,"detectedPictures":0,"detectedTables":2,
+        {"outputKey":"extracted/scan.pdf.md","markdown":"scanned",
+         "layout":{"physicalPages":3,"detectedPictures":0,"detectedTables":2,
           "pageSpans":[{"start":0,"end":7,"pageNumber":2}],"pageTextHash":"%s"}}
         """.formatted(DocumentLayout.textHash("scanned")), MediaType.APPLICATION_JSON));
     server.expect(requestTo(URL)).andRespond(withSuccess("""
-        {"markdown":"old"}
+        {"outputKey":"extracted/old.pdf.md","markdown":"old"}
         """, MediaType.APPLICATION_JSON));
     server.expect(requestTo(URL)).andRespond(withSuccess("""
-        {"markdown":"slides","layout":{"slideCount":3,"pageSpans":[]}}
+        {"outputKey":"extracted/slides.pptx.md","markdown":"slides",
+         "layout":{"slideCount":3,"pageSpans":[]}}
         """, MediaType.APPLICATION_JSON));
     ExtractorClient client = client();
 
@@ -94,7 +97,8 @@ class ExtractorClientTest {
   @Test
   void rejectsPageSpansBeyondExtractedText() {
     server.expect(requestTo(URL)).andRespond(withSuccess("""
-        {"markdown":"short","layout":{"physicalPages":3,"pageSpans":[{"start":0,"end":9,"pageNumber":2}],
+        {"outputKey":"extracted/scan.pdf.md","markdown":"short",
+         "layout":{"physicalPages":3,"pageSpans":[{"start":0,"end":9,"pageNumber":2}],
          "pageTextHash":"%s"}}
         """.formatted(DocumentLayout.textHash("short")), MediaType.APPLICATION_JSON));
     assertThatThrownBy(() -> client().extractWithLayout("scan.pdf", "\"v1\""))
@@ -104,7 +108,8 @@ class ExtractorClientTest {
   @Test
   void rejectsMismatchedSinglePageTextHashWithoutSpans() {
     server.expect(requestTo(URL)).andRespond(withSuccess("""
-        {"markdown":"modified","layout":{"physicalPages":1,"pageTextHash":"%s"}}
+        {"outputKey":"extracted/scan.pdf.md","markdown":"modified",
+         "layout":{"physicalPages":1,"pageTextHash":"%s"}}
         """.formatted(DocumentLayout.textHash("original")), MediaType.APPLICATION_JSON));
     assertThatThrownBy(() -> client().extractWithLayout("scan.pdf", "\"v1\""))
         .isInstanceOf(ResponseStatusException.class).hasMessageContaining("invalid page provenance");
@@ -113,7 +118,8 @@ class ExtractorClientTest {
   @Test
   void rejectsInvalidLayoutCounts() {
     server.expect(requestTo(URL)).andRespond(withSuccess("""
-        {"markdown":"text","layout":{"physicalPages":-1,"detectedPictures":0,"detectedTables":0}}
+        {"outputKey":"extracted/scan.pdf.md","markdown":"text",
+         "layout":{"physicalPages":-1,"detectedPictures":0,"detectedTables":0}}
         """, MediaType.APPLICATION_JSON));
 
     assertThatThrownBy(() -> client().extractWithLayout("scan.pdf", "\"v1\""))
@@ -124,7 +130,7 @@ class ExtractorClientTest {
   @Test
   void rejectsInvalidPresentationSlideCounts() {
     server.expect(requestTo(URL)).andRespond(withSuccess("""
-        {"markdown":"text","layout":{"slideCount":0}}
+        {"outputKey":"extracted/slides.pptx.md","markdown":"text","layout":{"slideCount":0}}
         """, MediaType.APPLICATION_JSON));
     assertThatThrownBy(() -> client().extractWithLayout("slides.pptx", "\"v1\""))
         .isInstanceOfSatisfying(ResponseStatusException.class,
@@ -162,6 +168,20 @@ class ExtractorClientTest {
     assertThatThrownBy(() -> client().extract("a.pdf", null))
         .isInstanceOfSatisfying(ResponseStatusException.class,
             error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY));
+  }
+
+  @Test
+  void rejectsAResponseWithoutTheExpectedPersistedOutput() {
+    server.expect(requestTo(URL)).andRespond(withSuccess("""
+        {"key":"a.pdf","outputKey":null,"characters":2,"markdown":"ok"}
+        """, MediaType.APPLICATION_JSON));
+
+    assertThatThrownBy(() -> client().extract("a.pdf", null))
+        .isInstanceOfSatisfying(ResponseStatusException.class,
+            error -> {
+              assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
+              assertThat(error.getReason()).contains("did not persist");
+            });
   }
 
   private ExtractorClient client() {

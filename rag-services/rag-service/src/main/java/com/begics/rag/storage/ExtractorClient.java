@@ -64,7 +64,7 @@ public class ExtractorClient {
     return configured;
   }
 
-  /** Returns the Markdown for the object; the extractor does not keep a copy. */
+  /** Returns the Markdown for the object and requires the extractor to persist a copy. */
   public String extract(String key, String etag) {
     return extractWithLayout(key, etag).markdown();
   }
@@ -75,7 +75,7 @@ public class ExtractorClient {
     }
     Map<String, Object> body = new LinkedHashMap<>();
     body.put("key", key);
-    body.put("store", false);
+    body.put("store", true);
     if (etag != null && !etag.isBlank()) {
       body.put("etag", etag);
     }
@@ -99,6 +99,12 @@ public class ExtractorClient {
             JsonNode markdown = result.path("markdown");
             if (!markdown.isTextual()) {
               throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Extractor returned an invalid response");
+            }
+            JsonNode outputKey = result.path("outputKey");
+            String expectedOutputKey = "extracted/" + key + ".md";
+            if (!outputKey.isTextual() || !expectedOutputKey.equals(outputKey.asText())) {
+              throw new ResponseStatusException(
+                  HttpStatus.BAD_GATEWAY, "Extractor did not persist Markdown at the expected object key");
             }
             JsonNode layout = result.path("layout");
             DocumentLayout parsedLayout = layout.isMissingNode() || layout.isNull()

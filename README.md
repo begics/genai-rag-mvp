@@ -225,7 +225,19 @@ The configured embedding dimension must match both the selected model's vector o
 
 The private GUI provides a workflow-grouped **Models in use** disclosure listing deployment-configured model roles for indexing, search and answer, agent planning, and audio/video transcription; no per-request model controls are offered. Its expanded/collapsed state is remembered for the browser session. Signed-out, loading, and error states are explicit, and a failed configuration load offers retry instead of leaving stale model values visible. Model availability is not live-checked. Data-destination and privacy details appear with the document upload information.
 
-Extracted text is screened before approval; rag-service splits approved text into chunks using the configured CL100K token limit and overlap and stages the ordered chunk artifact in RustFS, then embeds each chunk in-process and stores its text, vector, and model ID in PostgreSQL/pgvector and the full-text index, while the original upload remains in RustFS. At query time the same embedding model vectorizes the question, PostgreSQL combines lexical and vector retrieval, a reranker receives the question and candidate passage text, and the answer model receives the question plus selected passages. The grounding checker receives the question, draft answer, and passages. Agent planning receives the question and up to 100 workspace document IDs/names/types, not document contents.
+Extracted text is screened before approval; rag-service splits approved text into chunks using Markdown heading boundaries at the highest level that fits, falling back to the configured CL100K token limit and overlap within oversized leaf sections. It stages the ordered chunk artifact in RustFS, then embeds each chunk in-process and stores its text, vector, and model ID in PostgreSQL/pgvector and the full-text index, while the original upload remains in RustFS. At query time the same embedding model vectorizes the question, PostgreSQL combines lexical and vector retrieval, a reranker receives the question and candidate passage text, and the answer model receives the question plus selected passages. The grounding checker receives the question, draft answer, and passages. Agent planning receives the question and up to 100 workspace document IDs/names/types, not document contents.
+
+Optional context enrichment is controlled by `RAG_ENRICHMENT_ENABLED` (default
+`false`). When enabled with a structured-output provider, approved chunks receive
+up to four generated question/answer pairs in a first inference pass; one or two
+additional verification passes remove unsupported pairs. `RAG_ENRICHMENT_PASSES`
+selects two or three total passes (default 2). Each pass can see adjacent chunks
+(`RAG_ENRICHMENT_CONTEXT_CHUNKS`, default 1) so terminology and relationships
+across page boundaries can become searchable. `RAG_ENRICHMENT_MAX_CHUNKS`
+(default 100) bounds provider cost per document. Enrichment is stored separately
+from the original passage and is used for embeddings, full-text search, and
+reranking; cited source passages and answer evidence remain the original
+extracted text. Reprocess existing documents to add enrichment.
 
 The same GUI section identifies the configured provider and its data destination. Infomaniak text-provider calls use limited pattern masking for detected emails, phone numbers, and Luhn-valid payment-card numbers; this is not comprehensive anonymization, and media sent to Infomaniak Whisper is not redacted. Offline mode uses deterministic test doubles and makes no external model calls.
 

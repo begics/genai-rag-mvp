@@ -37,7 +37,11 @@ public class IndexedChunkStore {
 
   public record EmbeddingUpdate(long chunkId, float[] embedding) {}
 
-  public record StoredChunk(String content, Integer pageNumber) {}
+  public record StoredChunk(String content, String searchContent, Integer pageNumber) {
+    public StoredChunk(String content, Integer pageNumber) {
+      this(content, null, pageNumber);
+    }
+  }
 
   @Transactional
   public String save(UUID workspaceId, String source, List<String> chunks, List<float[]> embeddings,
@@ -104,16 +108,18 @@ public class IndexedChunkStore {
     jdbc.update("delete from chunks where document_id = ?::uuid", id);
     List<Object[]> chunkRows = new ArrayList<>(chunks.size());
     for (int i = 0; i < chunks.size(); i++) {
-      chunkRows.add(new Object[] {id, i, chunks.get(i).content(), vector(embeddings.get(i)), embeddingModel,
-          chunks.get(i).pageNumber()});
+      chunkRows.add(new Object[] {id, i, chunks.get(i).content(), chunks.get(i).searchContent(),
+          vector(embeddings.get(i)), embeddingModel, chunks.get(i).pageNumber()});
     }
     jdbc.batchUpdate("""
-        insert into chunks(document_id, chunk_no, content, embedding, embedding_model, page_number)
-        values (?::uuid, ?, ?, ?::halfvec, ?, ?)
+        insert into chunks(
+          document_id, chunk_no, content, search_content, embedding, embedding_model, page_number)
+        values (?::uuid, ?, ?, ?, ?::halfvec, ?, ?)
         """, chunkRows);
     jdbc.update("""
         update chunks
            set size_bytes = coalesce(pg_column_size(content), 0)
+                          + coalesce(pg_column_size(search_content), 0)
                           + coalesce(pg_column_size(embedding), 0)
                           + coalesce(pg_column_size(search_vector), 0)
          where document_id = ?::uuid
@@ -124,7 +130,9 @@ public class IndexedChunkStore {
 
   public List<ChunkToEmbed> findChunksWithStaleEmbeddings(UUID workspaceId, String embeddingModel, int limit) {
     return jdbc.query("""
-        select c.id, c.content from chunks c join documents d on d.id = c.document_id
+        select c.id, case when c.search_content is null or btrim(c.search_content) = ''
+                          then c.content else c.content || E'\\n\\n' || c.search_content end
+          from chunks c join documents d on d.id = c.document_id
          where d.workspace_id = ? and (c.embedding is null or c.embedding_model is distinct from ?)
          order by c.id
          limit ?
@@ -161,6 +169,7 @@ public class IndexedChunkStore {
     jdbc.batchUpdate("""
         update chunks
            set size_bytes = coalesce(pg_column_size(content), 0)
+                          + coalesce(pg_column_size(search_content), 0)
                           + coalesce(pg_column_size(embedding), 0)
                           + coalesce(pg_column_size(search_vector), 0)
          where id = ?

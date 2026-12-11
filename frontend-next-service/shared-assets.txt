@@ -8,6 +8,8 @@ files-budget.js
 files-bulk.js
 files-upload.js
 how-map.js
+how-it-works.css
+how-it-works.html
 icons/apple-touch-icon.png
 icons/icon-192.png
 icons/icon-512.png

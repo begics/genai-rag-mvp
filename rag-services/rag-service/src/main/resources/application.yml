@@ -59,6 +59,11 @@ app:
   chunking:
     chunk-size: ${RAG_CHUNK_SIZE:800}
     chunk-overlap: ${RAG_CHUNK_OVERLAP:100}
+  enrichment:
+    enabled: ${RAG_ENRICHMENT_ENABLED:false}
+    max-chunks: ${RAG_ENRICHMENT_MAX_CHUNKS:100}
+    context-chunks: ${RAG_ENRICHMENT_CONTEXT_CHUNKS:1}
+    passes: ${RAG_ENRICHMENT_PASSES:2}
 server:
   tomcat:
     max-http-form-post-size: 260MB
