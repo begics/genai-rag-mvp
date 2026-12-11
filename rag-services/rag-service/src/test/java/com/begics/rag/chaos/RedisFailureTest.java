@@ -1,6 +1,8 @@
 package com.begics.rag.chaos;
 
 import com.begics.rag.cache.RagQueryCache;
+import com.begics.rag.SpringBootDatabaseTest;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.DisplayName;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,9 +22,10 @@ import static org.assertj.core.api.Assertions.*;
  * is unavailable. Fail-closed behavior is NOT required for cache: the local Caffeine
  * tier must keep working and queries must succeed.
  */
+@Tag("integration")
 @SpringBootTest
 @Testcontainers
-class RedisFailureTest {
+class RedisFailureTest extends SpringBootDatabaseTest {
 
   @Container
   static final GenericContainer<?> redis = new GenericContainer<>(DockerImageName.parse("redis:7-alpine"))

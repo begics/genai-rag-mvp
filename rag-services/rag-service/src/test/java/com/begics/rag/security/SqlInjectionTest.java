@@ -1,5 +1,7 @@
 package com.begics.rag.security;
 
+import com.begics.rag.SpringBootDatabaseTest;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.DisplayName;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -13,8 +15,9 @@ import static org.assertj.core.api.Assertions.*;
  * The application uses JdbcTemplate with parameterized queries, so injection should
  * be prevented at the data access layer.
  */
+@Tag("integration")
 @SpringBootTest
-class SqlInjectionTest {
+class SqlInjectionTest extends SpringBootDatabaseTest {
 
   @Autowired
   private JdbcTemplate jdbcTemplate;

@@ -1,9 +1,11 @@
 package com.begics.rag.observability;
 
+import com.begics.rag.SpringBootDatabaseTest;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.context.Context;
 import io.opentelemetry.context.Scope;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.DisplayName;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,8 +21,9 @@ import static org.assertj.core.api.Assertions.*;
  * When a job is claimed and processed on a different thread (virtual thread executor),
  * the trace ID must be preserved so that indexing spans correlate with query spans.
  */
+@Tag("integration")
 @SpringBootTest
-class TracePropagationTest {
+class TracePropagationTest extends SpringBootDatabaseTest {
 
   @Autowired
   private SdkTracerProvider tracerProvider;

@@ -296,6 +296,45 @@ class DoclingDocumentParserTest {
   }
 
   @Test
+  void ignoresMalformedValidationDetailsWhilePreservingTheErrorBoundary() {
+    expectHealthy();
+    server.expect(requestTo("http://localhost:5001/v1/convert/file"))
+        .andRespond(withStatus(HttpStatus.UNPROCESSABLE_ENTITY)
+            .contentType(MediaType.APPLICATION_JSON)
+            .body("""
+                {"detail":[
+                  {"type":"!bad","loc":["body"]},
+                  {"type":"value_error","loc":[4]},
+                  {"type":"valid_type","loc":"body"}
+                ]}
+                """));
+    var parser =
+        new DoclingDocumentParser("http://localhost:5001", builder.build(), JsonMapper.builder().build());
+
+    assertThatThrownBy(() -> parser.extract("report.pdf", "application/pdf", new byte[] {1}))
+        .isInstanceOf(ResponseStatusException.class)
+        .hasMessageContaining("HTTP 422")
+        .hasMessageContaining("4 (value_error)");
+    server.verify();
+  }
+
+  @Test
+  void validatesDocumentInputsBeforeCallingDocling() {
+    var parser =
+        new DoclingDocumentParser("http://localhost:5001", builder.build(), JsonMapper.builder().build());
+
+    for (int ignored = 0; ignored < 4; ignored++) expectHealthy();
+    assertThatThrownBy(() -> parser.extract(null, "application/pdf", new byte[] {1}))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> parser.extract("../report.pdf", "application/pdf", new byte[] {1}))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> parser.extract("report.pdf", "application/pdf", null))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> parser.extract("report.pdf", "application/pdf", new byte[0]))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
   void enforcesExtractedTextLimit() {
     String tooLong = "x".repeat(DoclingDocumentParser.MAX_EXTRACTED_CHARACTERS + 1);
     String response = "{\"status\":\"success\",\"document\":{\"md_content\":\"" + tooLong + "\"}}";

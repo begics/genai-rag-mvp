@@ -1,7 +1,9 @@
 package com.begics.rag.observability;
 
+import com.begics.rag.SpringBootDatabaseTest;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Meter;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.DisplayName;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,8 +16,9 @@ import static org.assertj.core.api.Assertions.*;
  * These metrics are used by operators to monitor query latency, cache health,
  * indexing saturation, and provider health.
  */
+@Tag("integration")
 @SpringBootTest
-class MetricsExistenceTest {
+class MetricsExistenceTest extends SpringBootDatabaseTest {
 
   @Autowired
   private MeterRegistry meterRegistry;

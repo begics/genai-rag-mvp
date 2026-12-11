@@ -2,6 +2,7 @@ package com.begics.rag.preparation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.Mockito.mock;
@@ -113,5 +114,52 @@ class StructuredChunkEnricherTest {
     assertThat(threePass.enrich(List.of(new IndexingChunk(0, "Evidence")))).singleElement()
         .satisfies(chunk -> assertThat(chunk.searchContent()).contains("Initial?", "Supported."));
     verify(chat, times(3)).answerWithSchema(anyString(), anyString(), anyString());
+  }
+
+  @Test
+  void validatesEnrichmentLimits() {
+    assertThatIllegalArgumentException().isThrownBy(
+        () -> new StructuredChunkEnricher(chat, JsonMapper.builder().build(), 0, 1));
+    assertThatIllegalArgumentException().isThrownBy(
+        () -> new StructuredChunkEnricher(chat, JsonMapper.builder().build(), 10_001, 1));
+    assertThatIllegalArgumentException().isThrownBy(
+        () -> new StructuredChunkEnricher(chat, JsonMapper.builder().build(), 1, -1));
+    assertThatIllegalArgumentException().isThrownBy(
+        () -> new StructuredChunkEnricher(chat, JsonMapper.builder().build(), 1, 4));
+    assertThatIllegalArgumentException().isThrownBy(
+        () -> new StructuredChunkEnricher(chat, JsonMapper.builder().build(), 1, 1, 1));
+    assertThatIllegalArgumentException().isThrownBy(
+        () -> new StructuredChunkEnricher(chat, JsonMapper.builder().build(), 1, 1, 4));
+  }
+
+  @Test
+  void acceptsNullEmptyAndUnstructuredProviderResults() {
+    assertThat(enricher.enrich(null)).isEmpty();
+    assertThat(enricher.enrich(List.of())).isEmpty();
+    when(chat.answerWithSchema(anyString(), anyString(), anyString())).thenReturn(" ");
+    IndexingChunk original = new IndexingChunk(0, "Evidence");
+    assertThat(enricher.enrich(List.of(original))).containsExactly(original);
+  }
+
+  @Test
+  void rejectsMalformedPairShapesAndBounds() {
+    for (String output : List.of(
+        "not-json",
+        "{}",
+        "{\"other\":[]}",
+        "{\"questionsAndAnswers\":{}}",
+        "{\"questionsAndAnswers\":[null]}",
+        "{\"questionsAndAnswers\":[{\"question\":\"Q\",\"answer\":4}]}",
+        "{\"questionsAndAnswers\":[{\"question\":\" \",\"answer\":\"A\"}]}",
+        "{\"questionsAndAnswers\":[{\"question\":\"" + "q".repeat(501) + "\",\"answer\":\"A\"}]}",
+        "{\"questionsAndAnswers\":[{\"question\":\"Q\",\"answer\":\"" + "a".repeat(1_001) + "\"}]}",
+        "{\"questionsAndAnswers\":[" + "{\"question\":\"Q\",\"answer\":\"A\"},".repeat(4)
+            + "{\"question\":\"Q\",\"answer\":\"A\"}]}")) {
+      when(chat.answerWithSchema(anyString(), anyString(), anyString())).thenReturn(output);
+      assertThatThrownBy(() -> enricher.enrich(List.of(new IndexingChunk(0, "Evidence"))))
+          .as(output.substring(0, Math.min(output.length(), 80)))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("invalid structured output");
+    }
   }
 }

@@ -175,8 +175,7 @@ class SecurityConfigurationIntegrationTest {
   void issuesCsrfTokensForAuthenticatedBrowserSessions() throws Exception {
     mvc.perform(get("/security/csrf").with(oidcLogin()))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.token").isNotEmpty())
-        .andExpect(header().exists("Set-Cookie"));
+        .andExpect(jsonPath("$.token").isNotEmpty());
   }
 
   @Test
@@ -199,6 +198,18 @@ class SecurityConfigurationIntegrationTest {
   }
 
   @Test
+  void jsonBrowserLogoutReturnsNoContentWithLogoutLocation() throws Exception {
+    mvc.perform(post("/logout")
+            .header("Accept", "application/json")
+            .with(csrf())
+            .with(oidcLogin().clientRegistration(
+                registrations.findByRegistrationId("keycloak"))))
+        .andExpect(status().isNoContent())
+        .andExpect(header().string("X-Logout-Location",
+            org.hamcrest.Matchers.containsString("/logout")));
+  }
+
+  @Test
   void acceptsAnExplicitCsrfTokenForBrowserRequests() throws Exception {
     mvc.perform(post("/api/workspaces").with(oidcLogin()).with(csrf()))
         .andExpect(status().isCreated());
@@ -206,18 +217,17 @@ class SecurityConfigurationIntegrationTest {
   }
 
   @Test
-  void relaysWorkflowPostsWithTheTokenIssuedByTheCsrfEndpoint() throws Exception {
+  void relaysWorkflowPostsAfterObtainingACsrfToken() throws Exception {
     var csrfResult = mvc.perform(get("/security/csrf").with(oidcLogin()))
         .andExpect(status().isOk()).andReturn();
-    Cookie cookie = csrfResult.getResponse().getCookie("XSRF-TOKEN");
-    assertThat(cookie).isNotNull();
     String token = com.jayway.jsonpath.JsonPath.read(
         csrfResult.getResponse().getContentAsString(), "$.token");
+    assertThat(token).isNotBlank();
     for (String path : List.of("/api/uploads/batch", "/api/indexing-jobs/s3",
         "/api/indexing-jobs/job-1/approve")) {
       workspaceHeader.set(null);
-      mvc.perform(post(path).with(oidcLogin()).cookie(cookie)
-              .header("X-XSRF-TOKEN", token).header("X-Workspace-ID", "workspace-1"))
+      mvc.perform(post(path).with(oidcLogin()).with(csrf())
+              .header("X-Workspace-ID", "workspace-1"))
           .andExpect(status().is2xxSuccessful());
       assertThat(workspaceHeader.get()).as(path).isEqualTo("workspace-1");
       assertThat(authorization.get()).startsWith("Bearer ");

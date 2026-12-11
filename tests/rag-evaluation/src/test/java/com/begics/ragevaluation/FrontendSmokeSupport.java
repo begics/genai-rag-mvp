@@ -5,19 +5,27 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import com.microsoft.playwright.Browser;
 import com.microsoft.playwright.BrowserContext;
 import com.microsoft.playwright.BrowserType;
+import com.microsoft.playwright.CDPSession;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Playwright;
+import com.microsoft.playwright.PlaywrightException;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -79,11 +87,19 @@ abstract class FrontendSmokeSupport {
 
   static final List<ApiCall> apiCalls = new CopyOnWriteArrayList<>();
 
+  static final Map<String, Set<Integer>> executableJavascriptLines = new ConcurrentHashMap<>();
+
+  static final Map<String, Set<Integer>> coveredJavascriptLines = new ConcurrentHashMap<>();
+
+  static final Set<String> unmeasuredJavascriptUrls = ConcurrentHashMap.newKeySet();
+
   final List<String> browserErrors = new CopyOnWriteArrayList<>();
 
   BrowserContext context;
 
   Page page;
+
+  CDPSession cdp;
 
   record ApiCall(String method, String path, Map<String, String> headers, String body) {}
 
@@ -108,6 +124,7 @@ abstract class FrontendSmokeSupport {
 
   @AfterAll
   static void stopBrowserAndServer() {
+    writeJavascriptCoverage();
     if (browser != null) browser.close();
     if (playwright != null) playwright.close();
     if (server != null) server.stop(0);
@@ -125,6 +142,10 @@ abstract class FrontendSmokeSupport {
     apiCalls.clear();
     context = browser.newContext();
     page = context.newPage();
+    cdp = context.newCDPSession(page);
+    cdp.send("Debugger.enable");
+    cdp.send("Profiler.enable");
+    cdp.send("Profiler.startPreciseCoverage", object("callCount", true, "detailed", true));
     page.onPageError(error -> browserErrors.add("page error: " + error));
     page.onConsoleMessage(message -> {
       // Chromium logs every non-2xx fetch; the 401 of an anonymous visitor is expected behavior.
@@ -142,9 +163,136 @@ abstract class FrontendSmokeSupport {
 
   @AfterEach
   void closePageWithoutBrowserErrors() {
+    collectJavascriptCoverage();
     context.close();
     assertEquals(List.of(), browserErrors,
         "The page reported script, Content-Security-Policy, or loading errors");
+  }
+
+  static JsonObject object(String firstKey, Object firstValue, String secondKey, Object secondValue) {
+    JsonObject object = new JsonObject();
+    object.addProperty(firstKey, (Boolean) firstValue);
+    object.addProperty(secondKey, (Boolean) secondValue);
+    return object;
+  }
+
+  void collectJavascriptCoverage() {
+    JsonArray scripts = cdp.send("Profiler.takePreciseCoverage")
+        .getAsJsonArray("result");
+    for (JsonElement scriptElement : scripts) {
+      JsonObject script = scriptElement.getAsJsonObject();
+      String url = script.get("url").getAsString();
+      if (url.isBlank() || !url.startsWith("http") || !url.endsWith(".js")) {
+        continue;
+      }
+      String source;
+      try {
+        source = cdp.send("Debugger.getScriptSource", object(
+            "scriptId", script.get("scriptId").getAsString()))
+            .get("scriptSource").getAsString();
+      } catch (PlaywrightException exception) {
+        // Navigations can unload a script before takePreciseCoverage returns its script ID.
+        unmeasuredJavascriptUrls.add(scriptKey(url));
+        continue;
+      }
+      List<Integer> lineOffsets = lineOffsets(source);
+      JsonArray functions = script.getAsJsonArray("functions");
+      Map<Integer, Long> selected = new LinkedHashMap<>();
+      Map<Integer, Integer> smallestRange = new LinkedHashMap<>();
+      for (JsonElement function : functions) {
+        for (JsonElement rangeElement : function.getAsJsonObject().getAsJsonArray("ranges")) {
+          JsonObject range = rangeElement.getAsJsonObject();
+          int start = range.get("startOffset").getAsInt();
+          int end = range.get("endOffset").getAsInt();
+          long count = range.get("count").getAsLong();
+          for (int line = lineAtOrAfter(lineOffsets, start);
+              line < lineOffsets.size() && lineOffsets.get(line) < end; line++) {
+            int width = end - start;
+            if (smallestRange.getOrDefault(line, Integer.MAX_VALUE) > width) {
+              smallestRange.put(line, width);
+              selected.put(line, count);
+            }
+          }
+        }
+      }
+      if (selected.isEmpty()) {
+        continue;
+      }
+      String scriptKey = scriptKey(url);
+      Set<Integer> executable = executableJavascriptLines.computeIfAbsent(scriptKey,
+          ignored -> ConcurrentHashMap.newKeySet());
+      Set<Integer> covered = coveredJavascriptLines.computeIfAbsent(scriptKey,
+          ignored -> ConcurrentHashMap.newKeySet());
+      executable.addAll(selected.keySet());
+      selected.forEach((line, count) -> {
+        if (count > 0) covered.add(line);
+      });
+    }
+    cdp.send("Profiler.stopPreciseCoverage");
+    cdp.detach();
+  }
+
+  static void writeJavascriptCoverage() {
+    Path report = Path.of("target", "frontend-js-coverage.txt");
+    StringBuilder text = new StringBuilder(
+        "# Frontend JavaScript V8 precise coverage; executable line approximation from nested ranges\n");
+    int covered = 0;
+    int executable = 0;
+    try {
+      Files.createDirectories(report.getParent());
+      for (String url : executableJavascriptLines.keySet().stream().sorted().toList()) {
+        Set<Integer> all = executableJavascriptLines.get(url);
+        Set<Integer> hit = coveredJavascriptLines.getOrDefault(url, Set.of());
+        covered += hit.size();
+        executable += all.size();
+        double percent = all.isEmpty() ? 100 : 100.0 * hit.size() / all.size();
+        text.append(String.format(java.util.Locale.ROOT, "%6.2f%% %4d/%-4d %s%n",
+            percent, hit.size(), all.size(), url));
+      }
+      double total = executable == 0 ? 100 : 100.0 * covered / executable;
+      text.append(String.format(java.util.Locale.ROOT, "TOTAL %6.2f%% %d/%d%n",
+          total, covered, executable));
+      if (!unmeasuredJavascriptUrls.isEmpty()) {
+        text.append("UNMEASURED ").append(unmeasuredJavascriptUrls.size())
+            .append(" unloaded script URLs:\n");
+        unmeasuredJavascriptUrls.stream().sorted()
+            .forEach(url -> text.append("  ").append(url).append('\n'));
+      }
+      Files.writeString(report, text);
+    } catch (IOException exception) {
+      throw new IllegalStateException("Could not write frontend JavaScript coverage", exception);
+    }
+  }
+
+  static List<Integer> lineOffsets(String source) {
+    List<Integer> offsets = new java.util.ArrayList<>();
+    offsets.add(0);
+    for (int index = 0; index < source.length(); index++) {
+      if (source.charAt(index) == '\n') offsets.add(index + 1);
+    }
+    return List.copyOf(offsets);
+  }
+
+  static int lineAtOrAfter(List<Integer> offsets, int position) {
+    int low = 0;
+    int high = offsets.size();
+    while (low < high) {
+      int middle = (low + high) >>> 1;
+      if (offsets.get(middle) < position) low = middle + 1;
+      else high = middle;
+    }
+    return low < offsets.size() && offsets.get(low) == position ? low : Math.max(0, low - 1);
+  }
+
+  static JsonObject object(String key, String value) {
+    JsonObject object = new JsonObject();
+    object.addProperty(key, value);
+    return object;
+  }
+
+  static String scriptKey(String url) {
+    URI uri = URI.create(url);
+    return (url.startsWith(nextBaseUrl) ? "next" : "legacy") + uri.getPath();
   }
 
   static ApiCall singleCall(String method, String path) {

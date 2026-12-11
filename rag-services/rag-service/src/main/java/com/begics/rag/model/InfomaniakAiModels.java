@@ -340,7 +340,7 @@ public class InfomaniakAiModels {
     int readTimeoutMs = environment.getProperty(
         "rag.infomaniak.read-timeout-ms", Integer.class, 60_000);
     int maxRetries = environment.getProperty(
-        "rag.infomaniak.max-retries", Integer.class, 1);
+        "rag.infomaniak.max-retries", Integer.class, 2);
     if (maxCompletionTokens < 1 || maxCompletionTokens > 8192) {
       throw new IllegalStateException("RAG_GUARDRAILS_MAX_COMPLETION_TOKENS must be between 1 and 8192");
     }

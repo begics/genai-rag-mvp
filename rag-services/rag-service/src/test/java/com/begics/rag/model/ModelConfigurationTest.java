@@ -86,7 +86,7 @@ class ModelConfigurationTest {
           assertThat(chatOptions.getModel()).isEqualTo("test-chat");
           assertThat(chatOptions.getMaxCompletionTokens()).isEqualTo(512);
           assertThat(chatOptions.getTimeout()).isEqualTo(Duration.ofSeconds(60));
-          assertThat(chatOptions.getMaxRetries()).isEqualTo(1);
+          assertThat(chatOptions.getMaxRetries()).isEqualTo(2);
           var embeddingOptions = InfomaniakAiModels.embeddingOptions(properties);
           assertThat(embeddingOptions.getBaseUrl())
               .isEqualTo("https://api.infomaniak.com/2/ai/12345/openai/v1");
@@ -94,7 +94,7 @@ class ModelConfigurationTest {
           assertThat(embeddingOptions.getModel()).isEqualTo("test-embedding");
           assertThat(embeddingOptions.getDimensions()).isNull();
           assertThat(embeddingOptions.getTimeout()).isEqualTo(Duration.ofSeconds(60));
-          assertThat(embeddingOptions.getMaxRetries()).isEqualTo(1);
+          assertThat(embeddingOptions.getMaxRetries()).isEqualTo(2);
           assertThat(properties.rerankModel()).isEqualTo("test-reranker");
           assertThat(properties.rerankUrl())
               .isEqualTo("https://api.infomaniak.com/2/ai/12345/cohere/v2/rerank");

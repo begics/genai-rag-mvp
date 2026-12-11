@@ -1,5 +1,6 @@
 package com.begics.rag.migration;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.DisplayName;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -7,13 +8,15 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import static org.assertj.core.api.Assertions.*;
+import com.begics.rag.SpringBootDatabaseTest;
 
 /**
  * Detects schema drift by verifying that expected tables and columns exist after
  * migrations. This catches accidental schema modifications outside of Flyway.
  */
+@Tag("integration")
 @SpringBootTest
-class SchemaDriftTest {
+class SchemaDriftTest extends SpringBootDatabaseTest {
 
   @Autowired
   private JdbcTemplate jdbcTemplate;

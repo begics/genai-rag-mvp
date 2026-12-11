@@ -249,7 +249,7 @@ The former shared demo admission and `compose.demo.yaml` overlay have been remov
 
 Document limits can be configured independently with `RAG_LIMITS_FILE_BYTES`, `RAG_LIMITS_BATCH_FILES`, `RAG_LIMITS_BATCH_BYTES`, `RAG_LIMITS_STORAGE_BYTES`, `RAG_LIMITS_INDEX_BYTES`, and `RAG_LIMITS_EXTRACTED_CHARACTERS`. The authenticated `/api/limits` endpoint exposes the effective values to the user interfaces. Values above the existing upload and extraction safety ceilings are rejected at startup; changing these settings does not raise infrastructure limits.
 
-Infomaniak provider calls have configurable bounded concurrency and timeouts: `RAG_PROVIDER_MAX_CONCURRENT_CALLS` defaults to 20 per application process across chat, structured chat, embeddings, reranking, and transcription HTTP requests; saturation fails fast with HTTP 503 rather than queueing more provider work. This application-side limit is not Infomaniak's own rate limit and applies independently to each replica. `INFOMANIAK_AI_REQUEST_TIMEOUT_MS` (60,000), `INFOMANIAK_AI_CONNECT_TIMEOUT_MS` (10,000), and `INFOMANIAK_AI_READ_TIMEOUT_MS` (60,000) bound provider requests; `INFOMANIAK_AI_MAX_RETRIES` defaults to 1 (allowed 0–5). OpenAI-compatible chat/embedding use the request timeout for connect/read/write/call; reranking and transcription use the separate connect/read limits. Whisper's `INFOMANIAK_AI_TRANSCRIPTION_TIMEOUT_MS` (300,000) is an overall deadline for submit, polling, and download; each transcription HTTP request is capped by the remaining time. Authenticated users can inspect low-cardinality provider and indexing executor metrics at `/actuator/metrics`, including call latency/counts, provider errors/rejections, worker queue depth/capacity, and completed queries by outcome (`rag.query.outcomes` tagged `no_evidence`, `ungrounded`, `answered`, `cached`). The JDBC pool is sized explicitly with `RAG_DB_POOL_MAX_SIZE` (default 20 per replica) to cover parallel retrieval searches, the indexing workers, and uploads that hold a connection while writing to S3; keep replicas × pool size below PostgreSQL `max_connections`. The indexing executor is bounded by `RAG_INDEXING_WORKER_THREADS` (default 2) and `RAG_INDEXING_QUEUE_CAPACITY` (default 100) per process; when full, a newly submitted job is recorded as failed and the API returns `503 Service Unavailable` instead of claiming acceptance. Persisted queued jobs that do not fit during startup recovery remain queued and are retried as executor capacity becomes available. Recovery fetches bounded batches while excluding already-dispatched job IDs, avoiding a full-backlog load or repeated scans of accepted tasks. Synchronized dispatch reservations serialize concurrent recovery and API submissions so an API request cannot mistake an in-progress rejected dispatch for acceptance.
+Infomaniak provider calls have configurable bounded concurrency and timeouts: `RAG_PROVIDER_MAX_CONCURRENT_CALLS` defaults to 20 per application process across chat, structured chat, embeddings, reranking, and transcription HTTP requests; saturation fails fast with HTTP 503 rather than queueing more provider work. This application-side limit is not Infomaniak's own rate limit and applies independently to each replica. `INFOMANIAK_AI_REQUEST_TIMEOUT_MS` (60,000), `INFOMANIAK_AI_CONNECT_TIMEOUT_MS` (10,000), and `INFOMANIAK_AI_READ_TIMEOUT_MS` (60,000) bound provider requests; `INFOMANIAK_AI_MAX_RETRIES` defaults to 2 (allowed 0–5). OpenAI-compatible chat/embedding use the request timeout for connect/read/write/call; reranking and transcription use the separate connect/read limits. Whisper's `INFOMANIAK_AI_TRANSCRIPTION_TIMEOUT_MS` (300,000) is an overall deadline for submit, polling, and download; each transcription HTTP request is capped by the remaining time. Authenticated users can inspect low-cardinality provider and indexing executor metrics at `/actuator/metrics`, including call latency/counts, provider errors/rejections, worker queue depth/capacity, and completed queries by outcome (`rag.query.outcomes` tagged `no_evidence`, `ungrounded`, `answered`, `cached`). The JDBC pool is sized explicitly with `RAG_DB_POOL_MAX_SIZE` (default 20 per replica) to cover parallel retrieval searches, the indexing workers, and uploads that hold a connection while writing to S3; keep replicas × pool size below PostgreSQL `max_connections`. The indexing executor is bounded by `RAG_INDEXING_WORKER_THREADS` (default 2) and `RAG_INDEXING_QUEUE_CAPACITY` (default 100) per process; when full, a newly submitted job is recorded as failed and the API returns `503 Service Unavailable` instead of claiming acceptance. Persisted queued jobs that do not fit during startup recovery remain queued and are retried as executor capacity becomes available. Recovery fetches bounded batches while excluding already-dispatched job IDs, avoiding a full-backlog load or repeated scans of accepted tasks. Synchronized dispatch reservations serialize concurrent recovery and API submissions so an API request cannot mistake an in-progress rejected dispatch for acceptance.
 
 The optional local tracing overlay exports OpenTelemetry spans over authenticated OTLP/HTTP to Langfuse. Traces include HTTP requests and nested agent planning, retrieval, reranking, answer/grounding, and indexing spans. Indexing jobs persist W3C trace context so asynchronous work remains in the originating trace across restarts. Custom span attributes contain operation names, outcomes, and counts, not query/document text or workspace IDs; do not add sensitive content. Langfuse stores telemetry separately from application data. Sampling defaults to 100%; set `RAG_TRACING_SAMPLING_PROBABILITY` between 0 and 1 for higher-volume deployments. A natively run application must enable the `langfuse` Spring profile and set `LANGFUSE_OTEL_AUTHORIZATION` and `RAG_OTLP_TRACING_ENDPOINT`.
 
@@ -367,12 +367,13 @@ offline models, real Flyway migrations, and in-memory object storage, then
 walks one document through upload text, screening, approval, indexing,
 retrieval, and a cited answer, and checks workspace isolation.
 
-`./mvnw verify` writes a JaCoCo report to
-`rag-services/rag-service/target/site/jacoco/` and fails below the coverage
-floors set in the root `pom.xml`: 73 % lines / 56 % branches for the default
-run and 85 % / 65 % with `-Pall` (the CI run, which uploads the report as the
-`jacoco-report` artifact). The floors cover `rag-service` only; raise them when
-coverage rises. Each run is measured on its own. Profiles that select a single
+`./mvnw verify` writes JaCoCo reports under each Java module's
+`target/site/jacoco/`. The `rag-service` verification fails below 73 % lines /
+56 % branches for the default run and 85 % / 65 % with `-Pall` (the CI run,
+which uploads the report as the `jacoco-report` artifact). Shared API, Spring,
+Docling, security, extractor, and quality-agent modules now also produce
+independent reports instead of relying only on downstream execution. Raise
+the gates when coverage rises. Each run is measured on its own. Profiles that select a single
 test group (`unit`, `integration`, `security`, `load`, `error`, `negative`)
 write the report but do not enforce the floors.
 
@@ -388,7 +389,11 @@ anonymous: document language and title, one `main` landmark, an `h1` without
 skipped heading levels, unique ids, image `alt` text, and accessible names for
 visible form controls, buttons, links, and summaries. This is a subset of
 WCAG, not a full axe-core audit. It does not start the application, so it cannot detect a mismatch between the
-stubbed JSON and the real API. Install the browser once with
+stubbed JSON and the real API. The Chromium DevTools Protocol records precise
+JavaScript function/range execution and writes
+`tests/rag-evaluation/target/frontend-js-coverage.txt`, normalized separately
+for the legacy and redesigned frontends. Unloaded scripts are reported instead
+of failing the behavioral suite. Install the browser once with
 `sh scripts/testing/install-playwright-browser.sh`; CI runs the test after the
 Maven suite.
 

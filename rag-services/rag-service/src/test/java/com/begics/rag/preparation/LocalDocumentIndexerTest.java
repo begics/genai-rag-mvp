@@ -164,6 +164,9 @@ class LocalDocumentIndexerTest {
 
   @Test
   void rejectsMissingJobsAndIncompleteRequests() {
+    assertThatThrownBy(() -> indexer.indexDocument(null))
+        .isInstanceOfSatisfying(ResponseStatusException.class,
+            error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
     when(jobs.get(JOB, WORKSPACE)).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> indexer.indexDocument(new IndexDocumentRequest("a.pdf", WORKSPACE, JOB)))
@@ -172,6 +175,28 @@ class LocalDocumentIndexerTest {
     assertThatThrownBy(() -> indexer.indexDocument(new IndexDocumentRequest("a.pdf", null, JOB)))
         .isInstanceOfSatisfying(ResponseStatusException.class,
             error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+  }
+
+  @Test
+  void rejectsInvalidChunkArtifactsBeforeEmbedding() {
+    approvedJob(CHUNKS_REF, Instant.now());
+    when(objects.readApprovedChunks(CHUNKS_REF, WORKSPACE, JOB)).thenReturn(new IndexingChunkArtifact(
+        WORKSPACE, JOB, List.of(new IndexingChunk(1, "wrong sequence"))));
+
+    assertThatThrownBy(() -> indexer.indexDocument(new IndexDocumentRequest("a.pdf", WORKSPACE, JOB)))
+        .isInstanceOf(IllegalStateException.class);
+
+    when(objects.readApprovedChunks(CHUNKS_REF, WORKSPACE, JOB)).thenReturn(new IndexingChunkArtifact(
+        WORKSPACE, JOB, List.of(new IndexingChunk(0, "text", null, 20L, 10L))));
+    assertThatThrownBy(() -> indexer.indexDocument(new IndexDocumentRequest("a.pdf", WORKSPACE, JOB)))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("locations");
+
+    when(objects.readApprovedChunks(CHUNKS_REF, WORKSPACE, JOB)).thenReturn(new IndexingChunkArtifact(
+        WORKSPACE, JOB, List.of(new IndexingChunk(0, " "))));
+    assertThatThrownBy(() -> indexer.indexDocument(new IndexDocumentRequest("a.pdf", WORKSPACE, JOB)))
+        .isInstanceOf(IllegalStateException.class);
+    verify(models, never()).embedAll(anyList());
   }
 
   @Test

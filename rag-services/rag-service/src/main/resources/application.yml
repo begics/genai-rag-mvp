@@ -125,7 +125,7 @@ rag:
     request-timeout-ms: ${INFOMANIAK_AI_REQUEST_TIMEOUT_MS:60000}
     connect-timeout-ms: ${INFOMANIAK_AI_CONNECT_TIMEOUT_MS:10000}
     read-timeout-ms: ${INFOMANIAK_AI_READ_TIMEOUT_MS:60000}
-    max-retries: ${INFOMANIAK_AI_MAX_RETRIES:1}
+    max-retries: ${INFOMANIAK_AI_MAX_RETRIES:2}
     transcription:
       poll-interval-ms: ${INFOMANIAK_AI_TRANSCRIPTION_POLL_INTERVAL_MS:2000}
       timeout-ms: ${INFOMANIAK_AI_TRANSCRIPTION_TIMEOUT_MS:300000}

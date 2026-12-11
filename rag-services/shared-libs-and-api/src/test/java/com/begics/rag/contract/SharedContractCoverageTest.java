@@ -1,0 +1,100 @@
+package com.begics.rag.contract;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+class SharedContractCoverageTest {
+  @Test
+  void exercisesApiConvenienceConstructors() {
+    var job = new ApiModels.IndexingJobResponse(
+        UUID.randomUUID(), "a.txt", "COMPLETED", "COMPLETED", 2, null, "INDEX");
+    assertThat(job.attemptCount()).isZero();
+    assertThat(job.reviewFindings()).isEqualTo("[]");
+    assertThat(new ApiModels.QueryRequest("q").promptVersion()).isNull();
+    assertThat(new ApiModels.QueryRequest("q", "a", "text").assistantMode()).isNull();
+    assertThat(new ApiModels.SourceReference("d", "a.txt", 0).excerpt()).isEmpty();
+    assertThat(new ApiModels.ExecutionMetadata("chat", "plan", "ground", true).traceId()).isNull();
+    assertThat(new ApiModels.QueryResponse("answer", List.of()).executionMetadata()).isNull();
+    assertThat(new ApiModels.AgentQueryResponse("answer", List.of(), List.of(), 3)
+        .executionMetadata()).isNull();
+  }
+
+  @Test
+  void preservesIndexingChunkSearchContent() {
+    var chunk = new IndexingTarget.IndexingChunk(0, "Original", 2, 10L, 20L)
+        .withSearchContent("Q: Why?\nA: Because.");
+
+    assertThat(chunk.searchableContent()).isEqualTo("Original\n\nQ: Why?\nA: Because.");
+    assertThat(new IndexingTarget.IndexingChunk(0, "Plain").searchableContent()).isEqualTo("Plain");
+  }
+
+  @Test
+  void retainsDocumentParserAndScreeningResults() {
+    var parserResult = new com.begics.rag.domain.DocumentParser.Result("# Heading", null);
+    var screening = new com.begics.rag.model.DocumentRiskScreening.ScreeningResult(List.of(
+        new com.begics.rag.model.DocumentRiskScreening.Finding("TEST", "evidence", "line", "low")));
+    var workflow = new FileWorkflowDocumentAccess.IndexedDocument("id", "a.txt", 1, 20);
+
+    assertThat(parserResult.markdown()).isEqualTo("# Heading");
+    assertThat(screening.findings()).hasSize(1);
+    assertThat(workflow.chunks()).isOne();
+    assertThat(new ApiModels.OpsReadinessResponse(
+        ApiModels.OpsReadinessState.HEALTHY, Instant.EPOCH).state())
+        .isEqualTo(ApiModels.OpsReadinessState.HEALTHY);
+  }
+
+  @Test
+  void constructsAllTransportRecordsUsedAcrossServiceBoundaries() {
+    UUID id = UUID.randomUUID();
+    Instant now = Instant.EPOCH;
+    List.of(
+        new ApiModels.IngestRequest("text", "source"),
+        new ApiModels.S3IngestRequest("key"),
+        new ApiModels.IngestResponse("id", 1),
+        new ApiModels.ReindexResponse(1),
+        new ApiModels.UploadResponse("key", "file", "text/plain", 1, true),
+        new ApiModels.QueryRequest("question"),
+        new ApiModels.DocumentStatisticsEvidence(1L, 1L, 1L, 1, 0, 0, null),
+        new ApiModels.SourceReference("d", "source", 0, "excerpt"),
+        new ApiModels.AgentQueryRequest("q", null, null, "general"),
+        new ApiModels.AgentStepResponse("tool", "done", "title", "detail", 1),
+        new ApiModels.DocumentContentResponse("d", "file", "text", 0),
+        new ApiModels.AnswerFeedbackRequest("q", "a", true, "comment", List.of("s")),
+        new ApiModels.AnswerFeedbackSummaryResponse(1, 1, 0, 100),
+        new ApiModels.WorkspaceRequest("workspace"),
+        new ApiModels.IndexedDocumentResponse("id", "source", 1),
+        new ApiModels.PipelineInfoResponse("p", "e", "model", 1, "r", "model",
+            "c", "model", "planner", "tools", 3, 1, 1, "transcription",
+            List.of(new ApiModels.PipelineStage("stage", "pkg", List.of("component")))),
+        new ApiModels.StorageFileResponse(
+            "key", "file", 1, true, true, 1, 1, "INDEXED", "COMPLETED", null),
+        new ApiModels.StorageUsageResponse(1, 2, 1, 2, List.of()),
+        new ApiModels.SelfImprovementCycleResponse(1, java.util.Map.of("NONE", 1), 1, true),
+        new ApiModels.KnowledgeGapResponse("topic", "question", 1),
+        new ApiModels.RetrievalConfigResponse(5, 20),
+        new ApiModels.RetrievalConfigRequest(5, 20),
+        new ApiModels.PromptVersionResponse("v1", "instruction", "ACTIVE"),
+        new ApiModels.PromptVersionRequest("v1", "instruction"),
+        new ApiModels.ImprovementEventResponse("event", "detail", now));
+    new IndexingTarget.IndexDocumentRequest("source", id, id);
+    new IndexingTarget.IndexingResult("document", 1);
+    new IndexingTarget.IndexingChunkArtifact(id, id,
+        List.of(new IndexingTarget.IndexingChunk(0, "text")));
+    new IndexingTarget.IndexingChunkArtifact(id, id,
+        List.of(new IndexingTarget.IndexingChunk(0, "text")),
+        new com.begics.rag.domain.TextStatistics(4, 4, 1));
+    new IndexingTarget.IndexingChunkArtifact(id, id,
+        List.of(new IndexingTarget.IndexingChunk(0, "text")),
+        new com.begics.rag.domain.TextStatistics(4, 4, 1),
+        new com.begics.rag.domain.DocumentLayout(1, 0, 0));
+    new IndexingTarget.ReindexRequest(id);
+    new IndexingTarget.ReindexResult(1);
+    new FileWorkflowDocumentAccess.SourceChunk("source", "content");
+    new com.begics.rag.domain.IdempotencyConflictException();
+    new com.begics.rag.model.ScreeningResponseException("invalid");
+  }
+}

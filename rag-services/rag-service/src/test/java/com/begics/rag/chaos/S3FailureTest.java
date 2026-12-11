@@ -1,6 +1,8 @@
 package com.begics.rag.chaos;
 
 import com.begics.rag.storage.S3ObjectWriter;
+import com.begics.rag.SpringBootDatabaseTest;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.DisplayName;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -12,8 +14,9 @@ import static org.assertj.core.api.Assertions.*;
  * Verifies that upload failures from S3 are handled gracefully and do not corrupt
  * the database state.
  */
+@Tag("integration")
 @SpringBootTest
-class S3FailureTest {
+class S3FailureTest extends SpringBootDatabaseTest {
 
   @Autowired
   private S3ObjectWriter objectWriter;
