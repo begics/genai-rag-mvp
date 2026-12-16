@@ -7,10 +7,12 @@ from pathlib import Path
 SCRIPT = Path(__file__).with_name("retry-on-rate-limit.sh")
 
 
-def run(command, attempts="3"):
+def run(command, attempts="3", cwd=None):
     env = dict(os.environ, RETRY_ATTEMPTS=attempts, RETRY_DELAY_SECONDS="0")
+    env.pop("MAVEN_ARGS", None)
+    env.pop("MVNW_REPOURL", None)
     return subprocess.run(["sh", str(SCRIPT), "sh", "-c", command],
-                          capture_output=True, text=True, env=env)
+                          capture_output=True, text=True, env=env, cwd=cwd)
 
 
 class RetryOnRateLimitTest(unittest.TestCase):
@@ -48,6 +50,30 @@ class RetryOnRateLimitTest(unittest.TestCase):
             self.assertEqual(result.returncode, 1)
             self.assertEqual(counter.read_text().count("run"), 2)
             self.assertIn("after 2 attempts", result.stderr)
+
+    def test_retries_use_the_mirror_but_the_first_attempt_does_not(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / ".mvn").mkdir()
+            (root / ".mvn" / "mirror-settings.xml").write_text("<settings/>")
+            seen = root / "seen"
+            command = (f'echo "args=[$MAVEN_ARGS] repo=[$MVNW_REPOURL]" >> {seen}; '
+                       f"if [ $(wc -l < {seen}) -lt 2 ]; then echo 'due to status 429'; exit 1; fi")
+            result = run(command, cwd=root)
+            self.assertEqual(result.returncode, 0)
+            first, second = seen.read_text().splitlines()
+            self.assertEqual(first, "args=[] repo=[]")
+            self.assertIn("-s .mvn/mirror-settings.xml", second)
+            self.assertIn("googleapis.com/maven2", second)
+
+    def test_retries_without_a_mirror_file_keep_the_environment(self):
+        with tempfile.TemporaryDirectory() as directory:
+            seen = Path(directory) / "seen"
+            command = (f'echo "[$MAVEN_ARGS]" >> {seen}; '
+                       f"if [ $(wc -l < {seen}) -lt 2 ]; then echo 'due to status 429'; exit 1; fi")
+            result = run(command, cwd=directory)
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(seen.read_text().splitlines(), ["[]", "[]"])
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@
 # Usage: scripts/testing/retry-on-rate-limit.sh <command> [args...]
 #   RETRY_ATTEMPTS       total attempts (default 3)
 #   RETRY_DELAY_SECONDS  base wait; attempt n waits n times this (default 30)
+#   MAVEN_MIRROR_URL     mirror base used after the first rate-limited attempt
 set -u
 
 if [ "$#" -eq 0 ]; then
@@ -40,6 +41,15 @@ while :; do
   fi
   wait=$((attempt * delay))
   attempt=$((attempt + 1))
+  # Retries resolve from a mirror of Maven Central, which has no per-client rate limit. The first
+  # attempt always uses Maven Central, so brand-new releases are never missing. A caller's own
+  # MAVEN_ARGS or MVNW_REPOURL is left alone. Docker builds receive both as build arguments.
+  if [ -z "${MAVEN_ARGS:-}" ] && [ -z "${MVNW_REPOURL:-}" ] && [ -f .mvn/mirror-settings.xml ]; then
+    MAVEN_ARGS="-s .mvn/mirror-settings.xml"
+    MVNW_REPOURL="${MAVEN_MIRROR_URL:-https://maven-central.storage-download.googleapis.com/maven2}"
+    export MAVEN_ARGS MVNW_REPOURL
+    echo "Switching to the Maven Central mirror for the remaining attempts." >&2
+  fi
   echo "Maven Central rate limited the download (HTTP 429); retrying in ${wait}s (attempt $attempt/$attempts)." >&2
   sleep "$wait"
 done
