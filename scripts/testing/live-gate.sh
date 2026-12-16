@@ -5,7 +5,7 @@
 # Explicitly set RAG_CONFIRM_PAID_EVALUATION=YES to authorize provider calls.
 set -eu
 
-root=$(git rev-parse --show-toplevel)
+root=$(cd "$(dirname "$0")/../.." && pwd)  # not git: VM release folders have no .git
 cd "$root"
 
 env_file=${RAG_LIVE_ENV_FILE:-.env.dev_test_2}

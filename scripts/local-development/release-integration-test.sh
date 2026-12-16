@@ -1,0 +1,49 @@
+#!/bin/sh
+# Run from your workstation: uploads a git ref to the integration VM as a new release folder,
+# copies the ignored env files from the current release, validates the Compose config and deploys.
+#
+#   release-integration-test.sh [--reset] [--host ssh-alias] [git-ref]
+#
+# Defaults: host "infomaniak", ref "main". Without --reset the stack is updated in place and all
+# data survives. With --reset the running stack is first removed together with its VOLUMES and
+# IMAGES (all indexed data and Keycloak data are lost); the new release is validated before that.
+set -eu
+
+host=infomaniak
+ref=main
+reset=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --reset) reset=1 ;;
+    --host) host=${2:?--host needs a value}; shift ;;
+    -*) echo "Unknown option: $1" >&2; exit 2 ;;
+    *) ref=$1 ;;
+  esac
+  shift
+done
+
+root=$(cd "$(dirname "$0")/../.." && pwd)
+cd "$root"
+sha=$(git rev-parse --short "$ref")
+release="integration-$(date +%Y%m%d)-$sha"
+compose="docker compose --profile ragas --env-file .env --env-file .env.integration_test -f compose.yaml -f compose.integration_test.yaml"
+
+echo "Uploading $ref ($sha) to $host:~/releases/$release"
+current=$(ssh -o BatchMode=yes "$host" 'cd ~/releases && ls -td */ | while read d; do [ -f "$d.env.integration_test" ] && { echo "${d%/}"; break; }; done')
+[ -n "$current" ] || { echo "No release with .env.integration_test found on $host" >&2; exit 1; }
+[ "$current" != "$release" ] || { echo "Release $release is already the current one." >&2; exit 1; }
+git archive --format=tar "$ref" | ssh -o BatchMode=yes "$host" "set -e
+  mkdir -p ~/releases/$release && tar -x -C ~/releases/$release
+  cd ~/releases && cp -p $current/.env $current/.env.integration_test $release/
+  cd $release && $compose config --quiet && echo 'Compose config OK'"
+
+if [ "$reset" -eq 1 ]; then
+  echo "Removing the running stack, its volumes and images (release $current)"
+  ssh -o BatchMode=yes "$host" "cd ~/releases/$current && $compose down -v --rmi all --remove-orphans"
+fi
+
+echo "Deploying $release (log: ~/releases/$release/deploy.log)"
+ssh -o BatchMode=yes "$host" "cd ~/releases/$release && RAG_GUARDRAILS_DENIED_TOPICS='synthetic blocked marker' RAG_TRACING_SAMPLING_PROBABILITY=0 \
+  $compose up -d --build --wait --wait-timeout 1200 2>&1 | tee deploy.log | grep -v -E 'Downloading|Extracting|Waiting|Pull complete|Download complete|Verifying' | tail -30"
+ssh -o BatchMode=yes "$host" "docker compose -p genai-rag-mvp-integration ps --format '{{.Service}} {{.Status}}'"
+echo "Release $release deployed. Previous release $current is kept for rollback."

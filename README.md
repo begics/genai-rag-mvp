@@ -297,7 +297,14 @@ the ignored `.env.integration_test` file and deploy with
 the same loopback ports and public hostnames as `dev_test_2`, but uses the
 `genai-rag-mvp-integration` Compose project and starts Keycloak in production
 mode. Access the VM only through SSH port 22 and forward the loopback service
-ports through that connection.
+ports through that connection. From your workstation,
+`scripts/local-development/release-integration-test.sh [--reset] [--host alias] [git-ref]`
+uploads a git ref (default `main`) as a new `~/releases/integration-<date>-<sha>` folder on the
+VM, copies the ignored env files from the current release, validates the Compose configuration
+and deploys. The previous release stays for rollback. `--reset` first removes the running stack
+with its volumes and images, which deletes all indexed data and Keycloak data. The deploy and
+live-gate scripts locate the project from their own path, so they also run in the VM's release
+folders, which have no `.git`.
 
 The local HTTPS hostnames and proxy topology are intended to mirror a TLS-terminating production reverse proxy; the local `mkcert` certificate is not a production certificate or a production TLS configuration. Trusting mkcert's local CA may require macOS administrator approval; if setup is run non-interactively, run `mkcert -install` in a user Terminal and approve the prompt. Keep production certificate issuance, trusted proxy/firewall rules, Keycloak production mode, and the public issuer/redirect URLs configured for the actual deployment. PostgreSQL, RustFS, and the operational UIs remain loopback-only; Redis, ClamAV, and the model reranker are private to the Compose network.
 

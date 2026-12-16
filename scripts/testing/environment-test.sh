@@ -2,7 +2,7 @@
 # Verifies an already-running dev_test_2 deployment without rebuilding or stopping it.
 set -eu
 
-root=$(git rev-parse --show-toplevel)
+root=$(cd "$(dirname "$0")/../.." && pwd)  # not git: VM release folders have no .git
 cd "$root"
 
 environment=${1:-}

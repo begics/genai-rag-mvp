@@ -2,7 +2,7 @@
 # Builds and starts the loopback-only integration_test stack on the integration VM.
 set -eu
 
-root=$(git rev-parse --show-toplevel)
+root=$(cd "$(dirname "$0")/../.." && pwd)  # not git: VM release folders have no .git
 cd "$root"
 
 for file in .env .env.integration_test; do
