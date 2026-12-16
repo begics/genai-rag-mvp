@@ -28,14 +28,23 @@
     <spring-ai.version>2.1.0</spring-ai.version>
     <spring-cloud.version>2026.0.0</spring-cloud.version>
     <postgresql.version>42.7.15</postgresql.version>
+    <!--
+      Test lanes are chosen by class name, not by tag:
+        *Test  surefire, `test` phase: no Docker, no network, no environment variables.
+        *IT    failsafe, `integration-test` phase: Testcontainers; a missing Docker daemon fails the build.
+      The only opt-in lane is the load regression (-Pload).
+    -->
     <surefire.groups></surefire.groups>
-    <surefire.excludedGroups>integration,load</surefire.excludedGroups>
+    <surefire.excludedGroups>load</surefire.excludedGroups>
     <rag.load-tests>false</rag.load-tests>
     <jacoco.version>0.8.16</jacoco.version>
-    <!-- Coverage floors for rag-service; the default run skips integration and load tests. -->
-    <jacoco.line.minimum>0.73</jacoco.line.minimum>
-    <jacoco.branch.minimum>0.56</jacoco.branch.minimum>
-    <!-- Profiles that run only one test group report coverage but do not enforce the floors. -->
+    <!--
+      One coverage floor, checked on unit and integration tests merged (target/jacoco-merged.exec).
+      Measured 2026-12-16: rag-service 86.2 % lines / 71.7 % branches; the floor keeps about one
+      point of headroom. Raise it when coverage rises.
+    -->
+    <jacoco.line.minimum>0.85</jacoco.line.minimum>
+    <jacoco.branch.minimum>0.70</jacoco.branch.minimum>
     <jacoco.haltOnFailure>true</jacoco.haltOnFailure>
     <!-- Local SonarQube analysis: sh scripts/quality/sonar-scan.sh -->
     <sonar-maven-plugin.version>5.9.0.7382</sonar-maven-plugin.version>
@@ -101,6 +110,11 @@
         </configuration>
       </plugin>
       <plugin>
+        <!-- Runs *IT classes; executions (integration-test, verify) come from the Spring Boot parent. -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-failsafe-plugin</artifactId>
+      </plugin>
+      <plugin>
         <groupId>org.jacoco</groupId>
         <artifactId>jacoco-maven-plugin</artifactId>
         <version>${jacoco.version}</version>
@@ -114,9 +128,36 @@
             </configuration>
           </execution>
           <execution>
+            <id>jacoco-prepare-agent-integration</id>
+            <goals><goal>prepare-agent-integration</goal></goals>
+            <configuration>
+              <append>false</append>
+            </configuration>
+          </execution>
+          <execution>
+            <id>jacoco-merge</id>
+            <phase>post-integration-test</phase>
+            <goals><goal>merge</goal></goals>
+            <configuration>
+              <fileSets>
+                <fileSet>
+                  <directory>${project.build.directory}</directory>
+                  <includes>
+                    <include>jacoco.exec</include>
+                    <include>jacoco-it.exec</include>
+                  </includes>
+                </fileSet>
+              </fileSets>
+              <destFile>${project.build.directory}/jacoco-merged.exec</destFile>
+            </configuration>
+          </execution>
+          <execution>
             <id>jacoco-report</id>
             <phase>verify</phase>
             <goals><goal>report</goal></goals>
+            <configuration>
+              <dataFile>${project.build.directory}/jacoco-merged.exec</dataFile>
+            </configuration>
           </execution>
         </executions>
       </plugin>
@@ -124,62 +165,14 @@
   </build>
   <profiles>
     <profile>
-      <id>unit</id>
-      <properties>
-        <jacoco.haltOnFailure>false</jacoco.haltOnFailure>
-        <surefire.groups></surefire.groups>
-        <surefire.excludedGroups>integration,load,security,error,negative</surefire.excludedGroups>
-      </properties>
-    </profile>
-    <profile>
-      <id>integration</id>
-      <properties>
-        <jacoco.haltOnFailure>false</jacoco.haltOnFailure>
-        <surefire.groups>integration</surefire.groups>
-        <surefire.excludedGroups></surefire.excludedGroups>
-      </properties>
-    </profile>
-    <profile>
-      <id>security</id>
-      <properties>
-        <jacoco.haltOnFailure>false</jacoco.haltOnFailure>
-        <surefire.groups>security</surefire.groups>
-        <surefire.excludedGroups></surefire.excludedGroups>
-      </properties>
-    </profile>
-    <profile>
+      <!-- Opt-in concurrency/load regression (RagServiceLoadTest); runs nothing else. -->
       <id>load</id>
       <properties>
-        <jacoco.haltOnFailure>false</jacoco.haltOnFailure>
         <surefire.groups>load</surefire.groups>
         <surefire.excludedGroups></surefire.excludedGroups>
         <rag.load-tests>true</rag.load-tests>
-      </properties>
-    </profile>
-    <profile>
-      <id>error</id>
-      <properties>
+        <skipITs>true</skipITs>
         <jacoco.haltOnFailure>false</jacoco.haltOnFailure>
-        <surefire.groups>error</surefire.groups>
-        <surefire.excludedGroups></surefire.excludedGroups>
-      </properties>
-    </profile>
-    <profile>
-      <id>negative</id>
-      <properties>
-        <jacoco.haltOnFailure>false</jacoco.haltOnFailure>
-        <surefire.groups>negative</surefire.groups>
-        <surefire.excludedGroups></surefire.excludedGroups>
-      </properties>
-    </profile>
-    <profile>
-      <id>all</id>
-      <properties>
-        <surefire.groups></surefire.groups>
-        <surefire.excludedGroups></surefire.excludedGroups>
-        <rag.load-tests>true</rag.load-tests>
-        <jacoco.line.minimum>0.85</jacoco.line.minimum>
-        <jacoco.branch.minimum>0.65</jacoco.branch.minimum>
       </properties>
     </profile>
   </profiles>

@@ -329,6 +329,22 @@ class DocumentUploadServiceTest {
   }
 
   @Test
+  void registersNothingWhenObjectStorageIsUnavailable() {
+    MockMultipartFile file = new MockMultipartFile(
+        "file", "notes.txt", "text/plain", "content".getBytes(StandardCharsets.UTF_8));
+    var outage = software.amazon.awssdk.core.exception.SdkClientException.create("S3 unreachable");
+    org.mockito.Mockito.doThrow(outage).when(objectWriter).write(
+        org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
+        org.mockito.ArgumentMatchers.any());
+
+    assertThatThrownBy(() -> service.upload(file, WORKSPACE, SUBJECT)).isSameAs(outage);
+
+    verify(uploadedObjects, org.mockito.Mockito.never()).record(
+        org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
+        org.mockito.ArgumentMatchers.anyString());
+  }
+
+  @Test
   void replaysMatchingIdempotentUploadWithoutWritingASecondObject() {
     var file = new MockMultipartFile(
         "file", "notes.txt", "text/plain", "stable content".getBytes(StandardCharsets.UTF_8));

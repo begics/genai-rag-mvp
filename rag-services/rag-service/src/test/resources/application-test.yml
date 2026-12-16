@@ -1,0 +1,16 @@
+# Settings for Spring tests that activate the "test" profile (AbstractApplicationIT does).
+# They keep the test run independent of the developer's shell and of locally running services.
+rag:
+  provider: offline
+app:
+  extractor:
+    # Never called: tests that need extraction mock ExtractorClient. The values only satisfy startup validation.
+    base-url: http://127.0.0.1:8088
+    api-token: test-extractor-token-at-least-32-characters
+spring:
+  data.redis:
+    # A closed port, so a Redis started by local Compose can never leak cached answers into tests.
+    # The shared cache tier treats the refused connection as a miss; RedisOutageIT covers the real tier.
+    host: 127.0.0.1
+    port: 1
+management.tracing.sampling.probability: 0.0

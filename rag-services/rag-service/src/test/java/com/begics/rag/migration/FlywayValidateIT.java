@@ -1,15 +1,13 @@
 package com.begics.rag.migration;
 
 import com.begics.rag.MigratedDatabase;
+import com.begics.rag.testsupport.PostgresDatabase;
+import com.begics.rag.testsupport.SharedPostgres;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Tag;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import javax.sql.DataSource;
 import java.util.Map;
@@ -18,18 +16,11 @@ import static org.assertj.core.api.Assertions.*;
 
 /**
  * Verifies that all Flyway migrations are valid (no broken references, no missing
- * checksums) and can be applied to a clean database. Runs against Testcontainers
- * PostgreSQL to validate migration SQL syntax.
+ * checksums) and can be applied to a clean pgvector database.
  */
-@Tag("integration")
-@Testcontainers
-class FlywayValidateTest {
+class FlywayValidateIT {
 
-  @Container
-  static final PostgreSQLContainer postgres = new PostgreSQLContainer("pgvector/pgvector:pg17")
-      .withDatabaseName("rag_test")
-      .withUsername("rag")
-      .withPassword("rag");
+  static final PostgresDatabase postgres = SharedPostgres.newDatabase();
 
   private static DataSource dataSource;
   private static Flyway flyway;
@@ -53,18 +44,10 @@ class FlywayValidateTest {
   }
 
   @Test
-  @DisplayName("Repair does not throw when schema is clean")
-  void repairDoesNotThrowOnCleanSchema() {
-    // validate should pass; repair is a no-op on clean schema
-    assertThatNoException().isThrownBy(flyway::validate);
-    assertThatNoException().isThrownBy(flyway::repair);
-  }
-
-  @Test
-  @DisplayName("Database connection is established via Testcontainers")
-  void databaseConnectionWorks() {
-    Integer result = jdbcTemplate.queryForObject("SELECT 1", Integer.class);
-    assertThat(result).isEqualTo(1);
+  @DisplayName("A clean database ends with every migration applied and none pending")
+  void noMigrationIsPendingAfterAFullMigration() {
+    assertThat(flyway.info().pending()).isEmpty();
+    assertThat(flyway.info().applied()).isNotEmpty();
   }
 
   @Test

@@ -11,7 +11,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
@@ -21,16 +20,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
+import com.begics.rag.testsupport.PostgresDatabase;
+import com.begics.rag.testsupport.SharedPostgres;
 
-@Tag("integration")
-@Testcontainers(disabledWithoutDocker = true)
-class UserBudgetStoreIntegrationTest {
-  @Container
-  static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("pgvector/pgvector:pg17")
-      .withDatabaseName("rag").withUsername("rag").withPassword("rag");
+class UserBudgetStoreIT {
+  static final PostgresDatabase POSTGRES = SharedPostgres.newDatabase();
 
   @Configuration
   @EnableTransactionManagement

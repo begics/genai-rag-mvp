@@ -19,24 +19,15 @@ import com.begics.rag.MigratedDatabase;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.server.ResponseStatusException;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
+import com.begics.rag.testsupport.PostgresDatabase;
+import com.begics.rag.testsupport.SharedPostgres;
 
-@Tag("integration")
-@Testcontainers(disabledWithoutDocker = true)
-class StorageQuotaServiceIntegrationTest {
-  @Container
-  static final PostgreSQLContainer POSTGRES =
-      new PostgreSQLContainer("pgvector/pgvector:pg17")
-          .withDatabaseName("rag")
-          .withUsername("rag")
-          .withPassword("rag");
+class StorageQuotaServiceIT {
+  static final PostgresDatabase POSTGRES = SharedPostgres.newDatabase();
 
   private final S3ObjectWriter objects = mock(S3ObjectWriter.class);
   private final FileWorkflowDocumentAccess documents = mock(FileWorkflowDocumentAccess.class);

@@ -134,15 +134,18 @@ class HybridRetrieverTest {
     RetrievedChunk first = new RetrievedChunk("doc-1", "a.txt", 0, "first", 0.9);
     RetrievedChunk second = new RetrievedChunk("doc-2", "b.txt", 0, "second", 0.8);
     CountDownLatch bothStarted = new CountDownLatch(2);
+    CountDownLatch fastAnswered = new CountDownLatch(1);
+    // "slow" finishes only after "fast" has answered, so completion order is the reverse of query order.
     when(search.search(eq(WORKSPACE), eq("slow"), any(), anyString(), anyInt())).thenAnswer(invocation -> {
       bothStarted.countDown();
       assertThat(bothStarted.await(5, TimeUnit.SECONDS)).isTrue();
-      Thread.sleep(50);
+      assertThat(fastAnswered.await(5, TimeUnit.SECONDS)).isTrue();
       return List.of(first, second);
     });
     when(search.search(eq(WORKSPACE), eq("fast"), any(), anyString(), anyInt())).thenAnswer(invocation -> {
       bothStarted.countDown();
       assertThat(bothStarted.await(5, TimeUnit.SECONDS)).isTrue();
+      fastAnswered.countDown();
       return List.of(second);
     });
 

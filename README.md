@@ -419,45 +419,48 @@ curl -X POST -H "Authorization: Bearer $ACCESS_TOKEN" \
 
 The response contains a job ID; poll `GET /api/indexing-jobs/{id}` with the same Bearer and workspace headers until `COMPLETED` or `FAILED`. Reindex jobs only process chunks in the selected workspace with missing or stale model versions and are safe to retry. Reindexing can switch models only at the same vector size. The `chunks.embedding` `halfvec` column gets its dimension from `RAG_EMBEDDING_DIMENSIONS` during initial Flyway migrations (default 800). At startup, rag-service compares the stored dimension with the configured dimension; if they differ, it refuses to start. An existing database needs an explicit compatible migration or replacement with a fresh database; replacing a volume deletes its contents. Reindex or re-upload documents as appropriate. Requests are validated; blank and oversized input is rejected.
 
-Run tests with `./mvnw test`, or use the friendly wrapper `./scripts/testing/test.sh` to
-select a suite by tag. Tests are grouped with JUnit 5 `@Tag` annotations and
-selected through Maven profiles:
+Run the full suite with `./mvnw verify`; it is the same command CI runs and
+needs only a running Docker daemon. The class name decides where a test runs:
+`*Test` classes run in the `test` phase (surefire) and need no Docker, network
+or environment variables; `*IT` classes run in the `integration-test` phase
+(failsafe) against Testcontainers. The wrapper `./scripts/testing/test.sh`
+offers the common lanes:
 
 | Command | Runs |
 | --- | --- |
-| `./mvnw test` (default) | Everything except `integration` and `load` |
-| `./scripts/testing/test.sh unit` / `./mvnw -Punit test` | Fast unit tests only |
-| `./scripts/testing/test.sh integration` / `./mvnw -Pintegration test` | Testcontainers-backed store, storage-quota, and full-context pipeline tests (needs Docker) |
-| `./scripts/testing/test.sh security` / `./mvnw -Psecurity test` | OIDC/CSRF/authorization tests |
-| `./scripts/testing/test.sh error` / `./mvnw -Perror test` | Fail-closed and error-propagation tests |
-| `./scripts/testing/test.sh negative` / `./mvnw -Pnegative test` | Rejection/validation tests |
-| `./scripts/testing/test.sh load` / `./mvnw -Pload test` | Concurrent RAG load regression |
-| `./scripts/testing/test.sh all` / `./mvnw -Pall test` | Every suite, including load |
+| `./scripts/testing/test.sh` / `./mvnw verify` (default, CI) | Unit and integration tests, then the coverage floor on their merged coverage (needs Docker) |
+| `./scripts/testing/test.sh unit` / `./mvnw test` | Fast loop: `*Test` only, no Docker, no coverage floor |
+| `./scripts/testing/test.sh tag security` | Only tests tagged `security`, `error` or `negative`, in both lanes; the floor is reported, not enforced |
+| `./scripts/testing/test.sh load` / `./mvnw -Pload -pl rag-services/rag-service -am verify` | Concurrent RAG load regression (separate CI job) |
 | `./scripts/testing/test.sh frontend` | Browser smoke test of the static frontend against a stubbed backend (needs a Playwright Chromium) |
 
 `./scripts/testing/test.sh` forwards any extra arguments to Maven (for example
-`./scripts/testing/test.sh unit -Dtest=RagServiceTest`). ArchUnit enforces package
+`./scripts/testing/test.sh unit -Dtest=RagServiceTest`, or
+`./scripts/testing/test.sh -Dit.test=SqlInjectionIT` for one integration test). ArchUnit enforces package
 dependency boundaries, cycle-free slices, and the RAG stage direction
 (`preparation` → `retrieval` → `generation`, with no backward dependencies).
 Application code outside the stages is grouped by feature: `service` holds the
 query and agent orchestration, `improvement` the feedback and self-improvement
 loop, and `document` the read-side document features; the stages must not
-depend on the two feature packages. PostgreSQL integration tests use a
-disposable Testcontainer and are skipped when Docker is unavailable.
-`RagPipelineContextIntegrationTest` starts the whole application with the
+depend on the two feature packages. All PostgreSQL integration tests share one
+disposable pgvector Testcontainer (`SharedPostgres`); each store test class gets
+its own database in it, and Spring tests that extend `AbstractApplicationIT`
+share one cached application context with the `test` profile
+(`src/test/resources/application-test.yml`). Without Docker the integration
+phase fails instead of skipping tests.
+`RagPipelineContextIT` starts the whole application with the
 offline models, real Flyway migrations, and in-memory object storage, then
 walks one document through upload text, screening, approval, indexing,
 retrieval, and a cited answer, and checks workspace isolation.
 
 `./mvnw verify` writes JaCoCo reports under each Java module's
-`target/site/jacoco/`. The `rag-service` verification fails below 73 % lines /
-56 % branches for the default run and 85 % / 65 % with `-Pall` (the CI run,
-which uploads the report as the `jacoco-report` artifact). Shared API, Spring,
-Docling, security, extractor, and quality-agent modules now also produce
-independent reports instead of relying only on downstream execution. Raise
-the gates when coverage rises. Each run is measured on its own. Profiles that select a single
-test group (`unit`, `integration`, `security`, `load`, `error`, `negative`)
-write the report but do not enforce the floors.
+`target/site/jacoco/`, built from unit and integration coverage merged
+(`target/jacoco-merged.exec`). The `rag-service` and `extractor-service`
+verification fails below 85 % lines / 70 % branches; CI prints the
+`rag-service` totals in its log. Shared API, Spring, Docling, security, and
+quality-agent modules also produce independent reports instead of relying only
+on downstream execution. Raise the floor when coverage rises. Each run is
+measured on its own.
 
 The `Frontend*SmokeTest` classes (in `tests/rag-evaluation`, tag `frontend`) load the
 Assistant, Files, and Operations pages in headless Chromium. A loopback server
@@ -529,7 +532,7 @@ embedding, retrieval, reranking, answer generation, grounding, and indexing
 boundaries, including provider error propagation, incomplete embedding batches,
 unverified-answer cache prevention, and the rule that failed indexing jobs are
 not marked complete. Run the opt-in concurrent RAG service load regression with
-`./mvnw -Pload test` (or `./scripts/testing/test.sh load`). It sends 256
+`./scripts/testing/test.sh load`; CI runs it as its own job. It sends 256
 unique synthetic queries through embedding, retrieval, reranking, answer
 generation, and grounding with 16 concurrent workers, checks every response and
 requires completion within 20 seconds. This is a deterministic application

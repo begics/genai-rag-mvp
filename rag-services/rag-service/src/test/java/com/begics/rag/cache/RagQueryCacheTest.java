@@ -1,6 +1,7 @@
 package com.begics.rag.cache;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.begics.rag.contract.ApiModels;
@@ -44,13 +45,12 @@ class RagQueryCacheTest {
   }
 
   @Test
-  void expiresEntriesAfterTheConfiguredTtl() throws InterruptedException {
+  void expiresEntriesAfterTheConfiguredTtl() {
     RagQueryCache cache = new RagQueryCache(2, Duration.ofMillis(1), new SimpleMeterRegistry());
     cache.embedding("model", "question", () -> new float[] {1});
 
-    Thread.sleep(10);
-
-    assertThat(cache.embedding("model", "question", () -> new float[] {2})).containsExactly(2);
+    await().atMost(Duration.ofSeconds(2)).untilAsserted(() ->
+        assertThat(cache.embedding("model", "question", () -> new float[] {2})).containsExactly(2));
   }
 
   @Test
