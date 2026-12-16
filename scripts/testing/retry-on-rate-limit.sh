@@ -43,12 +43,18 @@ while :; do
   attempt=$((attempt + 1))
   # Retries resolve from a mirror of Maven Central, which has no per-client rate limit. The first
   # attempt always uses Maven Central, so brand-new releases are never missing. A caller's own
-  # MAVEN_ARGS or MVNW_REPOURL is left alone. Docker builds receive both as build arguments.
-  if [ -z "${MAVEN_ARGS:-}" ] && [ -z "${MVNW_REPOURL:-}" ] && [ -f .mvn/mirror-settings.xml ]; then
-    MAVEN_ARGS="-s .mvn/mirror-settings.xml"
-    MVNW_REPOURL="${MAVEN_MIRROR_URL:-https://maven-central.storage-download.googleapis.com/maven2}"
-    export MAVEN_ARGS MVNW_REPOURL
-    echo "Switching to the Maven Central mirror for the remaining attempts." >&2
+  # settings file or MVNW_REPOURL is left alone. The mirror settings are appended to any existing
+  # MAVEN_ARGS: GitHub's runners preset MAVEN_ARGS=-ntp. Docker builds receive both as build args.
+  if [ -f .mvn/mirror-settings.xml ] && [ -z "${MVNW_REPOURL:-}" ]; then
+    case " ${MAVEN_ARGS:-} " in
+      *" -s "*|*" --settings"*) ;;
+      *)
+        MAVEN_ARGS="${MAVEN_ARGS:+$MAVEN_ARGS }-s .mvn/mirror-settings.xml"
+        MVNW_REPOURL="${MAVEN_MIRROR_URL:-https://maven-central.storage-download.googleapis.com/maven2}"
+        export MAVEN_ARGS MVNW_REPOURL
+        echo "Switching to the Maven Central mirror for the remaining attempts." >&2
+        ;;
+    esac
   fi
   echo "Maven Central rate limited the download (HTTP 429); retrying in ${wait}s (attempt $attempt/$attempts)." >&2
   sleep "$wait"
