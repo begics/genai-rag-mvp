@@ -7,10 +7,11 @@ from pathlib import Path
 SCRIPT = Path(__file__).with_name("retry-on-rate-limit.sh")
 
 
-def run(command, attempts="3", cwd=None):
+def run(command, attempts="3", cwd=None, **extra_env):
     env = dict(os.environ, RETRY_ATTEMPTS=attempts, RETRY_DELAY_SECONDS="0")
     env.pop("MAVEN_ARGS", None)
     env.pop("MVNW_REPOURL", None)
+    env.update(extra_env)
     return subprocess.run(["sh", str(SCRIPT), "sh", "-c", command],
                           capture_output=True, text=True, env=env, cwd=cwd)
 
@@ -65,6 +66,31 @@ class RetryOnRateLimitTest(unittest.TestCase):
             self.assertEqual(first, "args=[] repo=[]")
             self.assertIn("-s .mvn/mirror-settings.xml", second)
             self.assertIn("googleapis.com/maven2", second)
+
+    def test_mirror_settings_are_appended_to_the_runners_maven_args(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / ".mvn").mkdir()
+            (root / ".mvn" / "mirror-settings.xml").write_text("<settings/>")
+            seen = root / "seen"
+            command = (f'echo "[$MAVEN_ARGS]" >> {seen}; '
+                       f"if [ $(wc -l < {seen}) -lt 2 ]; then echo 'due to status 429'; exit 1; fi")
+            result = run(command, cwd=root, MAVEN_ARGS="-ntp")
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(seen.read_text().splitlines(),
+                             ["[-ntp]", "[-ntp -s .mvn/mirror-settings.xml]"])
+
+    def test_a_callers_own_settings_file_is_not_replaced(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / ".mvn").mkdir()
+            (root / ".mvn" / "mirror-settings.xml").write_text("<settings/>")
+            seen = root / "seen"
+            command = (f'echo "[$MAVEN_ARGS]" >> {seen}; '
+                       f"if [ $(wc -l < {seen}) -lt 2 ]; then echo 'due to status 429'; exit 1; fi")
+            result = run(command, cwd=root, MAVEN_ARGS="-ntp -s custom.xml")
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(seen.read_text().splitlines(), ["[-ntp -s custom.xml]"] * 2)
 
     def test_retries_without_a_mirror_file_keep_the_environment(self):
         with tempfile.TemporaryDirectory() as directory:
