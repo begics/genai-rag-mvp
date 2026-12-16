@@ -16,6 +16,7 @@ import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
+import software.amazon.awssdk.services.s3.model.S3Exception;
 
 import javax.imageio.ImageIO;
 import java.io.ByteArrayInputStream;
@@ -277,6 +278,80 @@ class S3DocumentReaderTest {
         .isInstanceOf(ResponseStatusException.class)
         .extracting(error -> ((ResponseStatusException) error).getStatusCode())
         .isEqualTo(HttpStatus.NOT_FOUND);
+  }
+
+  @Test
+  void mapsAMissingObjectToNotFoundWhenValidatingTheIndexingSize() {
+    when(s3.headObject(any(HeadObjectRequest.class)))
+        .thenThrow(NoSuchKeyException.builder().message("missing").build());
+    assertThatThrownBy(() -> reader.validateIndexableSize("gone.txt"))
+        .isInstanceOfSatisfying(ResponseStatusException.class,
+            error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+
+    when(s3.headObject(any(HeadObjectRequest.class)))
+        .thenThrow(S3Exception.builder().statusCode(404).message("not found").build());
+    assertThatThrownBy(() -> reader.validateIndexableSize("gone.txt"))
+        .isInstanceOfSatisfying(ResponseStatusException.class,
+            error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+  }
+
+  @Test
+  void rethrowsOtherStorageFailuresWhenValidatingTheIndexingSize() {
+    when(s3.headObject(any(HeadObjectRequest.class)))
+        .thenThrow(S3Exception.builder().statusCode(500).message("storage down").build());
+
+    assertThatThrownBy(() -> reader.validateIndexableSize("a.txt")).isInstanceOf(S3Exception.class);
+  }
+
+  @Test
+  void rejectsUploadsThatAreNotReadablePngOrJpegImages() throws IOException {
+    when(s3.getObject(any(GetObjectRequest.class)))
+        .thenReturn(stream("this is not an image".getBytes(StandardCharsets.UTF_8)));
+    assertThatThrownBy(() -> reader.read("fake.png"))
+        .isInstanceOfSatisfying(ResponseStatusException.class, error -> {
+          assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+          assertThat(error.getReason()).isEqualTo("Upload must be a readable PNG or JPEG image");
+        });
+
+    ByteArrayOutputStream gif = new ByteArrayOutputStream();
+    assertThat(ImageIO.write(
+        new java.awt.image.BufferedImage(8, 8, java.awt.image.BufferedImage.TYPE_INT_RGB), "gif", gif)).isTrue();
+    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(gif.toByteArray()));
+    assertThatThrownBy(() -> reader.read("disguised.png"))
+        .isInstanceOfSatisfying(ResponseStatusException.class,
+            error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+    verify(extractor, never()).extractWithLayout(any(), any());
+  }
+
+  @Test
+  void rejectsImagesAboveTheMegapixelLimitWithoutDecodingThem() throws IOException {
+    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(pngHeader(6_000, 4_000)));
+
+    assertThatThrownBy(() -> reader.read("huge.png"))
+        .isInstanceOfSatisfying(ResponseStatusException.class, error -> {
+          assertThat(error.getStatusCode()).isEqualTo(HttpStatus.CONTENT_TOO_LARGE);
+          assertThat(error.getReason()).isEqualTo("Image exceeds the 20-megapixel processing limit");
+        });
+    verify(extractor, never()).extractWithLayout(any(), any());
+  }
+
+  /** A PNG signature and IHDR chunk only: enough for the reader to report the declared size. */
+  private static byte[] pngHeader(int width, int height) throws IOException {
+    ByteArrayOutputStream chunk = new ByteArrayOutputStream();
+    java.io.DataOutputStream data = new java.io.DataOutputStream(chunk);
+    data.writeBytes("IHDR");
+    data.writeInt(width);
+    data.writeInt(height);
+    data.write(new byte[] {8, 2, 0, 0, 0});
+    java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+    crc.update(chunk.toByteArray());
+    ByteArrayOutputStream file = new ByteArrayOutputStream();
+    java.io.DataOutputStream out = new java.io.DataOutputStream(file);
+    out.write(new byte[] {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A});
+    out.writeInt(13);
+    out.write(chunk.toByteArray());
+    out.writeInt((int) crc.getValue());
+    return file.toByteArray();
   }
 
   private static ResponseInputStream<GetObjectResponse> stream(byte[] bytes) {

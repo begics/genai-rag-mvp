@@ -463,7 +463,7 @@ retrieval, and a cited answer, and checks workspace isolation.
 `./mvnw verify` writes JaCoCo reports under each Java module's
 `target/site/jacoco/`, built from unit and integration coverage merged
 (`target/jacoco-merged.exec`). The `rag-service` and `extractor-service`
-verification fails below 89 % lines / 73 % branches; CI prints the
+verification fails below 91 % lines / 74.5 % branches; CI prints the
 `rag-service` totals in its log. Shared API, Spring, Docling, security, and
 quality-agent modules also produce independent reports instead of relying only
 on downstream execution. Raise the floor when coverage rises. Each run is
