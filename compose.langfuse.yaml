@@ -27,7 +27,7 @@ services:
   langfuse-clickhouse:
     networks:
       - rag-network
-    image: docker.io/clickhouse/clickhouse-server:26.11.14.9@sha256:87d1e66deb68b6a080a8e3821dae3e536dfe2b5c84cb0b8015c8a95f65c790d8
+    image: docker.io/clickhouse/clickhouse-server:26.11.18.10@sha256:4ad0a49e59049a6a1782b8ab586f3e90597f4b2c20386a3bb62c6e9b9b484aea
     restart: unless-stopped
     mem_limit: 1536m
     user: "101:101"
