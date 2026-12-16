@@ -100,7 +100,7 @@ A caller's own `MAVEN_ARGS` or `MVNW_REPOURL` is left alone, and
 
 - Run `./mvnw -B verify` (needs Docker, nothing else). It is the same command
   CI runs: unit tests, then the Testcontainers integration tests, then the
-  JaCoCo floor (85 % lines / 70 % branches for `rag-service`) on the merged
+  JaCoCo floor (89 % lines / 73 % branches for `rag-service`) on the merged
   coverage of both. A missing Docker daemon fails the build; integration tests
   are never skipped. The HTML report is under
   `rag-services/rag-service/target/site/jacoco/`. For a fast loop without
