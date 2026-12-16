@@ -2,6 +2,7 @@ package com.begics.rag.quality;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -117,9 +118,9 @@ public class EvaluationRunStore {
         rs.getString("dataset"),
         EvaluationDatasetCatalog.Mode.valueOf(rs.getString("mode")),
         rs.getString("status"),
-        rs.getObject("created_at", Instant.class),
-        rs.getObject("started_at", Instant.class),
-        rs.getObject("finished_at", Instant.class),
+        instant(rs.getTimestamp("created_at")),
+        instant(rs.getTimestamp("started_at")),
+        instant(rs.getTimestamp("finished_at")),
         rs.getInt("total_cases"),
         rs.getInt("completed_cases"),
         parse(rs.getString("report")),
@@ -129,6 +130,11 @@ public class EvaluationRunStore {
         rs.getString("dataset_sha256"),
         rs.getString("answer_model"),
         rs.getString("evaluator_model"));
+  }
+
+  // The PostgreSQL driver does not convert timestamptz to Instant directly.
+  private static Instant instant(Timestamp value) {
+    return value == null ? null : value.toInstant();
   }
 
   private String serialize(JsonNode value) {
