@@ -11,9 +11,9 @@ fi
 
 env_file=${RAG_EVAL_ENV_FILE:-.env.dev_test_2}
 case "$env_file" in
-  .env.dev_test_2|.env.integration_env) ;;
+  .env.dev_test_2|.env.integration_test) ;;
   *)
-    echo "RAG_EVAL_ENV_FILE must name .env.dev_test_2 or .env.integration_env." >&2
+    echo "RAG_EVAL_ENV_FILE must name .env.dev_test_2 or .env.integration_test." >&2
     exit 1
     ;;
 esac

@@ -33,7 +33,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -41,17 +40,16 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
+import com.begics.rag.testsupport.PostgresDatabase;
+import com.begics.rag.testsupport.SharedPostgres;
 import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.http.AbortableInputStream;
@@ -70,22 +68,14 @@ import software.amazon.awssdk.services.s3.model.PutObjectResponse;
  * Starts the whole application against PostgreSQL/pgvector with the offline models and walks one
  * document through preparation, retrieval and generation. Object storage is held in memory.
  */
-@Tag("integration")
-@Testcontainers(disabledWithoutDocker = true)
-@SpringBootTest(properties = {
-    "rag.provider=offline",
-    "management.tracing.sampling.probability=0.0"
-})
+@SpringBootTest
+@ActiveProfiles("test")
 @AutoConfigureMockMvc
-// Close the context with the class so its job scheduler stops before the database container does.
+// Its mocks make this context unique, so no other class can reuse it; close it after the class.
 @DirtiesContext
-class RagPipelineContextIntegrationTest {
-  @Container
-  static final PostgreSQLContainer POSTGRES =
-      new PostgreSQLContainer("pgvector/pgvector:pg17")
-          .withDatabaseName("rag")
-          .withUsername("rag")
-          .withPassword("rag");
+class RagPipelineContextIT {
+  // Its own database, so rows written by other application contexts cannot affect its assertions.
+  static final PostgresDatabase POSTGRES = SharedPostgres.newDatabase();
 
   @DynamicPropertySource
   static void databaseProperties(DynamicPropertyRegistry registry) {

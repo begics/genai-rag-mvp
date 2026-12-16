@@ -1,24 +1,22 @@
 #!/bin/sh
 set -eu
 
-# Friendly wrapper over the Maven test profiles defined in pom.xml.
+# Friendly wrapper over the Maven test lanes defined in pom.xml. The lane follows the class name:
+# *Test runs in surefire (no Docker), *IT runs in failsafe (Testcontainers, needs Docker).
 #
 # Usage:
-#   scripts/testing/test.sh unit          # fast unit tests only (no Docker, no inference)
-#   scripts/testing/test.sh integration   # Testcontainers-backed integration tests
-#   scripts/testing/test.sh security      # OIDC/CSRF/authorization tests
-#   scripts/testing/test.sh load          # opt-in load test (sets rag.load-tests=true)
-#   scripts/testing/test.sh error         # error-path / fail-closed tests
-#   scripts/testing/test.sh negative      # negative / rejection tests
-#   scripts/testing/test.sh all           # everything, including load
+#   scripts/testing/test.sh               # default, same as CI: unit + integration tests + coverage gate
+#   scripts/testing/test.sh unit          # fast loop: *Test only (no Docker, no inference, no coverage gate)
+#   scripts/testing/test.sh tag security  # only tests tagged security|error|negative, in both lanes
+#   scripts/testing/test.sh load          # opt-in load regression (RagServiceLoadTest)
 #   RAG_CONFIRM_PAID_EVALUATION=YES scripts/testing/test.sh eval rag-live # paid evaluation against dev_test_2
 #   scripts/testing/test.sh eval --list   # list all available evaluation suites
 #   scripts/testing/test.sh eval --dry-run rag-live  # validate config without provider calls
 #   scripts/testing/test.sh frontend      # browser smoke test of the static frontend (stubbed backend)
 #   RAG_PROXY_BASE_URL=https://rag.example scripts/testing/test.sh proxy-upload
-#   scripts/testing/test.sh               # default: everything except integration and load
 #
-# Any extra arguments are forwarded to Maven (e.g. `scripts/testing/test.sh unit -Dtest=FooTest`).
+# Any extra arguments are forwarded to Maven (e.g. `scripts/testing/test.sh unit -Dtest=FooTest`,
+# or `scripts/testing/test.sh -Dit.test=SqlInjectionIT` for one integration test).
 
 root=$(git rev-parse --show-toplevel)
 cd "$root"
@@ -122,15 +120,28 @@ case "$profile" in
   proxy-upload)
     python3 scripts/testing/upload-proxy-smoke.py
     ;;
-  unit|integration|security|load|error|negative|all)
-    ./mvnw -B -P"$profile" test "$@"
-    ;;
-  "")
+  unit)
     ./mvnw -B test "$@"
     ;;
+  tag)
+    tag=${1:-}
+    if [ -z "$tag" ]; then
+      echo "Usage: $0 tag <security|error|negative>" >&2
+      exit 2
+    fi
+    shift
+    # A subset cannot meet the coverage floor, so the gate is reported but not enforced.
+    ./mvnw -B verify -Dsurefire.groups="$tag" -Dgroups="$tag" -Djacoco.haltOnFailure=false "$@"
+    ;;
+  load)
+    ./mvnw -B -Pload -pl rag-services/rag-service -am verify "$@"
+    ;;
+  "")
+    ./mvnw -B verify "$@"
+    ;;
   *)
-    echo "Unknown test profile: $profile" >&2
-    echo "Valid profiles: unit, integration, security, load, error, negative, all, frontend, proxy-upload, eval" >&2
+    echo "Unknown test lane: $profile" >&2
+    echo "Valid lanes: (none), unit, tag <name>, load, frontend, proxy-upload, eval" >&2
     exit 2
     ;;
 esac
