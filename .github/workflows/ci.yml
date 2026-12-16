@@ -59,23 +59,12 @@ jobs:
       # variables; Spring tests take their settings from the test profile. The golden, abstention and
       # p99 gate contracts in tests/rag-evaluation run as part of this reactor build; the summary step
       # lists them separately.
+      # Steps that download from Maven Central run through retry-on-rate-limit.sh: a failure caused
+      # by HTTP 429 is retried with a growing wait, any other failure fails the step at once.
       - name: Run Maven test suite
         run: |
           echo "CI_TEST_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-          set -o pipefail
-          log=$(mktemp)
-          trap 'rm -f "$log"' EXIT
-          for attempt in 1 2 3; do
-            if ./mvnw -B verify 2>&1 | tee "$log"; then
-              exit 0
-            fi
-            if ! grep -Eq '^\[ERROR\].*Could not transfer artifact.*HTTP Status: 429' "$log" \
-                || [ "$attempt" -eq 3 ]; then
-              exit 1
-            fi
-            echo "Maven Central rate limited artifact resolution; retrying verify (attempt $((attempt + 1))/3)."
-            sleep "$((attempt * 30))"
-          done
+          sh scripts/testing/retry-on-rate-limit.sh ./mvnw -B verify
 
       - name: Publish test and gate summary
         if: always()
@@ -118,7 +107,7 @@ jobs:
       - name: Run load regression
         run: |
           echo "CI_TEST_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-          ./mvnw -B -Pload -pl rag-services/rag-service -am verify
+          sh scripts/testing/retry-on-rate-limit.sh ./mvnw -B -Pload -pl rag-services/rag-service -am verify
 
       - name: Publish load test summary
         if: always()
@@ -142,12 +131,12 @@ jobs:
           cache: maven
 
       - name: Install Playwright Chromium
-        run: sh scripts/testing/install-playwright-browser.sh --with-deps
+        run: sh scripts/testing/retry-on-rate-limit.sh sh scripts/testing/install-playwright-browser.sh --with-deps
 
       - name: Run frontend smoke test
         run: |
           echo "CI_TEST_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-          sh scripts/testing/test.sh frontend
+          sh scripts/testing/retry-on-rate-limit.sh sh scripts/testing/test.sh frontend
 
       - name: Publish frontend test summary
         if: always()
@@ -183,7 +172,11 @@ jobs:
 
       - name: Build application images
         if: steps.changes.outputs.build == 'true'
-        run: docker compose --profile docling --profile ragas build rag-service rag-quality-agent ragas-service security-service frontend frontend-next extractor-service keycloak
+        # The Java images run the Maven wrapper inside the build, which downloads Maven and its plugins.
+        run: >-
+          sh scripts/testing/retry-on-rate-limit.sh
+          docker compose --profile docling --profile ragas build rag-service rag-quality-agent ragas-service
+          security-service frontend frontend-next extractor-service keycloak
 
       - name: Test frontend image with restrictive source permissions
         if: steps.changes.outputs.build == 'true'

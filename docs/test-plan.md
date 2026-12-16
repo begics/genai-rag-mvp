@@ -78,9 +78,12 @@ from paid evaluation and deployment.
 
 CI configures Maven Resolver to retry transient repository downloads up to
 three times, with each retry wait capped at 30 seconds. If artifact resolution
-still fails with HTTP 429, the Maven verify step retries up to twice after
-30 and 60 seconds. Other failures are not retried. This does not change checksum
-policy or apply to Docker image builds.
+still fails with HTTP 429, the step is rerun up to twice after 30 and 60 seconds
+by `scripts/testing/retry-on-rate-limit.sh`. Every step that downloads from
+Maven Central uses it: the Maven verify, the load regression, the Playwright
+install, the frontend smoke test, and the Docker image builds (whose Java
+images run the Maven wrapper). Other failures are not retried. This does not
+change checksum policy.
 
 ## Tiers
 
