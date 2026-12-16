@@ -33,6 +33,7 @@
       <span class="account-name" id="account-name"></span>
       <a class="account-link" id="login-link" href="/sign-in?returnTo=how-it-works">Sign in</a>
       <button class="account-button" id="logout-button" type="button" hidden>Sign out</button>
+      <span id="account-status" role="status" aria-live="polite"></span>
     </div>
   </header>
 
@@ -225,5 +226,7 @@
   </main>
 
   <script src="/auth-status.js" defer></script>
+  <script src="/api-client.js" defer></script>
+  <script src="/how-it-works.js" defer></script>
 </body>
 </html>
