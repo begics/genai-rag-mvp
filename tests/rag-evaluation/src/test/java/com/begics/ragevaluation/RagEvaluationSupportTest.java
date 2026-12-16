@@ -548,4 +548,16 @@ class RagEvaluationSupportTest {
         "agentPlanner", planner,
         "metadata", metadata));
   }
+
+  @Test
+  void findsTheRepositoryRootWithoutAGitFolder(@TempDir Path directory) throws Exception {
+    Files.writeString(directory.resolve("pom.xml"), "<project/>");
+    Files.writeString(directory.resolve("mvnw"), "#!/bin/sh");
+    Path module = Files.createDirectories(directory.resolve("tests/rag-evaluation"));
+    Files.writeString(module.resolve("pom.xml"), "<project/>");
+
+    assertEquals(directory.toRealPath(), RagEvaluationSession.findRepositoryRoot(module).toRealPath());
+    assertThrows(IllegalStateException.class,
+        () -> RagEvaluationSession.findRepositoryRoot(Files.createTempDirectory("no-root")));
+  }
 }
