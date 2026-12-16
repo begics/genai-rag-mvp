@@ -115,7 +115,8 @@ final class RagEvaluationSession implements AutoCloseable {
   static Path findRepositoryRoot(Path workingDirectory) {
     Path current = workingDirectory.toAbsolutePath().normalize();
     for (Path path = current; path != null; path = path.getParent()) {
-      if (Files.exists(path.resolve(".git")) && Files.isRegularFile(path.resolve("pom.xml"))) {
+      // The Maven wrapper marks the root; deployment release folders have no .git.
+      if (Files.isRegularFile(path.resolve("mvnw")) && Files.isRegularFile(path.resolve("pom.xml"))) {
         return path;
       }
     }
