@@ -37,7 +37,7 @@ public class QualityEvaluationProperties {
     if (batchSize < 1 || batchSize > 500) {
       throw new IllegalArgumentException("RAG_QUALITY_AGENT_BATCH_SIZE must be between 1 and 500");
     }
-    if (enabled && !workspaceIds.isBlank() && this.internalToken.isBlank()) {
+    if (enabled && !this.workspaceIds.isBlank() && this.internalToken.isBlank()) {
       throw new IllegalArgumentException("RAG_QUALITY_AGENT_INTERNAL_TOKEN must be configured when evaluation is enabled");
     }
     allowedWorkspaceIds();

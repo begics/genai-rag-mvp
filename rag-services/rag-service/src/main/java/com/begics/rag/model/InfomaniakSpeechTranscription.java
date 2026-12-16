@@ -34,7 +34,7 @@ public class InfomaniakSpeechTranscription implements SpeechTranscription {
   private final ProviderUsageRecorder recorder;
 
   @Autowired
-  public InfomaniakSpeechTranscription(
+  InfomaniakSpeechTranscription(
       InfomaniakAiModels.InfomaniakAiProperties properties,
       @Value("${rag.infomaniak.transcription.poll-interval-ms:2000}") long pollIntervalMs,
       @Value("${rag.infomaniak.transcription.timeout-ms:300000}") long timeoutMs,

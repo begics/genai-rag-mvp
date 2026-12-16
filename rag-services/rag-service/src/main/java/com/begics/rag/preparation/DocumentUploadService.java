@@ -11,6 +11,7 @@ import com.begics.rag.store.UploadedObjectStore;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.Writer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
@@ -358,10 +359,8 @@ public class DocumentUploadService {
         StandardCharsets.UTF_8.newDecoder()
             .onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT))) {
-      char[] buffer = new char[4_096];
-      while (reader.read(buffer) != -1) {
-        // Read to EOF so malformed UTF-8 anywhere in the file is rejected.
-      }
+      // Read to EOF so malformed UTF-8 anywhere in the file is rejected.
+      reader.transferTo(Writer.nullWriter());
     }
   }
 

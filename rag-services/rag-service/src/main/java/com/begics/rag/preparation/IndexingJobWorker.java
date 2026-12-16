@@ -53,7 +53,7 @@ public class IndexingJobWorker {
   private final IndexingLeaseKeeper leases;
 
   @Autowired
-  public IndexingJobWorker(
+  IndexingJobWorker(
       IndexingJobStore jobs, IndexingTarget indexingTarget, S3DocumentReader documents,
       S3ObjectWriter approvedTextObjects, DocumentRiskScreening screening,
       ObjectMapper objectMapper, IndexingJobDispatchTracker dispatchTracker,
@@ -72,7 +72,7 @@ public class IndexingJobWorker {
     this.tracing = new TraceOperations(openTelemetry);
   }
 
-  public IndexingJobWorker(
+  IndexingJobWorker(
       IndexingJobStore jobs, IndexingTarget indexingTarget, S3DocumentReader documents,
       S3ObjectWriter approvedTextObjects,
       DocumentRiskScreening screening,
@@ -170,12 +170,9 @@ public class IndexingJobWorker {
           if (job.reviewedAt() == null) {
             throw new IllegalStateException("Indexing job has not been approved");
           }
-          if (chunksRef == null) {
-            DocumentLayout approvedLayout = jobs.documentLayout(id, job.workspaceId()).orElse(null);
-            chunksRef = prepareApprovedChunks(job, claim, text, approvedLayout, chunksRef);
-          } else {
-            chunksRef = prepareApprovedChunks(job, claim, text, null, chunksRef);
-          }
+          DocumentLayout approvedLayout = chunksRef == null
+              ? jobs.documentLayout(id, job.workspaceId()).orElse(null) : null;
+          chunksRef = prepareApprovedChunks(job, claim, text, approvedLayout, chunksRef);
           var result = tracing.span("indexing.index_approved_document", ignored ->
               indexingTarget.indexDocument(
                   new IndexingTarget.IndexDocumentRequest(job.source(), job.workspaceId(), id)));
@@ -217,8 +214,8 @@ public class IndexingJobWorker {
             id, claim.attempt(), exception.getClass().getSimpleName());
         return;
       }
-      if (approvedTextObjects != null
-          && (!retryable || failedJob != null && failedJob.attemptCount() >= 4)) {
+      // A retryable failure implies failedJob != null.
+      if (approvedTextObjects != null && (!retryable || failedJob.attemptCount() >= 4)) {
         deleteArtifact(id, contentRef);
         deleteArtifact(id, chunksRef != null ? chunksRef : failedJob == null ? null : failedJob.chunksRef());
       }

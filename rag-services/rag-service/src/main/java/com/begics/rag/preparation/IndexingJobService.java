@@ -37,7 +37,7 @@ public class IndexingJobService {
   private volatile boolean recoveryComplete;
 
   @Autowired
-  public IndexingJobService(
+  IndexingJobService(
       IndexingJobStore jobs, IndexingJobWorker worker, S3DocumentReader documents, S3ObjectWriter approvedTextObjects,
       IndexingJobDispatchTracker dispatchTracker, OpenTelemetry openTelemetry, DocumentLimits limits) {
     this.jobs = jobs;
@@ -49,19 +49,19 @@ public class IndexingJobService {
     this.limits = limits;
   }
 
-  public IndexingJobService(
+  IndexingJobService(
       IndexingJobStore jobs, IndexingJobWorker worker, S3DocumentReader documents, S3ObjectWriter approvedTextObjects,
       IndexingJobDispatchTracker dispatchTracker, OpenTelemetry openTelemetry) {
     this(jobs, worker, documents, approvedTextObjects, dispatchTracker, openTelemetry, DocumentLimits.defaults());
   }
 
-  public IndexingJobService(
+  IndexingJobService(
       IndexingJobStore jobs, IndexingJobWorker worker, S3DocumentReader documents,
       IndexingJobDispatchTracker dispatchTracker) {
     this(jobs, worker, documents, null, dispatchTracker, OpenTelemetry.noop());
   }
 
-  public IndexingJobService(
+  IndexingJobService(
       IndexingJobStore jobs, IndexingJobWorker worker, S3DocumentReader documents,
       IndexingJobDispatchTracker dispatchTracker, OpenTelemetry openTelemetry) {
     this(jobs, worker, documents, null, dispatchTracker, openTelemetry);
