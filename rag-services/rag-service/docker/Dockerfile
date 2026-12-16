@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM eclipse-temurin:27-jdk@sha256:efb718e704212897cae823d91ac5cc9ce4597419c39449299faee2eadbc8294a AS build
+FROM eclipse-temurin:27-jdk@sha256:aa7488aba88894cbf34bd8f278353741e7382aaa8e53599a21b74dde45bf5351 AS build
 # The Maven wrapper checks the checksum of the .zip distribution; without unzip it downloads the
 # .tar.gz instead and the check fails on a build with an empty cache.
 RUN apt-get update && apt-get install -y --no-install-recommends unzip \
@@ -27,7 +27,7 @@ RUN --mount=type=cache,id=maven,sharing=locked,target=/root/.m2 \
     && cp rag-services/rag-service/target/rag-service-*.jar /workspace/app.jar \
     && java -Djarmode=tools -jar /workspace/app.jar extract --layers --destination /workspace/extracted
 
-FROM eclipse-temurin:27-jre@sha256:3c6bf5a5c6d9365435904811c1909a6e34a6a10e9244a77443eebc9291d4f0c7
+FROM eclipse-temurin:27-jre@sha256:e75a6c838b4ae25e225bd1c3d9cec1e705a2f451ab766b14315b93882623267d
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     && rm -rf /var/lib/apt/lists/*
