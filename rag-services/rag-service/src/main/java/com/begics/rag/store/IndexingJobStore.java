@@ -401,16 +401,6 @@ public class IndexingJobStore {
     complete(claim, null, chunks);
   }
 
-  public void fail(UUID id, String message) {
-    jdbc.update("""
-        update indexing_jobs
-           set status = 'FAILED', error_message = ?,
-               object_key = null, content = null, content_ref = null, chunks_ref = null,
-               lease_expires_at = null, updated_at = now()
-         where id = ?
-        """, safeMessage(message), id);
-  }
-
   /** Records a failed run; returns false without changing the job when this claim's lease was lost. */
   public boolean handleFailure(Claim claim, String message, boolean retryable) {
     return jdbc.update("""
