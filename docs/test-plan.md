@@ -39,18 +39,19 @@ catalog cleanup.
 
 | Layer | Where | Runs in | Proves |
 | --- | --- | --- | --- |
-| Unit and MVC | `rag-services/rag-service/src/test`, untagged plus `security`, `error`, `negative` | `./mvnw test`, CI | Behavior of one class or controller with stubbed collaborators |
+| Unit and MVC | `*Test` classes in `rag-services/*/src/test` (surefire; no Docker, no environment variables) | `./mvnw test`, CI | Behavior of one class or controller with stubbed collaborators |
 | Architecture | `ArchitectureTest` | `./mvnw test`, CI | Package boundaries and the `preparation` → `retrieval` → `generation` direction |
-| Database integration | tag `integration` (Testcontainers, real Flyway migrations) | `-Pintegration` / `-Pall`, CI | SQL, constraints, and workspace scoping against PostgreSQL/pgvector |
-| Pipeline context | `RagPipelineContextIntegrationTest`, tag `integration` | `-Pintegration` / `-Pall`, CI | The wired application takes a document from ingest through approval to a cited answer with offline models |
-| Retrieval quality | `JdbcDocumentStoreIntegrationTest` with `retrieval-evaluation.json` | `-Pintegration` / `-Pall`, CI | Recall@5 and MRR floors on a five-case deterministic corpus |
-| Coverage gate | JaCoCo in `verify` | `./mvnw verify`, CI | Every Java application/support module emits its own report; `rag-service` line and branch coverage stays above the root `pom.xml` floors |
+| Database integration | `*IT` classes (failsafe), one shared pgvector container from `SharedPostgres`, one database per test class, real Flyway migrations | `./mvnw verify`, CI | SQL, constraints, workspace scoping and SQL-injection resistance (`SqlInjectionIT`) against PostgreSQL/pgvector |
+| Application context | `AbstractApplicationIT` subclasses share one Spring context and the `test` profile; `RagPipelineContextIT` has its own | `./mvnw verify`, CI | Startup wiring, metrics, migrated schema (`SchemaDriftIT`), and the wired application taking a document from ingest through approval to a cited answer with offline models |
+| Retrieval quality | `RetrievalEvaluationDatasetIT` with `retrieval-evaluation.json` | `./mvnw verify`, CI | Recall@5 and MRR floors on a five-case deterministic corpus |
+| Dependency outages | `RedisOutageIT` (stops a real Redis mid-test), `DatabaseUnavailableTest`, `DocumentUploadServiceTest` | `./mvnw verify`, CI | Losing Redis costs only cache hits; a lost database is reported as an error, not as "not found"; a failed S3 write registers nothing |
+| Coverage gate | JaCoCo in `verify`, unit and integration data merged | `./mvnw verify`, CI | Every Java application/support module emits its own report; `rag-service` line and branch coverage stays above the single floor in the root `pom.xml` |
 | Gateway CSRF integration | `SecurityConfigurationIntegrationTest` | `test.sh` security-service module | Workflow POSTs (workspace, upload, indexing) pass with the token from `/security/csrf` and get 403 with a stale or missing token |
 | Live browser workflow | `BrowserEvaluation` via `test.sh eval browser-live` | manual, against a running stack | Sign in, workspace, upload, index, ask through the real gateway; fails on any `/api/**` 4xx/5xx (method, path, status only) |
 | GitHub organisation admission | `GithubOrganizationAdmissionTest`, `GithubOrganizationRecheckFilterTest` | `test.sh` security-service module | GitHub logins are admitted only for active org members (fail closed), and removed members lose their session on the periodic re-check |
 | Frontend smoke | `Frontend*SmokeTest` (one class per page area, shared base `FrontendSmokeSupport`), tag `frontend` | `test.sh frontend`, CI | Pages render under the deployed CSP and send CSRF and workspace headers, and refresh a rotated CSRF token once on 403; the redesigned Files page shows live virus-scan and Docling progress and the review step explains why approval is needed and the Assistant explains the three-phase RAG workflow; the PWA manifest, icons, and offline shell work without caching API responses; Chromium V8 precise coverage is written to `tests/rag-evaluation/target/frontend-js-coverage.txt`; backend is stubbed |
 | Frontend image permissions | `scripts/testing/test-frontend-image-permissions.sh` | local Docker, CI image job | An unprivileged Nginx can read its configuration and serve authenticated shell assets with a stub backend even when the source archive uses restrictive file modes |
-| Load regression | `RagServiceLoadTest`, tag `load` | `-Pload` / `-Pall`, CI | Concurrent queries with stubbed adapters |
+| Load regression | `RagServiceLoadTest`, tag `load` | `test.sh load`, separate CI job | Concurrent queries with stubbed adapters |
 | Authenticated evaluations | `RagEvaluationTest` (suite dispatcher; suites in `GroundedAnswerEvaluation`, `AccountEvaluation`, and `BrowserEvaluation`), tag `external-evaluation` | `test.sh eval <suite>`, manual | Infomaniak-backed quality, browser login and RAGAS on `dev_test_2` |
 
 CI checks Nginx authentication routing with a stub backend, but does not check
@@ -77,22 +78,26 @@ from paid evaluation and deployment.
 
 CI configures Maven Resolver to retry transient repository downloads up to
 three times, with each retry wait capped at 30 seconds. If artifact resolution
-still fails with HTTP 429, the Maven verify step retries up to twice after
-30 and 60 seconds. Other failures are not retried. This does not change checksum
-policy or apply to Docker image builds.
+still fails with HTTP 429, the step is rerun up to twice after 30 and 60 seconds
+by `scripts/testing/retry-on-rate-limit.sh`. Every step that downloads from
+Maven Central uses it: the Maven verify, the load regression, the Playwright
+install, the frontend smoke test, and the Docker image builds (whose Java
+images run the Maven wrapper). Other failures are not retried. This does not
+change checksum policy.
 
 ## Tiers
 
 ### Tier 0: baseline local checks
 
-- Run `./mvnw -B test` and `./mvnw -B -Pload test`. The load regression uses
+- Run `./mvnw -B verify` (needs Docker, nothing else). It is the same command
+  CI runs: unit tests, then the Testcontainers integration tests, then the
+  JaCoCo floor (85 % lines / 70 % branches for `rag-service`) on the merged
+  coverage of both. A missing Docker daemon fails the build; integration tests
+  are never skipped. The HTML report is under
+  `rag-services/rag-service/target/site/jacoco/`. For a fast loop without
+  Docker use `./mvnw -B test`.
+- Run `sh scripts/testing/test.sh load` for the load regression. It uses
   stubbed adapters and makes no network or paid AI calls.
-- Run `./mvnw -B -Pall verify` (needs Docker) for the Testcontainers suites,
-  including the full-context pipeline test, and the JaCoCo coverage floors
-  (85 % lines / 65 % branches for `rag-service`; 73 % / 56 % without `-Pall`).
-  The HTML report is under `rag-services/rag-service/target/site/jacoco/`.
-  Single-group profiles such as `-Pintegration` report coverage without
-  enforcing the floors.
 - Run `sh scripts/testing/test.sh frontend` for the browser smoke test of the
   Assistant, Files, and Operations pages. It serves the static files with the Nginx
   security headers and a stubbed `/api/`, so it needs only a Playwright

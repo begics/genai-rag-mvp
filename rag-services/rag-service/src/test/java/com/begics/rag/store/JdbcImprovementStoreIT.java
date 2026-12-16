@@ -1,6 +1,7 @@
 package com.begics.rag.store;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.begics.rag.domain.FailureMode;
 import com.begics.rag.domain.RetrievalConfig;
@@ -15,26 +16,17 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
+import com.begics.rag.testsupport.PostgresDatabase;
+import com.begics.rag.testsupport.SharedPostgres;
 
-@Tag("integration")
-@Testcontainers(disabledWithoutDocker = true)
-class JdbcImprovementStoreIntegrationTest {
+class JdbcImprovementStoreIT {
 
-  @Container
-  static final PostgreSQLContainer POSTGRES =
-      new PostgreSQLContainer("pgvector/pgvector:pg17")
-          .withDatabaseName("rag")
-          .withUsername("rag")
-          .withPassword("rag");
+  static final PostgresDatabase POSTGRES = SharedPostgres.newDatabase();
 
   private JdbcTemplate jdbc;
   private JdbcImprovementStore store;
@@ -254,7 +246,7 @@ class JdbcImprovementStoreIntegrationTest {
   }
 
   @Test
-  void expiresCachedSettingsAfterTtl() throws InterruptedException {
+  void expiresCachedSettingsAfterTtl() {
     store = new JdbcImprovementStore(jdbc, java.time.Duration.ofMillis(50));
     assertThat(store.activePrompt(workspaceId)).isNull();
     jdbc.update("""
@@ -262,9 +254,8 @@ class JdbcImprovementStoreIntegrationTest {
         values (?, 'v0', 'External.', 'ACTIVE')
         """, workspaceId);
 
-    Thread.sleep(100);
-
-    assertThat(store.activePrompt(workspaceId)).isEqualTo("External.");
+    await().atMost(java.time.Duration.ofSeconds(2))
+        .untilAsserted(() -> assertThat(store.activePrompt(workspaceId)).isEqualTo("External."));
   }
 
   @Test

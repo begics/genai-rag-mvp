@@ -13,19 +13,13 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
+import com.begics.rag.testsupport.PostgresDatabase;
+import com.begics.rag.testsupport.SharedPostgres;
 
-@Tag("integration")
-@Testcontainers(disabledWithoutDocker = true)
-class ProviderUsageStoreIntegrationTest {
-  @Container
-  static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("pgvector/pgvector:pg17")
-      .withDatabaseName("rag").withUsername("rag").withPassword("rag");
+class ProviderUsageStoreIT {
+  static final PostgresDatabase POSTGRES = SharedPostgres.newDatabase();
 
   private JdbcTemplate jdbc;
   private ProviderUsageStore store;

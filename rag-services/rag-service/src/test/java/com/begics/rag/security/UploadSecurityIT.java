@@ -1,7 +1,7 @@
 package com.begics.rag.security;
 
 import com.begics.rag.preparation.DocumentUploadService;
-import com.begics.rag.SpringBootDatabaseTest;
+import com.begics.rag.testsupport.AbstractApplicationIT;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.DisplayName;
@@ -16,9 +16,9 @@ import static org.assertj.core.api.Assertions.*;
  * Security tests for the upload path: path traversal, malicious file types,
  * oversized batches, and invalid content must all be rejected with 400/413.
  */
-@Tag("integration")
+@Tag("security")
 @SpringBootTest
-class UploadSecurityTest extends SpringBootDatabaseTest {
+class UploadSecurityIT extends AbstractApplicationIT {
 
   @Autowired
   private DocumentUploadService uploadService;

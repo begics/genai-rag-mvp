@@ -1,4 +1,4 @@
-"""Print aggregate Surefire outcomes without private test output or provider data."""
+"""Print aggregate Surefire and Failsafe outcomes without private test output or provider data."""
 from pathlib import Path
 import os
 import xml.etree.ElementTree as ET
@@ -7,7 +7,10 @@ import xml.etree.ElementTree as ET
 def summarize(root, since=0):
     totals = dict(tests=0, failures=0, errors=0, skipped=0)
     suites = []
-    for path in sorted(root.glob("**/target/surefire-reports/TEST-*.xml")):
+    # Unit tests (*Test) report under surefire-reports, integration tests (*IT) under failsafe-reports.
+    reports = [*root.glob("**/target/surefire-reports/TEST-*.xml"),
+               *root.glob("**/target/failsafe-reports/TEST-*.xml")]
+    for path in sorted(reports):
         if path.stat().st_mtime < since:
             continue
         suite = ET.parse(path).getroot()

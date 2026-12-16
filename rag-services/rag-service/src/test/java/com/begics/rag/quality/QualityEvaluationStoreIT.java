@@ -5,20 +5,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.begics.rag.MigratedDatabase;
 import java.util.List;
 import java.util.UUID;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
+import com.begics.rag.testsupport.PostgresDatabase;
+import com.begics.rag.testsupport.SharedPostgres;
 
-@Tag("integration")
-@Testcontainers(disabledWithoutDocker = true)
-class QualityEvaluationStoreIntegrationTest {
-  @Container
-  static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("pgvector/pgvector:pg17")
-      .withDatabaseName("rag").withUsername("rag").withPassword("rag");
+class QualityEvaluationStoreIT {
+  static final PostgresDatabase POSTGRES = SharedPostgres.newDatabase();
 
   @Test
   void claimsOnlyAllowlistedGroundedSamplesAndHonorsTheDailyCap() {

@@ -48,7 +48,7 @@ services:
   langfuse-redis:
     networks:
       - rag-network
-    image: redis:7.4.2-alpine@sha256:02419de7eddf55aa5bcf49efb74e88fa8d931b4d77c07eff8a6b2144472b6952
+    image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     restart: unless-stopped
     mem_limit: 256m
     command:
@@ -67,7 +67,7 @@ services:
   langfuse-storage-init:
     networks:
       - rag-network
-    image: amazon/aws-cli:2.43.5@sha256:3919b7efc68a94246b3b602a2dfb80ebfe4335374bce8132ba2f5fea6892e184
+    image: amazon/aws-cli:2.43.7@sha256:7c55c4b0a46756763006bc78766dcbcbb30f1642f26a5ec73b31af255bff12bd
     restart: "no"
     depends_on:
       rustfs:
