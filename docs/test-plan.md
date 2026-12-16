@@ -85,6 +85,15 @@ install, the frontend smoke test, and the Docker image builds (whose Java
 images run the Maven wrapper). Other failures are not retried. This does not
 change checksum policy.
 
+The first attempt always resolves from Maven Central, so a release published
+minutes ago is never missing. The reruns switch to a mirror of Maven Central
+(Google's `maven-central.storage-download.googleapis.com`), which does not
+rate limit CI runners: the script sets `MAVEN_ARGS="-s .mvn/mirror-settings.xml"`
+for the dependencies and `MVNW_REPOURL` for the Maven distribution. Docker builds
+receive both as build arguments (`MAVEN_ARGS`, `MVNW_REPOURL`, empty by default).
+A caller's own `MAVEN_ARGS` or `MVNW_REPOURL` is left alone, and
+`MAVEN_MIRROR_URL` overrides the mirror address.
+
 ## Tiers
 
 ### Tier 0: baseline local checks

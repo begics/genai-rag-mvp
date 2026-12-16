@@ -5,6 +5,9 @@ FROM eclipse-temurin:27-jdk@sha256:aa7488aba88894cbf34bd8f278353741e7382aaa8e535
 RUN apt-get update && apt-get install -y --no-install-recommends unzip \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /workspace
+# Empty unless the CI retry switches to the Maven Central mirror after an HTTP 429.
+ARG MAVEN_ARGS=
+ARG MVNW_REPOURL=
 RUN apt-get update && apt-get install -y --no-install-recommends curl unzip \
     && rm -rf /var/lib/apt/lists/*
 COPY .mvn .mvn

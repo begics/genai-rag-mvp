@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Fallback mirror of Maven Central, used only after Maven Central rate limited a download (HTTP 429).
+  scripts/testing/retry-on-rate-limit.sh activates it through MAVEN_ARGS="-s .mvn/mirror-settings.xml",
+  and MVNW_REPOURL does the same for the Maven distribution download. The path is relative to the
+  repository root, which is the working directory for CI runs and Docker builds alike.
+  Normal builds do not read this file and keep resolving from Maven Central.
+-->
+<settings xmlns="http://maven.apache.org/SETTINGS/1.2.0"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.2.0 https://maven.apache.org/xsd/settings-1.2.0.xsd">
+  <mirrors>
+    <mirror>
+      <id>central-mirror</id>
+      <name>Google Maven Central mirror</name>
+      <url>https://maven-central.storage-download.googleapis.com/maven2</url>
+      <mirrorOf>central</mirrorOf>
+    </mirror>
+  </mirrors>
+</settings>
