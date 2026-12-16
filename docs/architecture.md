@@ -285,14 +285,14 @@ definitions that can drift from the full stack.
   (Infomaniak for every model call, no local model;
   `scripts/local-development/deploy-dev-test-2.sh`). Published Compose ports
   stay bound to loopback. The maintained SSH-only Infomaniak Cloud integration
-  environment uses `compose.integration_env.yaml`, the
+  environment uses `compose.integration_test.yaml`, the
   `genai-rag-mvp-integration` Compose project, and Keycloak production mode.
   It uses the same loopback ports as `dev_test_2`; access is provided only
   through SSH port 22 forwarding.
 - **Code quality**: an optional local SonarQube server (`compose.sonarqube.yaml`, separate Compose
   project, loopback port 19000) analyses the Java modules through Maven and the frontend through a
   scanner container. It is not part of the application stacks or CI.
-- **External deployments**: `integration_env` is the maintained private
+- **External deployments**: `integration_test` is the maintained private
   integration target. Deployment configuration and authorization for any other
   environment must be supplied and reviewed by the operator; do not change infrastructure
   without explicit authorization.

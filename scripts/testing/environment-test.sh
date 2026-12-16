@@ -8,9 +8,9 @@ cd "$root"
 environment=${1:-}
 case "$environment" in
   dev_test_2) env_file=.env.dev_test_2 ;;
-  integration_env) env_file=.env.integration_env ;;
+  integration_test) env_file=.env.integration_test ;;
   *)
-    echo "Usage: $0 dev_test_2|integration_env" >&2
+    echo "Usage: $0 dev_test_2|integration_test" >&2
     exit 2
     ;;
 esac

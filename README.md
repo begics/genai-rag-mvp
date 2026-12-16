@@ -291,9 +291,9 @@ Copy `.env.example` to `.env` for local development. Langfuse and LangSmith are 
 
 Install `mkcert` (`brew install mkcert` on macOS), then run `./scripts/local-development/setup-local-tls.sh` once to create a locally trusted certificate for `app.localhost` and `auth.localhost`. The maintained local `dev_test_2` stack serves HTTPS on loopback port 4443 and HTTP on 4080; `RAG_HTTPS_PORT` and `RAG_HTTP_PORT` can override them. Traefik is the only published app/identity entry point; application and Keycloak services have no direct host-published ports. Local certificates and private keys live under ignored `platform-core/certs/`.
 
-For an Infomaniak Cloud integration VM, copy `.env.integration_env.example` to
-the ignored `.env.integration_env` file and deploy with
-`scripts/local-development/deploy-integration-env.sh`. `integration_env` keeps
+For an Infomaniak Cloud integration VM, copy `.env.integration_test.example` to
+the ignored `.env.integration_test` file and deploy with
+`scripts/local-development/deploy-integration-test.sh`. `integration_test` keeps
 the same loopback ports and public hostnames as `dev_test_2`, but uses the
 `genai-rag-mvp-integration` Compose project and starts Keycloak in production
 mode. Access the VM only through SSH port 22 and forward the loopback service

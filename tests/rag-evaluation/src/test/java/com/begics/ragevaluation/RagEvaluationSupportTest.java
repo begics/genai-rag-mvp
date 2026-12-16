@@ -48,12 +48,12 @@ class RagEvaluationSupportTest {
   void evaluationEnvironmentFileIsRestrictedToNamedEnvironments() {
     assertEquals(".env.dev_test_2",
         RagEvaluationSession.validateEvaluationEnvFile(".env.dev_test_2"));
-    assertEquals(".env.integration_env",
-        RagEvaluationSession.validateEvaluationEnvFile(".env.integration_env"));
+    assertEquals(".env.integration_test",
+        RagEvaluationSession.validateEvaluationEnvFile(".env.integration_test"));
     assertThrows(IllegalArgumentException.class,
         () -> RagEvaluationSession.validateEvaluationEnvFile(".env"));
     assertThrows(IllegalArgumentException.class,
-        () -> RagEvaluationSession.validateEvaluationEnvFile("../.env.integration_env"));
+        () -> RagEvaluationSession.validateEvaluationEnvFile("../.env.integration_test"));
   }
 
   @Test

@@ -68,8 +68,8 @@ The pipeline follows three stages: Data Preparation (load → heading-aware chun
   The working local environment is `dev_test_2` (Infomaniak only, deployed with
   `scripts/local-development/deploy-dev-test-2.sh`); it uses Keycloak's local
   development mode and has no local model containers. The SSH-only Infomaniak
-  Cloud integration environment uses `compose.integration_env.yaml` and
-  `.env.integration_env`; it preserves the same loopback ports, but starts
+  Cloud integration environment uses `compose.integration_test.yaml` and
+  `.env.integration_test`; it preserves the same loopback ports, but starts
   Keycloak in production mode and uses the `genai-rag-mvp-integration` Compose
   project.
 - `ragas-service` is an optional persistent Python job service for
