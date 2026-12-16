@@ -31,6 +31,10 @@ jobs:
           distribution: temurin
           java-version: "27"
           cache: maven
+          # Each lane keys its Maven cache on the poms it builds. A cache is saved only on a key
+          # miss, so a lane that resolves part of the reactor must not share the full build's key:
+          # whichever lane saved first would leave the others restoring a partial repository.
+          cache-dependency-path: "**/pom.xml"
 
       - name: Create non-secret Compose environment
         run: |
@@ -103,6 +107,12 @@ jobs:
           distribution: temurin
           java-version: "27"
           cache: maven
+          cache-dependency-path: |
+            pom.xml
+            rag-services/shared-libs-and-api/pom.xml
+            rag-services/shared-spring-common/pom.xml
+            rag-services/shared-docling-client/pom.xml
+            rag-services/rag-service/pom.xml
 
       - name: Run load regression
         run: |
@@ -129,6 +139,9 @@ jobs:
           distribution: temurin
           java-version: "27"
           cache: maven
+          cache-dependency-path: |
+            pom.xml
+            tests/rag-evaluation/pom.xml
 
       - name: Install Playwright Chromium
         run: sh scripts/testing/retry-on-rate-limit.sh sh scripts/testing/install-playwright-browser.sh --with-deps
