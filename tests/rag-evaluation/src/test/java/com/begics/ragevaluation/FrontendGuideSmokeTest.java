@@ -43,6 +43,43 @@ class FrontendGuideSmokeTest extends FrontendSmokeSupport {
   }
 
   @Test
+  void guideHeaderShowsTheSignedInAccountOnBothFrontends() {
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      page.navigate(origin + "/how-it-works");
+      assertThat(page.locator("#account-name")).hasText("smoke-user");
+      assertThat(page.locator("#login-link")).isHidden();
+      assertThat(page.locator("#logout-button")).isVisible();
+      assertThat(page.locator(".app-nav a[href='/files']")).isVisible();
+      assertThat(page.locator(".app-nav a[href='/ops']")).isVisible();
+    }
+  }
+
+  @Test
+  void guideHeaderOffersSignInWhenSignedOut() {
+    signedIn = false;
+    page.navigate(baseUrl + "/how-it-works");
+    assertThat(page.locator("#login-link")).isVisible();
+    assertThat(page.locator("#login-link")).hasAttribute("href", "/sign-in?returnTo=how-it-works");
+    assertThat(page.locator("#logout-button")).isHidden();
+    assertThat(page.locator("#account-name")).isEmpty();
+    assertThat(page.locator(".app-nav a[href='/files']")).isHidden();
+  }
+
+  @Test
+  void guideCanSignOutWithCsrfProtection() {
+    var csrfHeader = new java.util.concurrent.atomic.AtomicReference<String>();
+    page.route("**/logout", route -> {
+      csrfHeader.set(route.request().headers().get("x-xsrf-token"));
+      route.fulfill(new com.microsoft.playwright.Route.FulfillOptions()
+          .setStatus(204).setHeaders(java.util.Map.of("X-Logout-Location", baseUrl + "/login-failed.html")));
+    });
+    page.navigate(baseUrl + "/how-it-works");
+    page.locator("#logout-button").click();
+    assertThat(page.locator("h1")).hasText("Sign-in could not be completed");
+    assertEquals(CSRF_TOKEN, csrfHeader.get());
+  }
+
+  @Test
   void accessDeniedPageCanSignOutWithCsrfProtection() {
     var csrfHeader = new java.util.concurrent.atomic.AtomicReference<String>();
     page.route("**/logout", route -> {
