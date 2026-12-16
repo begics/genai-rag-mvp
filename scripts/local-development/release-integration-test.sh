@@ -43,7 +43,14 @@ if [ "$reset" -eq 1 ]; then
 fi
 
 echo "Deploying $release (log: ~/releases/$release/deploy.log)"
-ssh -o BatchMode=yes "$host" "cd ~/releases/$release && RAG_GUARDRAILS_DENIED_TOPICS='synthetic blocked marker' RAG_TRACING_SAMPLING_PROBABILITY=0 \
-  $compose up -d --build --wait --wait-timeout 1200 2>&1 | tee deploy.log | grep -v -E 'Downloading|Extracting|Waiting|Pull complete|Download complete|Verifying' | tail -30"
+# The exit status is captured before the output is filtered: a pipe would hide a failed build.
+if ! ssh -o BatchMode=yes "$host" "cd ~/releases/$release && RAG_GUARDRAILS_DENIED_TOPICS='synthetic blocked marker' RAG_TRACING_SAMPLING_PROBABILITY=0 \
+  $compose up -d --build --wait --wait-timeout 1200 > deploy.log 2>&1; status=\$?
+  grep -v -E 'Downloading|Extracting|Waiting|Pull complete|Download complete|Verifying' deploy.log | tail -30
+  exit \$status"; then
+  echo "Deploy of $release FAILED; see ~/releases/$release/deploy.log. Containers that were not recreated are still running." >&2
+  echo "A transient registry or package-mirror error can be retried by running the compose command again in that folder." >&2
+  exit 1
+fi
 ssh -o BatchMode=yes "$host" "docker compose -p genai-rag-mvp-integration ps --format '{{.Service}} {{.Status}}'"
 echo "Release $release deployed. Previous release $current is kept for rollback."
