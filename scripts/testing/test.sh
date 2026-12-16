@@ -18,7 +18,7 @@ set -eu
 # Any extra arguments are forwarded to Maven (e.g. `scripts/testing/test.sh unit -Dtest=FooTest`,
 # or `scripts/testing/test.sh -Dit.test=SqlInjectionIT` for one integration test).
 
-root=$(git rev-parse --show-toplevel)
+root=$(cd "$(dirname "$0")/../.." && pwd)  # not git: VM release folders have no .git
 cd "$root"
 
 # The resource is shared with RagEvaluationTest; edit it to add or retire suites.
