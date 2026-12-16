@@ -26,7 +26,7 @@ import org.junit.jupiter.api.Assertions;
 
 final class RagEvaluationSession implements AutoCloseable {
   private static final java.util.Set<String> ALLOWED_EVALUATION_ENV_FILES =
-      java.util.Set.of(".env.dev_test_2", ".env.integration_env");
+      java.util.Set.of(".env.dev_test_2", ".env.integration_test");
   private static final ObjectMapper JSON = new ObjectMapper();
   private static final Pattern UUID_PATTERN = Pattern.compile(
       "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
@@ -576,7 +576,7 @@ final class RagEvaluationSession implements AutoCloseable {
   static String validateEvaluationEnvFile(String selected) {
     if (!ALLOWED_EVALUATION_ENV_FILES.contains(selected)) {
       throw new IllegalArgumentException(
-          "RAG_EVAL_ENV_FILE must name .env.dev_test_2 or .env.integration_env.");
+          "RAG_EVAL_ENV_FILE must name .env.dev_test_2 or .env.integration_test.");
     }
     return selected;
   }
@@ -680,7 +680,7 @@ final class RagEvaluationSession implements AutoCloseable {
     if (!envFile.isBlank()) {
       String overlay = switch (validateEvaluationEnvFile(envFile)) {
         case ".env.dev_test_2" -> "compose.dev_test_2.yaml";
-        case ".env.integration_env" -> "compose.integration_env.yaml";
+        case ".env.integration_test" -> "compose.integration_test.yaml";
         default -> throw new IllegalStateException("Unexpected evaluation environment: " + envFile);
       };
       command.addAll(List.of("--env-file", envFile, "-f", "compose.yaml", "-f", overlay));

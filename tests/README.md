@@ -14,7 +14,7 @@
   `sh scripts/testing/test.sh frontend`.
 - `evaluation-cases/` contains synthetic fixtures used by the JUnit agent
   evaluation.
-- The deterministic `RagServiceLoadTest` runs with `./mvnw -B -Pload test`;
+- The deterministic `RagServiceLoadTest` runs with `sh scripts/testing/test.sh load`;
   it uses stubbed providers and is not a live performance benchmark.
 - `results/` is for generated screenshots, datasets, and evaluation output. It
   is ignored by Git and excluded from Docker build contexts.

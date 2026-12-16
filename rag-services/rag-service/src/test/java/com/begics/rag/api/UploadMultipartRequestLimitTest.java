@@ -38,17 +38,17 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @SpringBootTest(
-    classes = UploadMultipartFileSizeIntegrationTest.TestApplication.class,
+    classes = UploadMultipartRequestLimitTest.TestApplication.class,
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = {
         "spring.main.banner-mode=off",
         "spring.flyway.enabled=false",
-        "spring.servlet.multipart.max-file-size=8KB",
-        "spring.servlet.multipart.max-request-size=16KB"
+        "spring.servlet.multipart.max-file-size=16KB",
+        "spring.servlet.multipart.max-request-size=8KB"
     })
-class UploadMultipartFileSizeIntegrationTest {
-  private static final int MAX_FILE_BYTES = 8 * 1024;
-  private static final String BOUNDARY = "rag-upload-file-limit-test-boundary";
+class UploadMultipartRequestLimitTest {
+  private static final int MAX_REQUEST_BYTES = 8 * 1024;
+  private static final String BOUNDARY = "rag-upload-limit-test-boundary";
   private static final String USERNAME = "upload-test";
   private static final String PASSWORD = "upload-test-password";
 
@@ -59,21 +59,27 @@ class UploadMultipartFileSizeIntegrationTest {
   private final HttpClient httpClient = HttpClient.newHttpClient();
 
   @Test
-  void acceptsRealMultipartFileJustBelowServletFileLimit() throws Exception {
+  void acceptsRealMultipartRequestJustBelowServletRequestLimit() throws Exception {
     UUID workspaceId = UUID.randomUUID();
     when(workspaces.resolve(any(Authentication.class), isNull())).thenReturn(workspaceId);
     when(uploadService.uploadBatch(anyList(), isNull(), eq(workspaceId), eq(USERNAME), isNull()))
         .thenReturn(List.of());
 
-    HttpResponse<String> response = send(multipartBody(MAX_FILE_BYTES - 1));
+    byte[] body = multipartBody(MAX_REQUEST_BYTES - 1);
+    assertThat(body).hasSize(MAX_REQUEST_BYTES - 1);
+
+    HttpResponse<String> response = send(body);
 
     assertThat(response.statusCode()).isEqualTo(201);
     verify(uploadService).uploadBatch(anyList(), isNull(), eq(workspaceId), eq(USERNAME), isNull());
   }
 
   @Test
-  void rejectsRealMultipartFileJustAboveServletFileLimitAsSafe413() throws Exception {
-    HttpResponse<String> response = send(multipartBody(MAX_FILE_BYTES + 1));
+  void rejectsRealMultipartRequestJustAboveServletRequestLimitAsSafe413() throws Exception {
+    byte[] body = multipartBody(MAX_REQUEST_BYTES + 1);
+    assertThat(body).hasSize(MAX_REQUEST_BYTES + 1);
+
+    HttpResponse<String> response = send(body);
 
     assertThat(response.statusCode()).isEqualTo(413);
     assertThat(response.body()).contains("UPLOAD_TOO_LARGE", "The upload exceeds the allowed size.");
@@ -94,12 +100,14 @@ class UploadMultipartFileSizeIntegrationTest {
     return httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
   }
 
-  private byte[] multipartBody(int fileBytes) {
+  private byte[] multipartBody(int requestBytes) {
     byte[] prefix = ("--" + BOUNDARY + "\r\n"
         + "Content-Disposition: form-data; name=\"files\"; filename=\"payload.txt\"\r\n"
         + "Content-Type: text/plain\r\n\r\n").getBytes(StandardCharsets.US_ASCII);
     byte[] suffix = ("\r\n--" + BOUNDARY + "--\r\n").getBytes(StandardCharsets.US_ASCII);
-    byte[] body = new byte[prefix.length + fileBytes + suffix.length];
+    int fileBytes = requestBytes - prefix.length - suffix.length;
+    if (fileBytes < 0) throw new IllegalArgumentException("Multipart request size is too small");
+    byte[] body = new byte[requestBytes];
     System.arraycopy(prefix, 0, body, 0, prefix.length);
     Arrays.fill(body, prefix.length, prefix.length + fileBytes, (byte) 'a');
     System.arraycopy(suffix, 0, body, prefix.length + fileBytes, suffix.length);

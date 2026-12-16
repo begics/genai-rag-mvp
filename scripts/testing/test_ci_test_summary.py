@@ -29,6 +29,21 @@ class SummaryTest(unittest.TestCase):
             os.utime(report, (1, 1))
             self.assertIn("Tests: 0", summarize(root, since=2))
 
+    def test_counts_integration_test_reports_from_failsafe(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            unit = root / "module/target/surefire-reports"
+            integration = root / "module/target/failsafe-reports"
+            unit.mkdir(parents=True)
+            integration.mkdir(parents=True)
+            (unit / "TEST-StoreTest.xml").write_text(
+                '<testsuite tests="3" failures="0" errors="0" skipped="0"/>')
+            (integration / "TEST-StoreIT.xml").write_text(
+                '<testsuite tests="2" failures="0" errors="1" skipped="0"/>')
+            summary = summarize(root)
+            self.assertIn("Tests: 5", summary)
+            self.assertIn("`StoreIT`", summary)
+
     def test_no_reports_is_not_a_pass(self):
         with tempfile.TemporaryDirectory() as directory:
             self.assertIn("not a pass", summarize(Path(directory)))

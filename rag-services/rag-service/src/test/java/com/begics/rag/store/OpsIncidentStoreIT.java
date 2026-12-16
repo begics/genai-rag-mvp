@@ -6,20 +6,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.begics.rag.MigratedDatabase;
 import com.begics.rag.service.OpsIncidentService;
 import java.util.UUID;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.server.ResponseStatusException;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
+import com.begics.rag.testsupport.PostgresDatabase;
+import com.begics.rag.testsupport.SharedPostgres;
 
-@Tag("integration")
-@Testcontainers(disabledWithoutDocker = true)
-class OpsIncidentStoreIntegrationTest {
-  @Container
-  static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("pgvector/pgvector:pg17")
-      .withDatabaseName("rag").withUsername("rag").withPassword("rag");
+class OpsIncidentStoreIT {
+  static final PostgresDatabase POSTGRES = SharedPostgres.newDatabase();
 
   @Test
   void isolatesSignalsAndNotesAndRetainsNotesAfterSignalExpiry() {

@@ -14,8 +14,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -23,18 +23,11 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
+import com.begics.rag.testsupport.PostgresDatabase;
+import com.begics.rag.testsupport.SharedPostgres;
 
-@Tag("integration")
-@Testcontainers(disabledWithoutDocker = true)
-class WorkspaceAccessServiceIntegrationTest {
-  @Container
-  static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("pgvector/pgvector:pg17")
-      .withDatabaseName("rag")
-      .withUsername("rag")
-      .withPassword("rag");
+class WorkspaceAccessServiceIT {
+  static final PostgresDatabase POSTGRES = SharedPostgres.newDatabase();
 
   private DataSource dataSource;
   private CountingJdbcTemplate jdbc;
@@ -131,6 +124,25 @@ class WorkspaceAccessServiceIntegrationTest {
       start.countDown();
       executor.shutdownNow();
     }
+  }
+
+  @Test
+  void provisionsPrivateWorkspacesAndEnforcesOwnerOnlyAccess() {
+    WorkspaceAccessService access = new WorkspaceAccessService(new JdbcTemplate(dataSource));
+    var alice = new TestingAuthenticationToken("alice-sub", null, "ROLE_USER");
+    var bob = new TestingAuthenticationToken("bob-sub", null, "ROLE_USER");
+
+    UUID aliceWorkspace = access.resolve(alice, null);
+    UUID bobWorkspace = access.resolve(bob, null);
+    assertThat(aliceWorkspace).isNotEqualTo(bobWorkspace);
+    assertThatThrownBy(() -> access.resolve(bob, aliceWorkspace.toString()))
+        .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+        .hasMessageContaining("Workspace access denied");
+
+    var aliceTeam = access.create(alice, "Team");
+    assertThat(access.resolve(alice, aliceTeam.id().toString())).isEqualTo(aliceTeam.id());
+    assertThatThrownBy(() -> access.resolve(bob, aliceTeam.id().toString()))
+        .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
   }
 
   private UUID resolveAfterStart(CountDownLatch ready, CountDownLatch start,
