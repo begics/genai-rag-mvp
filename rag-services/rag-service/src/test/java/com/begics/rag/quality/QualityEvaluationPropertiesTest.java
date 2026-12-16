@@ -22,4 +22,12 @@ class QualityEvaluationPropertiesTest {
         true, UUID.randomUUID().toString(), 1, 10, 100, " "))
         .isInstanceOf(IllegalArgumentException.class);
   }
+
+  @Test
+  void acceptsAnEnabledAgentWithoutAWorkspaceAllowlist() {
+    var properties = new QualityEvaluationProperties(true, null, 1, 10, 100, null);
+
+    assertThat(properties.enabled()).isTrue();
+    assertThat(properties.allowedWorkspaceIds()).isEmpty();
+  }
 }

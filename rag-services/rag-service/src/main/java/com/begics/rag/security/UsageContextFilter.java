@@ -30,12 +30,15 @@ final class UsageContextFilter extends OncePerRequestFilter {
     }
     UsageContext usage;
     try {
+      if (run == null) {
+        throw new IllegalArgumentException("Missing usage run ID");
+      }
       UUID id = UUID.fromString(run);
       if (!id.toString().equalsIgnoreCase(run)) {
         throw new IllegalArgumentException("Invalid usage run ID");
       }
       usage = new UsageContext(id, suite);
-    } catch (IllegalArgumentException | NullPointerException exception) {
+    } catch (IllegalArgumentException exception) {
       response.sendError(HttpServletResponse.SC_BAD_REQUEST, "Invalid usage context");
       return;
     }

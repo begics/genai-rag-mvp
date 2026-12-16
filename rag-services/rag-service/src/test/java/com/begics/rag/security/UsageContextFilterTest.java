@@ -46,6 +46,15 @@ class UsageContextFilterTest {
     assertThat(invalid.getStatus()).isEqualTo(400);
   }
 
+  @Test
+  void rejectsASuiteWithoutARunId() throws Exception {
+    authenticate("ROLE_ADMIN");
+    var response = new MockHttpServletResponse();
+    filter.doFilter(request(null, "rag-live"), response,
+        (request, ignored) -> { throw new AssertionError("request should not run"); });
+    assertThat(response.getStatus()).isEqualTo(400);
+  }
+
   private static void authenticate(String role) {
     SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken("test", "n/a", role));
   }
@@ -53,7 +62,7 @@ class UsageContextFilterTest {
   private static MockHttpServletRequest request(String run, String suite) {
     var request = new MockHttpServletRequest("GET", "/api/query");
     request.setServletPath("/api/query");
-    request.addHeader("X-Rag-Usage-Run", run);
+    if (run != null) request.addHeader("X-Rag-Usage-Run", run);
     request.addHeader("X-Rag-Usage-Suite", suite);
     return request;
   }

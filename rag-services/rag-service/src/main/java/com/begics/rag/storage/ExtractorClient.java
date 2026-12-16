@@ -107,8 +107,6 @@ public class ExtractorClient {
             }
             return new DocumentParser.Result(markdown.asText(), parsedLayout);
           });
-    } catch (ResponseStatusException exception) {
-      throw exception;
     } catch (JacksonException exception) {
       throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Extractor returned an invalid response", exception);
     } catch (RestClientException exception) {
@@ -123,17 +121,20 @@ public class ExtractorClient {
     if (code == 401 || code == 403) {
       return new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Extractor rejected the service token");
     }
-    String detail = "";
-    try {
-      detail = objectMapper.readTree(errorBody).path("detail").asText("");
-    } catch (JacksonException ignored) {
-      // The status alone is reported.
-    }
+    String detail = errorDetail(errorBody);
     if (detail.length() > 300) {
       detail = detail.substring(0, 300);
     }
     return new ResponseStatusException(
         status, detail.isBlank() ? "Extractor returned HTTP " + code : "Extractor: " + detail);
+  }
+
+  private String errorDetail(byte[] errorBody) {
+    try {
+      return objectMapper.readTree(errorBody).path("detail").asText("");
+    } catch (JacksonException ignored) {
+      return ""; // The status alone is reported.
+    }
   }
 
   private static JdkClientHttpRequestFactory requestFactory(int timeoutMillis) {

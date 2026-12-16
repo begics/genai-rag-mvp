@@ -3,6 +3,7 @@ package com.begics.rag.quality;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -73,12 +74,9 @@ class HttpRagasEvaluationClient implements RagasEvaluationClient {
             "RAGAS evaluation service returned an empty response");
       }
       return response;
-    } catch (ResponseStatusException exception) {
-      throw exception;
     } catch (RestClientResponseException exception) {
-      HttpStatus status = HttpStatus.resolve(exception.getStatusCode().value());
       throw new ResponseStatusException(
-          status == null ? HttpStatus.BAD_GATEWAY : status,
+          Objects.requireNonNullElse(HttpStatus.resolve(exception.getStatusCode().value()), HttpStatus.BAD_GATEWAY),
           "RAGAS evaluation service rejected the evaluation", exception);
     } catch (RestClientException exception) {
       throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,

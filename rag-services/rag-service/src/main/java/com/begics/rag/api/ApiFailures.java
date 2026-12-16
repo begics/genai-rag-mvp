@@ -37,9 +37,11 @@ final class ApiFailures {
           ? "The request could not be completed. Check the operation status and report the error reference."
           : "The request could not be completed.";
     };
-    if ((status < 500 || exception instanceof CapacityExceededException)
-        && exception instanceof ResponseStatusException described
-        && described.getReason() != null) message = described.getReason();
+    // Client errors and capacity rejections carry reasons that are safe to show; other 5xx do not.
+    if (exception instanceof ResponseStatusException described && described.getReason() != null
+        && (status < 500 || described instanceof CapacityExceededException)) {
+      message = described.getReason();
+    }
     Map<String, Object> detail = new LinkedHashMap<>();
     String errorId = UUID.randomUUID().toString();
     detail.put("status", status);

@@ -137,8 +137,6 @@ public class DoclingDocumentParser implements DocumentParser {
             }
             return extractResult(responseBody, mediaType);
           });
-    } catch (ResponseStatusException exception) {
-      throw exception;
     } catch (JacksonException exception) {
       throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Docling returned an invalid response", exception);
     } catch (RestClientException exception) {
