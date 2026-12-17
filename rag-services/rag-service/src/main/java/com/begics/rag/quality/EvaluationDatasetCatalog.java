@@ -33,7 +33,7 @@ public class EvaluationDatasetCatalog {
     List<DatasetSummary> result = new ArrayList<>();
     for (Definition definition : definitions().values()) {
       result.add(new DatasetSummary(definition.id(), definition.description(), definition.mode(),
-          definition.documents().size(), definition.questionsPath() == null ? -1 : questionCount(definition),
+          definition.documents().size(), questionCount(definition),
           available(definition)));
     }
     return List.copyOf(result);
@@ -126,8 +126,9 @@ public class EvaluationDatasetCatalog {
   private int questionCount(Definition definition) {
     if ("all".equals(definition.id())) {
       return definitions().values().stream()
-          .filter(item -> !"all".equals(item.id()))
+          .filter(item -> !"all".equals(item.id()) && available(item))
           .mapToInt(this::questionCount)
+          .map(count -> Math.max(count, 0))
           .sum();
     }
     try {

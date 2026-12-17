@@ -50,13 +50,15 @@ class EvaluationDatasetCatalogFilesTest {
   }
 
   @Test
-  void reportsUnknownQuestionCountsForDatasetsWithoutAQuestionsFile() throws IOException {
+  void countsPreparedRecordsAndSumsAvailableDatasetsForAll() throws IOException {
     write("evaluation-cases/synthetic-ragas-records.json", "[{\"a\":1},{\"a\":2},{\"a\":3}]");
+    write(GOLDEN, "{\"documents\":[],\"cases\":[{\"id\":\"c1\",\"question\":\"q\",\"rationale\":\"r\"}]}");
 
-    assertThat(summaries().get("synthetic-ragas").available()).isTrue();
-    assertThat(summaries().get("synthetic-ragas").questionCount()).isEqualTo(-1);
+    assertThat(summaries().get("synthetic-ragas").questionCount()).isEqualTo(3);
+    assertThat(summaries().get("golden-grounding").questionCount()).isEqualTo(1);
     assertThat(summaries().get("all").available()).isTrue();
-    assertThat(summaries().get("all").questionCount()).isEqualTo(-1);
+    assertThat(summaries().get("all").questionCount()).isEqualTo(4);
+    assertThat(summaries().get("golden-doj").questionCount()).isEqualTo(-1);
   }
 
   @Test
@@ -133,5 +135,7 @@ class EvaluationDatasetCatalogFilesTest {
     assertThat(dataset.questions()).isNotEmpty();
     assertThat(bundled.load("golden-doj").questions()).isNotEmpty();
     assertThat(bundled.load("golden-hslu-cas").questions()).isNotEmpty();
+    assertThat(bundled.list()).filteredOn(EvaluationDatasetCatalog.DatasetSummary::available)
+        .allSatisfy(summary -> assertThat(summary.questionCount()).as(summary.id()).isPositive());
   }
 }
