@@ -66,6 +66,26 @@ class GroundedGeneratorTest {
   }
 
   @Test
+  void recordsOneTimerPerQueryStageAndSkipsGenerationOnACacheHit() {
+    var meters = new SimpleMeterRegistry();
+    var generator = new GroundedGenerator(chat, (q, a, c) -> true, cache, prompt,
+        OpenTelemetry.noop(), (workspace, chunks) -> Map.of(), null, meters);
+    var request = new GenerationRequest("How?", null, WORKSPACE, CHUNKS);
+
+    generator.generate(request, ignored -> {});
+    generator.generate(request, ignored -> {});
+
+    for (String stage : List.of("statistics", "prompt", "answer_cache")) {
+      assertThat(meters.get("rag.query.stage.duration").tag("stage", stage).timer().count())
+          .as(stage).isEqualTo(2);
+    }
+    for (String stage : List.of("answer", "grounding")) {
+      assertThat(meters.get("rag.query.stage.duration").tag("stage", stage).timer().count())
+          .as(stage).isEqualTo(1);
+    }
+  }
+
+  @Test
   void recordsOnlyCurrentQueryPlannerMetadataInFreshAndCachedDiagnostics() {
     List<GroundedGenerator.Diagnostic> records = new ArrayList<>();
     var generator = new GroundedGenerator(chat, (q, a, c) -> true, cache, prompt,

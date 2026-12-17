@@ -164,6 +164,8 @@ public class RagService {
     RetrievalResult retrieval = QueryDiagnosticContext.stage("search", () -> retriever.retrieve(
         new RetrievalRequest(question, command.searchQueries(), command.workspaceId(), command.filter())));
     querySpan.setAttribute("rag.retrieval.unique_candidate_count", retrieval.uniqueCandidateCount());
+    recordRetrievalStage("search", retrieval.searchDurationMs());
+    recordRetrievalStage("rerank", retrieval.rerankDurationMs());
     returnedChunks.record(retrieval.chunks().size());
     if (retrieval.chunks().isEmpty()) {
       return new QueryExecutionResult(new ApiModels.QueryResponse(NO_EVIDENCE_ANSWER, List.of()),
@@ -184,6 +186,16 @@ public class RagService {
       querySpan.setAttribute("rag.answer.source_count", generation.response().sources().size());
     }
     return new QueryExecutionResult(generation.response(), outcome);
+  }
+
+  private void recordRetrievalStage(String stage, Long millis) {
+    if (millis == null) return;
+    Timer.builder("rag.query.stage.duration")
+        .description("Duration of one RAG query stage")
+        .tag("stage", stage)
+        .publishPercentileHistogram()
+        .register(meters)
+        .record(Duration.ofMillis(millis));
   }
 
   public void validateQuestion(String question) {

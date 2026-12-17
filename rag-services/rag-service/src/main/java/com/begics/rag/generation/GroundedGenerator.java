@@ -7,6 +7,9 @@ import com.begics.rag.observability.QueryDiagnosticContext;
 import com.begics.rag.observability.TraceOperations;
 import com.begics.rag.store.DocumentStatisticsStore;
 import com.begics.rag.store.QueryDiagnosticsStore;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.trace.Span;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,6 +22,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
@@ -36,6 +40,7 @@ public class GroundedGenerator implements Generator {
   private final TraceOperations tracing;
   private final BiFunction<UUID, List<RetrievedChunk>, Map<String, ApiModels.DocumentStatisticsEvidence>> metadata;
   private final Consumer<Diagnostic> diagnostics;
+  private final MeterRegistry meters;
 
   record Diagnostic(int schemaVersion, UUID id, String traceId, UUID workspaceId, String question,
             String effectiveQuestion, String context, List<RetrievedChunk> retrievedChunks,
@@ -59,11 +64,11 @@ public class GroundedGenerator implements Generator {
   public GroundedGenerator(
       ChatModel chat, GroundingVerifier groundingVerifier, RagQueryCache queryCache,
       AssistantPrompt assistantPrompt, OpenTelemetry openTelemetry, DocumentStatisticsStore statistics,
-      QueryDiagnosticsStore diagnostics, tools.jackson.databind.ObjectMapper mapper) {
+      QueryDiagnosticsStore diagnostics, tools.jackson.databind.ObjectMapper mapper, MeterRegistry meters) {
     this(chat, groundingVerifier, queryCache, assistantPrompt, openTelemetry,
         (workspace, chunks) -> loadStatistics(statistics, workspace, chunks),
         record -> diagnostics.save(record.id(), record.workspaceId(), record.traceId(),
-            mapper.writeValueAsString(record)));
+            mapper.writeValueAsString(record)), meters);
   }
 
   public GroundedGenerator(
@@ -94,6 +99,16 @@ public class GroundedGenerator implements Generator {
       AssistantPrompt assistantPrompt, OpenTelemetry openTelemetry,
       BiFunction<UUID, List<RetrievedChunk>, Map<String, ApiModels.DocumentStatisticsEvidence>> metadata,
       Consumer<Diagnostic> diagnostics) {
+    this(chat, groundingVerifier, queryCache, assistantPrompt, openTelemetry, metadata, diagnostics,
+        new SimpleMeterRegistry());
+  }
+
+  GroundedGenerator(
+      ChatModel chat, GroundingVerifier groundingVerifier, RagQueryCache queryCache,
+      AssistantPrompt assistantPrompt, OpenTelemetry openTelemetry,
+      BiFunction<UUID, List<RetrievedChunk>, Map<String, ApiModels.DocumentStatisticsEvidence>> metadata,
+      Consumer<Diagnostic> diagnostics, MeterRegistry meters) {
+    this.meters = meters;
     this.chat = chat;
     this.assistantPrompt = assistantPrompt;
     this.groundingVerifier = groundingVerifier;
@@ -106,7 +121,9 @@ public class GroundedGenerator implements Generator {
   @Override
   public GenerationResult generate(GenerationRequest request, Consumer<String> onDraft) {
     List<RetrievedChunk> matches = request.chunks();
-    Map<String, ApiModels.DocumentStatisticsEvidence> statistics = metadata.apply(request.workspaceId(), matches);
+    Map<String, ApiModels.DocumentStatisticsEvidence> statistics =
+        timed("statistics", () -> metadata.apply(request.workspaceId(), matches));
+    long promptStarted = System.nanoTime();
     String context = context(matches, statistics);
     List<ApiModels.SourceReference> sources = matches.stream()
         .map(match -> new ApiModels.SourceReference(
@@ -122,7 +139,8 @@ public class GroundedGenerator implements Generator {
     if (diagnosticId != null) Span.current().setAttribute("rag.diagnostic.id", diagnosticId.toString());
     String answerCacheKey = queryCache.answerKey(request.workspaceId().toString(),
         chat.modelId() + "\n" + groundingVerifier.modelId() + "\n" + effectiveQuestion, sources, context);
-    var cachedAnswer = queryCache.answer(answerCacheKey);
+    recordStage("prompt", System.nanoTime() - promptStarted);
+    var cachedAnswer = timed("answer_cache", () -> queryCache.answer(answerCacheKey));
     if (cachedAnswer.isPresent()) {
       ApiModels.QueryResponse cached = cachedAnswer.get();
       ApiModels.ExecutionMetadata cachedMetadata = cached.executionMetadata();
@@ -159,6 +177,26 @@ public class GroundedGenerator implements Generator {
     }
   }
 
+  // Bounded stage names only: statistics, prompt, answer_cache, answer, grounding. Together with
+  // rag.query.duration and the retrieval stages these split a query without reading traces.
+  private <T> T timed(String stage, Supplier<T> action) {
+    long started = System.nanoTime();
+    try {
+      return action.get();
+    } finally {
+      recordStage(stage, System.nanoTime() - started);
+    }
+  }
+
+  private void recordStage(String stage, long nanos) {
+    Timer.builder("rag.query.stage.duration")
+        .description("Duration of one RAG query stage")
+        .tag("stage", stage)
+        .publishPercentileHistogram()
+        .register(meters)
+        .record(nanos, java.util.concurrent.TimeUnit.NANOSECONDS);
+  }
+
   private GenerationDecision decideFreshAnswer(
       GenerationRequest request, Consumer<String> onDraft, List<ApiModels.SourceReference> sources,
       String context, String effectiveQuestion, UUID diagnosticId, String traceId, GenerationAttempt attempt) {
@@ -172,7 +210,9 @@ public class GroundedGenerator implements Generator {
         return chat.answer(effectiveQuestion, context, onDraft);
       });
     } finally {
-      attempt.answerDurationMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - answerStarted);
+      long answerNanos = System.nanoTime() - answerStarted;
+      recordStage("answer", answerNanos);
+      attempt.answerDurationMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(answerNanos);
     }
     attempt.draft = answer;
     long groundingStarted = System.nanoTime();
@@ -186,8 +226,9 @@ public class GroundedGenerator implements Generator {
         return verdict;
       });
     } finally {
-      attempt.groundingDurationMs =
-          java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - groundingStarted);
+      long groundingNanos = System.nanoTime() - groundingStarted;
+      recordStage("grounding", groundingNanos);
+      attempt.groundingDurationMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(groundingNanos);
     }
     if (!grounded) {
       ApiModels.QueryResponse response = new ApiModels.QueryResponse(

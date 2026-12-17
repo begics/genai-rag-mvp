@@ -29,6 +29,16 @@ Metrics that exist: `rag.query.duration{outcome}` (histogram with 1/5/15/30/60 s
 `.errors`, `.active`, `.rejected`, `.limit`, and `rag.cache.hits/misses/entries/evictions/errors`.
 Per-query provider usage is attributed through `ProviderUsageStore` using the diagnostic query id.
 
+## Stage timers (added after this inventory)
+
+`rag.query.stage.duration{stage}` (timer with percentile histogram) now exists for `search` and
+`rerank` (from the retrieval result, recorded in `RagService`) and for `statistics`, `prompt`,
+`answer_cache`, `answer` and `grounding` (recorded in `GroundedGenerator`). The stage tag is a bounded
+set. A cache hit records `statistics`, `prompt` and `answer_cache` but not `answer` or `grounding`, so
+the share of a hit spent before the cache lookup can be read directly. The planner stage is still
+visible only through its diagnostic duration and provider timer. Nothing about behavior, cache keys or
+the persisted diagnostic schema changed, and no measurements have been taken yet.
+
 ## Findings from the code
 
 1. **A cache hit does not skip retrieval.** The answer-cache key is built from the chat model id, the
@@ -42,9 +52,8 @@ Per-query provider usage is attributed through `ProviderUsageStore` using the di
    moving the lookup earlier would change what a hit means (citations could show stale statistics).
 4. **The answer cache is bounded by entries (at most 10,000) and TTL (at most one hour)**, and its key
    includes the evidence, so it cannot serve an answer for changed documents.
-5. **Missing timing:** stages 7 and 8 and the end-to-end split between 1 to 5 and 10 to 11 are not
-   separate metrics. The diagnostic keeps `searchDurationMs`, `rerankDurationMs` and the planner
-   duration, but generation and grounding durations must be inferred from provider timers.
+5. **Timing gaps (closed by the stage timers above):** before the timers, stages 7 and 8 and the
+   generation and grounding durations were not separate metrics.
 
 ## What would have to be measured first
 
@@ -80,6 +89,5 @@ Candidate hypotheses, each unverified:
 
 ## Smallest next step
 
-Add timers for stages 7 and 8 and for generation and grounding to the existing diagnostic, behind the
-current metrics conventions, then run the stage split above. That is instrumentation only and changes no
-behavior. It is deferred until requested.
+Run the stage split above on the stubbed fixtures with the new `rag.query.stage.duration` timers and
+record the results, with the stub delays, next to the hypotheses.
