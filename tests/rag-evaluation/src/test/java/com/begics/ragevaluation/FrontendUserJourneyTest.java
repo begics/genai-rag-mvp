@@ -286,6 +286,92 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
     runJourney(nextBaseUrl, install());
   }
 
+  private void wizardUpload(String text) {
+    page.navigate(nextBaseUrl + "/assistant");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage");
+    assertThat(page.locator("#workspace")).hasAttribute("data-view", "prepare");
+    assertThat(page.locator("#wizard-upload-step")).isVisible();
+    page.locator("#file-input").setInputFiles(new FilePayload(
+        "journey.txt", "text/plain", text.getBytes(StandardCharsets.UTF_8)));
+    page.locator("#upload-button").click();
+    page.waitForFunction("() => document.querySelector('#wizard-screening-step').hidden === false"
+        + " && !!wizardJobId");
+    assertThat(page.locator(".app-nav a[href='/files']")).hasAttribute("aria-disabled", "true");
+  }
+
+  private void wizardWorkerFinishesScreening(Backend backend) {
+    backend.status = "AWAITING_APPROVAL";
+    page.evaluate("() => refreshIndexingJobs()");
+    page.waitForFunction("() => document.querySelector('#wizard-review-step').hidden === false");
+  }
+
+  private void wizardApprove() {
+    page.locator("#indexing-job-list button").filter(
+        new com.microsoft.playwright.Locator.FilterOptions().setHasText("Approve and index")).click();
+  }
+
+  /**
+   * The Next client's preparation wizard as one continuous run: upload, screening, review, a reload in the
+   * middle of the review, approval, ready, then a question scoped to the new file.
+   */
+  @Test
+  void theNextPreparationWizardRunsFromUploadToAScopedQuestion() {
+    Backend backend = install();
+    wizardUpload("A short document about the maintenance window.");
+
+    wizardWorkerFinishesScreening(backend);
+    assertThat(page.locator(".app-nav a[href='/files']")).not().hasAttribute("aria-disabled", "true");
+
+    // The user reloads the page while the review is waiting: the wizard comes back at the same step.
+    page.reload();
+    page.waitForFunction("() => isAuthenticated && !!currentStorage && currentJobs.length > 0");
+    page.waitForFunction("() => document.querySelector('#wizard-review-step').hidden === false");
+    assertEquals(List.of("upload", "screen"), backend.calls.stream().filter(call -> !call.equals("get")).toList(),
+        "a reload must not upload or screen the file again");
+
+    wizardApprove();
+    page.waitForFunction("() => document.querySelector('#wizard-ready-step').hidden === false");
+    assertThat(page.locator("#scope-new-file")).isVisible();
+    page.locator("#scope-new-file").click();
+    assertThat(page.locator("#workspace")).hasAttribute("data-view", "ask");
+    assertThat(page.locator("#source-filter")).hasValue(KEY);
+
+    page.locator("#question").fill("When is the maintenance window?");
+    page.locator("#ask-button").click();
+    assertThat(page.locator(".message.assistant .message-body"))
+        .containsText("The maintenance window starts on Sunday at 02:00.");
+    List<ApiCall> questions = apiCalls.stream().filter(call -> call.path().matches(
+        "/api/(agent/)?query(/stream)?")).toList();
+    assertTrue(!questions.isEmpty(), "a question must have been sent");
+    assertTrue(questions.stream().allMatch(call -> call.body().contains("\"source\":\"" + KEY + "\"")),
+        "the question must be limited to the new file: " + questions);
+    assertEquals(List.of("upload", "screen", "approve"), backend.calls.stream()
+        .filter(call -> !call.equals("get")).toList());
+  }
+
+  /** Indexing fails inside the wizard: the error step explains it, and its retry brings the run back to review. */
+  @Test
+  void theNextPreparationWizardShowsAFailureAndRecoversOnRetry() {
+    Backend backend = install();
+    backend.failNextApproval = true;
+    wizardUpload("A document whose indexing fails once.");
+    wizardWorkerFinishesScreening(backend);
+
+    wizardApprove();
+    page.waitForFunction("() => document.querySelector('#wizard-error-step').hidden === false");
+    assertThat(page.locator("#wizard-error")).containsText("Embedding provider timed out");
+    assertTrue(!(Boolean) page.evaluate("() => currentStorage.files[0].indexed"), "a failed file must not be searchable");
+    assertThat(page.locator("#wizard-retry")).isVisible();
+
+    page.locator("#wizard-retry").click();
+    page.waitForFunction("() => currentJobs.some(job => job.status === 'QUEUED')");
+    wizardWorkerFinishesScreening(backend);
+    wizardApprove();
+    page.waitForFunction("() => document.querySelector('#wizard-ready-step').hidden === false");
+    assertEquals(List.of("upload", "screen", "approve", "screen", "approve"), backend.calls.stream()
+        .filter(call -> !call.equals("get")).toList());
+  }
+
   /** A stub with several files, each with its own job, for the multi-file journeys. */
   private static final class BatchBackend {
     final Map<String, String> status = new LinkedHashMap<>(); // file key to UPLOADED, QUEUED, ...
