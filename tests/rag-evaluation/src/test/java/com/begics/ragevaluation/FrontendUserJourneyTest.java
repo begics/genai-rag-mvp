@@ -7,7 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.microsoft.playwright.Route;
 import com.microsoft.playwright.options.FilePayload;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -282,5 +284,159 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
   @Test
   void uploadScreenApproveAskAndDeleteInTheNextClient() {
     runJourney(nextBaseUrl, install());
+  }
+
+  /** A stub with several files, each with its own job, for the multi-file journeys. */
+  private static final class BatchBackend {
+    final Map<String, String> status = new LinkedHashMap<>(); // file key to UPLOADED, QUEUED, ...
+    final Map<String, String> jobIds = new LinkedHashMap<>();
+    final List<String> calls = new CopyOnWriteArrayList<>();
+
+    static String name(String key) {
+      return key.substring(key.lastIndexOf('/') + 1);
+    }
+
+    String storage() {
+      StringBuilder files = new StringBuilder();
+      status.forEach((key, state) -> {
+        boolean indexed = "COMPLETED".equals(state);
+        if (files.length() > 0) files.append(',');
+        files.append("{\"key\":\"" + key + "\",\"filename\":\"" + name(key) + "\",\"sizeBytes\":42,"
+            + "\"indexed\":" + indexed + ",\"indexable\":true,\"chunks\":" + (indexed ? 2 : 0)
+            + ",\"indexedBytes\":" + (indexed ? 42 : 0) + ",\"status\":\"" + state + "\",\"stage\":"
+            + ("UPLOADED".equals(state) ? "null" : "\"" + state + "\"") + ",\"errorMessage\":null}");
+      });
+      return "{\"s3UsedBytes\":" + status.size() * 42 + ",\"s3LimitBytes\":1000000000,\"indexUsedBytes\":0,"
+          + "\"indexLimitBytes\":1000000000,\"files\":[" + files + "]}";
+    }
+
+    String jobs() {
+      StringBuilder jobs = new StringBuilder();
+      jobIds.forEach((key, id) -> {
+        String state = status.get(key);
+        if (state == null) return;
+        if (jobs.length() > 0) jobs.append(',');
+        jobs.append(JOB.formatted(id, key, state,
+            "AWAITING_APPROVAL".equals(state) ? "REVIEW_PENDING" : state, "\"[]\"",
+            "\"2026-01-01T10:01:00Z\"").replaceAll("\\s+", " "));
+      });
+      return "[" + jobs + "]";
+    }
+
+    String documents() {
+      StringBuilder documents = new StringBuilder();
+      status.forEach((key, state) -> {
+        if (!"COMPLETED".equals(state)) return;
+        if (documents.length() > 0) documents.append(',');
+        documents.append("{\"id\":\"doc-" + name(key) + "\",\"source\":\"" + key + "\",\"chunks\":2}");
+      });
+      return "[" + documents + "]";
+    }
+
+    void worker(String from, String to) {
+      status.replaceAll((key, state) -> state.equals(from) ? to : state);
+    }
+  }
+
+  private BatchBackend installBatch() {
+    BatchBackend backend = new BatchBackend();
+    page.route("**/api/storage", route -> json(route, 200, backend.storage()));
+    page.route("**/api/indexing-jobs", route -> json(route, 200, backend.jobs()));
+    page.route("**/api/documents", route -> json(route, 200, backend.documents()));
+    page.route("**/api/uploads/batch", route -> {
+      backend.calls.add("upload");
+      StringBuilder created = new StringBuilder();
+      for (String name : List.of("alpha.txt", "beta.txt", "gamma.txt")) {
+        String key = UPLOADS + name;
+        backend.status.put(key, "UPLOADED");
+        if (created.length() > 0) created.append(',');
+        created.append("{\"key\":\"" + key + "\",\"filename\":\"" + name
+            + "\",\"sizeBytes\":42,\"indexable\":true}");
+      }
+      json(route, 201, "[" + created + "]");
+    });
+    page.route("**/api/indexing-jobs/s3", route -> {
+      backend.calls.add("screen");
+      String key = route.request().postData().replaceAll(".*\"key\"\\s*:\\s*\"([^\"]+)\".*", "$1");
+      backend.jobIds.put(key, String.format("bbbbbbbb-0000-0000-0000-%012d", backend.jobIds.size() + 1));
+      backend.status.put(key, "QUEUED");
+      json(route, 202, JOB.formatted(backend.jobIds.get(key), key, "QUEUED", "QUEUED", "null", "null"));
+    });
+    page.route("**/api/indexing-jobs/*/approve", route -> {
+      backend.calls.add("approve");
+      String id = route.request().url().replaceAll(".*/indexing-jobs/([^/]+)/approve.*", "$1");
+      backend.jobIds.forEach((key, jobId) -> {
+        if (jobId.equals(id)) backend.status.put(key, "COMPLETED");
+      });
+      json(route, 200, "{}");
+    });
+    page.route("**/api/uploads?*", route -> {
+      backend.calls.add("delete");
+      String key = java.net.URLDecoder.decode(route.request().url().replaceAll(".*[?&]key=([^&]+).*", "$1"),
+          StandardCharsets.UTF_8);
+      backend.status.remove(key);
+      backend.jobIds.remove(key);
+      route.fulfill(new Route.FulfillOptions().setStatus(204));
+    });
+    return backend;
+  }
+
+  /** Three files in one upload: screen them together, approve them together, then delete them together. */
+  private void runBatch(String origin, BatchBackend backend) {
+    page.onDialog(dialog -> dialog.accept());
+    page.navigate(origin + "/files");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+    page.locator("#file-input").setInputFiles(new FilePayload[] {
+        new FilePayload("alpha.txt", "text/plain", "First document.".getBytes(StandardCharsets.UTF_8)),
+        new FilePayload("beta.txt", "text/plain", "Second document.".getBytes(StandardCharsets.UTF_8)),
+        new FilePayload("gamma.txt", "text/plain", "Third document.".getBytes(StandardCharsets.UTF_8))});
+    page.locator("#upload-button").click();
+    page.waitForFunction("() => currentStorage.files.length === 3");
+    page.evaluate("() => { if (typeof defaultLibraryView !== 'undefined') defaultLibraryView = false;"
+        + " activeLibraryView = 'all'; renderFiles(); }");
+    assertThat(page.locator("#file-rows tr")).hasCount(3);
+
+    // Screen all three with one action; the worker then finishes screening them.
+    page.locator("#select-all").check();
+    assertThat(page.locator("#selected-count")).hasText("3 selected");
+    page.locator("#bulk-index-button").click();
+    page.waitForFunction("() => currentJobs.length === 3");
+    backend.worker("QUEUED", "AWAITING_APPROVAL");
+    page.evaluate("() => refreshData()");
+    page.waitForFunction("() => currentStorage.files.every(file => file.status === 'AWAITING_APPROVAL')"
+        + " && !refreshInProgress");
+
+    // Review and approve all three together in the review dialog.
+    page.locator("#bulk-approve-button").click();
+    assertThat(page.locator("#bulk-review-dialog")).isVisible();
+    assertThat(page.locator("#bulk-review-results h3")).hasCount(3);
+    page.locator("#bulk-review-confirmation").check();
+    page.locator("#bulk-review-submit").click();
+    page.waitForFunction("() => currentStorage.files.every(file => file.status === 'COMPLETED')"
+        + " && !refreshInProgress");
+    assertThat(page.locator("#page-status")).containsText("3 approved for indexing; 0 failed");
+    assertThat(page.locator("#file-rows tr").filter(new com.microsoft.playwright.Locator.FilterOptions()
+        .setHasText("Searchable"))).hasCount(3);
+
+    // Approval deselects the files it handled, so select all three again and delete them with one action.
+    assertThat(page.locator("#selected-count")).hasText("0 selected");
+    page.locator("#select-all").check();
+    assertThat(page.locator("#selected-count")).hasText("3 selected");
+    page.locator("#bulk-delete-button").click();
+    page.waitForFunction("() => currentStorage.files.length === 0 && !refreshInProgress");
+    assertThat(page.locator("#file-rows")).containsText("No files yet");
+
+    assertEquals(List.of("upload", "screen", "screen", "screen", "approve", "approve", "approve",
+        "delete", "delete", "delete"), List.copyOf(backend.calls));
+  }
+
+  @Test
+  void aThreeFileBatchIsScreenedApprovedAndDeletedTogetherInTheClassicClient() {
+    runBatch(baseUrl, installBatch());
+  }
+
+  @Test
+  void aThreeFileBatchIsScreenedApprovedAndDeletedTogetherInTheNextClient() {
+    runBatch(nextBaseUrl, installBatch());
   }
 }
