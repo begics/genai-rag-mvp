@@ -37,7 +37,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  */
 @EnabledIfEnvironmentVariable(named = "RAG_STAGE_PROFILE", matches = "1")
 class RagStageProfileIT {
-  private static final int DIMENSIONS = 256;
+  private static final int DIMENSIONS = 800;
   private static final int QUERIES = 40;
   private static final long EMBED_MS = 20;
   private static final long RERANK_MS = 40;
