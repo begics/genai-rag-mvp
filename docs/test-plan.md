@@ -101,7 +101,7 @@ The mirror settings are appended to any existing `MAVEN_ARGS` (GitHub's runners 
 
 - Run `./mvnw -B verify` (needs Docker, nothing else). It is the same command
   CI runs: unit tests, then the Testcontainers integration tests, then the
-  JaCoCo floor (92 % lines / 77.5 % branches for `rag-service`) on the merged
+  JaCoCo floor (93 % lines / 80.5 % branches for `rag-service`) on the merged
   coverage of both. A missing Docker daemon fails the build; integration tests
   are never skipped. The HTML report is under
   `rag-services/rag-service/target/site/jacoco/`. For a fast loop without
