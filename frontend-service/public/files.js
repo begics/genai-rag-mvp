@@ -50,6 +50,10 @@ let currentJobs = [];
 let currentDocuments = [];
 let refreshTimer;
 let refreshInProgress = false;
+// A refresh belongs to the workspace it started in. Switching workspace supersedes a slow one: its late answer is
+// dropped and it must not clear the state of the refresh that replaced it.
+let refreshRun = 0;
+let refreshWorkspaceId = null;
 let refreshPending = false;
 let hasActiveJobs = false;
 let isAuthenticated = false;
@@ -177,7 +181,7 @@ function jobStatusSignature(jobs) {
 
 async function pollJobs() {
   if (!activeWorkspaceId || !isAuthenticated) return;
-  if (refreshInProgress) {
+  if (refreshInProgress && refreshWorkspaceId === activeWorkspaceId) {
     refreshPending = true;
     return;
   }
@@ -186,8 +190,10 @@ async function pollJobs() {
     refreshData();
     return;
   }
-  refreshInProgress = true;
   const workspaceId = activeWorkspaceId;
+  const run = ++refreshRun;
+  refreshInProgress = true;
+  refreshWorkspaceId = workspaceId;
   let needsFullRefresh = false;
   try {
     const jobs = await apiRequest("/api/indexing-jobs");
@@ -208,6 +214,7 @@ async function pollJobs() {
       else showLoadError(error);
     }
   } finally {
+    if (run !== refreshRun) return;
     refreshInProgress = false;
     if (needsFullRefresh || refreshPending) {
       refreshPending = false;
@@ -228,13 +235,15 @@ document.addEventListener("visibilitychange", () => {
 
 async function refreshData() {
   if (!activeWorkspaceId || !isAuthenticated) return;
-  if (refreshInProgress) {
+  if (refreshInProgress && refreshWorkspaceId === activeWorkspaceId) {
     refreshPending = true;
     return;
   }
-  refreshInProgress = true;
-  pollsSinceFullRefresh = 0;
   const workspaceId = activeWorkspaceId;
+  const run = ++refreshRun;
+  refreshInProgress = true;
+  refreshWorkspaceId = workspaceId;
+  pollsSinceFullRefresh = 0;
   refreshButton.disabled = true;
   fileRows.setAttribute("aria-busy", "true");
   try {
@@ -272,6 +281,7 @@ async function refreshData() {
       else showLoadError(error);
     }
   } finally {
+    if (run !== refreshRun) return;
     refreshInProgress = false;
     fileRows.setAttribute("aria-busy", "false");
     refreshButton.disabled = !activeWorkspaceId || !isAuthenticated;

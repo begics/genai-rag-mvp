@@ -550,14 +550,12 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
       page.locator("#workspace-select").selectOption(WORKSPACE_TWO); // its storage answer is held back
       page.waitForFunction("() => currentStorage === undefined");
       page.locator("#workspace-select").selectOption(WORKSPACE_ONE); // the user moves straight back
-      // The page serialises refreshes, so the library for the new workspace waits until the slow one ends.
-      page.waitForTimeout(500);
-      assertEquals(null, page.evaluate("() => currentStorage ?? null"),
-          origin + " the library of the workspace left must not be shown while its answer is pending");
+      // The slow refresh is superseded: the library of the workspace the user came back to loads without waiting for it.
+      page.waitForFunction("() => currentStorage && currentStorage.files.some(f => f.filename === 'w1-report.txt')");
       backend.heldStorage.fulfill(new Route.FulfillOptions().setStatus(200).setContentType("application/json")
           .setBody(backend.storage(WORKSPACE_TWO))); // the late answer for the workspace just left
-      page.waitForFunction("() => currentStorage && currentStorage.files.some(f => f.filename === 'w1-report.txt')"
-          + " && !refreshInProgress");
+      page.waitForTimeout(300);
+      page.waitForFunction("() => !refreshInProgress");
       showAllFiles();
       assertThat(page.locator("#file-rows tr")).hasCount(1);
       assertThat(page.locator("#file-rows")).containsText("w1-report.txt");

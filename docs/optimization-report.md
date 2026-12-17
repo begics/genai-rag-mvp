@@ -63,13 +63,12 @@ structural. The RAG cost split is unmeasured by design (see [rag-cost-profile.md
   covered in three tests: each workspace shows only its own files and selection does not follow the user,
   an upload lands in the active workspace, a late answer for a workspace just left never replaces the
   current library, and the chosen workspace carries to the Assistant and its questions
-  (`X-Workspace-ID`). Observed, not changed: refreshes are serialised per page, so switching workspace
-  while a slow refresh for the previous one is still pending shows "Loading files…" until that request
-  ends; no data from the old workspace is shown meanwhile. Not covered: the Next
+  (`X-Workspace-ID`). Fixed: a refresh belongs to the workspace it started in, so switching workspace while a slow
+  refresh for the previous one is pending loads the new library at once and drops the late answer. Not covered: the Next
   client's preparation wizard as a journey, mixed outcomes inside a batch (covered by separate tests), and a real backend, worker or provider.
 - Workstream 1 baseline: both built frontends against stubbed providers with request, byte, render and
   p50/p95 measurements. Not run.
-- Job-only polling: done (timer polls read the job list only, full refresh on a job status change and every 10th poll). Row-level DOM diffing: done for the Files table in both clients (unchanged rows are kept and reconciled in place). The Files table renders a window of 100 matching files with a "Show more" control (client-side, no API change; select all and bulk actions still cover every match). The Assistant page's stored-files list has the same window (50 files). Still open: server-side pagination of the API payload, and the Assistant page's job list, which renders every job.
+- Job-only polling: done (timer polls read the job list only, full refresh on a job status change and every 10th poll). Row-level DOM diffing: done for the Files table in both clients (unchanged rows are kept and reconciled in place). The Files table renders a window of 100 matching files with a "Show more" control (client-side, no API change; select all and bulk actions still cover every match). The Assistant page's stored-files list has the same window (50 files). Server-side pagination of the API payload was decided against: the S3 listing is needed anyway for quota totals, search, filters and status counts would have to move to the server, and the job list is already capped by the server (all awaiting-approval jobs plus the 20 most recent).
 - RAG instrumentation: done (#74, #75, #76 and the `plan` stage timer). The real-provider split is still unrun (paid); the runbook and reader script are in `docs/rag-cost-profile.md` and `scripts/testing/stage-split.py`.
 - Accessibility beyond structure: upload boundaries, live-region stability, expired sessions and
   keyboard order are now enforced; contrast was measured and left unchanged (see
