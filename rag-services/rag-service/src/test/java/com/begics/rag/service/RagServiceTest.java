@@ -64,6 +64,27 @@ class RagServiceTest {
   }
 
   @Test
+  void recordsSearchAndRerankStageTimersOnlyWhenRetrievalReportsThem() {
+    SimpleMeterRegistry meters = new SimpleMeterRegistry();
+    RetrievedChunk chunk = new RetrievedChunk("doc", "a.txt", 0, "evidence", 1.0);
+    AtomicInteger calls = new AtomicInteger();
+    RagService service = new RagService(
+        request -> calls.getAndIncrement() == 0
+            ? new RetrievalResult(List.of(chunk), 1, 30L, 12L) : new RetrievalResult(List.of(chunk), 1),
+        (request, onDraft) -> new GenerationResult(
+            new ApiModels.QueryResponse("unverified", List.of()), GenerationResult.Outcome.UNGROUNDED),
+        new RequestGuardrails(""), OpenTelemetry.noop(), meters);
+
+    service.query(new ApiModels.QueryRequest("first question"), UUID.randomUUID());
+    service.query(new ApiModels.QueryRequest("second question"), UUID.randomUUID());
+
+    var search = meters.get("rag.query.stage.duration").tag("stage", "search").timer();
+    assertThat(search.count()).isEqualTo(1);
+    assertThat(search.totalTime(java.util.concurrent.TimeUnit.MILLISECONDS)).isEqualTo(30);
+    assertThat(meters.get("rag.query.stage.duration").tag("stage", "rerank").timer().count()).isEqualTo(1);
+  }
+
+  @Test
   void countsCompletedQueriesByOutcome() {
     SimpleMeterRegistry meters = new SimpleMeterRegistry();
     RetrievedChunk chunk = new RetrievedChunk("doc", "a.txt", 0, "evidence", 1.0);
