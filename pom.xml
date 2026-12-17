@@ -40,11 +40,11 @@
     <jacoco.version>0.8.16</jacoco.version>
     <!--
       One coverage floor, checked on unit and integration tests merged (target/jacoco-merged.exec).
-      Measured 2026-12-16: rag-service 92.1 % lines / 75.7 % branches; the floor keeps about one
+      Measured 2026-12-16: rag-service 93.6 % lines / 81.9 % branches; the floor keeps about one
       point of headroom. Raise it when coverage rises.
     -->
-    <jacoco.line.minimum>0.91</jacoco.line.minimum>
-    <jacoco.branch.minimum>0.745</jacoco.branch.minimum>
+    <jacoco.line.minimum>0.93</jacoco.line.minimum>
+    <jacoco.branch.minimum>0.805</jacoco.branch.minimum>
     <jacoco.haltOnFailure>true</jacoco.haltOnFailure>
     <!-- Local SonarQube analysis: sh scripts/quality/sonar-scan.sh -->
     <sonar-maven-plugin.version>5.9.0.7382</sonar-maven-plugin.version>
