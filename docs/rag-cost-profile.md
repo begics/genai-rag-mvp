@@ -35,8 +35,9 @@ Per-query provider usage is attributed through `ProviderUsageStore` using the di
 `rerank` (from the retrieval result, recorded in `RagService`) and for `statistics`, `prompt`,
 `answer_cache`, `answer` and `grounding` (recorded in `GroundedGenerator`). The stage tag is a bounded
 set. A cache hit records `statistics`, `prompt` and `answer_cache` but not `answer` or `grounding`, so
-the share of a hit spent before the cache lookup can be read directly. The planner stage is still
-visible only through its diagnostic duration and provider timer. Nothing about behavior, cache keys or
+the share of a hit spent before the cache lookup can be read directly. The planner call is
+recorded as `stage="plan"` by `AgentService` (success and failure alike), so agent-mode queries can be
+split from direct ones. Nothing about behavior, cache keys or
 the persisted diagnostic schema changed, and no measurements have been taken yet.
 
 ## Findings from the code

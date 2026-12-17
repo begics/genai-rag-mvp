@@ -9,6 +9,8 @@ import static org.mockito.Mockito.when;
 
 import com.begics.rag.model.AgentPlanner;
 import com.begics.rag.store.DocumentStore;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.opentelemetry.api.OpenTelemetry;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -42,6 +44,23 @@ class AgentServiceTest {
     assertThat(documentsCaptor.getValue()).containsExactly(
         new AgentPlanner.AgentDocument("manual", "manual.PDF", "pdf"));
     verify(documents).listIndexedDocumentsForPlanning(WORKSPACE_ID, 100);
+  }
+
+  @Test
+  void recordsThePlannerCallAsAQueryStageWhetherItSucceedsOrFails() {
+    var meters = new SimpleMeterRegistry();
+    var metered = new AgentService(planner, documents, OpenTelemetry.noop(), meters);
+    when(documents.listIndexedDocumentsForPlanning(WORKSPACE_ID, 100)).thenReturn(List.of());
+    when(planner.plan(any(), any()))
+        .thenReturn(new AgentPlanner.AgentPlan(List.of("setup")))
+        .thenThrow(new AgentPlanner.PlannerUnavailableException("down", new RuntimeException()));
+
+    metered.plan("question", WORKSPACE_ID);
+    assertThatThrownBy(() -> metered.plan("question", WORKSPACE_ID))
+        .isInstanceOf(ResponseStatusException.class);
+
+    assertThat(meters.get("rag.query.stage.duration").tag("stage", "plan").timer().count())
+        .isEqualTo(2);
   }
 
   @Test

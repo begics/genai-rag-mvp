@@ -61,7 +61,7 @@ structural. The RAG cost split is unmeasured by design (see [rag-cost-profile.md
 - Accessibility beyond structure: contrast, keyboard order, focus after dialogs, live-region repetition,
   expired sessions, readable source links, upload boundary cases below/at/above each limit. No axe or
   screen reader was run.
-- RAG instrumentation for statistics, prompt build, generation and grounding, then the stage split.
+- RAG instrumentation: done (#74, #75, #76 and the `plan` stage timer). The real-provider split is still unrun (paid).
 - Rollout. The integration VM still runs `6906b58`. The dev_test_2 run predates the final lease fixes;
   the exact candidate must be verified with disposable recovery data before any integration deploy.
   No deployment was done for this plan.
