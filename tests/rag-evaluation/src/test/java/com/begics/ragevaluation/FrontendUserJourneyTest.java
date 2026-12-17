@@ -439,4 +439,157 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
   void aThreeFileBatchIsScreenedApprovedAndDeletedTogetherInTheNextClient() {
     runBatch(nextBaseUrl, installBatch());
   }
+
+  private static final String WORKSPACE_ONE = "11111111-2222-3333-4444-555555555555";
+  private static final String WORKSPACE_TWO = "99999999-2222-3333-4444-555555555555";
+
+  /** Two workspaces with their own files; every call is answered for the workspace named in its header. */
+  private static final class WorkspaceBackend {
+    final Map<String, List<String>> files = new LinkedHashMap<>();
+    final List<String> uploadWorkspaces = new CopyOnWriteArrayList<>();
+    volatile Route heldStorage;
+
+    WorkspaceBackend() {
+      files.put(WORKSPACE_ONE, new CopyOnWriteArrayList<>(List.of("w1-report.txt")));
+      files.put(WORKSPACE_TWO, new CopyOnWriteArrayList<>(List.of("w2-notes.txt", "w2-plan.txt")));
+    }
+
+    static String workspaceOf(Route route) {
+      String header = route.request().headers().get("x-workspace-id");
+      return header == null ? WORKSPACE_ONE : header;
+    }
+
+    String storage(String workspace) {
+      StringBuilder rows = new StringBuilder();
+      for (String name : files.getOrDefault(workspace, List.of())) {
+        if (rows.length() > 0) rows.append(',');
+        rows.append("{\"key\":\"uploads/" + workspace + "/" + name + "\",\"filename\":\"" + name
+            + "\",\"sizeBytes\":42,\"indexed\":true,\"indexable\":true,\"chunks\":2,\"indexedBytes\":42,"
+            + "\"status\":\"COMPLETED\",\"stage\":\"COMPLETED\",\"errorMessage\":null}");
+      }
+      return "{\"s3UsedBytes\":0,\"s3LimitBytes\":1000000000,\"indexUsedBytes\":0,"
+          + "\"indexLimitBytes\":1000000000,\"files\":[" + rows + "]}";
+    }
+  }
+
+  private WorkspaceBackend installWorkspaces(boolean holdSecondWorkspaceStorage) {
+    WorkspaceBackend backend = new WorkspaceBackend();
+    page.route("**/api/workspaces", route -> json(route, 200, "["
+        + "{\"id\":\"" + WORKSPACE_ONE + "\",\"name\":\"Personal workspace\",\"role\":\"OWNER\"},"
+        + "{\"id\":\"" + WORKSPACE_TWO + "\",\"name\":\"Project Alpha\",\"role\":\"OWNER\"}]"));
+    page.route("**/api/storage", route -> {
+      String workspace = WorkspaceBackend.workspaceOf(route);
+      if (holdSecondWorkspaceStorage && workspace.equals(WORKSPACE_TWO) && backend.heldStorage == null) {
+        backend.heldStorage = route; // answered later by the test, after the user has moved on
+        return;
+      }
+      json(route, 200, backend.storage(workspace));
+    });
+    page.route("**/api/indexing-jobs", route -> json(route, 200, "[]"));
+    page.route("**/api/documents", route -> json(route, 200, "[]"));
+    page.route("**/api/uploads/batch", route -> {
+      String workspace = WorkspaceBackend.workspaceOf(route);
+      backend.uploadWorkspaces.add(workspace);
+      backend.files.get(workspace).add("uploaded.txt");
+      json(route, 201, "[{\"key\":\"uploads/" + workspace + "/uploaded.txt\",\"filename\":\"uploaded.txt\","
+          + "\"sizeBytes\":42,\"indexable\":true}]");
+    });
+    return backend;
+  }
+
+  private void showAllFiles() {
+    page.evaluate("() => { if (typeof defaultLibraryView !== 'undefined') defaultLibraryView = false;"
+        + " activeLibraryView = 'all'; renderFiles(); }");
+  }
+
+  @Test
+  void switchingWorkspacesShowsOnlyThatWorkspacesFilesInBothClients() {
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      installWorkspaces(false);
+      page.navigate(origin + "/files");
+      page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+      showAllFiles();
+      assertThat(page.locator("#workspace-select option")).hasCount(2);
+      assertThat(page.locator("#file-rows")).containsText("w1-report.txt");
+      assertThat(page.locator("#file-rows tr")).hasCount(1);
+
+      // A selection belongs to its workspace and does not follow the user to the next one.
+      page.locator("#file-rows input[type=checkbox]").first().check();
+      assertThat(page.locator("#selected-count")).hasText("1 selected");
+
+      page.locator("#workspace-select").selectOption(WORKSPACE_TWO);
+      page.waitForFunction("() => currentStorage && currentStorage.files.some(f => f.filename === 'w2-plan.txt')"
+          + " && !refreshInProgress");
+      showAllFiles();
+      assertThat(page.locator("#file-rows tr")).hasCount(2);
+      assertThat(page.locator("#file-rows")).containsText("w2-notes.txt");
+      assertThat(page.locator("#file-rows")).not().containsText("w1-report.txt");
+      assertThat(page.locator("#selected-count")).hasText("0 selected");
+
+      // An upload goes to the workspace that is active, and appears only there.
+      page.locator("#file-input").setInputFiles(new FilePayload(
+          "uploaded.txt", "text/plain", "Belongs to Project Alpha.".getBytes(StandardCharsets.UTF_8)));
+      page.locator("#upload-button").click();
+      page.waitForFunction("() => currentStorage.files.some(f => f.filename === 'uploaded.txt')");
+      page.locator("#workspace-select").selectOption(WORKSPACE_ONE);
+      page.waitForFunction("() => currentStorage && currentStorage.files.some(f => f.filename === 'w1-report.txt')"
+          + " && !refreshInProgress");
+      showAllFiles();
+      assertThat(page.locator("#file-rows tr")).hasCount(1);
+      assertThat(page.locator("#file-rows")).not().containsText("uploaded.txt");
+      page.unrouteAll();
+    }
+  }
+
+  @Test
+  void aSlowAnswerFromTheWorkspaceJustLeftNeverReplacesTheCurrentLibraryInBothClients() {
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      WorkspaceBackend backend = installWorkspaces(true);
+      page.navigate(origin + "/files");
+      page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+      page.locator("#workspace-select").selectOption(WORKSPACE_TWO); // its storage answer is held back
+      page.waitForFunction("() => currentStorage === undefined");
+      page.locator("#workspace-select").selectOption(WORKSPACE_ONE); // the user moves straight back
+      // The page serialises refreshes, so the library for the new workspace waits until the slow one ends.
+      page.waitForTimeout(500);
+      assertEquals(null, page.evaluate("() => currentStorage ?? null"),
+          origin + " the library of the workspace left must not be shown while its answer is pending");
+      backend.heldStorage.fulfill(new Route.FulfillOptions().setStatus(200).setContentType("application/json")
+          .setBody(backend.storage(WORKSPACE_TWO))); // the late answer for the workspace just left
+      page.waitForFunction("() => currentStorage && currentStorage.files.some(f => f.filename === 'w1-report.txt')"
+          + " && !refreshInProgress");
+      showAllFiles();
+      assertThat(page.locator("#file-rows tr")).hasCount(1);
+      assertThat(page.locator("#file-rows")).containsText("w1-report.txt");
+      assertThat(page.locator("#file-rows")).not().containsText("w2-notes.txt");
+      assertEquals(WORKSPACE_ONE, page.evaluate("() => activeWorkspaceId"), origin);
+      page.unrouteAll();
+    }
+  }
+
+  @Test
+  void theChosenWorkspaceCarriesToTheAssistantAndItsQuestionsInBothClients() {
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      installWorkspaces(false);
+      apiCalls.clear();
+      page.navigate(origin + "/files");
+      page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+      page.locator("#workspace-select").selectOption(WORKSPACE_TWO);
+      page.waitForFunction("() => currentStorage && currentStorage.files.length === 2 && !refreshInProgress");
+
+      page.navigate(origin + "/assistant");
+      page.waitForFunction("() => isAuthenticated && !!currentStorage");
+      assertEquals(WORKSPACE_TWO, page.evaluate("() => document.getElementById('workspace-select').value"), origin);
+      page.locator("#question").fill("What is in Project Alpha?");
+      page.locator("#ask-button").click();
+      assertThat(page.locator(".message.assistant .message-body"))
+          .containsText("The maintenance window starts on Sunday at 02:00.");
+      List<ApiCall> questions = apiCalls.stream().filter(call -> call.path().matches(
+          "/api/(agent/)?query(/stream)?")).toList();
+      assertTrue(!questions.isEmpty(), origin + " a question must have been sent");
+      assertTrue(questions.stream().allMatch(call -> WORKSPACE_TWO.equals(call.headers().get("x-workspace-id"))),
+          origin + " the question must be sent for the chosen workspace: " + questions);
+      page.unrouteAll();
+    }
+  }
 }

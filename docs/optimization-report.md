@@ -59,9 +59,14 @@ structural. The RAG cost split is unmeasured by design (see [rag-cost-profile.md
   that plays the backend and the worker: upload, screen, review and approve, ask a cited question, delete;
   rejection at review (never indexed); and a failed indexing run (failure message visible, file not
   searchable, "Try again" recovers); and a three-file batch uploaded in one request, screened with one
-  action, approved together in the review dialog and deleted with one action. Not covered: the Next
-  client's preparation wizard as a journey, mixed outcomes inside a batch (covered by separate tests),
-  workspace switching, and a real backend, worker or provider.
+  action, approved together in the review dialog and deleted with one action. Workspace switching is
+  covered in three tests: each workspace shows only its own files and selection does not follow the user,
+  an upload lands in the active workspace, a late answer for a workspace just left never replaces the
+  current library, and the chosen workspace carries to the Assistant and its questions
+  (`X-Workspace-ID`). Observed, not changed: refreshes are serialised per page, so switching workspace
+  while a slow refresh for the previous one is still pending shows "Loading files…" until that request
+  ends; no data from the old workspace is shown meanwhile. Not covered: the Next
+  client's preparation wizard as a journey, mixed outcomes inside a batch (covered by separate tests), and a real backend, worker or provider.
 - Workstream 1 baseline: both built frontends against stubbed providers with request, byte, render and
   p50/p95 measurements. Not run.
 - Job-only polling: done (timer polls read the job list only, full refresh on a job status change and every 10th poll). Row-level DOM diffing: done for the Files table in both clients (unchanged rows are kept and reconciled in place). The Files table renders a window of 100 matching files with a "Show more" control (client-side, no API change; select all and bulk actions still cover every match). The Assistant page's stored-files list has the same window (50 files). Still open: server-side pagination of the API payload, and the Assistant page's job list, which renders every job.
