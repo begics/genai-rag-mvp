@@ -157,10 +157,8 @@ public class IndexingJobWorker {
           if (contentRef == null && (approvedTextObjects != null || job.screenedAt() == null)) {
             jobs.requireLease(claim);
             String approvedText = text;
-            contentRef = approvedTextObjects == null ? text : transactions.execute(status -> {
-              jobs.lockArtifactWrite(claim);
-              return approvedTextObjects.writeApprovedText(job.workspaceId(), id, approvedText);
-            });
+            contentRef = approvedTextObjects == null ? text : writeArtifact(claim,
+                () -> approvedTextObjects.writeApprovedText(job.workspaceId(), id, approvedText));
             if (layout == null) {
               jobs.saveScreeningText(claim, contentRef);
             } else {
@@ -299,9 +297,15 @@ public class IndexingJobWorker {
             approvedLayout.detectedTables(), List.of(), null, approvedLayout.slideCount());
     var artifact = new IndexingChunkArtifact(
         job.workspaceId(), job.id(), chunks, ExtractedTextStatistics.calculate(text), counts);
+    return writeArtifact(claim, () -> approvedTextObjects.writeApprovedChunks(artifact));
+  }
+
+  private String writeArtifact(Claim claim, java.util.function.Supplier<String> write) {
     return transactions.execute(status -> {
       jobs.lockArtifactWrite(claim);
-      return approvedTextObjects.writeApprovedChunks(artifact);
+      String key = write.get();
+      jobs.renewLease(claim);
+      return key;
     });
   }
 

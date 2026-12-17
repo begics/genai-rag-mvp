@@ -124,6 +124,33 @@ class StorageQuotaServiceIT {
   }
 
   @Test
+  void rejectedBatchLeavesNoReservations() {
+    var tx = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
+    var service = new DocumentUploadService(objects, new UploadedObjectStore(jdbc), quota, transcription, tx);
+    var file = new MockMultipartFile("file", "a.txt", "text/plain", new byte[] {65});
+    assertThatThrownBy(() -> service.uploadBatch(List.of(file, file), null, workspaceId, "other", null))
+        .isInstanceOf(ResponseStatusException.class);
+    assertThat(jdbc.queryForList("select object_key from pending_object_deletions", String.class)).isEmpty();
+  }
+
+  @Test
+  void failedBatchRetainsOnlyAttemptedWrites() {
+    var tx = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
+    var service = new DocumentUploadService(objects, new UploadedObjectStore(jdbc), quota, transcription, tx);
+    var file = new MockMultipartFile("file", "a.txt", "text/plain", new byte[] {65});
+    var attempted = org.mockito.ArgumentCaptor.forClass(String.class);
+    org.mockito.Mockito.doNothing().doThrow(new IllegalStateException("Lost response"))
+        .when(objects).write(attempted.capture(), org.mockito.ArgumentMatchers.anyString(),
+            org.mockito.ArgumentMatchers.eq(file));
+    assertThatThrownBy(() -> service.uploadBatch(List.of(file, file, file), null, workspaceId, "owner", null))
+        .hasMessage("Lost response");
+    assertThat(attempted.getAllValues()).hasSize(2);
+    assertThat(jdbc.queryForList("select object_key from pending_object_deletions", String.class))
+        .containsExactlyInAnyOrderElementsOf(attempted.getAllValues());
+    assertThat(jdbc.queryForList("select object_key from uploaded_objects", String.class)).isEmpty();
+  }
+
+  @Test
   void cleanupSkipsLockedUploadsAndRegisteredFiles() {
     var store = new UploadedObjectStore(jdbc);
     var tx = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));

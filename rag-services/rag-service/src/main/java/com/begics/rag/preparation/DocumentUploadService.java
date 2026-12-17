@@ -108,11 +108,7 @@ public class DocumentUploadService {
     if (prepared.existing() != null) {
       return prepared.existing();
     }
-    uploadedObjects.reserveUploads(List.of(prepared.key()));
-    return transactions.execute(status -> {
-      uploadedObjects.lockUpload(prepared.key());
-      return store(prepared);
-    });
+    return storePrepared(List.of(prepared)).getFirst();
   }
 
   public List<ApiModels.UploadResponse> uploadBatch(
@@ -158,16 +154,33 @@ public class DocumentUploadService {
           ? null : IdempotencyKeys.fingerprint("UPLOAD_BATCH", idempotencyKey, Integer.toString(i));
       prepared.add(prepare(files.get(i), workspaceId, subject, relativePath, fileIdempotencyKey));
     }
+    return storePrepared(prepared);
+  }
+
+  private List<ApiModels.UploadResponse> storePrepared(List<Prepared> prepared) {
     List<String> keys = prepared.stream().filter(item -> item.existing() == null).map(Prepared::key).toList();
+    var unwritten = new ArrayList<>(keys);
     if (!keys.isEmpty()) uploadedObjects.reserveUploads(keys);
-    return transactions.execute(status -> {
-      keys.forEach(uploadedObjects::lockUpload);
-      List<ApiModels.UploadResponse> uploads = new ArrayList<>(prepared.size());
-      for (Prepared upload : prepared) {
-        uploads.add(upload.existing() != null ? upload.existing() : store(upload));
+    try {
+      return transactions.execute(status -> {
+        keys.forEach(uploadedObjects::lockUpload);
+        List<ApiModels.UploadResponse> uploads = new ArrayList<>(prepared.size());
+        for (Prepared upload : prepared) {
+          uploads.add(upload.existing() != null ? upload.existing() : store(upload, unwritten));
+        }
+        return List.copyOf(uploads);
+      });
+    } catch (RuntimeException failure) {
+      if (!unwritten.isEmpty()) {
+        try {
+          uploadedObjects.releaseUnwritten(unwritten);
+        } catch (org.springframework.dao.DataAccessException cleanup) {
+          failure.addSuppressed(cleanup);
+          logger.warn("Unused upload reservations deferred to scheduled cleanup ({})", cleanup.getClass().getSimpleName());
+        }
       }
-      return List.copyOf(uploads);
-    });
+      throw failure;
+    }
   }
 
   private Prepared prepare(
@@ -222,7 +235,7 @@ public class DocumentUploadService {
 
   // Runs inside the transaction: the quota check lists S3 under a transaction-scoped advisory lock,
   // so the PUT must happen before that lock is released to keep concurrent uploads within quota.
-  private ApiModels.UploadResponse store(Prepared prepared) {
+  private ApiModels.UploadResponse store(Prepared prepared, List<String> unwritten) {
     MultipartFile file = prepared.file();
     UUID workspaceId = prepared.workspaceId();
     String subject = prepared.subject();
@@ -232,6 +245,8 @@ public class DocumentUploadService {
     FileType fileType = prepared.fileType();
     storageQuota.checkS3Upload(subject, workspaceId, file.getSize());
     String key = prepared.key();
+    // Even a failed PUT can have reached RustFS.
+    unwritten.remove(key);
     objectWriter.write(key, fileType.contentType(), file);
     AtomicBoolean compensationStarted = new AtomicBoolean();
     if (TransactionSynchronizationManager.isSynchronizationActive()) {

@@ -52,6 +52,10 @@ dies, PostgreSQL releases the lock and restores the request. The five-minute
 delay is a grace period, not the safety mechanism: cleanup skips locked rows,
 and a late writer must stop if cleanup already claimed its key.
 
+After a rejected batch, drop only reservations for files that never reached
+the writer. Mark each file as attempted *before* calling RustFS: a timeout
+can mean that the response was lost, not that the file was never stored.
+
 For approved text and chunks we already know the names from the workspace
 and job IDs. V44 queues both names even if neither reference was saved. A
 missing object costs an extra delete, but guessing from nullable references
@@ -59,6 +63,12 @@ could leak a real object. The worker locks the job only around each PUT, so
 cancellation waits for that write, not for extraction or model calls. A retry
 can still use the previous attempt's files. Keep the SQL and writer naming
 rules in sync whenever changing either one.
+
+The lock also blocks ordinary heartbeat updates. A single slow PUT could
+therefore delay renewals for every other job. Renewal and recovery now skip
+locked rows. A busy claim stays in the heartbeat loop; a replaced claim does
+not. Before unlocking, the writer renews from PostgreSQL's `clock_timestamp()`,
+not `now()`, which would still show the start of the transaction.
 
 ## How to verify a similar change
 

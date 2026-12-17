@@ -26,6 +26,12 @@ public class UploadedObjectStore {
     }
   }
 
+  public void releaseUnwritten(List<String> keys) {
+    for (String key : keys) {
+      jdbc.update("delete from pending_object_deletions where object_key=? and attempts=0", key);
+    }
+  }
+
   @Transactional(propagation = Propagation.MANDATORY)
   public void lockUpload(String key) {
     if (jdbc.queryForList("""

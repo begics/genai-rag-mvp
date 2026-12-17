@@ -247,6 +247,34 @@ class FileWorkflowStoresIT {
   }
 
   @Test
+  void lockedArtifactDoesNotBlockHeartbeatOrRecoveryForOtherJobs() {
+    UUID workspace = createWorkspace("Slow PUT");
+    var writer = jobs.claim(jobs.create(workspace, "slow.txt", null, "slow").id()).orElseThrow();
+    var other = jobs.claim(jobs.create(workspace, "other.txt", null, "other").id()).orElseThrow();
+    expireLease(other.jobId());
+    var tx = new org.springframework.transaction.support.TransactionTemplate(
+        new org.springframework.jdbc.datasource.DataSourceTransactionManager(jdbc.getDataSource()));
+    tx.executeWithoutResult(status -> {
+      jobs.lockArtifactWrite(writer);
+      java.util.concurrent.CompletableFuture.runAsync(() -> {
+        assertThat(jobs.renewLease(writer)).isTrue();
+        assertThat(jobs.renewLease(other)).isTrue();
+        assertThat(jobs.recoverExpiredLeases()).isZero();
+      }).orTimeout(5, java.util.concurrent.TimeUnit.SECONDS).join();
+      expireLease(writer.jobId());
+      assertThat(jobs.renewLease(writer)).isTrue();
+    });
+    assertThat(jobs.recoverExpiredLeases()).isZero();
+    expireLease(writer.jobId());
+    tx.executeWithoutResult(status -> {
+      jdbc.queryForObject("select id from indexing_jobs where id=? for update", UUID.class, writer.jobId());
+      assertThat(java.util.concurrent.CompletableFuture.supplyAsync(jobs::recoverExpiredLeases)
+          .orTimeout(5, java.util.concurrent.TimeUnit.SECONDS).join()).isZero();
+    });
+    assertThat(jobs.recoverExpiredLeases()).isOne();
+  }
+
+  @Test
   void cancellationFencesLateWritesAndQueuesUnpublishedKeys() {
     UUID workspace = createWorkspace("Cancelled PUT");
     var job = jobs.create(workspace, "doc.txt", "uploads/" + workspace + "/doc.txt", null, "owner");
