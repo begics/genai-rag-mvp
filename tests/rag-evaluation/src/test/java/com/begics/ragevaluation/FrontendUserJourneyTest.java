@@ -376,6 +376,8 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
   private static final class BatchBackend {
     final Map<String, String> status = new LinkedHashMap<>(); // file key to UPLOADED, QUEUED, ...
     final Map<String, String> jobIds = new LinkedHashMap<>();
+    final Map<String, String> errors = new LinkedHashMap<>(); // the worker's failure message per file
+    final java.util.Set<String> failApproval = new java.util.HashSet<>(); // approving these files fails
     final List<String> calls = new CopyOnWriteArrayList<>();
 
     static String name(String key) {
@@ -390,7 +392,8 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
         files.append("{\"key\":\"" + key + "\",\"filename\":\"" + name(key) + "\",\"sizeBytes\":42,"
             + "\"indexed\":" + indexed + ",\"indexable\":true,\"chunks\":" + (indexed ? 2 : 0)
             + ",\"indexedBytes\":" + (indexed ? 42 : 0) + ",\"status\":\"" + state + "\",\"stage\":"
-            + ("UPLOADED".equals(state) ? "null" : "\"" + state + "\"") + ",\"errorMessage\":null}");
+            + ("UPLOADED".equals(state) ? "null" : "\"" + state + "\"") + ",\"errorMessage\":"
+            + (errors.containsKey(key) ? "\"" + errors.get(key) + "\"" : "null") + "}");
       });
       return "{\"s3UsedBytes\":" + status.size() * 42 + ",\"s3LimitBytes\":1000000000,\"indexUsedBytes\":0,"
           + "\"indexLimitBytes\":1000000000,\"files\":[" + files + "]}";
@@ -404,7 +407,9 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
         if (jobs.length() > 0) jobs.append(',');
         jobs.append(JOB.formatted(id, key, state,
             "AWAITING_APPROVAL".equals(state) ? "REVIEW_PENDING" : state, "\"[]\"",
-            "\"2026-01-01T10:01:00Z\"").replaceAll("\\s+", " "));
+            "\"2026-01-01T10:01:00Z\"").replaceAll("\\s+", " ")
+            .replace("\"errorMessage\":null", "\"errorMessage\":"
+                + (errors.containsKey(key) ? "\"" + errors.get(key) + "\"" : "null")));
       });
       return "[" + jobs + "]";
     }
@@ -451,8 +456,20 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
     page.route("**/api/indexing-jobs/*/approve", route -> {
       backend.calls.add("approve");
       String id = route.request().url().replaceAll(".*/indexing-jobs/([^/]+)/approve.*", "$1");
+      boolean[] failed = {false};
       backend.jobIds.forEach((key, jobId) -> {
-        if (jobId.equals(id)) backend.status.put(key, "COMPLETED");
+        if (!jobId.equals(id)) return;
+        if (backend.failApproval.contains(key)) failed[0] = true;
+        else backend.status.put(key, "COMPLETED");
+      });
+      if (failed[0]) json(route, 500, "{\"message\":\"The index is temporarily unavailable\"}");
+      else json(route, 200, "{}");
+    });
+    page.route("**/api/indexing-jobs/*/reject", route -> {
+      backend.calls.add("reject");
+      String id = route.request().url().replaceAll(".*/indexing-jobs/([^/]+)/reject.*", "$1");
+      backend.jobIds.forEach((key, jobId) -> {
+        if (jobId.equals(id)) backend.status.put(key, "REJECTED");
       });
       json(route, 200, "{}");
     });
@@ -524,6 +541,105 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
   @Test
   void aThreeFileBatchIsScreenedApprovedAndDeletedTogetherInTheNextClient() {
     runBatch(nextBaseUrl, installBatch());
+  }
+
+  private void fileButton(String file, String button) {
+    page.locator("#file-rows tr").filter(new com.microsoft.playwright.Locator.FilterOptions()
+        .setHasText(file)).getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+        new com.microsoft.playwright.Locator.GetByRoleOptions().setName(button)).click();
+  }
+
+  private void detailButton(String name) {
+    page.locator("#detail-content").getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+        new com.microsoft.playwright.Locator.GetByRoleOptions().setName(name)).click();
+  }
+
+  /**
+   * Three files that end differently: one is approved, one is rejected after its approval fails once, and one
+   * fails at screening and is retried. Each outcome must stay on its own file.
+   */
+  private void runMixedBatch(String origin, BatchBackend backend) {
+    page.onDialog(dialog -> dialog.accept());
+    page.navigate(origin + "/files");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+    page.locator("#file-input").setInputFiles(new FilePayload[] {
+        new FilePayload("alpha.txt", "text/plain", "First document.".getBytes(StandardCharsets.UTF_8)),
+        new FilePayload("beta.txt", "text/plain", "Second document.".getBytes(StandardCharsets.UTF_8)),
+        new FilePayload("gamma.txt", "text/plain", "Third document.".getBytes(StandardCharsets.UTF_8))});
+    page.locator("#upload-button").click();
+    page.waitForFunction("() => currentStorage.files.length === 3");
+    page.evaluate("() => { if (typeof defaultLibraryView !== 'undefined') defaultLibraryView = false;"
+        + " activeLibraryView = 'all'; renderFiles(); }");
+    page.locator("#select-all").check();
+    page.locator("#bulk-index-button").click();
+    page.waitForFunction("() => currentJobs.length === 3");
+
+    // The worker screens alpha and beta, and cannot read gamma.
+    backend.status.put(UPLOADS + "alpha.txt", "AWAITING_APPROVAL");
+    backend.status.put(UPLOADS + "beta.txt", "AWAITING_APPROVAL");
+    backend.status.put(UPLOADS + "gamma.txt", "FAILED");
+    backend.errors.put(UPLOADS + "gamma.txt", "Document could not be read");
+    page.evaluate("() => refreshData()");
+    page.waitForFunction("() => currentStorage.files.some(file => file.status === 'FAILED') && !refreshInProgress");
+    assertThat(page.locator("#file-rows tr").filter(new com.microsoft.playwright.Locator.FilterOptions()
+        .setHasText("Needs review"))).hasCount(2);
+    assertThat(page.locator("#file-rows tr").filter(new com.microsoft.playwright.Locator.FilterOptions()
+        .setHasText("gamma.txt"))).containsText("Document could not be read");
+
+    // Approve alpha and beta together; the index refuses beta, so one is approved and one fails.
+    backend.failApproval.add(UPLOADS + "beta.txt");
+    page.locator("#select-all").uncheck();
+    page.getByLabel("Select alpha.txt").check();
+    page.getByLabel("Select beta.txt").check();
+    page.locator("#bulk-approve-button").click();
+    assertThat(page.locator("#bulk-review-results h3")).hasCount(2);
+    page.locator("#bulk-review-confirmation").check();
+    page.locator("#bulk-review-submit").click();
+    assertThat(page.locator("#page-status")).containsText("1 approved for indexing; 1 failed");
+    assertThat(page.locator("#page-status")).containsText("beta.txt");
+    browserErrors.clear(); // the refused approval is an expected HTTP 500
+    page.waitForFunction("() => currentStorage.files.find(f => f.filename === 'alpha.txt').status === 'COMPLETED'"
+        + " && !refreshInProgress");
+    assertEquals("AWAITING_APPROVAL", backend.status.get(UPLOADS + "beta.txt"), origin + " beta must still wait");
+
+    // The reviewer rejects beta instead.
+    fileButton("beta.txt", "Details");
+    detailButton("Reject");
+    page.waitForFunction("() => currentStorage.files.find(f => f.filename === 'beta.txt').status === 'REJECTED'"
+        + " && !refreshInProgress");
+
+    // Gamma is retried, screened again and approved.
+    fileButton("gamma.txt", "Try again");
+    page.waitForFunction("() => currentJobs.some(job => job.status === 'QUEUED')");
+    backend.errors.remove(UPLOADS + "gamma.txt");
+    backend.status.put(UPLOADS + "gamma.txt", "AWAITING_APPROVAL");
+    page.evaluate("() => refreshData()");
+    page.waitForFunction("() => currentStorage.files.find(f => f.filename === 'gamma.txt').status"
+        + " === 'AWAITING_APPROVAL' && !refreshInProgress");
+    fileButton("gamma.txt", "Details");
+    detailButton("Approve and index");
+    page.waitForFunction("() => currentStorage.files.find(f => f.filename === 'gamma.txt').status === 'COMPLETED'"
+        + " && !refreshInProgress");
+
+    // Each file ends where its own path led.
+    assertEquals(List.of(true, false, true), page.evaluate("() => ['alpha.txt', 'beta.txt', 'gamma.txt']"
+        + ".map(name => currentStorage.files.find(f => f.filename === name).indexed)"), origin);
+    assertThat(page.locator("#file-rows tr").filter(new com.microsoft.playwright.Locator.FilterOptions()
+        .setHasText("Searchable"))).hasCount(2);
+    assertThat(page.locator("#file-rows tr").filter(new com.microsoft.playwright.Locator.FilterOptions()
+        .setHasText("beta.txt"))).containsText("Rejected");
+    assertEquals(List.of("upload", "screen", "screen", "screen", "approve", "approve", "reject", "screen", "approve"),
+        List.copyOf(backend.calls), origin);
+  }
+
+  @Test
+  void aBatchWithMixedOutcomesKeepsEachOutcomeOnItsOwnFileInTheClassicClient() {
+    runMixedBatch(baseUrl, installBatch());
+  }
+
+  @Test
+  void aBatchWithMixedOutcomesKeepsEachOutcomeOnItsOwnFileInTheNextClient() {
+    runMixedBatch(nextBaseUrl, installBatch());
   }
 
   private static final String WORKSPACE_ONE = "11111111-2222-3333-4444-555555555555";
