@@ -99,29 +99,30 @@ embedding 20, rerank 40, answer 300, grounding 150.
 
 | Library | Phase | search | rerank | statistics | prompt | answer_cache | answer | grounding | total |
 |---------|-------|-------:|-------:|-----------:|-------:|-------------:|-------:|----------:|------:|
-| 100 chunks | cold | 37.0 | 43.3 | 11.1 | 0.2 | 0.0 | 303.4 | 152.7 | 573.2 |
-| 100 chunks | cache hit | 9.4 | 42.9 | 8.2 | 0.2 | 0.0 | - | - | 75.5 |
-| 5,000 chunks | cold | 56.6 | 42.7 | 7.4 | 0.1 | 0.0 | 303.0 | 153.1 | 585.5 |
-| 5,000 chunks | cache hit | 22.7 | 43.3 | 6.4 | 0.1 | 0.0 | - | - | 84.1 |
+| 100 chunks | cold | 38.9 | 43.2 | 11.4 | 0.2 | 0.0 | 303.4 | 153.2 | 576.9 |
+| 100 chunks | cache hit | 9.5 | 43.0 | 8.0 | 0.2 | 0.0 | - | - | 75.0 |
+| 5,000 chunks | cold | 60.0 | 43.0 | 7.5 | 0.1 | 0.0 | 303.1 | 153.1 | 590.2 |
+| 5,000 chunks | cache hit | 24.2 | 43.0 | 6.7 | 0.1 | 0.0 | - | - | 85.7 |
 
-An empty library exits after search and rerank (about 83 ms cold, 60 ms warm). Two runs agreed within
-about 1.5 ms per cell. Search on a cache hit excludes the 20 ms embedding because the embedding is
+An empty library exits after search and rerank (about 84 ms cold, 60 ms warm). The cells are the mean
+of two runs, which agreed within about 2 ms per cell. Search on a cache hit excludes the 20 ms embedding because the embedding is
 cached; on a cold query it includes it.
 
-Conditions that limit what this shows: one machine (Apple M5 Pro, loopback database in a container), 256
-vector dimensions instead of the production 3,584, at most 5,000 chunks, one workspace, no concurrency,
+Conditions that limit what this shows: one machine (Apple M5 Pro, loopback database in a container),
+800 vector dimensions (the repository default `RAG_EMBEDDING_DIMENSIONS`; a deployment that overrides it
+was not checked), at most 5,000 chunks, one workspace, no concurrency,
 no network latency to real providers, a JVM warmed by the first phase of each run (the 11 ms first
 statistics cell is partly warm-up). Real provider latencies will be far larger and variable.
 
 ### What this says about the hypotheses
 
 - **A cache hit saves the two LLM calls and almost nothing else.** Even with optimistic stub delays,
-  generation plus grounding is about 455 of 575 ms cold, and everything a hit still pays (search,
-  rerank, statistics) is 75 to 84 ms of which 40 is the rerank stub.
-- **H1 (statistics) is not supported here.** 6 to 8 ms per query, roughly 8 to 10 percent of a hit, and
+  generation plus grounding is about 456 of 577 ms cold, and everything a hit still pays (search,
+  rerank, statistics) is 75 to 86 ms of which 43 is the rerank stub.
+- **H1 (statistics) is not supported here.** 7 to 8 ms per query, roughly 8 to 10 percent of a hit, and
   most of that is one database round trip. Not worth changing the lookup order, which would also change
   what a hit means (finding 3).
-- **H2 (retrieval-result cache) is not justified.** Search is 9 to 23 ms on a hit at 5,000 chunks and
+- **H2 (retrieval-result cache) is not justified.** Search is 9 to 24 ms on a hit at 5,000 chunks and
   grows with library size, but a cache would need an index version that does not exist, and the
   absolute saving is small next to rerank and the LLM calls.
 - **H3 (rerank dominates) cannot be judged**, because rerank is a fixed stub. Measure the real reranker
@@ -131,5 +132,5 @@ statistics cell is partly warm-up). Real provider latencies will be far larger a
 ## Smallest next step
 
 Repeat the split against the real Infomaniak providers in a controlled, budgeted run to replace the stub
-rows, and at the production vector size on a larger library. That is a paid evaluation and needs an
+rows, on a larger library and at the dimension size the deployment actually configures. That is a paid evaluation and needs an
 explicit decision; this document does not authorize it.
