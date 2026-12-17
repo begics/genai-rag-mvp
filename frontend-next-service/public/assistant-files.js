@@ -188,9 +188,29 @@
       return { row, status };
     }
 
+    // One idempotency key per workspace and unchanged logical batch, so a retry after a lost
+    // response replays the original registration instead of storing the files twice. The key is
+    // rotated on success; a changed selection or workspace produces a new one.
+    const pendingUploadKeys = new Map();
+
+    function uploadBatchSignature(files) {
+      return files.map(file => [file.name, file.size, file.lastModified, file.webkitRelativePath || ""].join("|")).join("\n");
+    }
+
+    function uploadIdempotencyKey(files) {
+      const signature = uploadBatchSignature(files);
+      const pending = pendingUploadKeys.get(activeWorkspaceId);
+      if (pending && pending.signature === signature) return pending.key;
+      const key = crypto.randomUUID();
+      pendingUploadKeys.set(activeWorkspaceId, { signature, key });
+      return key;
+    }
+
     async function uploadFiles(files) {
       wizardUploadError = "";
       const rows = files.map(addFileRow);
+      const workspaceId = activeWorkspaceId;
+      const idempotencyKey = uploadIdempotencyKey(files);
       try {
         const data = new FormData();
         const relativePaths = files.map(file => file.webkitRelativePath);
@@ -204,9 +224,10 @@
         }
         const uploadedFiles = await responseJson(await apiFetch("/api/uploads/batch", {
           method: "POST",
-          headers: { "Idempotency-Key": crypto.randomUUID() },
+          headers: { "Idempotency-Key": idempotencyKey },
           body: data
         }));
+        pendingUploadKeys.delete(workspaceId);
         uploadedFiles.forEach((uploaded, index) => {
           const status = rows[index].status;
           status.textContent = `Stored in private storage · ${(uploaded.sizeBytes / 1024 / 1024).toFixed(2)} MiB`;
@@ -224,8 +245,12 @@
         return uploadedFiles;
       } catch (error) {
         wizardUploadError = error.message;
+        // A definite rejection (4xx other than timeout/rate limit) is not an unknown outcome: rotate the key.
+        if (error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429) {
+          pendingUploadKeys.delete(workspaceId);
+        }
         for (const { status } of rows) {
-          status.textContent = `Batch upload failed: ${error.message}. Refresh the library to confirm the result.`;
+          status.textContent = `Upload not confirmed: ${error.message}. Select the same files and retry; a retry will not store duplicates. Refresh the library to check.`;
           status.classList.add("error");
         }
         return null;

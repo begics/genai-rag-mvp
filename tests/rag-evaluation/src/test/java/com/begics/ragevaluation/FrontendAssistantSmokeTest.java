@@ -84,6 +84,32 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
   }
 
   @Test
+  void retryAfterAnUnconfirmedUploadReusesTheIdempotencyKeyAndRotatesAfterSuccess() {
+    java.util.List<String> keys = new java.util.concurrent.CopyOnWriteArrayList<>();
+    java.util.concurrent.atomic.AtomicInteger attempts = new java.util.concurrent.atomic.AtomicInteger();
+    page.route("**/api/uploads/batch", route -> {
+      keys.add(route.request().headers().get("idempotency-key"));
+      if (attempts.incrementAndGet() == 1) {
+        route.fulfill(new com.microsoft.playwright.Route.FulfillOptions()
+            .setContentType("application/json").setBody("invalid json"));
+      } else {
+        route.fulfill(new com.microsoft.playwright.Route.FulfillOptions().setStatus(201)
+            .setContentType("application/json")
+            .setBody("[{\"key\":\"k\",\"filename\":\"single.txt\",\"sizeBytes\":8,\"indexable\":true}]"));
+      }
+    });
+    page.navigate(nextBaseUrl + "/assistant");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage");
+    String script = "async () => { const file = new File(['contents'], 'single.txt', {lastModified: 1});"
+        + " await uploadFiles([file]); await uploadFiles([file]);"
+        + " await uploadFiles([new File(['contents'], 'single.txt', {lastModified: 1})]); }";
+    page.evaluate(script);
+    assertEquals(3, keys.size());
+    assertEquals(keys.get(0), keys.get(1), "retry of an unchanged batch must replay the same key");
+    assertTrue(!keys.get(1).equals(keys.get(2)), "a new upload after success must use a new key");
+  }
+
+  @Test
   void preparationUsesTheConfiguredFileLimit() {
     page.route("**/api/limits", route -> route.fulfill(
         new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
