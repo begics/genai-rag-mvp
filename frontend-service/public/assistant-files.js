@@ -38,6 +38,10 @@
       return /\.(aac|flac|m4a|mp3|mp4|ogg|opus|wav|webm|wma)$/i.test(name);
     }
 
+    const storedFilesPageSize = 50;
+    let shownStoredFiles = storedFilesPageSize;
+    let shownStoredFilesWorkspace;
+
     function renderStorage(storage) {
       currentStorage = storage;
       s3UsageLabel.textContent = `${formatBytes(storage.s3UsedBytes)} / ${formatBytes(storage.s3LimitBytes)}`;
@@ -58,7 +62,14 @@
         updateFileSelection();
         return;
       }
-      for (const file of storage.files) {
+      // Only a window of the stored files is rendered so a large workspace keeps a small page; the rest is
+      // one click away. The window starts again when another workspace is shown.
+      if (shownStoredFilesWorkspace !== activeWorkspaceId) {
+        shownStoredFilesWorkspace = activeWorkspaceId;
+        shownStoredFiles = storedFilesPageSize;
+      }
+      const shownFiles = storage.files.slice(0, shownStoredFiles);
+      for (const file of shownFiles) {
         const row = document.createElement("li");
         row.className = "file-row";
         const name = document.createElement("div");
@@ -137,6 +148,23 @@
         actions.append(deleteButton);
         row.append(name, details, actions);
         indexedFileList.append(row);
+      }
+      const hiddenFiles = storage.files.length - shownFiles.length;
+      if (hiddenFiles > 0) {
+        const moreRow = document.createElement("li");
+        moreRow.className = "indexed-more";
+        const moreButton = document.createElement("button");
+        moreButton.type = "button";
+        moreButton.className = "row-action";
+        moreButton.textContent = `Show ${Math.min(storedFilesPageSize, hiddenFiles)} more (${hiddenFiles} not shown)`;
+        moreButton.addEventListener("click", () => {
+          const before = shownFiles.length;
+          shownStoredFiles += storedFilesPageSize;
+          renderStorage(currentStorage);
+          indexedFileList.children[before]?.querySelector("button")?.focus();
+        });
+        moreRow.append(moreButton);
+        indexedFileList.append(moreRow);
       }
       updateEmptyState(storage.files);
       updateFileSelection();

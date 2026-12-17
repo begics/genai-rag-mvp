@@ -110,6 +110,41 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
   }
 
   @Test
+  void aLargeWorkspaceListsAWindowOfStoredFilesAndGrowsOnRequestInBothClients() {
+    StringBuilder files = new StringBuilder();
+    for (int i = 0; i < 120; i++) {
+      if (i > 0) files.append(',');
+      String name = "file-" + String.format("%04d", i) + ".txt";
+      files.append("{\"key\":\"" + UPLOADS + name + "\",\"filename\":\"" + name + "\",\"sizeBytes\":100,"
+          + "\"indexed\":true,\"indexable\":true,\"chunks\":1,\"indexedBytes\":100,"
+          + "\"status\":\"COMPLETED\",\"stage\":\"COMPLETED\",\"errorMessage\":null}");
+    }
+    String storage = "{\"s3UsedBytes\":12000,\"s3LimitBytes\":1000000000,\"indexUsedBytes\":12000,"
+        + "\"indexLimitBytes\":1000000000,\"files\":[" + files + "]}";
+    for (String origin : java.util.List.of(baseUrl, nextBaseUrl)) {
+      page.route("**/api/storage", route -> route.fulfill(
+          new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json").setBody(storage)));
+      page.navigate(origin + "/assistant");
+      page.waitForFunction("() => isAuthenticated && !!currentStorage");
+      if (page.locator("#prepare-document").count() > 0) page.locator("#prepare-document").click();
+      page.evaluate("() => document.querySelectorAll('details').forEach(panel => { panel.open = true; })");
+      assertThat(page.locator("#indexed-file-list li.file-row")).hasCount(50);
+      assertThat(page.locator("#file-count")).hasText("120");
+      assertThat(page.locator("#indexed-file-list .indexed-more button"))
+          .hasText("Show 50 more (70 not shown)");
+      page.locator("#indexed-file-list .indexed-more button").click();
+      assertThat(page.locator("#indexed-file-list li.file-row")).hasCount(100);
+      assertEquals("file-0050.txt", page.evaluate(
+          "() => document.activeElement.closest('li').querySelector('.file-name').textContent"),
+          origin + " focus moves to the first added row");
+      page.locator("#indexed-file-list .indexed-more button").click();
+      assertThat(page.locator("#indexed-file-list li.file-row")).hasCount(120);
+      assertThat(page.locator("#indexed-file-list .indexed-more")).hasCount(0);
+      page.unrouteAll();
+    }
+  }
+
+  @Test
   void configuredUploadLimitDoesNotLowerTheIndexingLimitOfStoredFiles() {
     page.route("**/api/limits", route -> route.fulfill(
         new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")

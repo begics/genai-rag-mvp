@@ -76,6 +76,12 @@ machine: 2,000 files give 2,027 DOM nodes classic and 2,037 next on the Files pa
 changed by this (still about 852 KB per Files load at 2,000 files), and the Assistant page's file list
 still renders every file.
 
+After the Assistant stored-files window (first 50 files, "Show 50 more" on request): 2,000 files give
+5,870 DOM nodes classic and 6,569 next on the Assistant page, against 17,568 and 18,267 before. The
+rest is most likely the "Indexing and review" job list, which still renders every job: the baseline
+fixture makes one job in three await approval, about 667 jobs at 2,000 files. That attribution was not
+verified, and the job list is not windowed. The API payload (1,261 KB) is unchanged.
+
 ## Observations
 
 - The two clients make the same number of API calls on Files and Assistant (8 per load); Ops differs
