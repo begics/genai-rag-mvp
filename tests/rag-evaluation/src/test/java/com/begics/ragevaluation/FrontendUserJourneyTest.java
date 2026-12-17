@@ -349,6 +349,39 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
         .filter(call -> !call.equals("get")).toList());
   }
 
+  /**
+   * In a workspace that already has a searchable file the page opens in the Ask view, so only the saved
+   * preparation state can bring the user back to a half-finished run after a reload.
+   */
+  @Test
+  void aReloadInTheMiddleOfPreparingAnotherFileReturnsToTheReviewStep() {
+    Backend backend = install();
+    page.route("**/api/storage", route -> json(route, 200,
+        "{\"s3UsedBytes\":84,\"s3LimitBytes\":1000000000,\"indexUsedBytes\":42,\"indexLimitBytes\":1000000000,"
+            + "\"files\":[{\"key\":\"" + UPLOADS + "existing.txt\",\"filename\":\"existing.txt\",\"sizeBytes\":42,"
+            + "\"indexed\":true,\"indexable\":true,\"chunks\":2,\"indexedBytes\":42,\"status\":\"COMPLETED\","
+            + "\"stage\":\"COMPLETED\",\"errorMessage\":null}" + (backend.stored ? "," + backend.file() : "") + "]}"));
+    page.navigate(nextBaseUrl + "/assistant");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage");
+    assertThat(page.locator("#workspace")).hasAttribute("data-view", "ask");
+    page.locator("#prepare-document").click();
+    assertThat(page.locator("#workspace")).hasAttribute("data-view", "prepare");
+    page.locator("#file-input").setInputFiles(new FilePayload(
+        "journey.txt", "text/plain", "A second document.".getBytes(StandardCharsets.UTF_8)));
+    page.locator("#upload-button").click();
+    page.waitForFunction("() => document.querySelector('#wizard-screening-step').hidden === false"
+        + " && !!wizardJobId");
+    wizardWorkerFinishesScreening(backend);
+
+    page.reload();
+    page.waitForFunction("() => isAuthenticated && !!currentStorage && currentJobs.length > 0");
+    page.waitForFunction("() => document.querySelector('#wizard-review-step').hidden === false");
+    assertThat(page.locator("#workspace")).hasAttribute("data-view", "prepare");
+    assertEquals(List.of("upload", "screen"), backend.calls.stream().filter(call -> !call.equals("get")).toList());
+    wizardApprove();
+    page.waitForFunction("() => document.querySelector('#wizard-ready-step').hidden === false");
+  }
+
   /** Indexing fails inside the wizard: the error step explains it, and its retry brings the run back to review. */
   @Test
   void theNextPreparationWizardShowsAFailureAndRecoversOnRetry() {
@@ -739,6 +772,34 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
       showAllFiles();
       assertThat(page.locator("#file-rows tr")).hasCount(1);
       assertThat(page.locator("#file-rows")).not().containsText("uploaded.txt");
+      page.unrouteAll();
+    }
+  }
+
+  /**
+   * The library prunes a selection to the keys it knows, which hides a missing reset while two workspaces use
+   * different keys. Here both workspaces hold a file with the same key, so only the reset itself can clear it.
+   */
+  @Test
+  void aSelectionNeverFollowsTheUserToAnotherWorkspaceEvenForTheSameKeyInBothClients() {
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      installWorkspaces(false);
+      page.route("**/api/storage", route -> json(route, 200,
+          "{\"s3UsedBytes\":0,\"s3LimitBytes\":1000000000,\"indexUsedBytes\":0,\"indexLimitBytes\":1000000000,"
+              + "\"files\":[{\"key\":\"uploads/shared.txt\",\"filename\":\"shared.txt\",\"sizeBytes\":42,"
+              + "\"indexed\":true,\"indexable\":true,\"chunks\":2,\"indexedBytes\":42,\"status\":\"COMPLETED\","
+              + "\"stage\":\"COMPLETED\",\"errorMessage\":null}]}"));
+      page.navigate(origin + "/files");
+      page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+      showAllFiles();
+      page.locator("#file-rows input[type=checkbox]").first().check();
+      assertThat(page.locator("#selected-count")).hasText("1 selected");
+
+      page.locator("#workspace-select").selectOption(WORKSPACE_TWO);
+      page.waitForFunction("(id) => activeWorkspaceId === id && !!currentStorage && !refreshInProgress", WORKSPACE_TWO);
+      showAllFiles();
+      assertThat(page.locator("#file-rows")).containsText("shared.txt");
+      assertThat(page.locator("#selected-count")).hasText("0 selected");
       page.unrouteAll();
     }
   }

@@ -101,3 +101,35 @@ No frontend change is recommended from this baseline alone. It shows where the c
 DOM size with library size, three list requests per poll) but not that any of it is felt by users on a
 real network. The deferred items of the plan (job-only polling, row-level updates, pagination) still
 need measurements on a real deployment, including compressed transfer sizes and real API latency.
+
+## Do the new tests fail when the behaviour breaks? (mutation check)
+
+Each row breaks one behaviour in the served client code, runs the matching test class, and restores the file.
+"Killed" means at least one test failed. The script was a throwaway; the list is reproduced here so it can be repeated.
+
+| Broken behaviour | Client | Test class | Result |
+|---|---|---|---|
+| A job status change no longer triggers a full refresh | classic, next | FrontendFilesSmokeTest | killed, killed |
+| The row cache never hits (every row rebuilt) | classic, next | FrontendFilesSmokeTest | killed, killed |
+| The Files table shows every row instead of a window of 100 | classic, next | FrontendFilesSmokeTest | killed, killed |
+| The stored-files list shows every file instead of 50 | classic, next | FrontendAssistantSmokeTest | killed, killed |
+| A late answer for the workspace just left is applied | classic, next | FrontendUserJourneyTest | killed, killed |
+| A slow refresh blocks the next workspace's refresh | classic, next | FrontendUserJourneyTest | killed, killed |
+| `X-Workspace-ID` is never sent (shared api client) | both | FrontendUserJourneyTest | killed |
+| The new-file scope is not applied after preparation | next | FrontendUserJourneyTest | killed |
+| Bulk approvals are not counted | both | FrontendUserJourneyTest | killed |
+| The search focus indicator is removed | classic | FrontendAccessibilityDepthTest | killed |
+| The selection survives a workspace switch | classic | FrontendUserJourneyTest | **survived**, then killed |
+| A reload loses the saved preparation job and source | next | FrontendUserJourneyTest | **survived**, then killed |
+
+Two mutations survived, and both were weaknesses in the tests, not in the code:
+
+- The Files library prunes a selection to the keys it knows, so a missing reset went unnoticed while the two
+  stub workspaces used different keys. A new test gives both workspaces the same key, and the mutation is killed.
+- In an empty workspace the Next assistant opens in preparation mode and adopts any job awaiting approval, so a
+  reload came back to the review step even without the saved state. A new test prepares a second file in a
+  workspace that already has a searchable file, where only the saved state can restore the run, and the mutation
+  is killed.
+
+Limits: 12 behaviours, one mutation each (one per client where the code is separate). It does not prove the
+suites catch every regression.
