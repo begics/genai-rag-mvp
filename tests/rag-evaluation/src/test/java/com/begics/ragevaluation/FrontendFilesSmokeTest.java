@@ -25,6 +25,15 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
   }
 
   @Test
+  void anUnchangedRefreshKeepsTheRenderedRows() {
+    page.navigate(baseUrl + "/files");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage && fileRows.children.length > 0");
+    page.evaluate("() => { fileRows.firstElementChild.dataset.marker = 'kept'; }");
+    page.evaluate("async () => { await refreshData(); await refreshData(); }");
+    assertEquals("kept", page.evaluate("() => fileRows.firstElementChild.dataset.marker"));
+  }
+
+  @Test
   void enforcesUploadBoundaries() {
     page.navigate(baseUrl + "/files");
     page.waitForFunction("() => isAuthenticated && !!currentStorage");
