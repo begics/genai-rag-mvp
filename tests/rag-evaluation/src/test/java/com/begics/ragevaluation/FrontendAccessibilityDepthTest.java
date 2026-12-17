@@ -1,0 +1,202 @@
+package com.begics.ragevaluation;
+
+import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.microsoft.playwright.Route;
+import java.util.List;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+
+/**
+ * Depth checks beyond structure: upload limit boundaries, live-region stability, expired sessions and
+ * keyboard order. The contrast report is opt-in because its findings are design decisions.
+ */
+@Tag("frontend")
+class FrontendAccessibilityDepthTest extends FrontendSmokeSupport {
+  private static final String CONTRAST = """
+      () => {
+        const parse = value => {
+          const m = value.match(/rgba?\\(([^)]+)\\)/);
+          if (!m) return null;
+          const p = m[1].split(/[ ,\\/]+/).filter(Boolean).map(Number);
+          return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
+        };
+        const over = (top, bottom) => ({
+          r: top.r * top.a + bottom.r * (1 - top.a), g: top.g * top.a + bottom.g * (1 - top.a),
+          b: top.b * top.a + bottom.b * (1 - top.a), a: 1 });
+        const lum = c => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+          return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); };
+        const background = element => {
+          const layers = [];
+          for (let e = element; e; e = e.parentElement) {
+            const style = getComputedStyle(e);
+            if (style.backgroundImage !== 'none') return null;
+            const c = parse(style.backgroundColor);
+            if (c && c.a > 0) { layers.push(c); if (c.a === 1) break; }
+          }
+          let result = { r: 255, g: 255, b: 255, a: 1 };
+          for (const layer of layers.reverse()) result = over(layer, result);
+          return result;
+        };
+        const found = new Map();
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const node = walker.currentNode;
+          if (!node.textContent.trim()) continue;
+          const element = node.parentElement;
+          const style = getComputedStyle(element);
+          const rect = element.getBoundingClientRect();
+          if (style.visibility === 'hidden' || style.display === 'none' || rect.width === 0 || rect.height === 0) continue;
+          if (element.closest('[hidden], script, style, [disabled]')) continue;
+          const bg = background(element);
+          if (!bg) continue;
+          let fg = parse(style.color);
+          if (!fg) continue;
+          fg = over({ ...fg, a: fg.a * Number(style.opacity) }, bg);
+          const l1 = lum(fg), l2 = lum(bg);
+          const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+          const size = parseFloat(style.fontSize);
+          const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
+          if (ratio < (large ? 3 : 4.5)) {
+            const key = `${element.tagName.toLowerCase()}.${element.className} ${style.color} on ${style.backgroundColor}`;
+            found.set(key, `${ratio.toFixed(2)}:1 "${node.textContent.trim().slice(0, 30)}"`);
+          }
+        }
+        return Array.from(found, ([k, v]) => `${k} -> ${v}`);
+      }
+      """;
+
+  private static final String KEYBOARD = """
+      () => {
+        const problems = [];
+        document.querySelectorAll('[tabindex]').forEach(e => {
+          if (Number(e.getAttribute('tabindex')) > 0) problems.push(`positive tabindex on #${e.id}`);
+        });
+        return problems;
+      }
+      """;
+
+  private static final String LIMITS = "{\"fileBytes\":10,\"batchFiles\":3,\"batchBytes\":20,"
+      + "\"storageBytes\":1000000,\"indexBytes\":1000000,\"extractedCharacters\":5}";
+
+  private String uploadButtonFor(String origin, String files) {
+    page.route("**/api/limits", route -> route.fulfill(
+        new Route.FulfillOptions().setContentType("application/json").setBody(LIMITS)));
+    page.navigate(origin + "/assistant");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage");
+    if (page.locator("#prepare-document").count() > 0) page.locator("#prepare-document").click();
+    page.evaluate("() => { selectedFiles = " + files + "; updateFileSelection(); }");
+    return page.locator("#upload-button").textContent().trim()
+        + "|" + page.locator("#upload-button").isDisabled();
+  }
+
+  private void expectUpload(String origin, String files, String label, boolean disabled, String when) {
+    String actual = uploadButtonFor(origin, files);
+    page.unrouteAll();
+    assertTrue(actual.endsWith("|" + disabled), origin + " " + when + ": " + actual);
+    if (label != null) assertEquals(label + "|" + disabled, actual, origin + " " + when);
+  }
+
+  @Test
+  void uploadFileLimitIsEnforcedBelowAtAndAboveTheBoundaryInBothClients() {
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      expectUpload(origin, "[{name:'a.txt',size:9}]", null, false, "below the file limit");
+      expectUpload(origin, "[{name:'a.txt',size:10}]", null, false, "at the file limit");
+      expectUpload(origin, "[{name:'a.txt',size:11}]", "A file exceeds 10 bytes", true,
+          "above the file limit");
+    }
+  }
+
+  /** The Next client prepares exactly one document per run, so batch limits apply to the classic client. */
+  @Test
+  void uploadBatchLimitsAreEnforcedBelowAtAndAboveTheBoundaryInTheClassicClient() {
+    expectUpload(baseUrl, "[{name:'a',size:5},{name:'b',size:5},{name:'c',size:5}]", null, false,
+        "at the batch file count");
+    expectUpload(baseUrl, "[{name:'a',size:1},{name:'b',size:1},{name:'c',size:1},{name:'d',size:1}]",
+        "Select at most 3 files", true, "above the batch file count");
+    expectUpload(baseUrl, "[{name:'a',size:10},{name:'b',size:10}]", null, false,
+        "at the batch byte limit");
+    expectUpload(baseUrl, "[{name:'a',size:10},{name:'b',size:10},{name:'c',size:1}]",
+        "Batch exceeds 20 bytes", true, "above the batch byte limit");
+  }
+
+  @Test
+  void liveRegionsAreNotRewrittenWhileTheLibraryIsUnchanged() {
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      page.navigate(origin + "/files");
+      page.waitForLoadState();
+      page.waitForTimeout(800);
+      Object rewrites = page.evaluate("""
+          () => new Promise(resolve => {
+            const regions = Array.from(document.querySelectorAll('[aria-live], [role=status], [role=log]'))
+              .filter(region => region.id !== 'last-updated');
+            let count = 0;
+            const observer = new MutationObserver(records => { count += records.length; });
+            regions.forEach(region => observer.observe(region,
+              { childList: true, characterData: true, subtree: true }));
+            setTimeout(() => { observer.disconnect(); resolve(count); }, 8000);
+          })
+          """);
+      assertEquals(0, ((Number) rewrites).intValue(),
+          origin + " rewrote a live region during an unchanged refresh");
+    }
+  }
+
+  @Test
+  void anExpiredSessionOnTheFilesPageAsksTheUserToSignInInBothClients() {
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      page.route("**/api/storage", route -> route.fulfill(
+          new Route.FulfillOptions().setStatus(401).setContentType("application/json").setBody("{}")));
+      page.route("**/api/me", route -> route.fulfill(
+          new Route.FulfillOptions().setStatus(401).setContentType("application/json").setBody("{}")));
+      page.navigate(origin + "/files");
+      page.waitForLoadState();
+      assertThat(page.locator("#page-status")).containsText("Sign in");
+      assertTrue(page.locator("#page-status").getAttribute("role").equals("status"),
+          origin + " status announcement");
+      page.unrouteAll();
+    }
+    browserErrors.clear();
+  }
+
+  @Test
+  void keyboardOrderHasNoPositiveTabindexAndEveryStopIsVisible() {
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      for (String path : List.of("/assistant", "/files", "/ops", "/how-it-works")) {
+        page.setViewportSize(1280, 812);
+        page.navigate(origin + path);
+        page.waitForLoadState();
+        page.waitForTimeout(400);
+        assertEquals(List.of(), page.evaluate(KEYBOARD), origin + path);
+        for (int stop = 0; stop < 150; stop++) {
+          page.keyboard().press("Tab");
+          String focused = String.valueOf(page.evaluate("""
+              () => { const e = document.activeElement;
+                if (!e || e === document.body) return 'END';
+                const r = e.getBoundingClientRect();
+                return r.width > 0 && r.height > 0 ? 'ok' : 'invisible #' + e.id + '.' + e.className; }
+              """));
+          if (focused.equals("END")) break;
+          assertEquals("ok", focused, origin + path + " tab stop " + stop);
+        }
+      }
+    }
+  }
+
+  @Test
+  @EnabledIfEnvironmentVariable(named = "RAG_A11Y_AUDIT", matches = "1")
+  void printContrastFindings() {
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      for (String path : List.of("/assistant", "/files", "/ops", "/how-it-works")) {
+        page.setViewportSize(1280, 812);
+        page.navigate(origin + path);
+        page.waitForLoadState();
+        page.waitForTimeout(500);
+        System.out.println("A11Y | " + origin + path + " contrast " + page.evaluate(CONTRAST));
+      }
+    }
+  }
+}

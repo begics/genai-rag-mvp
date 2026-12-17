@@ -58,10 +58,11 @@ structural. The RAG cost split is unmeasured by design (see [rag-cost-profile.md
 - Workstream 1 baseline: both built frontends against stubbed providers with request, byte, render and
   p50/p95 measurements. Not run.
 - Job-only polling and row-level DOM diffing for large libraries; needs measured payloads.
-- Accessibility beyond structure: contrast, keyboard order, focus after dialogs, live-region repetition,
-  expired sessions, readable source links, upload boundary cases below/at/above each limit. No axe or
-  screen reader was run.
 - RAG instrumentation: done (#74, #75, #76 and the `plan` stage timer). The real-provider split is still unrun (paid).
+- Accessibility beyond structure: upload boundaries, live-region stability, expired sessions and
+  keyboard order are now enforced; contrast was measured and left unchanged (see
+  `docs/accessibility-findings.md`). Dialog focus restoration, screen-reader behaviour and readable
+  source links are still unchecked. No axe or screen reader was run.
 - Rollout. The integration VM still runs `6906b58`. The dev_test_2 run predates the final lease fixes;
   the exact candidate must be verified with disposable recovery data before any integration deploy.
   No deployment was done for this plan.
