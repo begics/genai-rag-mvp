@@ -94,8 +94,9 @@ backup automation and end-to-end restore verification remain outstanding.
 
 The system ingests text, PDF, DOCX/XLSX/PPTX, PNG/JPEG, and supported audio/video files from RustFS, retrieves stored chunks with hybrid PostgreSQL full-text and pgvector search, and returns answers with source passages. Docling locally parses PDF, Office, and image uploads; production model roles (chat, planning, embeddings, reranking, screening, grounding, and transcription) use deployment-assigned Infomaniak AI Services models. The offline provider is reserved for tests and local verification only.
 
-The Files library supports individual checkboxes and **Select all visible**
-(respecting search/status/type filters), including folder-uploaded files.
+The Files library supports individual checkboxes and **Select all matching files**
+(every file that matches the search/status/type filters, including files beyond the first 100 rows
+shown), including folder-uploaded files.
 **Screen selected** submits eligible files without automatically approving them.
 **Review and approve selected** shows completed screening results together and
 requires explicit acknowledgement before starting indexing. Unready/unreadable

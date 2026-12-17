@@ -186,6 +186,60 @@ class FrontendAccessibilityDepthTest extends FrontendSmokeSupport {
     }
   }
 
+  private static final String FOCUS_SIGNATURE = """
+      selector => {
+        const e = document.querySelector(selector);
+        const parts = [];
+        for (let node = e, depth = 0; node && depth < 3; node = node.parentElement, depth++) {
+          const s = getComputedStyle(node);
+          parts.push([s.outlineStyle, s.outlineWidth, s.outlineColor, s.boxShadow, s.borderTopColor,
+            s.borderTopWidth, s.backgroundColor].join('|'));
+        }
+        return parts.join('//');
+      }
+      """;
+
+  @Test
+  void theQuestionAndSearchBoxesShowAVisibleChangeWhenFocusedInBothClients() {
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      for (String[] target : new String[][] {{"/assistant", "#question"}, {"/files", "#search-input"}}) {
+        page.setViewportSize(1280, 812);
+        page.navigate(origin + target[0]);
+        page.waitForLoadState();
+        page.waitForTimeout(400);
+        page.evaluate("() => document.activeElement && document.activeElement.blur()");
+        Object before = page.evaluate(FOCUS_SIGNATURE, target[1]);
+        page.locator(target[1]).focus();
+        Object after = page.evaluate(FOCUS_SIGNATURE, target[1]);
+        System.out.println("A11Y-FOCUS | " + origin + target[0] + " " + target[1] + " changed="
+            + !before.equals(after));
+        assertTrue(!before.equals(after), origin + target[0] + " " + target[1]
+            + " shows no change when focused (outline, shadow, border or background, own or two ancestors)");
+      }
+    }
+  }
+
+  @Test
+  void theBulkReviewDialogTakesFocusAndReturnsItToTheButtonThatOpenedItInBothClients() {
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      page.navigate(origin + "/files");
+      page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+      page.evaluate("() => { if (typeof defaultLibraryView !== 'undefined') defaultLibraryView = false;"
+          + " activeLibraryView = 'all'; renderFiles(); }");
+      page.locator("#select-all").check();
+      page.locator("#bulk-approve-button").focus();
+      page.keyboard().press("Enter");
+      assertThat(page.locator("#bulk-review-dialog")).isVisible();
+      assertTrue((Boolean) page.evaluate(
+          "() => document.getElementById('bulk-review-dialog').contains(document.activeElement)"),
+          origin + " focus must move into the open dialog");
+      page.keyboard().press("Escape");
+      assertThat(page.locator("#bulk-review-dialog")).isHidden();
+      assertEquals("bulk-approve-button", page.evaluate("() => document.activeElement.id"),
+          origin + " focus must return to the button that opened the dialog");
+    }
+  }
+
   @Test
   @EnabledIfEnvironmentVariable(named = "RAG_A11Y_AUDIT", matches = "1")
   void printContrastFindings() {

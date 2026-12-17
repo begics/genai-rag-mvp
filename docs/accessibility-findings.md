@@ -12,6 +12,8 @@ was run, so none of this is a conformance claim.
 | Batch file count and batch bytes below, at and above the boundary, classic client | Enforced as expected. The Next client prepares one document per run, so batch limits do not apply to it |
 | Live regions rewritten during 8 s of unchanged refreshes, Files page, both clients | 0 mutations (the `last-updated` stamp is excluded because it is meant to change) |
 | Expired session (401 on `/api/storage` and `/api/me`) on Files, both clients | Page status asks the user to sign in and is a `role=status` region |
+| Focus indicator on the Assistant question box and the Files search box, both clients | A visible change on focus (border and shadow on the wrapper). The Files search box had none in either client; fixed with `.search-field:focus-within`. The contrast of that indicator against the page was not measured |
+| Bulk review dialog: focus moves into it on open and returns to the opening button on Escape, both clients | Passes (native `dialog` with `showModal()`) |
 | Positive `tabindex`, and tab stops with no size, on all four pages, both clients | None found; every page's tab order reaches the end |
 
 ## Found but not changed: colour contrast (opt-in report)
@@ -34,11 +36,6 @@ says to preserve, so this is a design decision and was not made here.
 
 - Text contrast only. Backgrounds that use an image or gradient are skipped, and a transparent
   background is assumed to be white. Hover, disabled, dark-mode and non-text contrast were not checked.
-- Focus visibility: `textarea#question` (Assistant) and `input#search-input` (Files) report no outline
-  or box-shadow when focused. They may use a border change instead; that was not verified, so it is a
-  lead, not a finding.
-- Focus after a dialog closes was not tested. The bulk review dialog uses the native `dialog` element
-  with `showModal()`, which traps focus and restores it in browsers, but this was not exercised.
 - Screen-reader behaviour of the live regions (repetition, verbosity) was not heard; only DOM rewrites
   were counted.
 - Readable source links were not audited.

@@ -79,6 +79,11 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
       backend.status = "COMPLETED"; // the worker finishes indexing straight away in this stub
       json(route, 200, "{}");
     });
+    page.route("**/api/indexing-jobs/*/reject", route -> {
+      backend.calls.add("reject");
+      backend.status = "REJECTED";
+      json(route, 200, "{}");
+    });
     page.route("**/api/uploads?*", route -> {
       backend.calls.add(route.request().method().toLowerCase());
       if (route.request().method().equals("DELETE")) {
@@ -153,6 +158,46 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
 
     assertEquals(List.of("upload", "screen", "approve", "delete"), backend.calls.stream()
         .filter(call -> !call.equals("get")).toList());
+  }
+
+  /** Upload and screen a file, then reject it at review: it must never become searchable. */
+  private void runRejection(String origin, Backend backend) {
+    page.onDialog(dialog -> dialog.accept());
+    page.navigate(origin + "/files");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+    page.locator("#file-input").setInputFiles(new FilePayload(
+        "journey.txt", "text/plain", "Content that will be rejected.".getBytes(StandardCharsets.UTF_8)));
+    page.locator("#upload-button").click();
+    page.waitForFunction("() => currentStorage.files.some(file => file.filename === 'journey.txt')");
+    page.evaluate("() => { if (typeof defaultLibraryView !== 'undefined') defaultLibraryView = false;"
+        + " activeLibraryView = 'all'; renderFiles(); }");
+    page.locator("#file-rows tr").filter(new com.microsoft.playwright.Locator.FilterOptions()
+        .setHasText("journey.txt")).getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+        new com.microsoft.playwright.Locator.GetByRoleOptions().setName("Screen")).click();
+    page.waitForFunction("() => currentJobs.some(job => job.status === 'QUEUED')");
+    backend.status = "AWAITING_APPROVAL";
+    page.evaluate("() => refreshData()");
+    page.waitForFunction("() => currentStorage.files[0].status === 'AWAITING_APPROVAL' && !refreshInProgress");
+    page.locator("#file-rows tr").filter(new com.microsoft.playwright.Locator.FilterOptions()
+        .setHasText("journey.txt")).getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+        new com.microsoft.playwright.Locator.GetByRoleOptions().setName("Details")).click();
+    page.locator("#detail-content").getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+        new com.microsoft.playwright.Locator.GetByRoleOptions().setName("Reject")).click();
+    page.waitForFunction("() => currentStorage.files[0].status === 'REJECTED' && !refreshInProgress");
+    assertThat(page.locator("#file-rows")).containsText("Rejected");
+    assertTrue(!(Boolean) page.evaluate("() => currentStorage.files[0].indexed"), origin + " must not be indexed");
+    assertEquals(List.of("upload", "screen", "reject"), backend.calls.stream()
+        .filter(call -> !call.equals("get")).toList());
+  }
+
+  @Test
+  void rejectingAtReviewKeepsTheFileOutOfTheIndexInTheClassicClient() {
+    runRejection(baseUrl, install());
+  }
+
+  @Test
+  void rejectingAtReviewKeepsTheFileOutOfTheIndexInTheNextClient() {
+    runRejection(nextBaseUrl, install());
   }
 
   @Test

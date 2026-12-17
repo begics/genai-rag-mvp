@@ -66,8 +66,8 @@ structural. The RAG cost split is unmeasured by design (see [rag-cost-profile.md
 - RAG instrumentation: done (#74, #75, #76 and the `plan` stage timer). The real-provider split is still unrun (paid).
 - Accessibility beyond structure: upload boundaries, live-region stability, expired sessions and
   keyboard order are now enforced; contrast was measured and left unchanged (see
-  `docs/accessibility-findings.md`). Dialog focus restoration, screen-reader behaviour and readable
-  source links are still unchecked. No axe or screen reader was run.
+  `docs/accessibility-findings.md`). Dialog focus and the question/search focus indicators are now checked (the search box had no
+  focus indicator and got one). Screen-reader behaviour and readable source links are still unchecked. No axe or screen reader was run.
 - Rollout. The integration VM still runs `6906b58`. The dev_test_2 run predates the final lease fixes;
   the exact candidate must be verified with disposable recovery data before any integration deploy.
   No deployment was done for this plan.
