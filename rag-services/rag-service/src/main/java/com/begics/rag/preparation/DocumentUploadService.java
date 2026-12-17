@@ -223,7 +223,7 @@ public class DocumentUploadService {
     String key = keyHash == null
         ? "uploads/" + workspaceId + "/" + UUID.randomUUID() + "/" + prepared.objectPath()
         : "uploads/" + workspaceId + "/" + IdempotencyKeys.fingerprint(subject) + "/"
-            + keyHash + "/" + fingerprint + "/" + prepared.objectPath();
+            + keyHash + "/" + UUID.randomUUID() + "/" + prepared.objectPath();
     objectWriter.write(key, fileType.contentType(), file);
     AtomicBoolean compensationStarted = new AtomicBoolean();
     if (TransactionSynchronizationManager.isSynchronizationActive()) {
@@ -246,7 +246,11 @@ public class DocumentUploadService {
           compensateOnce(key, null, compensationStarted);
           throw new ResponseStatusException(HttpStatus.CONFLICT, new IdempotencyConflictException().getMessage());
         }
-        compensationStarted.set(true);
+        if (key.equals(existing.key())) {
+          compensationStarted.set(true);
+        } else {
+          compensateOnce(key, null, compensationStarted);
+        }
         return uploadResponse(existing.key(), filename, fileType, file.getSize());
       }
     } catch (RuntimeException exception) {

@@ -17,6 +17,7 @@ import com.begics.rag.contract.ApiModels;
 import com.begics.rag.preparation.DocumentUploadService;
 import com.begics.rag.preparation.IndexingJobService;
 import com.begics.rag.service.RagService;
+import com.begics.rag.service.QueryExecutionResult;
 import com.begics.rag.service.WorkspaceAccessService;
 import java.io.File;
 import java.nio.file.Files;
@@ -47,6 +48,17 @@ class EvaluationCollectorServiceTest {
   private final UUID runId = UUID.randomUUID();
   private final UUID requested = UUID.randomUUID();
   private final UUID collection = UUID.randomUUID();
+
+  @org.junit.jupiter.api.BeforeEach
+  void workspaceFactory() {
+    when(store.createTemporaryWorkspace(any(), any(), any())).thenAnswer(call ->
+        call.<java.util.function.Supplier<UUID>>getArgument(2).get());
+  }
+
+  @org.junit.jupiter.api.AfterEach
+  void stopWorker() {
+    service.stop();
+  }
 
   private static EvaluationDatasetCatalog.DatasetSummary summary(
       String id, EvaluationDatasetCatalog.Mode mode, boolean available) {
@@ -85,8 +97,9 @@ class EvaluationCollectorServiceTest {
   private void answers(String answer, String... excerpts) {
     var sources = java.util.Arrays.stream(excerpts)
         .map(excerpt -> new ApiModels.SourceReference("doc", "doc.txt", 1, excerpt)).toList();
-    when(rag.answer(any())).thenReturn(new ApiModels.QueryResponse(
-        answer, sources, new ApiModels.ExecutionMetadata("answer-model", null, null, false)));
+    when(rag.execute(any())).thenReturn(new QueryExecutionResult(new ApiModels.QueryResponse(
+        answer, sources, new ApiModels.ExecutionMetadata("answer-model", null, null, false)),
+        QueryExecutionResult.Outcome.ANSWERED));
   }
 
   private static EvaluationDatasetCatalog.LoadedDataset golden(
@@ -103,6 +116,65 @@ class EvaluationCollectorServiceTest {
       String id, boolean negative, String... required) {
     return new EvaluationDatasetCatalog.Question(id, "Question " + id + "?", "reference", "doc.txt",
         negative, List.of(required));
+  }
+
+  @Test
+  void countsFirstMatchingCitationAndIncludesMissesButNotUnlabelledQuestions() {
+    var metrics = new EvaluationRetrievalMetrics();
+    metrics.observe(null, List.of());
+    assertThat(metrics.report(JSON).has("mrr")).isFalse();
+    metrics.observe("a.txt", List.of(
+        new ApiModels.SourceReference("1", "other-a.txt", 1, "other"),
+        new ApiModels.SourceReference("2", "uploads/id/a.txt", 1, "match"),
+        new ApiModels.SourceReference("2", "uploads/id/a.txt", 2, "match")));
+    metrics.observe("b.txt", List.of());
+    assertThat(metrics.report(JSON).path("hit_rate").asDouble()).isEqualTo(0.5);
+    assertThat(metrics.report(JSON).path("mrr").asDouble()).isEqualTo(0.25);
+  }
+
+  @Test
+  void retriesEveryOutstandingUploadEvenIfTheFirstFails() {
+    var awaiting = job("AWAITING_APPROVAL");
+    when(indexing.recent(collection)).thenReturn(List.of(awaiting), List.of());
+    when(store.claimCleanup()).thenReturn(List.of(new EvaluationRunStore.PendingWorkspace(collection, "alice")));
+    when(store.uploads(collection)).thenReturn(List.of("one", "two"), List.of("one"));
+    doThrow(new IllegalStateException("temporary")).doNothing().when(uploads).delete("one", collection, "alice");
+    service.retryCleanup();
+    verify(indexing).cancel(awaiting.id(), collection);
+    verify(uploads).delete("two", collection, "alice");
+    verify(store, never()).deleteWorkspace(collection);
+    service.retryCleanup();
+    verify(uploads, times(2)).delete("one", collection, "alice");
+    verify(store).deleteWorkspace(collection);
+  }
+
+  @Test
+  void affirmativeAnswerIsNotAnAbstention() {
+    prepareRun("golden1", EvaluationDatasetCatalog.Mode.GOLDEN,
+        golden(List.of(), question("q1", true)));
+    answers("The indexed sources confirm the fee is $900.");
+    service.start("alice", requested, "golden1", true);
+    verify(store, timeout(WAIT_MS)).addRecord(eq(runId), eq("golden1"), eq("q1"),
+        eq("GOLDEN"), eq(false), any(), any());
+  }
+
+  @Test
+  void isolatesTwoDatasetsAndStoresOneDigest() {
+    var mode = EvaluationDatasetCatalog.Mode.GOLDEN;
+    when(catalog.list()).thenReturn(List.of(summary("all", EvaluationDatasetCatalog.Mode.ALL, true),
+        summary("a", mode, true), summary("b", mode, true)));
+    for (String id : List.of("a", "b")) {
+      when(catalog.load(id)).thenReturn(new EvaluationDatasetCatalog.LoadedDataset(id, mode,
+          List.of(), List.of(question("q", false, "yes")), List.of(), id.repeat(64)));
+    }
+    when(store.create(any(), any(), any(), any())).thenReturn(run(runId, "all", EvaluationDatasetCatalog.Mode.ALL));
+    when(workspaces.createForSubject(eq("alice"), anyString())).thenAnswer(call ->
+        new WorkspaceAccessService.Workspace(UUID.randomUUID(), "temporary", "OWNER"));
+    answers("yes");
+    service.start("alice", requested, "all", true);
+    verify(store, timeout(WAIT_MS)).complete(eq(runId), any(), isNull());
+    verify(store).start(eq(runId), eq(2), anyString(), org.mockito.ArgumentMatchers.matches("[a-f0-9]{64}"));
+    verify(workspaces, times(2)).createForSubject(eq("alice"), anyString());
   }
 
   @Test
@@ -139,8 +211,9 @@ class EvaluationCollectorServiceTest {
         question("q3", true)));
     var answer = new String[] {"Zurich in 2024", "Something else", "It is not stated in the sources"};
     var next = new int[] {0};
-    when(rag.answer(any())).thenAnswer(call -> new ApiModels.QueryResponse(
-        answer[next[0]++], List.of(), new ApiModels.ExecutionMetadata("answer-model", null, null, false)));
+    when(rag.execute(any())).thenAnswer(call -> new QueryExecutionResult(new ApiModels.QueryResponse(
+        answer[next[0]++], List.of(), new ApiModels.ExecutionMetadata("answer-model", null, null, false)),
+        next[0] == 3 ? QueryExecutionResult.Outcome.NO_EVIDENCE : QueryExecutionResult.Outcome.ANSWERED));
 
     var started = service.start("alice", requested, "golden1", true);
 
@@ -260,7 +333,7 @@ class EvaluationCollectorServiceTest {
     assertThat(failure.getValue()).hasMessage("Indexing job failed: FAILED");
     verify(uploads, timeout(WAIT_MS)).delete("workspaces/key", collection, "alice");
     verify(store, timeout(WAIT_MS)).deleteWorkspace(collection);
-    verify(rag, never()).answer(any());
+    verify(rag, never()).execute(any());
   }
 
   @Test

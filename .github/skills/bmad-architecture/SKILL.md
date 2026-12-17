@@ -43,7 +43,7 @@ The pipeline follows three stages: Data Preparation (load → heading-aware chun
   `shared-spring-common` (shared Spring code); `shared-docling-client`
   (auto-configured `DoclingDocumentParser`, used by both services).
 - `rag-services/extractor-service` — small private Spring Boot service
-  (profile `docling`): `POST /api/extractions` reads a RustFS object, converts
+  (required in base Compose): `POST /api/extractions` reads a RustFS object, converts
   it with Docling, optionally writes `extracted/<key>.md`; bearer token
   `EXTRACTOR_API_TOKEN`; no ClamAV scan. When `EXTRACTOR_BASE_URL` is set
   (the maintained `dev_test_2` deploy script sets it), `rag-service` scans the object, then calls it with
@@ -78,10 +78,11 @@ The pipeline follows three stages: Data Preparation (load → heading-aware chun
   APIs, and persists sanitized job state in its private `ragas-data` volume.
   It does not access application databases or storage.
   `rag-service` additionally owns a registered evaluation runner: it creates a
-  temporary workspace, uploads/indexes packaged datasets, collects real answer
+  temporary workspace per dataset, uploads/indexes packaged datasets, collects real answer
   and source-passage records, runs golden assertions separately, submits RAGAS
   records to the private evaluator, and persists run/report metadata in the RAG
-  database. Temporary workspace uploads are deleted when a run finishes.
+  database. Interrupted runs expire without paid replay. Workspace cleanup
+  and pending object deletions are retried using PostgreSQL state.
 
 Cover service ownership and contracts, synchronous or job-based calls between
 services, schema and Flyway ownership in the shared `rag` database, shared

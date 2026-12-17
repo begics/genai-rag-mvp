@@ -13,6 +13,16 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 class IndexingConfigurationTest {
   @Test
+  void reservesDatabaseCapacityOutsideIndexing() {
+    new ApplicationContextRunner()
+        .withUserConfiguration(IndexingConfiguration.class)
+        .withBean(MeterRegistry.class, SimpleMeterRegistry::new)
+        .withPropertyValues("rag.indexing.worker-threads=3", "spring.datasource.hikari.maximum-pool-size=3")
+        .run(context -> assertThat(context.getStartupFailure()).hasRootCauseMessage(
+            "RAG_DB_POOL_MAX_SIZE must exceed RAG_INDEXING_WORKER_THREADS"));
+  }
+
+  @Test
   void executorUsesConfiguredWorkerAndQueueLimits() {
     new ApplicationContextRunner()
         .withUserConfiguration(IndexingConfiguration.class)

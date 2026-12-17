@@ -14,6 +14,26 @@ import org.junit.jupiter.api.Test;
 @Tag("frontend")
 class FrontendOpsSmokeTest extends FrontendSmokeSupport {
   @Test
+  void operationsShowsInterruptedRunsAfterRefresh() {
+    page.route("**/api/ops/evaluations", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("""
+                [{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab","dataset":"all","mode":"ALL",
+                  "status":"FAILED","errorType":"InterruptedRun","totalCases":3,"completedCases":1,
+                  "events":[{"message":"Worker heartbeat expired."}]},
+                 {"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaac","dataset":"example","status":"COMPLETED",
+                  "totalCases":2,"completedCases":2,"report":{"source_retrieval":{"cases":2,"hits":1,"mrr":0.25}}}]
+                """)));
+    page.route("**/api/ops/evaluations/datasets", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json").setBody("[]")));
+    page.navigate(baseUrl + "/ops");
+    assertThat(page.locator("#evaluation-runs")).containsText("FAILED");
+    page.reload();
+    assertThat(page.locator("#evaluation-runs")).containsText("FAILED");
+    assertThat(page.locator("#evaluation-runs")).containsText("expected source 1/2, MRR 0.250");
+  }
+
+  @Test
   void operationsStartsRegisteredReusableEvaluationRun() {
     AtomicInteger starts = new AtomicInteger();
     page.route("**/api/ops/evaluations", route -> {

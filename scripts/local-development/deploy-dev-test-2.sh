@@ -4,6 +4,7 @@
 set -eu
 
 root=$(git rev-parse --show-toplevel)
+export RAG_RELEASE_SHA="$(git rev-parse HEAD)"
 cd "$root"
 
 for file in .env .env.dev_test_2; do

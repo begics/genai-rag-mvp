@@ -119,6 +119,26 @@ The helper binds only to Mac loopback, requires the generated bearer token, writ
 
 ## RAGAS evaluation with Infomaniak
 
+Registered `all` evaluations use one temporary workspace per dataset. The run
+fingerprint covers the sorted dataset IDs and SHA-256 digests; each digest
+includes the documents, questions, expected answers and assertions. Negative
+golden cases require `NO_EVIDENCE`; an ungrounded draft is a failure, not a
+successful refusal. Reports count live query outcomes separately from prepared
+records. For cases with an expected source, Ops displays the hit count and
+mean reciprocal rank of the first matching returned citation (zero on a miss).
+This measures the final source list, not every internal search candidate.
+The worker accepts ten waiting runs per replica. Runs without a
+heartbeat for five minutes fail as `InterruptedRun` without replaying paid
+calls. A submitted judge job may still finish independently. Cleanup is retried
+separately from scoring; `COMPLETED` does not guarantee physical object removal.
+
+Both maintained Compose overlays require Infomaniak and inherit the 512-token
+completion default. Set `RAG_GUARDRAILS_MAX_COMPLETION_TOKENS=2048` explicitly
+to retain the previous overlay fallback. `RAG_RELEASE_SHA` identifies the
+source revision when supplied, not uncommitted changes.
+The database pool must exceed the configured indexing worker count.
+The grounding model ID participates in the answer cache key.
+
 RAGAS now uses an Infomaniak-hosted judge model for both command-line and Ops
 evaluations; no MLX model, Python host setup, or local inference server is
 required. Configure

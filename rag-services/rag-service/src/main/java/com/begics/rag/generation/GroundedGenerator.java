@@ -121,7 +121,7 @@ public class GroundedGenerator implements Generator {
     UUID diagnosticId = diagnostics == null ? null : UUID.randomUUID();
     if (diagnosticId != null) Span.current().setAttribute("rag.diagnostic.id", diagnosticId.toString());
     String answerCacheKey = queryCache.answerKey(request.workspaceId().toString(),
-        chat.modelId() + "\n" + effectiveQuestion, sources, context);
+        chat.modelId() + "\n" + groundingVerifier.modelId() + "\n" + effectiveQuestion, sources, context);
     var cachedAnswer = queryCache.answer(answerCacheKey);
     if (cachedAnswer.isPresent()) {
       ApiModels.QueryResponse cached = cachedAnswer.get();

@@ -44,7 +44,7 @@ fi
 
 echo "Deploying $release (log: ~/releases/$release/deploy.log)"
 # The exit status is captured before the output is filtered: a pipe would hide a failed build.
-if ! ssh -o BatchMode=yes "$host" "cd ~/releases/$release && RAG_GUARDRAILS_DENIED_TOPICS='synthetic blocked marker' RAG_TRACING_SAMPLING_PROBABILITY=0 \
+if ! ssh -o BatchMode=yes "$host" "cd ~/releases/$release && RAG_RELEASE_SHA=$sha RAG_GUARDRAILS_DENIED_TOPICS='synthetic blocked marker' RAG_TRACING_SAMPLING_PROBABILITY=0 \
   $compose up -d --build --wait --wait-timeout 1200 > deploy.log 2>&1; status=\$?
   grep -v -E 'Downloading|Extracting|Waiting|Pull complete|Download complete|Verifying' deploy.log | tail -30
   exit \$status"; then

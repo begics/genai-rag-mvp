@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -33,31 +34,31 @@ public class EvaluationRunStore {
   }
 
   public void start(UUID id, int totalCases, String gitSha, String datasetSha256) {
-    jdbc.update("""
+    requireUpdate(jdbc.update("""
         update evaluation_runs
            set status='COLLECTING', started_at=now(), total_cases=?, git_sha=?, dataset_sha256=?,
                events = events || ?::jsonb
-         where id=?
+         where id=? and status='QUEUED'
         """, totalCases, gitSha, datasetSha256,
-        "[{\"message\":\"Dataset validation and collection started.\"}]", id);
+        "[{\"message\":\"Dataset validation and collection started.\"}]", id));
   }
 
   public void scoring(UUID id, String answerModel) {
-    jdbc.update("""
+    requireUpdate(jdbc.update("""
         update evaluation_runs
            set status='SCORING', answer_model=?, events=events || ?::jsonb
-         where id=?
-        """, answerModel, "[{\"message\":\"RAGAS scoring started.\"}]", id);
+         where id=? and status='COLLECTING'
+        """, answerModel, "[{\"message\":\"Scoring started.\"}]", id));
   }
 
   public void complete(UUID id, JsonNode report, String evaluatorModel) {
-    jdbc.update("""
+    requireUpdate(jdbc.update("""
         update evaluation_runs
            set status='COMPLETED', finished_at=now(), report=?::jsonb, evaluator_model=?,
                events=events || ?::jsonb
-         where id=?
+         where id=? and status='SCORING'
         """, serialize(report), evaluatorModel,
-        "[{\"message\":\"Evaluation completed.\"}]", id);
+        "[{\"message\":\"Evaluation completed.\"}]", id));
   }
 
   public void fail(UUID id, Throwable failure) {
@@ -65,10 +66,68 @@ public class EvaluationRunStore {
         update evaluation_runs
            set status='FAILED', finished_at=now(), error_type=?,
                events=events || ?::jsonb
-         where id=?
+         where id=? and status in ('QUEUED','COLLECTING','SCORING')
         """, failure.getClass().getSimpleName(),
         serialize(json.createArrayNode().addObject().put(
             "message", "Evaluation failed: " + failure.getClass().getSimpleName())), id);
+  }
+
+  private static void requireUpdate(int updated) {
+    if (updated != 1) throw new IllegalStateException("Evaluation is no longer active");
+  }
+
+  public void heartbeat(UUID id) {
+    requireUpdate(jdbc.update("""
+        update evaluation_runs set heartbeat_at=now()
+         where id=? and status in ('QUEUED','COLLECTING','SCORING')
+        """, id));
+  }
+
+  public void rememberScoringJob(UUID id, UUID workspace, UUID job) {
+    requireUpdate(jdbc.update("""
+        update evaluation_runs set scoring_job_id=?, scoring_workspace_id=?
+         where id=? and status='SCORING'
+        """, job, workspace, id));
+  }
+
+  public int expireInterrupted() {
+    return jdbc.update("""
+        update evaluation_runs set status='FAILED', finished_at=now(), error_type='InterruptedRun',
+          events=events || '[{"message":"Worker heartbeat expired. No paid work was replayed."}]'::jsonb
+         where status in ('QUEUED','COLLECTING','SCORING')
+           and heartbeat_at < now() - interval '5 minutes'
+        """);
+  }
+
+  @Transactional
+  public UUID createTemporaryWorkspace(UUID run, String subject, java.util.function.Supplier<UUID> create) {
+    UUID workspace = create.get();
+    requireUpdate(jdbc.update("""
+        insert into evaluation_workspaces(workspace_id, run_id, owner_subject)
+        select ?, id, owner_subject from evaluation_runs
+         where id=? and owner_subject=? and status='COLLECTING'
+        """, workspace, run, subject));
+    return workspace;
+  }
+
+  public record PendingWorkspace(UUID id, String subject) {}
+
+  public List<PendingWorkspace> claimCleanup() {
+    return jdbc.query("""
+        update evaluation_workspaces set retry_at=now()+interval '5 minutes'
+         where workspace_id in (
+           select w.workspace_id from evaluation_workspaces w
+           where w.retry_at <= now() and not exists (
+             select 1 from evaluation_runs r where r.id=w.run_id
+               and r.status in ('QUEUED','COLLECTING','SCORING'))
+           order by w.retry_at limit 10 for update skip locked)
+        returning workspace_id, owner_subject
+        """, (rs, row) -> new PendingWorkspace(rs.getObject(1, UUID.class), rs.getString(2)));
+  }
+
+  public List<String> uploads(UUID workspace) {
+    return jdbc.queryForList("select object_key from uploaded_objects where workspace_id=?",
+        String.class, workspace);
   }
 
   public void addRecord(UUID runId, String dataset, String caseId, String mode,

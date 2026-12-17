@@ -246,6 +246,22 @@ class FileWorkflowStoresIT {
     assertThat(jobs.get(job.id()).orElseThrow().status()).isEqualTo("FAILED");
   }
 
+  @Test
+  void terminalLeaseExpiryQueuesBothArtifacts() {
+    UUID workspace = createWorkspace("Lease cleanup");
+    var job = jobs.create(workspace, "doc.txt", "uploads/" + workspace + "/doc.txt", null, "owner");
+    jobs.claim(job.id()).orElseThrow();
+    String text = "approved-text/" + workspace + "/" + job.id() + ".txt";
+    String chunks = "approved-chunks/" + workspace + "/" + job.id() + ".json";
+    jdbc.update("update indexing_jobs set attempt_count=4, content_ref=?, chunks_ref=? where id=?",
+        text, chunks, job.id());
+    expireLease(job.id());
+    assertThat(jobs.recoverExpiredLeases()).isOne();
+    assertThat(jobs.get(job.id()).orElseThrow().status()).isEqualTo("DEAD_LETTER");
+    assertThat(jdbc.queryForList("select object_key from pending_object_deletions", String.class))
+        .containsExactlyInAnyOrder(text, chunks);
+  }
+
   private void expireLease(UUID jobId) {
     jdbc.update("update indexing_jobs set lease_expires_at = now() - interval '1 second' where id = ?", jobId);
   }

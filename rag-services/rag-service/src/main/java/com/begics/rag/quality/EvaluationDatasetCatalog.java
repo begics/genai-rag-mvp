@@ -79,16 +79,33 @@ public class EvaluationDatasetCatalog {
               "text/plain"));
         }
       }
-      MessageDigest digest = MessageDigest.getInstance("SHA-256");
-      for (Document document : documents) digest.update(document.content());
-      for (Question question : questions) digest.update(question.question().getBytes());
-      for (JsonNode record : preparedRecords) {
-        digest.update(json.writeValueAsString(record).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-      }
       return new LoadedDataset(definition.id(), definition.mode(), documents, questions,
-          preparedRecords, HexFormat.of().formatHex(digest.digest()));
-    } catch (IOException | NoSuchAlgorithmException exception) {
+          preparedRecords, fingerprint(definition.id(), definition.mode(), documents, questions, preparedRecords));
+    } catch (IOException exception) {
       throw new IllegalStateException("Could not load evaluation dataset " + id, exception);
+    }
+  }
+
+  String fingerprint(String id, Mode mode, List<Document> documents, List<Question> questions,
+      List<JsonNode> records) {
+    var manifest = documents.stream().map(doc ->
+        List.of(doc.filename(), sha256(doc.content()))).toList();
+    return sha256(json.writeValueAsBytes(List.of("evaluation-v2", id, mode, manifest, questions, records)));
+  }
+
+  static String runFingerprint(List<LoadedDataset> datasets) {
+    if (datasets.isEmpty()) throw new IllegalStateException("No evaluation datasets available");
+    if (datasets.size() == 1) return datasets.getFirst().sha256();
+    String manifest = datasets.stream().map(dataset -> dataset.id() + ":" + dataset.sha256())
+        .sorted().collect(java.util.stream.Collectors.joining("\n"));
+    return sha256(manifest.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+  }
+
+  private static String sha256(byte[] bytes) {
+    try {
+      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+    } catch (NoSuchAlgorithmException impossible) {
+      throw new IllegalStateException(impossible);
     }
   }
 

@@ -3,6 +3,7 @@ const VERSION = '__BUILD_ID__';
 const CACHE = `rag-shell-${VERSION}`;
 const SHELL = [
   '/offline.html',
+  '/auth-status.js', '/ops-ragas.js', '/rag-overview.css',
   '/app-shell.css', '/app-shell.js',
   '/assistant.css', '/assistant.js', '/assistant-answers.js', '/assistant-files.js', '/assistant-pipeline.js',
   '/files.css', '/files.js', '/files-library.js', '/files-detail.js', '/files-bulk.js',

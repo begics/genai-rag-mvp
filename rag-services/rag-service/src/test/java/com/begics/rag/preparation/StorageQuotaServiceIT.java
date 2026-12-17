@@ -120,6 +120,17 @@ class StorageQuotaServiceIT {
   }
 
   @Test
+  void retriesFailedDeletionWithoutLosingTheKey() {
+    String key = key("retry.txt");
+    org.mockito.Mockito.doThrow(new IllegalStateException("unavailable")).doNothing().when(objects).delete(key);
+    assertThatThrownBy(() -> quota.delete("owner", workspaceId, key)).isInstanceOf(IllegalStateException.class);
+    assertThat(jdbc.queryForList("select object_key from pending_object_deletions", String.class)).contains(key);
+    quota.retryObjectDeletions();
+    verify(objects, org.mockito.Mockito.times(2)).delete(key);
+    assertThat(jdbc.queryForList("select object_key from pending_object_deletions", String.class)).isEmpty();
+  }
+
+  @Test
   void deletesTheIndexedDocumentAndTheStoredObject() {
     quota.delete("owner", workspaceId, key("a.txt"));
 

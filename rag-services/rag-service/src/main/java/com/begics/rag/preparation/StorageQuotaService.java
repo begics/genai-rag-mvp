@@ -18,6 +18,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
@@ -110,7 +112,38 @@ public class StorageQuotaService {
           "This file is currently being indexed. Wait for the job to finish, then delete it.");
     }
     documents.deleteBySource(workspaceId, key);
-    objects.delete(key);
+    jdbc.update("delete from uploaded_objects where workspace_id=? and object_key=?", workspaceId, key);
+    jdbc.update("insert into pending_object_deletions(object_key) values (?) on conflict do nothing", key);
+    if (TransactionSynchronizationManager.isSynchronizationActive()) {
+      TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+        @Override
+        public void afterCommit() {
+          objects.delete(key);
+        }
+      });
+    } else {
+      objects.delete(key);
+      jdbc.update("delete from pending_object_deletions where object_key=?", key);
+    }
+  }
+
+  @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 30000)
+  public void retryObjectDeletions() {
+    var keys = jdbc.queryForList("""
+        update pending_object_deletions set attempts=attempts+1, retry_at=now()+interval '2 minutes'
+        where object_key in (select object_key from pending_object_deletions
+          where retry_at <= now() order by retry_at limit 50 for update skip locked)
+        returning object_key
+        """, String.class);
+    for (String key : keys) {
+      try {
+        objects.delete(key);
+        jdbc.update("delete from pending_object_deletions where object_key=?", key);
+      } catch (RuntimeException failure) {
+        org.slf4j.LoggerFactory.getLogger(StorageQuotaService.class)
+            .warn("Object deletion deferred ({})", failure.getClass().getSimpleName());
+      }
+    }
   }
 
   private long s3Usage(List<UUID> workspaceIds) {
