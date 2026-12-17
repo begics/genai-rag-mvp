@@ -28,6 +28,7 @@
   <script src="/files.js" defer></script>
 </head>
 <body>
+  <a class="skip-link" href="#files-main">Skip to main content</a>
   <header class="topbar">
     <div class="brand">
       <div class="brand-mark" aria-hidden="true">R</div>
@@ -49,7 +50,7 @@
     </div>
   </header>
 
-  <main id="files-main">
+  <main id="files-main" tabindex="-1">
     <div class="page-heading">
       <div>
         <div class="eyebrow">Knowledge workspace</div>
@@ -158,7 +159,7 @@
         <input id="file-input" class="visually-hidden" type="file" multiple disabled
                accept=".txt,.md,.csv,.pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg,.mp4,.webm,.mp3,.wav,.m4a,.aac,.ogg,.opus,.wma,.flac">
         <button id="folder-button" class="button text-button" type="button" disabled>Choose folder</button>
-        <input id="folder-input" class="visually-hidden" type="file" webkitdirectory directory multiple
+        <input id="folder-input" class="visually-hidden" type="file" tabindex="-1" webkitdirectory directory multiple
                aria-label="Choose a folder to upload">
       </div>
       <div class="upload-queue" id="upload-queue" hidden>

@@ -32,6 +32,24 @@ Typical offenders are secondary grey captions and helper text on a near-white ba
 decorative stage numbers on How it works. Fixing them changes colours in both designs, which the plan
 says to preserve, so this is a design decision and was not made here.
 
+## GUI audit: safe fixes applied, decisions left open
+
+Fixed (tests in `FrontendGuiAuditFixesTest`, plus focus assertions in `FrontendUserJourneyTest`; the audit ids are G01 to G21):
+
+- G01 Next assistant shows a failed storage load in a visible alert with a Refresh button, not only in the collapsed details.
+- G02 Next assistant moves focus to the new view or wizard step heading when the focused control is hidden.
+- G03 `.sr-only` is defined in both assistant stylesheets.
+- G04 Classic assistant "How this works" box follows the models panel in visual order, matching the DOM.
+- G05 Hidden folder inputs are no longer tab stops. The Files `#file-input` stays focusable because it is the keyboard path behind the "Choose files" label.
+- G06 Next Files and Ops style the account name and sign-out button like the assistant (rules moved to `app-shell.css`).
+- G08 After a failed first library load the Loading placeholders (count, budget, usage status, rows) say "not loaded", both clients.
+- G14 Skip-to-content link on every page that has a header, both clients (visible on focus only). The offline, access-denied and login-failed pages have no header and no link.
+- G15 `#clear-chat` is named by its visible text. The classic brand links still carry an `aria-label` that does not start with their visible text.
+- G16 `aria-label` on generic elements now has a role (`group`, or `img` for the file count).
+- G17 Next assistant HTML nav labels equal the labels `app-shell.js` renders ("Ask", "Ops").
+
+Left as DECISION or not done: G07 (sign-out on classic Files and Ops), G09 to G13 (colour, touch targets, unstyled budget and Ops controls), G18, G19, G20, G21, the native file input on the classic assistant (G05), the unified navigation label set (G17), and windowing the approval-pending job list (owner decided against it).
+
 ## Limits of this audit
 
 - Text contrast only. Backgrounds that use an image or gradient are skipped, and a transparent

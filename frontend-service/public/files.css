@@ -326,3 +326,7 @@ tbody tr.is-selected { background: #f3f6ff; box-shadow: inset 3px 0 #5278f4; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+.skip-link { position: absolute; top: -64px; left: 8px; z-index: 100; padding: 10px 14px; border: 1px solid #dfe5ef; border-radius: 8px; color: #394a61; background: #fff; font-size: .85rem; font-weight: 650; text-decoration: none; }
+.skip-link:focus { top: 8px; }
+main[tabindex="-1"]:focus { outline: none; }

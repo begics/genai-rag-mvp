@@ -205,6 +205,7 @@
       const suggestions = document.createElement("div");
       suggestions.className = "suggestions";
       suggestions.id = "suggestions";
+      suggestions.setAttribute("role", "group");
       suggestions.setAttribute("aria-label", "Suggested questions");
       for (const text of ["Summarize my documents", "What are the key takeaways?", "Find important dates"]) {
         const suggestion = document.createElement("button");

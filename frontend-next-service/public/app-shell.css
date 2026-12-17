@@ -74,7 +74,14 @@ body {
   background: #385836;
 }
 
+/* Account name and sign-out button: shared by the assistant, Files and Ops. */
+.account-name { max-width: 190px; overflow: hidden; color: #526174; font-size: .78rem; text-overflow: ellipsis; white-space: nowrap; }
+.account-button { padding: 8px 11px; border: 1px solid #dfe5ef; border-radius: 8px; color: #394a61; background: white; font-size: .78rem; font-weight: 650; text-decoration: none; }
+.account-button:hover { border-color: #b6c6ff; color: var(--blue-dark); background: #f7f8ff; }
+
 @media (max-width: 560px) {
+  .account-name { display: none; }
+  .account-button { min-height: 44px; padding: 8px; font-size: .72rem; }
   .topbar {
     gap: 7px 10px;
     padding-inline: max(12px, env(safe-area-inset-left));

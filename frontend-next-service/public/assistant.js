@@ -23,6 +23,8 @@
     const wizardIndexingStatus = document.getElementById("wizard-indexing-status");
     const wizardError = document.getElementById("wizard-error");
     const wizardRetryButton = document.getElementById("wizard-retry");
+    const wizardLoadError = document.getElementById("wizard-load-error");
+    const wizardLoadErrorText = document.getElementById("wizard-load-error-text");
     const wizardSteps = {
       upload: document.getElementById("wizard-upload-step"),
       screening: document.getElementById("wizard-screening-step"),
@@ -80,7 +82,23 @@
     let wizardOperationInFlight = false;
     let workspaceHasSearchableDocuments = false;
 
+    // Hiding the panel that holds the focused control would leave focus on the page body, so a keyboard
+    // user would start again from the top of the page. Track whether focus is in the wizard and move it to
+    // the heading of the new view or step when its control disappears.
+    let focusWasInWizard = false;
+    document.addEventListener("focusin", event => {
+      focusWasInWizard = Boolean(event.target.closest?.("#preparation-panel"));
+    });
+    function focusIsLost() {
+      const active = document.activeElement;
+      return !active || active === document.body || Boolean(active.closest("[hidden]"));
+    }
+    function moveFocusTo(element) {
+      if (element && !element.closest("[hidden]")) element.focus({ preventScroll: false });
+    }
+
     function setWizardStep(step, message) {
+      const changed = wizardSteps[step].hidden;
       Object.entries(wizardSteps).forEach(([name, panel]) => { panel.hidden = name !== step; });
       document.querySelectorAll("[data-wizard-step-item]").forEach(item => {
         if (item.dataset.wizardStepItem === step) {
@@ -90,6 +108,9 @@
         }
       });
       if (message) wizardStatus.textContent = message;
+      if (changed && focusWasInWizard && focusIsLost()) {
+        moveFocusTo(wizardSteps[step].querySelector("h3"));
+      }
     }
 
     function setWizardLocked(locked) {
@@ -262,6 +283,7 @@
 
     function beginNewPreparation() {
       if (wizardBusy) return;
+      const fromAsk = !chatPanel.hidden;
       wizardJobId = null;
       wizardSourceKey = null;
       sessionStorage.removeItem("rag-preparation-job-id");
@@ -273,11 +295,15 @@
       setWizardLocked(false);
       showPreparation();
       setWizardStep("upload", "Choose one document to begin.");
+      if (fromAsk) moveFocusTo(wizardSteps.upload.querySelector("h3"));
     }
 
     prepareDocumentButton.addEventListener("click", beginNewPreparation);
     document.getElementById("prepare-another").addEventListener("click", beginNewPreparation);
-    wizardReturnButton.addEventListener("click", showAsk);
+    wizardReturnButton.addEventListener("click", () => {
+      showAsk();
+      if (!chatPanel.hidden) moveFocusTo(document.getElementById("chat-title"));
+    });
     document.querySelector(".app-nav")?.addEventListener("click", event => {
       if (wizardBusy) event.preventDefault();
     });
@@ -295,6 +321,10 @@
     document.getElementById("scope-new-file").addEventListener("click", () => finishPreparation(wizardSourceKey));
     document.getElementById("scope-workspace").addEventListener("click", () => finishPreparation(""));
     wizardRetryButton.addEventListener("click", submitWizardIndexingJob);
+    document.getElementById("wizard-load-refresh").addEventListener("click", () => {
+      loadStorage();
+      refreshIndexingJobs();
+    });
 
     function setAuthenticated(authenticated) {
       isAuthenticated = authenticated;
@@ -419,6 +449,7 @@
       const suggestions = document.createElement("div");
       suggestions.className = "suggestions";
       suggestions.id = "suggestions";
+      suggestions.setAttribute("role", "group");
       suggestions.setAttribute("aria-label", "Suggested questions");
       for (const text of ["Summarize my documents", "What are the key takeaways?", "Find important dates"]) {
         const suggestion = document.createElement("button");
@@ -451,6 +482,7 @@
       currentJobs = [];
       workspaceHasSearchableDocuments = false;
       setWizardLocked(false);
+      wizardLoadError.hidden = true;
       setWizardStep("upload", "Loading this workspace’s documents…");
       fileList.replaceChildren();
       refreshIndexingJobs();
@@ -523,7 +555,10 @@
       const workspaceId = activeWorkspaceId;
       try {
         const storage = await responseJson(await apiFetch("/api/storage"));
-        if (workspaceId === activeWorkspaceId) renderStorage(storage);
+        if (workspaceId === activeWorkspaceId) {
+          wizardLoadError.hidden = true;
+          renderStorage(storage);
+        }
       } catch (error) {
         if (workspaceId !== activeWorkspaceId) return;
         console.error("Could not load storage usage", error);
@@ -534,6 +569,10 @@
         indexedFileList.append(failure);
         storageMessage.textContent = error.message;
         storageMessage.classList.add("error");
+        // The storage details are collapsed, and without them the empty wizard would read as a new
+        // workspace: show the failure where the user is looking.
+        wizardLoadErrorText.textContent = `Could not load your files: ${error.message}. Your workspace was not changed.`;
+        wizardLoadError.hidden = false;
       }
     }
 

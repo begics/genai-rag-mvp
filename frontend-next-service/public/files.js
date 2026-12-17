@@ -192,7 +192,29 @@ function showAuthenticationRequired() {
   updateMobileReviewView();
 }
 
+// After a failed first load nothing is loading any more: replace the placeholders that would otherwise say
+// "Loading…" for ever. Data that was already loaded stays as it is.
+function markNotLoaded() {
+  const placeholders = {
+    "visible-count": "Not loaded",
+    "budget-amount": "Not loaded",
+    "budget-status": "Estimated usage not loaded.",
+    "upload-limits": "Upload limits not loaded"
+  };
+  for (const [id, text] of Object.entries(placeholders)) {
+    const element = document.getElementById(id);
+    if (element && /^Loading/.test(element.textContent.trim())) element.textContent = text;
+  }
+  if (workspaceSelect.options.length === 1 && /^Loading/.test(workspaceSelect.options[0].text)) {
+    workspaceSelect.options[0].text = "Workspaces not loaded";
+  }
+  if (fileRows.querySelector(".empty-row")?.textContent.startsWith("Loading")) {
+    fileRows.replaceChildren(emptyRow("Files not loaded."));
+  }
+}
+
 function showLoadError(error) {
+  if (!currentStorage) markNotLoaded();
   showNotice(`Could not load your library: ${error.message}`, true);
   actionHeading.textContent = "Your files could not be loaded";
   actionDescription.textContent = "Check your connection and retry. No files have been changed.";

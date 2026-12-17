@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="/how-it-works.css">
 </head>
 <body class="guide-page">
+  <a class="skip-link" href="#main-content">Skip to main content</a>
   <header class="topbar">
     <a class="brand" href="/assistant" aria-label="begic.ai home">
       <span class="brand-mark" aria-hidden="true">B</span>
@@ -37,7 +38,7 @@
     </div>
   </header>
 
-  <main class="guide-main">
+  <main class="guide-main" id="main-content" tabindex="-1">
     <section class="guide-hero" aria-labelledby="guide-title">
       <div class="eyebrow">begic.ai · data pipelines for RAG</div>
       <h1 id="guide-title">How your documents become answers</h1>
@@ -46,7 +47,7 @@
         <a class="guide-button primary" href="/assistant">Ask your documents</a>
         <a class="guide-button" href="/files" data-full-access hidden>Prepare a document</a>
       </div>
-      <div class="guide-hero-signals" aria-label="begic.ai pipeline guarantees">
+      <div class="guide-hero-signals" role="group" aria-label="begic.ai pipeline guarantees">
         <span>Workspace-scoped</span>
         <span>Human approval</span>
         <span>Source-visible answers</span>
@@ -116,7 +117,7 @@
         <h2 id="pipeline-title">Ingestion prepares knowledge. Inference answers questions.</h2>
         <p>begic.ai keeps both stages inside the controls of the active workspace.</p>
       </div>
-      <div class="guide-stage-tabs" aria-label="RAG pipeline stages">
+      <div class="guide-stage-tabs" role="group" aria-label="RAG pipeline stages">
         <span>Ingestion</span>
         <span>Inference</span>
       </div>

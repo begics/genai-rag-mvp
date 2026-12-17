@@ -297,6 +297,14 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
     page.waitForFunction("() => document.querySelector('#wizard-screening-step').hidden === false"
         + " && !!wizardJobId");
     assertThat(page.locator(".app-nav a[href='/files']")).hasAttribute("aria-disabled", "true");
+    assertFocusNotOnBody();
+  }
+
+  /** A keyboard user must never be left on the page body after a step or view change. */
+  private void assertFocusNotOnBody() {
+    assertTrue((Boolean) page.evaluate(
+        "() => document.activeElement && document.activeElement !== document.body"
+            + " && !document.activeElement.closest('[hidden]')"), "focus was left on the page body");
   }
 
   private void wizardWorkerFinishesScreening(Backend backend) {
@@ -321,6 +329,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
 
     wizardWorkerFinishesScreening(backend);
     assertThat(page.locator(".app-nav a[href='/files']")).not().hasAttribute("aria-disabled", "true");
+    assertThat(page.locator("#wizard-review-title")).isFocused();
 
     // The user reloads the page while the review is waiting: the wizard comes back at the same step.
     page.reload();
@@ -331,8 +340,10 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
 
     wizardApprove();
     page.waitForFunction("() => document.querySelector('#wizard-ready-step').hidden === false");
+    assertFocusNotOnBody();
     assertThat(page.locator("#scope-new-file")).isVisible();
     page.locator("#scope-new-file").click();
+    assertFocusNotOnBody();
     assertThat(page.locator("#workspace")).hasAttribute("data-view", "ask");
     assertThat(page.locator("#source-filter")).hasValue(KEY);
 

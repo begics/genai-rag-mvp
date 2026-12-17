@@ -334,3 +334,7 @@ tbody tr.is-selected { background: #f3f6ff; box-shadow: inset 3px 0 #5278f4; }
 .live-steps li { padding: .2rem .6rem; border-radius: 999px; border: 1px solid var(--border, #ccc); font-size: .8125rem; }
 .live-steps li[data-state="done"] { opacity: .65; }
 .live-steps li[data-state="current"] { font-weight: 700; border-color: currentColor; }
+
+.skip-link { position: absolute; top: -64px; left: 8px; z-index: 100; padding: 10px 14px; border: 1px solid #dfe5ef; border-radius: 8px; color: #394a61; background: #fff; font-size: .85rem; font-weight: 650; text-decoration: none; }
+.skip-link:focus { top: 8px; }
+main[tabindex="-1"]:focus { outline: none; }

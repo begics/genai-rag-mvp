@@ -21,6 +21,7 @@
   <link rel="stylesheet" href="/app-shell.css">
 </head>
 <body>
+  <a class="skip-link" href="#assistant-main">Skip to main content</a>
   <header class="topbar">
     <div class="brand">
       <div class="brand-mark" aria-hidden="true">R</div>
@@ -31,17 +32,17 @@
     </div>
     <div class="account-actions">
       <nav class="app-nav" aria-label="Primary navigation">
-        <a class="account-link" href="/assistant" aria-current="page">Document Knowledge Search</a>
+        <a class="account-link" href="/assistant" aria-current="page">Ask</a>
         <a class="account-link" href="/how-it-works">How it works</a>
         <a class="account-link" href="/files" data-full-access hidden>Files</a>
-        <a class="account-link" href="/ops" data-full-access hidden>Operations</a>
+        <a class="account-link" href="/ops" data-full-access hidden>Ops</a>
       </nav>
       <span class="account-name" id="account-name"></span>
       <a class="account-link" id="login-link" href="/sign-in?returnTo=assistant">Sign in</a>
       <button class="account-button" id="logout-button" type="button" hidden>Sign out</button>
     </div>
   </header>
-  <main id="assistant-main">
+  <main id="assistant-main" tabindex="-1">
     <div class="page-heading">
       <div class="eyebrow">Your workspace</div>
       <h1>Ask your documents.</h1>
@@ -60,19 +61,19 @@
         <div class="chat-header">
           <div class="chat-title">
             <div>
-              <h2 id="chat-title">Ask</h2>
+              <h2 id="chat-title" tabindex="-1">Ask</h2>
               <p>Search approved documents in this workspace.</p>
             </div>
           </div>
           <button class="text-button" id="prepare-another" type="button">Prepare a document</button>
-          <button class="text-button" id="clear-chat" type="button" aria-label="Clear question history">Clear history</button>
+          <button class="text-button" id="clear-chat" type="button">Clear history</button>
         </div>
         <div class="chat-log" id="chat-log" role="log" aria-live="polite" aria-relevant="additions text">
           <div class="empty-state" id="empty-state">
             <div class="empty-icon" aria-hidden="true">✦</div>
             <h3>Ask about your documents</h3>
             <p id="empty-description">Each question is searched independently. Check the source passages to verify an answer.</p>
-            <div class="suggestions" id="suggestions" aria-label="Suggested questions" hidden>
+            <div class="suggestions" id="suggestions" role="group" aria-label="Suggested questions" hidden>
               <button class="suggestion" type="button">Summarize my documents</button>
               <button class="suggestion" type="button">What are the key takeaways?</button>
               <button class="suggestion" type="button">Find important dates</button>
@@ -84,7 +85,7 @@
             <summary>Search options</summary>
             <div class="advanced-options">
               <p class="pipeline-note">Answer and planning models are fixed by deployment configuration.</p>
-              <div class="retrieval-filters" aria-label="Retrieval filters">
+              <div class="retrieval-filters" role="group" aria-label="Retrieval filters">
                 <label class="sr-only" for="source-filter">Filter by file name</label>
                 <input id="source-filter" type="text" maxlength="500" placeholder="Exact file name or full source key">
                 <select id="document-type-filter" aria-label="Filter by file type">
@@ -142,8 +143,12 @@
           <li data-wizard-step-item="ready">Ask</li>
         </ol>
         <p class="wizard-status" id="wizard-status" role="status" aria-live="polite">Choose one document to begin.</p>
+        <div class="wizard-load-error" id="wizard-load-error" hidden>
+          <p id="wizard-load-error-text" role="alert"></p>
+          <button class="button" id="wizard-load-refresh" type="button">Refresh</button>
+        </div>
         <section class="wizard-step" id="wizard-upload-step" aria-labelledby="wizard-upload-title">
-          <h3 id="wizard-upload-title">1. Choose a document</h3>
+          <h3 id="wizard-upload-title" tabindex="-1">1. Choose a document</h3>
           <p class="side-copy">Upload one file. We’ll scan it, screen its extracted content, and wait for your approval before indexing.</p>
         <div class="drop-zone" id="drop-zone">
           <div class="upload-symbol" aria-hidden="true">↥</div>
@@ -151,7 +156,7 @@
           <input class="file-input" id="file-input" type="file"
                  accept=".txt,.md,.csv,.pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg,.mp4,.webm,.mp3,.wav,.m4a,.aac,.ogg,.opus,.wma,.flac"
                  aria-label="Choose one document to upload">
-          <input class="folder-input" id="folder-input" type="file" webkitdirectory directory multiple hidden
+          <input class="folder-input" id="folder-input" type="file" tabindex="-1" webkitdirectory directory multiple hidden
                  aria-label="Choose a directory to upload">
           <button class="upload-button" id="upload-button" type="button" disabled>Choose a document first</button>
           <button class="folder-button" id="folder-button" type="button" hidden disabled>Choose folder</button>
@@ -159,11 +164,11 @@
         </div>
         </section>
         <section class="wizard-step" id="wizard-screening-step" aria-labelledby="wizard-screening-title" hidden>
-          <h3 id="wizard-screening-title">2. Screening your document</h3>
+          <h3 id="wizard-screening-title" tabindex="-1">2. Screening your document</h3>
           <p id="wizard-screening-status" role="status" aria-live="polite">The original is scanned before text is extracted.</p>
         </section>
         <section class="wizard-step" id="wizard-review-step" aria-labelledby="wizard-review-title" hidden>
-          <h3 id="wizard-review-title">3. Review the screening</h3>
+          <h3 id="wizard-review-title" tabindex="-1">3. Review the screening</h3>
           <p>Read the quoted findings and uncertainty. Approval is your decision; screening is not a safety verdict.</p>
           <details class="why-approval" open>
             <summary>Why approval is needed</summary>
@@ -176,11 +181,11 @@
           <ul class="job-list" id="indexing-job-list" aria-live="polite"></ul>
         </section>
         <section class="wizard-step" id="wizard-indexing-step" aria-labelledby="wizard-indexing-title" hidden>
-          <h3 id="wizard-indexing-title">4. Adding approved content to search</h3>
+          <h3 id="wizard-indexing-title" tabindex="-1">4. Adding approved content to search</h3>
           <p id="wizard-indexing-status" role="status" aria-live="polite">Indexing progress will appear here.</p>
         </section>
         <section class="wizard-step" id="wizard-ready-step" aria-labelledby="wizard-ready-title" hidden>
-          <h3 id="wizard-ready-title">5. Your document is ready</h3>
+          <h3 id="wizard-ready-title" tabindex="-1">5. Your document is ready</h3>
           <p>Choose whether your next question should use this file or the whole workspace.</p>
           <div class="wizard-actions">
             <button class="button primary" id="scope-new-file" type="button">Ask about this file</button>
@@ -188,12 +193,12 @@
           </div>
         </section>
         <section class="wizard-step" id="wizard-error-step" aria-labelledby="wizard-error-title" hidden>
-          <h3 id="wizard-error-title">Preparation needs attention</h3>
+          <h3 id="wizard-error-title" tabindex="-1">Preparation needs attention</h3>
           <p id="wizard-error" class="error-message" role="alert"></p>
           <button class="button" id="wizard-retry" type="button">Screen this file again</button>
         </section>
         <details class="workspace-files">
-          <summary>Your files, storage and screening details <span class="count-badge" id="file-count" aria-label="0 files">0</span></summary>
+          <summary>Your files, storage and screening details <span class="count-badge" id="file-count" role="img" aria-label="0 files">0</span></summary>
         <section class="storage-usage" aria-label="Storage usage">
           <div class="storage-meter">
             <div class="storage-meter-label"><strong>Original files · S3</strong><span id="s3-usage-label">Loading…</span></div>

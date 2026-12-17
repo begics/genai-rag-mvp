@@ -20,6 +20,7 @@
   <link rel="stylesheet" href="/data-display.css">
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
   <header class="topbar">
     <div class="brand">
       <div class="brand-mark" aria-hidden="true">R</div>
@@ -40,7 +41,7 @@
       <button class="account-button" id="logout-button" type="button" hidden>Sign out</button>
     </div>
   </header>
-  <main>
+  <main id="main-content" tabindex="-1">
     <div class="page-heading">
       <div class="eyebrow">Document Knowledge Search</div>
       <h1>Ask your documents.</h1>
@@ -56,14 +57,14 @@
               <p>Each question stands alone · source passages shown</p>
             </div>
           </div>
-          <button class="text-button" id="clear-chat" type="button" aria-label="Clear question history">Clear history</button>
+          <button class="text-button" id="clear-chat" type="button">Clear history</button>
         </div>
         <div class="chat-log" id="chat-log" role="log" aria-live="polite" aria-relevant="additions text">
           <div class="empty-state" id="empty-state">
             <div class="empty-icon" aria-hidden="true">✦</div>
             <h3>Ask about your documents</h3>
             <p id="empty-description">Upload a file in Your knowledge, then screen and approve it before asking questions.</p>
-            <div class="suggestions" id="suggestions" aria-label="Suggested questions" hidden>
+            <div class="suggestions" id="suggestions" role="group" aria-label="Suggested questions" hidden>
               <button class="suggestion" type="button">Summarize my documents</button>
               <button class="suggestion" type="button">What are the key takeaways?</button>
               <button class="suggestion" type="button">Find important dates</button>
@@ -75,7 +76,7 @@
             <summary>Search options · filters, answer style, research mode</summary>
             <div class="advanced-options">
               <p class="pipeline-note">Answer and planning models are fixed by deployment configuration.</p>
-              <div class="retrieval-filters" aria-label="Retrieval filters">
+              <div class="retrieval-filters" role="group" aria-label="Retrieval filters">
                 <label class="sr-only" for="source-filter">Filter by file name</label>
                 <input id="source-filter" type="text" maxlength="500" placeholder="Exact file name or full source key">
                 <select id="document-type-filter" aria-label="Filter by file type">
@@ -120,7 +121,7 @@
       <aside class="panel side-panel" aria-labelledby="upload-title">
         <div class="side-heading">
           <h2 id="upload-title">Your knowledge</h2>
-          <span class="count-badge" id="file-count" aria-label="0 files">0</span>
+          <span class="count-badge" id="file-count" role="img" aria-label="0 files">0</span>
         </div>
         <div class="workspace-controls">
           <label class="sr-only" for="workspace-select">Active workspace</label>
@@ -149,7 +150,7 @@
           <input class="file-input" id="file-input" type="file" multiple
                  accept=".txt,.md,.csv,.pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg,.mp4,.webm,.mp3,.wav,.m4a,.aac,.ogg,.opus,.wma,.flac"
                  aria-label="Choose files to upload">
-          <input class="folder-input" id="folder-input" type="file" webkitdirectory directory multiple
+          <input class="folder-input" id="folder-input" type="file" tabindex="-1" webkitdirectory directory multiple
                  aria-label="Choose a directory to upload">
           <button class="upload-button" id="upload-button" type="button" disabled>Choose files first</button>
           <button class="folder-button" id="folder-button" type="button" disabled>Choose folder</button>
