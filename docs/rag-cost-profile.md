@@ -135,3 +135,32 @@ statistics cell is partly warm-up). Real provider latencies will be far larger a
 Repeat the split against the real Infomaniak providers in a controlled, budgeted run to replace the stub
 rows, on a larger library and at the dimension size the deployment actually configures. That is a paid evaluation and needs an
 explicit decision; this document does not authorize it.
+
+## Real-provider stage split: how to run it (paid, run by the owner of the keys)
+
+The stubbed split above cannot show real provider latency. The query path already records
+`rag.query.stage.duration{stage}` for `plan`, `search`, `rerank`, `statistics`, `prompt`, `answer_cache`,
+`answer` and `grounding`, so a real run needs no code change, only queries against a stack that is
+configured with the real providers and a reader for those timers. `scripts/testing/stage-split.py`
+is that reader. It only reads; it sends no queries and needs no provider key.
+
+Cost: each query is one embedding, one rerank, one answer and one grounding call, plus one planner call
+in agent mode (about 4 paid calls per direct query). A useful run is small: about 5 cold queries with
+different questions, then the same 5 again (answer cache hits), on a library of realistic size.
+
+Steps:
+
+1. Start or pick a stack that uses the real providers (dev, integration or a local compose run). Keep its
+   keys in your own environment; they are not needed by the script.
+2. Make `/actuator/metrics` reachable. Only `/actuator/health` is public: any other actuator path needs an
+   authenticated caller. Provide a bearer token in `RAG_METRICS_BEARER` (or a session cookie in
+   `RAG_METRICS_COOKIE`) and a base URL that reaches the rag-service port directly, not through the
+   frontend, which proxies only `/api`. If the service port is not published, this step is the blocker.
+3. Take a baseline: `python3 scripts/testing/stage-split.py snapshot --base-url URL --out before.json`
+4. Run the queries (UI or API).
+5. Read the split: `python3 scripts/testing/stage-split.py report --base-url URL --since before.json`
+6. Repeat steps 3 to 5 for the cache-hit pass and compare. Record the tables here, with the date, the
+   library size, the embedding dimension and which models were configured.
+
+Read the result against the decision rules above. The `max` column is a running maximum and is shown only
+when it grew inside the window. No result has been recorded yet.
