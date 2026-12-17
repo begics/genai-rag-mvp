@@ -57,7 +57,7 @@ structural. The RAG cost split is unmeasured by design (see [rag-cost-profile.md
 
 - Workstream 1 baseline: both built frontends against stubbed providers with request, byte, render and
   p50/p95 measurements. Not run.
-- Job-only polling and row-level DOM diffing for large libraries; needs measured payloads.
+- Job-only polling: done (timer polls read the job list only, full refresh on a job status change and every 10th poll). Row-level DOM diffing for large libraries is still open.
 - RAG instrumentation: done (#74, #75, #76 and the `plan` stage timer). The real-provider split is still unrun (paid).
 - Accessibility beyond structure: upload boundaries, live-region stability, expired sessions and
   keyboard order are now enforced; contrast was measured and left unchanged (see
