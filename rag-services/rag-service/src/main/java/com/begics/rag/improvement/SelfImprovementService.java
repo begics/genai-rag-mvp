@@ -83,8 +83,12 @@ public class SelfImprovementService {
         feedback.size(), modes, gapsRecorded, recommendationId);
   }
 
+  private static int boundedLimit(int limit) {
+    return Math.max(1, Math.min(limit, 100));
+  }
+
   public List<ApiModels.KnowledgeGapResponse> knowledgeGaps(UUID workspaceId, int limit) {
-    return store.topKnowledgeGaps(workspaceId, limit).stream()
+    return store.topKnowledgeGaps(workspaceId, boundedLimit(limit)).stream()
         .map(g -> new ApiModels.KnowledgeGapResponse(
             g.topic(), g.representativeQuestion(), g.unhelpfulCount()))
         .toList();
@@ -106,7 +110,7 @@ public class SelfImprovementService {
   }
 
   public List<ApiModels.RetrievalRecommendationResponse> retrievalRecommendations(UUID workspaceId, int limit) {
-    int boundedLimit = Math.max(1, Math.min(limit, 100));
+    int boundedLimit = boundedLimit(limit);
     return store.retrievalRecommendations(workspaceId, boundedLimit).stream()
         .map(SelfImprovementService::recommendationResponse)
         .toList();
@@ -167,7 +171,7 @@ public class SelfImprovementService {
   }
 
   public List<ApiModels.ImprovementEventResponse> events(UUID workspaceId, int limit) {
-    return store.improvementEvents(workspaceId, limit).stream()
+    return store.improvementEvents(workspaceId, boundedLimit(limit)).stream()
         .map(e -> new ApiModels.ImprovementEventResponse(e.eventType(), e.detail(), e.createdAt()))
         .toList();
   }

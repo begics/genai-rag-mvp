@@ -78,3 +78,21 @@ structural. The RAG cost split is unmeasured by design (see [rag-cost-profile.md
 - Rollout. The integration VM still runs `6906b58`. The dev_test_2 run predates the final lease fixes;
   the exact candidate must be verified with disposable recovery data before any integration deploy.
   No deployment was done for this plan.
+
+## Additive API changes from the API audit
+
+Safe, additive changes only; every existing status, field and message is unchanged except where noted.
+
+- Approve and reject conflicts (409) add `currentStatus` and `reviewedBy`, so a client can say where the job is now.
+- Validation failures keep `detail` and add `errors: [{field, message}]` (field names only, never the rejected value).
+- Every problem body also carries `message` (same text as `detail`), so JSON and stream errors share one key.
+- The 429 from the rate limiter adds `message`, `errorId`, `retryAfterSeconds` and an `X-Error-ID` header; the 503 for a full
+  queue adds `Retry-After`.
+- Prompt promote and register refusals now return 409 with the reason instead of 500 (the one status change; no client reads it).
+- `limit` on knowledge-gaps and events is clamped to 1 to 100, so a negative value no longer reaches SQL.
+- New tests: HTTP contract tests for the indexing, ragas, limits and budget controllers using the real error handler, and an
+  integration test that concurrent approve and approve, and approve and reject, have exactly one winner.
+
+Not done, by decision or because they need a client change: waiting out a 429 during bulk approve (F1), a retry idempotency key
+(F3), ops pages showing server reasons (F7), limits fields for the clients (F11), the 401/403 bodies (F6, touches the security
+chain), rate limits for paid endpoints (F9), and who may call statistics, cancel and budget (F8). Details are in the audit.

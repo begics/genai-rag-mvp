@@ -2,8 +2,10 @@ package com.begics.rag.improvement;
 
 import com.begics.rag.store.ImprovementStore;
 import java.util.UUID;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Manages prompt versions for a workspace. The active prompt is the one used
@@ -27,7 +29,7 @@ public class PromptVersionService {
   public void register(UUID workspaceId, String version, String instruction) {
     store.lockWorkspace(workspaceId);
     if (store.promptVersions(workspaceId).stream().anyMatch(prompt -> "ACTIVE".equals(prompt.status()))) {
-      throw new IllegalStateException("Workspace already has an active prompt");
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "Workspace already has an active prompt");
     }
     store.savePrompt(workspaceId, version, instruction, "ACTIVE");
   }
@@ -57,7 +59,7 @@ public class PromptVersionService {
     if (samples < MIN_EVIDENCE_SAMPLES) {
       store.recordEvent(workspaceId, "PROMOTION_BLOCKED",
           "{\"version\":\"" + version + "\",\"reason\":\"insufficient_evidence\",\"samples\":" + samples + "}");
-      throw new IllegalStateException(
+      throw new ResponseStatusException(HttpStatus.CONFLICT,
           "Cannot promote prompt: need at least " + MIN_EVIDENCE_SAMPLES
               + " classified feedback samples, have " + samples);
     }

@@ -65,8 +65,12 @@ public class RateLimitFilter extends OncePerRequestFilter {
       response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
       response.setContentType("application/problem+json");
       response.setCharacterEncoding("UTF-8");
+      String errorId = java.util.UUID.randomUUID().toString();
+      String message = "Too many requests. Wait " + retrySeconds + " seconds, then try again.";
+      response.setHeader("X-Error-ID", errorId);
       response.getWriter().write("{\"status\":429,\"code\":\"RATE_LIMITED\","
-          + "\"detail\":\"Too many requests. Wait " + retrySeconds + " seconds, then try again.\"}");
+          + "\"detail\":\"" + message + "\",\"message\":\"" + message + "\","
+          + "\"errorId\":\"" + errorId + "\",\"retryAfterSeconds\":" + retrySeconds + "}");
       return;
     }
     chain.doFilter(request, response);

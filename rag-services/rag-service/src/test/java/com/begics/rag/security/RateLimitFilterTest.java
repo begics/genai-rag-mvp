@@ -31,6 +31,12 @@ class RateLimitFilterTest {
     assertThat(limited.getHeader("Retry-After")).isEqualTo("60");
     assertThat(limited.getContentType()).startsWith("application/problem+json");
     assertThat(limited.getContentAsString()).contains("Wait 60 seconds, then try again");
+    var body = tools.jackson.databind.json.JsonMapper.builder().build().readTree(limited.getContentAsString());
+    assertThat(body.get("status").asInt()).isEqualTo(429);
+    assertThat(body.get("code").asString()).isEqualTo("RATE_LIMITED");
+    assertThat(body.get("message").asString()).isEqualTo(body.get("detail").asString());
+    assertThat(body.get("retryAfterSeconds").asInt()).isEqualTo(60);
+    assertThat(body.get("errorId").asString()).isEqualTo(limited.getHeader("X-Error-ID")).isNotBlank();
     verify(chain, times(30)).doFilter(
         org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
   }

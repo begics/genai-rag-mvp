@@ -33,6 +33,22 @@ class SelfImprovementServiceTest {
   private final UUID workspaceId = UUID.randomUUID();
 
   @Test
+  void clampsTheLimitOfKnowledgeGapsAndEventsToOneToOneHundred() {
+    service.knowledgeGaps(workspaceId, -5);
+    service.knowledgeGaps(workspaceId, 1_000_000);
+    service.knowledgeGaps(workspaceId, 20);
+    verify(store).topKnowledgeGaps(workspaceId, 1);
+    verify(store).topKnowledgeGaps(workspaceId, 100);
+    verify(store).topKnowledgeGaps(workspaceId, 20);
+    service.events(workspaceId, 0);
+    service.events(workspaceId, 101);
+    service.events(workspaceId, 50);
+    verify(store).improvementEvents(workspaceId, 1);
+    verify(store).improvementEvents(workspaceId, 100);
+    verify(store).improvementEvents(workspaceId, 50);
+  }
+
+  @Test
   void classifiesFeedbackAndRecordsKnowledgeGaps() {
     ImprovementStore.UnhelpfulFeedback gap =
         new ImprovementStore.UnhelpfulFeedback(1L, "What is the refund policy?", "I don't know.", "missing");

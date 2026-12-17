@@ -301,6 +301,27 @@ class IndexingJobServiceTest {
   private final UUID workspaceId = UUID.randomUUID();
 
   @Test
+  void conflictOnApproveAndRejectReportsTheCurrentStatusAndReviewer() {
+    UUID id = UUID.randomUUID();
+    var decided = new IndexingJobStore.IndexingJob(
+        id, "uploads/" + workspaceId + "/a.pdf", null, null, "QUEUED", IndexingJobStore.Stage.QUEUED,
+        0, null, "INDEX", workspaceId, null, null, "uploader", "alice", null, null, null, null, null, null);
+    when(jobs.get(id, workspaceId)).thenReturn(Optional.of(decided));
+    when(jobs.approve(id, workspaceId, "bob")).thenReturn(false);
+    when(jobs.reject(id, workspaceId, "bob")).thenReturn(false);
+
+    for (Runnable action : List.<Runnable>of(
+        () -> service.approve(id, workspaceId, "bob"), () -> service.reject(id, workspaceId, "bob"))) {
+      var thrown = org.assertj.core.api.Assertions.catchThrowableOfType(
+          com.begics.rag.failure.ApprovalConflictException.class, action::run);
+      org.assertj.core.api.Assertions.assertThat(thrown.getStatusCode().value()).isEqualTo(409);
+      org.assertj.core.api.Assertions.assertThat(thrown.getReason()).isEqualTo("This job is not awaiting approval");
+      org.assertj.core.api.Assertions.assertThat(thrown.problemProperties())
+          .containsEntry("currentStatus", "QUEUED").containsEntry("reviewedBy", "alice");
+    }
+  }
+
+  @Test
   void reclaimsExpiredLeasesPeriodicallyOnlyAfterStartupRecovery() {
     service.recoverExpiredLeases();
     org.mockito.Mockito.verify(jobs, org.mockito.Mockito.never()).recoverExpiredLeases();

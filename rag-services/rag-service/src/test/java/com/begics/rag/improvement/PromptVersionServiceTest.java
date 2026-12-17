@@ -31,7 +31,9 @@ class PromptVersionServiceTest {
         new ImprovementStore.PromptVersion("v1", "Existing.", "ACTIVE")));
 
     assertThatThrownBy(() -> service.register(workspaceId, "v2", "New."))
-        .isInstanceOf(IllegalStateException.class).hasMessageContaining("already has an active prompt");
+        .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
+            e -> org.assertj.core.api.Assertions.assertThat(e.getStatusCode().value()).isEqualTo(409))
+        .hasMessageContaining("already has an active prompt");
     verify(store, never()).savePrompt(workspaceId, "v2", "New.", "ACTIVE");
   }
 
@@ -54,7 +56,8 @@ class PromptVersionServiceTest {
   void blocksPromotionWithoutEnoughEvidence() {
     when(store.classifiedFeedbackCount(workspaceId)).thenReturn(1L);
     assertThatThrownBy(() -> service.promote(workspaceId, "v2"))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
+            e -> org.assertj.core.api.Assertions.assertThat(e.getStatusCode().value()).isEqualTo(409))
         .hasMessageContaining("classified feedback samples");
     verify(store, never()).promotePrompt(workspaceId, "v2");
     verify(store).recordEvent(workspaceId, "PROMOTION_BLOCKED",

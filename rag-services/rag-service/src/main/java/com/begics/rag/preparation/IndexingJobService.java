@@ -152,7 +152,7 @@ public class IndexingJobService {
       span.setAttribute("indexing.action", "approve");
       span.setAttribute("indexing.job_id", id.toString());
       if (!jobs.approve(id, workspaceId, reviewer)) {
-        throw new ResponseStatusException(HttpStatus.CONFLICT, "This job is not awaiting approval");
+        throw notAwaitingApproval(id, workspaceId);
       }
       schedule(id);
       return get(id, workspaceId);
@@ -166,7 +166,7 @@ public class IndexingJobService {
       span.setAttribute("indexing.action", "reject");
       span.setAttribute("indexing.job_id", id.toString());
       if (!jobs.reject(id, workspaceId, reviewer)) {
-        throw new ResponseStatusException(HttpStatus.CONFLICT, "This job is not awaiting approval");
+        throw notAwaitingApproval(id, workspaceId);
       }
       if (approvedTextObjects != null && job.contentRef() != null) {
         try {
@@ -178,6 +178,12 @@ public class IndexingJobService {
       }
       return get(id, workspaceId);
     }));
+  }
+
+  private com.begics.rag.failure.ApprovalConflictException notAwaitingApproval(UUID id, UUID workspaceId) {
+    IndexingJob current = jobs.get(id, workspaceId).orElse(null);
+    return new com.begics.rag.failure.ApprovalConflictException("This job is not awaiting approval",
+        current == null ? null : current.status(), current == null ? null : current.reviewedBy());
   }
 
   public java.util.List<ApiModels.IndexingJobResponse> recent(UUID workspaceId) {
