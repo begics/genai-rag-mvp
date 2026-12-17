@@ -193,6 +193,8 @@ progress::-moz-progress-bar { border-radius: 999px; background: #315ee8; }
 .select-all { display: inline-flex; align-items: center; gap: 7px; color: #53647b; font-size: .72rem; font-weight: 650; cursor: pointer; }
 .select-all input, .file-select input { width: 16px; height: 16px; accent-color: var(--blue); }
 .table-wrap { width: 100%; overflow-x: auto; }
+.table-more { display: flex; justify-content: center; padding: 12px 0; }
+.table-more[hidden] { display: none; }
 table { width: 100%; border-collapse: collapse; text-align: left; }
 th, td { padding: 12px 10px; border-top: 1px solid #edf0f5; vertical-align: middle; }
 th:first-child, td:first-child { padding-left: 16px; }

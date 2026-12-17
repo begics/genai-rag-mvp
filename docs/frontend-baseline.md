@@ -70,6 +70,12 @@ library, and the render of any row that changed, still builds every needed row i
 DOM node count is unchanged, because the same rows exist. Median of the same runs on one machine, stub
 data, no real browsers or devices.
 
+After the Files table window (first 100 matching files, "Show 100 more" on request), same stub and
+machine: 2,000 files give 2,027 DOM nodes classic and 2,037 next on the Files page, against 36,225 and
+12,223 before; `renderFiles()` at 2,000 files 0.3 ms classic and 0.5 ms next. The API payload is not
+changed by this (still about 852 KB per Files load at 2,000 files), and the Assistant page's file list
+still renders every file.
+
 ## Observations
 
 - The two clients make the same number of API calls on Files and Assistant (8 per load); Ops differs

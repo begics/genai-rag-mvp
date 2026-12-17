@@ -243,6 +243,21 @@ function renderStats(storage) {
 }
 
 const rowCache = new Map();
+const filesPageSize = 100;
+let shownFileCount = filesPageSize;
+
+function resetShownFiles() {
+  shownFileCount = filesPageSize;
+}
+
+function showMoreFiles() {
+  const before = fileRows.children.length;
+  shownFileCount += filesPageSize;
+  renderFiles();
+  // Keyboard users keep their place: focus moves to the first row that was just added.
+  fileRows.children[before]?.querySelector("input, button")?.focus();
+  showNotice(`Showing ${fileRows.children.length} of ${filteredFiles().length} files.`);
+}
 
 // Brings the table body in line with `desired` while leaving every row that is already in the right place
 // untouched, so unchanged rows keep focus and are not re-inserted.
@@ -346,14 +361,27 @@ function renderFiles() {
   selectedKeys.forEach(key => {
     if (!knownKeys.has(key)) selectedKeys.delete(key);
   });
+  // Only a window of the matching files is rendered, so a library of thousands keeps a small DOM. Selection,
+  // select-all and bulk actions still work on every matching file; the window grows on request.
+  let limit = shownFileCount;
+  const selectedIndex = selectedFileKey ? visibleFiles.findIndex(file => file.key === selectedFileKey) : -1;
+  if (selectedIndex >= limit) limit = selectedIndex + 1;
+  const shownFiles = visibleFiles.slice(0, limit);
   document.getElementById("visible-count").textContent =
-    visibleFiles.length === files.length
-      ? `${files.length} file${files.length === 1 ? "" : "s"}`
-      : `${visibleFiles.length} of ${files.length} files`;
+    shownFiles.length < visibleFiles.length
+      ? `Showing ${shownFiles.length} of ${visibleFiles.length} files`
+      : visibleFiles.length === files.length
+        ? `${files.length} file${files.length === 1 ? "" : "s"}`
+        : `${visibleFiles.length} of ${files.length} files`;
+  const remaining = visibleFiles.length - shownFiles.length;
+  const more = document.getElementById("files-more");
+  more.hidden = remaining === 0;
+  document.getElementById("show-more-files").textContent =
+    `Show ${Math.min(filesPageSize, remaining)} more (${remaining} not shown)`;
 
   const desired = [];
   const liveKeys = new Set();
-  for (const file of visibleFiles) {
+  for (const file of shownFiles) {
     const status = statusOf(file);
     const job = jobForFile(file);
     // A row is rebuilt only when something it shows or does has changed; otherwise the same element is kept,

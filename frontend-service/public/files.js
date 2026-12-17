@@ -328,6 +328,7 @@ async function loadWorkspaces() {
 }
 
 workspaceSelect.addEventListener("change", () => {
+  resetShownFiles();
   activeWorkspaceId = workspaceSelect.value;
   sessionStorage.setItem("rag-workspace-id", activeWorkspaceId);
   currentStorage = undefined;
@@ -344,8 +345,9 @@ workspaceSelect.addEventListener("change", () => {
 });
 refreshButton.addEventListener("click", refreshData);
 retryButton.addEventListener("click", loadWorkspaces);
-searchInput.addEventListener("input", renderFiles);
+searchInput.addEventListener("input", () => { resetShownFiles(); renderFiles(); });
 statusFilter.addEventListener("change", () => {
+  resetShownFiles();
   activeLibraryView = "all";
   document.querySelectorAll("[data-library-view]").forEach(tab => {
     const selected = tab.dataset.libraryView === activeLibraryView;
@@ -354,10 +356,12 @@ statusFilter.addEventListener("change", () => {
   });
   renderFiles();
 });
-typeFilter.addEventListener("change", renderFiles);
+typeFilter.addEventListener("change", () => { resetShownFiles(); renderFiles(); });
+document.getElementById("show-more-files").addEventListener("click", showMoreFiles);
 document.querySelectorAll("[data-library-view]").forEach(button => {
   button.addEventListener("click", () => {
     activeLibraryView = button.dataset.libraryView;
+    resetShownFiles();
     statusFilter.value = "all";
     document.querySelectorAll("[data-library-view]").forEach(tab => {
       const selected = tab === button;

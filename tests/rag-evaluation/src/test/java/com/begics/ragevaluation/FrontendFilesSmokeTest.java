@@ -34,6 +34,59 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
     assertEquals("kept", page.evaluate("() => fileRows.firstElementChild.dataset.marker"));
   }
 
+  private static String library(int count) {
+    StringBuilder files = new StringBuilder();
+    for (int i = 0; i < count; i++) {
+      if (i > 0) files.append(',');
+      files.append("{\"key\":\"" + UPLOADS + "file-" + String.format("%04d", i) + ".txt\","
+          + "\"filename\":\"file-" + String.format("%04d", i) + ".txt\",\"sizeBytes\":100,\"indexed\":true,"
+          + "\"indexable\":true,\"chunks\":1,\"indexedBytes\":100,\"status\":\"COMPLETED\","
+          + "\"stage\":\"COMPLETED\",\"errorMessage\":null}");
+    }
+    return "{\"s3UsedBytes\":" + count * 100 + ",\"s3LimitBytes\":1000000000,\"indexUsedBytes\":"
+        + count * 100 + ",\"indexLimitBytes\":1000000000,\"files\":[" + files + "]}";
+  }
+
+  @Test
+  void aLargeLibraryRendersAWindowOfRowsAndGrowsOnRequestInBothClients() {
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      page.route("**/api/storage", route -> route.fulfill(
+          new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+              .setBody(library(250))));
+      page.navigate(origin + "/files");
+      page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+      page.evaluate("() => { if (typeof defaultLibraryView !== 'undefined') defaultLibraryView = false;"
+          + " activeLibraryView = 'all'; renderFiles(); }");
+      assertThat(page.locator("#file-rows tr")).hasCount(100);
+      assertThat(page.locator("#visible-count")).hasText("Showing 100 of 250 files");
+      assertThat(page.locator("#show-more-files")).hasText("Show 100 more (150 not shown)");
+
+      page.locator("#show-more-files").click();
+      assertThat(page.locator("#file-rows tr")).hasCount(200);
+      assertEquals("file-0100.txt", page.evaluate(
+          "() => document.activeElement.closest('tr').querySelector('.file-name').textContent"),
+          origin + " focus moves to the first added row");
+      assertThat(page.locator("#show-more-files")).hasText("Show 50 more (50 not shown)");
+      page.locator("#show-more-files").click();
+      assertThat(page.locator("#file-rows tr")).hasCount(250);
+      assertThat(page.locator("#files-more")).isHidden();
+      assertThat(page.locator("#visible-count")).hasText("250 files");
+
+      // A new search starts again from the first window.
+      page.locator("#search-input").fill("file-0");
+      assertThat(page.locator("#file-rows tr")).hasCount(100);
+      page.locator("#search-input").fill("");
+      assertThat(page.locator("#file-rows tr")).hasCount(100);
+
+      // Selecting a file beyond the window keeps it rendered; select all still covers every match.
+      page.evaluate("() => selectFile(currentStorage.files[240].key)");
+      assertThat(page.locator("#file-rows tr")).hasCount(241);
+      page.locator("#select-all").check();
+      assertThat(page.locator("#selected-count")).hasText("250 selected");
+      page.unrouteAll();
+    }
+  }
+
   @Test
   void aRefreshRebuildsOnlyTheRowsThatChangedInBothClients() {
     for (String origin : List.of(baseUrl, nextBaseUrl)) {
