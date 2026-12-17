@@ -58,7 +58,10 @@
     const screeningPrivacyDescription = document.getElementById("screening-privacy-description");
     const transcriptionPrivacyDescription = document.getElementById("transcription-privacy-description");
     const modelDataRouteDescription = document.getElementById("model-data-route-description");
-    let maxIndexFileBytes = 50 * 1024 * 1024;
+    // Indexing is capped by the extractor at 50 MiB whatever the configured upload limit is; the
+    // upload limit comes from /api/limits and can be lower.
+    const maxIndexFileBytes = 50 * 1024 * 1024;
+    let maxUploadFileBytes = maxIndexFileBytes;
     let maxUploadBatchFiles = 50;
     let maxUploadBatchBytes = 250 * 1024 * 1024;
     let activeWorkspaceId = sessionStorage.getItem("rag-workspace-id");
@@ -362,7 +365,7 @@
     uploadButton.addEventListener("click", async () => {
       const files = selectedFiles;
       if (files.length !== 1
-          || files.some(file => file.size > maxIndexFileBytes)
+          || files.some(file => file.size > maxUploadFileBytes)
           || files.reduce((total, file) => total + file.size, 0) > maxUploadBatchBytes) return;
       await prepareSingleDocument(files);
       fileInput.value = "";
@@ -548,11 +551,11 @@
       try {
         const account = await responseJson(await apiFetch("/api/me"));
         const limits = await responseJson(await apiFetch("/api/limits"));
-        maxIndexFileBytes = Math.min(limits.fileBytes, 50 * 1024 * 1024);
+        maxUploadFileBytes = Math.min(limits.fileBytes, maxIndexFileBytes);
         maxUploadBatchFiles = limits.batchFiles;
         maxUploadBatchBytes = limits.batchBytes;
         document.getElementById("upload-limit").textContent =
-          `This guided flow handles one file per run · ${formatBytes(maxIndexFileBytes)} maximum per file for indexing · ${limits.extractedCharacters.toLocaleString()} extracted characters maximum. Files retains batch and folder uploads.`;
+          `This guided flow handles one file per run · ${formatBytes(maxUploadFileBytes)} maximum per file for indexing · ${limits.extractedCharacters.toLocaleString()} extracted characters maximum. Files retains batch and folder uploads.`;
         const fullAccess = Array.isArray(account.authorities) && account.authorities.includes("ROLE_FULL_ACCESS");
         accountName.textContent = account.displayName || account.subject;
         accountName.title = accountName.textContent;

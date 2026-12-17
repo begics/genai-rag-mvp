@@ -110,6 +110,18 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
   }
 
   @Test
+  void configuredUploadLimitDoesNotLowerTheIndexingLimitOfStoredFiles() {
+    page.route("**/api/limits", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("{\"fileBytes\":4,\"batchFiles\":2,\"batchBytes\":6,"
+                + "\"storageBytes\":100,\"indexBytes\":100,\"extractedCharacters\":5}")));
+    page.navigate(nextBaseUrl + "/assistant");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage");
+    assertEquals(4, ((Number) page.evaluate("() => maxUploadFileBytes")).intValue());
+    assertEquals(52428800, ((Number) page.evaluate("() => maxIndexFileBytes")).intValue());
+  }
+
+  @Test
   void preparationUsesTheConfiguredFileLimit() {
     page.route("**/api/limits", route -> route.fulfill(
         new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
