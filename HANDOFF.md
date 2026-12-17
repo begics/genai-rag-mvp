@@ -67,6 +67,10 @@ boundary.
   Drain evaluations before upgrading: older workers do not send heartbeats.
   Check `evaluation_runs.error_type`, `evaluation_workspaces` and
   `pending_object_deletions.attempts` for interrupted runs and cleanup backlog.
+- Drain old writers before V44. New uploads reserve keys for five minutes;
+  locked reservations are skipped even after that deadline. V44 recovers
+  unpublished staging keys on future terminal transitions. It does not scan
+  RustFS for historical orphans. Verify on disposable data in dev_test_2 first.
 - Keep credentials in ignored environment files and do not deploy, delete
   stored data, or change infrastructure without explicit approval.
 

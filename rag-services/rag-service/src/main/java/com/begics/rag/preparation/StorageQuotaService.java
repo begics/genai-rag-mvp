@@ -131,8 +131,10 @@ public class StorageQuotaService {
   public void retryObjectDeletions() {
     var keys = jdbc.queryForList("""
         update pending_object_deletions set attempts=attempts+1, retry_at=now()+interval '2 minutes'
-        where object_key in (select object_key from pending_object_deletions
-          where retry_at <= now() order by retry_at limit 50 for update skip locked)
+        where object_key in (select p.object_key from pending_object_deletions p
+          where p.retry_at <= now()
+            and not exists (select 1 from uploaded_objects u where u.object_key=p.object_key)
+          order by p.retry_at limit 50 for update of p skip locked)
         returning object_key
         """, String.class);
     for (String key : keys) {

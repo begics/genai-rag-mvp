@@ -108,7 +108,7 @@ public class DocumentUploadService {
     if (prepared.existing() != null) {
       return prepared.existing();
     }
-    return transactions.execute(status -> store(prepared));
+    return storePrepared(List.of(prepared)).getFirst();
   }
 
   public List<ApiModels.UploadResponse> uploadBatch(
@@ -154,13 +154,33 @@ public class DocumentUploadService {
           ? null : IdempotencyKeys.fingerprint("UPLOAD_BATCH", idempotencyKey, Integer.toString(i));
       prepared.add(prepare(files.get(i), workspaceId, subject, relativePath, fileIdempotencyKey));
     }
-    return transactions.execute(status -> {
-      List<ApiModels.UploadResponse> uploads = new ArrayList<>(prepared.size());
-      for (Prepared upload : prepared) {
-        uploads.add(upload.existing() != null ? upload.existing() : store(upload));
+    return storePrepared(prepared);
+  }
+
+  private List<ApiModels.UploadResponse> storePrepared(List<Prepared> prepared) {
+    List<String> keys = prepared.stream().filter(item -> item.existing() == null).map(Prepared::key).toList();
+    var unwritten = new ArrayList<>(keys);
+    if (!keys.isEmpty()) uploadedObjects.reserveUploads(keys);
+    try {
+      return transactions.execute(status -> {
+        keys.forEach(uploadedObjects::lockUpload);
+        List<ApiModels.UploadResponse> uploads = new ArrayList<>(prepared.size());
+        for (Prepared upload : prepared) {
+          uploads.add(upload.existing() != null ? upload.existing() : store(upload, unwritten));
+        }
+        return List.copyOf(uploads);
+      });
+    } catch (RuntimeException failure) {
+      if (!unwritten.isEmpty()) {
+        try {
+          uploadedObjects.releaseUnwritten(unwritten);
+        } catch (org.springframework.dao.DataAccessException cleanup) {
+          failure.addSuppressed(cleanup);
+          logger.warn("Unused upload reservations deferred to scheduled cleanup ({})", cleanup.getClass().getSimpleName());
+        }
       }
-      return List.copyOf(uploads);
-    });
+      throw failure;
+    }
   }
 
   private Prepared prepare(
@@ -205,13 +225,17 @@ public class DocumentUploadService {
         existingResponse = uploadResponse(existing.get().key(), filename, fileType, file.getSize());
       }
     }
-    return new Prepared(file, workspaceId, subject, filename, fileType, objectPath, keyHash, fingerprint,
+    String key = keyHash == null
+        ? "uploads/" + workspaceId + "/" + UUID.randomUUID() + "/" + objectPath
+        : "uploads/" + workspaceId + "/" + IdempotencyKeys.fingerprint(subject) + "/"
+            + keyHash + "/" + UUID.randomUUID() + "/" + objectPath;
+    return new Prepared(file, workspaceId, subject, filename, fileType, key, keyHash, fingerprint,
         existingResponse);
   }
 
   // Runs inside the transaction: the quota check lists S3 under a transaction-scoped advisory lock,
   // so the PUT must happen before that lock is released to keep concurrent uploads within quota.
-  private ApiModels.UploadResponse store(Prepared prepared) {
+  private ApiModels.UploadResponse store(Prepared prepared, List<String> unwritten) {
     MultipartFile file = prepared.file();
     UUID workspaceId = prepared.workspaceId();
     String subject = prepared.subject();
@@ -220,17 +244,16 @@ public class DocumentUploadService {
     String filename = prepared.filename();
     FileType fileType = prepared.fileType();
     storageQuota.checkS3Upload(subject, workspaceId, file.getSize());
-    String key = keyHash == null
-        ? "uploads/" + workspaceId + "/" + UUID.randomUUID() + "/" + prepared.objectPath()
-        : "uploads/" + workspaceId + "/" + IdempotencyKeys.fingerprint(subject) + "/"
-            + keyHash + "/" + UUID.randomUUID() + "/" + prepared.objectPath();
+    String key = prepared.key();
+    // Even a failed PUT can have reached RustFS.
+    unwritten.remove(key);
     objectWriter.write(key, fileType.contentType(), file);
     AtomicBoolean compensationStarted = new AtomicBoolean();
     if (TransactionSynchronizationManager.isSynchronizationActive()) {
       TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
         @Override
         public void afterCompletion(int status) {
-          if (status != STATUS_COMMITTED) {
+          if (status == STATUS_ROLLED_BACK) {
             compensateOnce(key, null, compensationStarted);
           }
         }
@@ -247,12 +270,14 @@ public class DocumentUploadService {
           throw new ResponseStatusException(HttpStatus.CONFLICT, new IdempotencyConflictException().getMessage());
         }
         if (key.equals(existing.key())) {
+          uploadedObjects.finishUpload(key);
           compensationStarted.set(true);
         } else {
           compensateOnce(key, null, compensationStarted);
         }
         return uploadResponse(existing.key(), filename, fileType, file.getSize());
       }
+      uploadedObjects.finishUpload(key);
     } catch (RuntimeException exception) {
       if (!(exception instanceof ResponseStatusException statusException)
           || statusException.getStatusCode() != HttpStatus.CONFLICT) {
@@ -433,7 +458,7 @@ public class DocumentUploadService {
 
   private record Prepared(
       MultipartFile file, UUID workspaceId, String subject, String filename, FileType fileType,
-      String objectPath, String keyHash, String fingerprint, ApiModels.UploadResponse existing) {}
+      String key, String keyHash, String fingerprint, ApiModels.UploadResponse existing) {}
 
   private record FileType(String contentType, boolean indexable, boolean transcribable) {
     FileType(String contentType, boolean indexable) {

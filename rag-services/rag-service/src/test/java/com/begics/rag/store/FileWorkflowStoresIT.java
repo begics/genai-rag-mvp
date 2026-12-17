@@ -247,6 +247,64 @@ class FileWorkflowStoresIT {
   }
 
   @Test
+  void lockedArtifactDoesNotBlockHeartbeatOrRecoveryForOtherJobs() {
+    UUID workspace = createWorkspace("Slow PUT");
+    var writer = jobs.claim(jobs.create(workspace, "slow.txt", null, "slow").id()).orElseThrow();
+    var other = jobs.claim(jobs.create(workspace, "other.txt", null, "other").id()).orElseThrow();
+    expireLease(other.jobId());
+    var tx = new org.springframework.transaction.support.TransactionTemplate(
+        new org.springframework.jdbc.datasource.DataSourceTransactionManager(jdbc.getDataSource()));
+    tx.executeWithoutResult(status -> {
+      jobs.lockArtifactWrite(writer);
+      java.util.concurrent.CompletableFuture.runAsync(() -> {
+        assertThat(jobs.renewLease(writer)).isTrue();
+        assertThat(jobs.renewLease(other)).isTrue();
+        assertThat(jobs.recoverExpiredLeases()).isZero();
+      }).orTimeout(5, java.util.concurrent.TimeUnit.SECONDS).join();
+      expireLease(writer.jobId());
+      assertThat(jobs.renewLease(writer)).isTrue();
+    });
+    assertThat(jobs.recoverExpiredLeases()).isZero();
+    expireLease(writer.jobId());
+    tx.executeWithoutResult(status -> {
+      jdbc.queryForObject("select id from indexing_jobs where id=? for update", UUID.class, writer.jobId());
+      assertThat(java.util.concurrent.CompletableFuture.supplyAsync(jobs::recoverExpiredLeases)
+          .orTimeout(5, java.util.concurrent.TimeUnit.SECONDS).join()).isZero();
+    });
+    assertThat(jobs.recoverExpiredLeases()).isOne();
+  }
+
+  @Test
+  void cancellationFencesLateWritesAndQueuesUnpublishedKeys() {
+    UUID workspace = createWorkspace("Cancelled PUT");
+    var job = jobs.create(workspace, "doc.txt", "uploads/" + workspace + "/doc.txt", null, "owner");
+    var claim = jobs.claim(job.id()).orElseThrow();
+    assertThat(jobs.cancel(job.id(), workspace)).isTrue();
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> jobs.lockArtifactWrite(claim))
+        .isInstanceOf(IndexingJobStore.LeaseLostException.class);
+    assertThat(jdbc.queryForList("select object_key from pending_object_deletions", String.class))
+        .containsExactlyInAnyOrder("approved-text/" + workspace + "/" + job.id() + ".txt",
+            "approved-chunks/" + workspace + "/" + job.id() + ".json");
+  }
+
+  @Test
+  void unpublishedArtifactsAreReclaimedOnlyAfterTheLastAttempt() {
+    UUID workspace = createWorkspace("Interrupted PUT");
+    var job = jobs.create(workspace, "doc.txt", "uploads/" + workspace + "/doc.txt", null, "owner");
+    for (int attempt = 1; attempt <= 4; attempt++) {
+      jobs.claim(job.id()).orElseThrow();
+      expireLease(job.id());
+      assertThat(jobs.recoverExpiredLeases()).isOne();
+      if (attempt < 4) {
+        assertThat(jdbc.queryForList("select object_key from pending_object_deletions", String.class)).isEmpty();
+      }
+    }
+    assertThat(jdbc.queryForList("select object_key from pending_object_deletions", String.class))
+        .containsExactlyInAnyOrder("approved-text/" + workspace + "/" + job.id() + ".txt",
+            "approved-chunks/" + workspace + "/" + job.id() + ".json");
+  }
+
+  @Test
   void terminalLeaseExpiryQueuesBothArtifacts() {
     UUID workspace = createWorkspace("Lease cleanup");
     var job = jobs.create(workspace, "doc.txt", "uploads/" + workspace + "/doc.txt", null, "owner");

@@ -221,8 +221,10 @@ public class IndexingJobStore {
                error_message = 'Application restarted during Whisper transcription. Re-index the file to retry.',
                object_key = null, content = null, content_ref = null, chunks_ref = null,
                lease_expires_at = null, updated_at = now()
-         where status = 'PROCESSING' and stage = 'TRANSCRIBING'
-           and (lease_expires_at is null or lease_expires_at < now())
+         where id in (select id from indexing_jobs
+           where status = 'PROCESSING' and stage = 'TRANSCRIBING'
+             and (lease_expires_at is null or lease_expires_at < now())
+           for update skip locked)
         """);
     int requeued = jdbc.update("""
         update indexing_jobs
@@ -236,8 +238,10 @@ public class IndexingJobStore {
                content_ref = case when attempt_count >= 4 then null else content_ref end,
                chunks_ref = case when attempt_count >= 4 then null else chunks_ref end,
                lease_expires_at = null, updated_at = now()
-         where status = 'PROCESSING' and stage <> 'TRANSCRIBING'
-           and (lease_expires_at is null or lease_expires_at < now())
+         where id in (select id from indexing_jobs
+           where status = 'PROCESSING' and stage <> 'TRANSCRIBING'
+             and (lease_expires_at is null or lease_expires_at < now())
+           for update skip locked)
         """);
     return failed + requeued;
   }
@@ -258,11 +262,14 @@ public class IndexingJobStore {
     return attempts.isEmpty() ? Optional.empty() : Optional.of(new Claim(id, attempts.getFirst()));
   }
 
+  /** Keep tracking a busy claim; only a missing or superseded claim should be dropped. */
   public boolean renewLease(Claim claim) {
-    return jdbc.update("""
-        update indexing_jobs set lease_expires_at = now() + ?::interval
-         where id = ? and status = 'PROCESSING' and attempt_count = ?
-        """, leaseInterval(), claim.jobId(), claim.attempt()) == 1;
+    int renewed = jdbc.update("""
+        update indexing_jobs set lease_expires_at = clock_timestamp() + ?::interval
+         where id in (select id from indexing_jobs
+           where id=? and status='PROCESSING' and attempt_count=? for update skip locked)
+        """, leaseInterval(), claim.jobId(), claim.attempt());
+    return renewed == 1 || ownsClaim(claim);
   }
 
   public void updateStage(Claim claim, Stage stage) {
@@ -440,14 +447,29 @@ public class IndexingJobStore {
         """, safeMessage(message), id) == 1;
   }
 
-  public void requireLease(Claim claim) {
-    Boolean held = jdbc.queryForObject("""
-        select exists (select 1 from indexing_jobs
-                        where id = ? and status = 'PROCESSING' and attempt_count = ?)
-        """, Boolean.class, claim.jobId(), claim.attempt());
-    if (!Boolean.TRUE.equals(held)) {
+  // Serialize the physical PUT with cancellation, recovery and workspace deletion.
+  @org.springframework.transaction.annotation.Transactional(
+      propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+  public void lockArtifactWrite(Claim claim) {
+    if (jdbc.queryForList("""
+        select id from indexing_jobs where id=? and status='PROCESSING'
+          and attempt_count=? and lease_expires_at > clock_timestamp() for update
+        """, UUID.class, claim.jobId(), claim.attempt()).isEmpty()) {
       throw new LeaseLostException(claim);
     }
+  }
+
+  public void requireLease(Claim claim) {
+    if (!ownsClaim(claim)) {
+      throw new LeaseLostException(claim);
+    }
+  }
+
+  private boolean ownsClaim(Claim claim) {
+    return Boolean.TRUE.equals(jdbc.queryForObject("""
+        select exists (select 1 from indexing_jobs
+                        where id = ? and status = 'PROCESSING' and attempt_count = ?)
+        """, Boolean.class, claim.jobId(), claim.attempt()));
   }
 
   private String leaseInterval() {

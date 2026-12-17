@@ -1,8 +1,11 @@
 package com.begics.rag.store;
 
+import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 public class UploadedObjectStore {
@@ -10,6 +13,40 @@ public class UploadedObjectStore {
 
   public UploadedObjectStore(JdbcTemplate jdbc) {
     this.jdbc = jdbc;
+  }
+
+  // The cleanup obligation must survive rollback of the transaction doing the PUT.
+  @Transactional(propagation = Propagation.REQUIRES_NEW)
+  public void reserveUploads(List<String> keys) {
+    for (String key : keys) {
+      jdbc.update("""
+          insert into pending_object_deletions(object_key, retry_at)
+          values (?, now() + interval '5 minutes')
+          """, key);
+    }
+  }
+
+  public void releaseUnwritten(List<String> keys) {
+    for (String key : keys) {
+      jdbc.update("delete from pending_object_deletions where object_key=? and attempts=0", key);
+    }
+  }
+
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void lockUpload(String key) {
+    if (jdbc.queryForList("""
+        select object_key from pending_object_deletions
+        where object_key=? and attempts=0 for update
+        """, String.class, key).isEmpty()) {
+      throw new IllegalStateException("Upload reservation lost before writing");
+    }
+  }
+
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void finishUpload(String key) {
+    if (jdbc.update("delete from pending_object_deletions where object_key=? and attempts=0", key) != 1) {
+      throw new IllegalStateException("Missing upload reservation at registration");
+    }
   }
 
   public void record(String key, UUID workspaceId, String uploadedBy) {
