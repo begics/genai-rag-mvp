@@ -148,10 +148,12 @@
           || files.reduce((total, file) => total + file.size, 0) > maxUploadBatchBytes) return;
       uploadButton.disabled = true;
       uploadButton.textContent = `Uploading ${files.length} files...`;
-      await uploadFiles(files);
-      fileInput.value = "";
-      folderInput.value = "";
-      selectedFiles = [];
+      const uploaded = await uploadFiles(files);
+      if (uploaded) {
+        fileInput.value = "";
+        folderInput.value = "";
+        selectedFiles = [];
+      }
       updateFileSelection();
     });
 
