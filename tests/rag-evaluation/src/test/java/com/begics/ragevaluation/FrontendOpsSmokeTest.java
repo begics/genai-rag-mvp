@@ -68,6 +68,29 @@ class FrontendOpsSmokeTest extends FrontendSmokeSupport {
   }
 
   @Test
+  void operationsKeepsTheChosenDatasetWhenTheCatalogIsRefreshed() {
+    AtomicInteger datasetAvailable = new AtomicInteger(1);
+    page.route("**/api/ops/evaluations", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json").setBody("[]")));
+    page.route("**/api/ops/evaluations/datasets", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("[{\"id\":\"a\",\"description\":\"Dataset A\",\"mode\":\"GOLDEN\",\"available\":true},"
+                + "{\"id\":\"b\",\"description\":\"Dataset B\",\"mode\":\"GOLDEN\",\"available\":"
+                + (datasetAvailable.get() == 1) + "}]")));
+    page.navigate(baseUrl + "/ops");
+    assertThat(page.locator("#evaluation-dataset")).hasValue("a");
+    page.locator("#evaluation-dataset").selectOption("b");
+    page.evaluate("() => window.dispatchEvent(new Event('ops-workspaces-ready'))");
+    page.waitForTimeout(300);
+    assertThat(page.locator("#evaluation-dataset")).hasValue("b");
+
+    datasetAvailable.set(0);
+    page.evaluate("() => window.dispatchEvent(new Event('ops-workspaces-ready'))");
+    assertThat(page.locator("#evaluation-status")).containsText("no longer available");
+    assertThat(page.locator("#evaluation-dataset")).hasValue("");
+  }
+
+  @Test
   void operationsStartsAndDisplaysRagasJobsWithWorkspaceAndCsrf() {
     AtomicInteger starts = new AtomicInteger();
     page.route("**/api/ops/ragas/jobs", route -> {
