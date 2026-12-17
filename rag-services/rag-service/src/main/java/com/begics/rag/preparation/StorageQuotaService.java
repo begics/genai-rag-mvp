@@ -66,7 +66,12 @@ public class StorageQuotaService {
   public StorageUsageResponse usage(String subject, UUID workspaceId) {
     List<UUID> workspaceIds = ownedWorkspaces(subject);
     requireOwnedWorkspace(subject, workspaceId);
-    long s3Bytes = s3Usage(workspaceIds);
+    // List each owned prefix once: the selected workspace's listing serves both the quota and the file rows.
+    Map<UUID, List<S3ObjectWriter.StoredObject>> listings = new java.util.LinkedHashMap<>();
+    for (UUID id : workspaceIds) {
+      listings.put(id, objects.list("uploads/" + id + "/"));
+    }
+    long s3Bytes = sizeOf(listings.values());
     long indexBytes = indexedUsage(subject);
     Map<String, FileWorkflowDocumentAccess.IndexedDocument> indexed = new HashMap<>();
     for (FileWorkflowDocumentAccess.IndexedDocument document : documents.listDocuments(workspaceId)) {
@@ -76,7 +81,7 @@ public class StorageQuotaService {
     for (IndexingJobStore.FileIndexingStatus status : jobs.latestFileStatuses(workspaceId)) {
       latestStatuses.put(status.source(), status);
     }
-    List<StorageFileResponse> files = objects.list("uploads/" + workspaceId + "/").stream()
+    List<StorageFileResponse> files = listings.get(workspaceId).stream()
         .map(object -> {
           FileWorkflowDocumentAccess.IndexedDocument document = indexed.get(object.key());
           IndexingJobStore.FileIndexingStatus status = latestStatuses.get(object.key());
@@ -149,9 +154,17 @@ public class StorageQuotaService {
   }
 
   private long s3Usage(List<UUID> workspaceIds) {
-    long total = 0;
+    List<List<S3ObjectWriter.StoredObject>> listings = new java.util.ArrayList<>();
     for (UUID workspaceId : workspaceIds) {
-      for (S3ObjectWriter.StoredObject object : objects.list("uploads/" + workspaceId + "/")) {
+      listings.add(objects.list("uploads/" + workspaceId + "/"));
+    }
+    return sizeOf(listings);
+  }
+
+  private static long sizeOf(java.util.Collection<List<S3ObjectWriter.StoredObject>> listings) {
+    long total = 0;
+    for (List<S3ObjectWriter.StoredObject> listing : listings) {
+      for (S3ObjectWriter.StoredObject object : listing) {
         total = Math.addExact(total, object.sizeBytes());
       }
     }

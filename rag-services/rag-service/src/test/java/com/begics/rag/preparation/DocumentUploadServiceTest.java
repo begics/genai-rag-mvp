@@ -57,6 +57,17 @@ class DocumentUploadServiceTest {
   }
 
   @Test
+  void checksTheQuotaOnceForTheWholeBatchWithTheAggregateOfNewFiles() {
+    MockMultipartFile first = new MockMultipartFile("files", "a.txt", "text/plain", "12345".getBytes(StandardCharsets.UTF_8));
+    MockMultipartFile second = new MockMultipartFile("files", "b.txt", "text/plain", "1234567".getBytes(StandardCharsets.UTF_8));
+    MockMultipartFile third = new MockMultipartFile("files", "c.txt", "text/plain", "123".getBytes(StandardCharsets.UTF_8));
+
+    service.uploadBatch(List.of(first, second, third), null, WORKSPACE, SUBJECT, null);
+
+    verify(storageQuota, times(1)).checkS3Upload(SUBJECT, WORKSPACE, 15L);
+  }
+
+  @Test
   void uploadsPngAndJpegPhotosAsIndexableFiles() {
     var png = new MockMultipartFile("file", "scan.png", "application/octet-stream",
         new byte[] {(byte) 0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a});
