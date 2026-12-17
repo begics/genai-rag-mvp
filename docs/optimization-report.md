@@ -1,0 +1,67 @@
+# Optimization plan: validation report
+
+Closes workstream 8 of [optimization-plan.md](optimization-plan.md). Validated on main `9fbc362`
+(after PR #72). Everything below is either a check that ran or a hypothesis that did not; the two are
+kept apart.
+
+## Delivered
+
+| Workstream | PR | Change |
+|------------|----|--------|
+| 2 Duplicate uploads | #66 | Both assistants reuse one `Idempotency-Key` per workspace and unchanged batch; it rotates on success, changed selection or a definite 4xx. Classic keeps the selection after a failure. |
+| 3 Ops selection | #67 | Dataset selector rebuilt only when the catalog changes; explicit reselection when the choice disappears; stale workspace/request responses dropped; one timer per feed; hidden-tab pause. |
+| 4 Storage listings | #68 | One listing per owned prefix per usage read (W+1 to W); one aggregate quota check per upload batch (B x W to W). |
+| 5 Large libraries | #69 | Indexed job/document lookups, single-pass counts, unchanged polls no longer rebuild the table. |
+| 6 Limits and accessibility | #70, #71 | Upload limit separated from the fixed 50 MiB indexing limit; asset-consistency script and structural accessibility smoke test. |
+| 7 RAG cost | #72 | Profile and decision rules (document only). |
+| 1 Baseline | not done | See "Deferred". |
+
+## Validation that ran (local, offline, stubbed providers)
+
+- `./mvnw -B verify` on main: BUILD SUCCESS, coverage gate met, 629 tests in the evaluation module and
+  all module suites green.
+- Deterministic load regression (`-Pload`): passed.
+- Frontend smoke (`scripts/testing/test.sh frontend`): 90 tests passed, including the asset check and the
+  accessibility audit.
+- Images: the classic and next frontend images built from their Dockerfiles. The backend images are
+  built by the CI `build images` job, which passed on every merged PR.
+- Compose: `compose.yaml` plus each overlay (integration_test, dev_test_2, langfuse, langsmith)
+  validates with `docker compose config`. The overlays need secrets that are not in the repository, so
+  they were validated with placeholder values; their real values were not read or tested.
+- CI on each merged PR: all five jobs (build images, frontend smoke, load regression, maven, verify).
+  One `build images` failure on #68 had no cause in the log, the maven job on the same code passed,
+  and a re-run of only the failed jobs passed. One mockup smoke test flaked once locally on #70 and
+  passed on rerun; both are unexplained transient failures, not fixed.
+
+## Observed versus hypothesized
+
+Observed (by test or by construction):
+- A retry after an unconfirmed upload now sends the same key (browser test, Next client).
+- An unchanged Files poll keeps the rendered rows (browser test, classic client).
+- The Ops selection survives a catalog refresh and requires reselection when the dataset is gone.
+- Storage reads and upload batches make the listed number of prefix listings (mock-verified counts).
+
+Hypothesized, not measured: every latency, payload-size, request-count and render-time benefit. The
+listing counts are exact; their effect on RustFS latency is unmeasured. The Files render change is
+structural. The RAG cost split is unmeasured by design (see [rag-cost-profile.md](rag-cost-profile.md)).
+
+## Configuration differences found
+
+- Upload limit (`rag.limits.file-bytes`, at most 50 MiB) and indexing limit (extractor constant,
+  50 MiB) are separate; the clients now treat them separately. No API field exposes the indexing limit.
+- Next's guided flow handles one document per run; the classic client and Files keep batch uploads.
+- The Next image owns its assets and inherits only those in `shared-assets.txt`; the asset check
+  verifies both service-worker lists against that.
+
+## Deferred (needs evidence or a decision)
+
+- Workstream 1 baseline: both built frontends against stubbed providers with request, byte, render and
+  p50/p95 measurements. Not run.
+- Job-only polling and row-level DOM diffing for large libraries; needs measured payloads.
+- Accessibility beyond structure: contrast, keyboard order, focus after dialogs, live-region repetition,
+  expired sessions, readable source links, upload boundary cases below/at/above each limit. No axe or
+  screen reader was run.
+- RAG instrumentation for statistics, prompt build, generation and grounding, then the stage split.
+- Rollout. The integration VM still runs `6906b58`. The dev_test_2 run predates the final lease fixes;
+  the exact candidate must be verified with disposable recovery data before any integration deploy.
+  No deployment was done for this plan.
