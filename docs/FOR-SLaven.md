@@ -45,12 +45,20 @@ Random physical keys and a separate logical idempotency record make this
 possible. The losing request in a concurrent upload must clean up only its own
 object, never the winner's.
 
-The indexing trigger captures references before a terminal transition clears
-them. A different race occurs when cancellation wins just after a chunk upload
-but before the worker publishes its reference. Keeping the key in the worker
-before publishing lets cancellation clean it up. An abrupt process kill between
-upload and publication is still a separate failure window; a database trigger
-cannot recover an object it has never seen.
+A rollback callback cannot run after a JVM dies. For random upload keys, we
+therefore commit a cleanup request *before* writing. The upload transaction
+locks that request and removes it when registration succeeds. If the process
+dies, PostgreSQL releases the lock and restores the request. The five-minute
+delay is a grace period, not the safety mechanism: cleanup skips locked rows,
+and a late writer must stop if cleanup already claimed its key.
+
+For approved text and chunks we already know the names from the workspace
+and job IDs. V44 queues both names even if neither reference was saved. A
+missing object costs an extra delete, but guessing from nullable references
+could leak a real object. The worker locks the job only around each PUT, so
+cancellation waits for that write, not for extraction or model calls. A retry
+can still use the previous attempt's files. Keep the SQL and writer naming
+rules in sync whenever changing either one.
 
 ## How to verify a similar change
 

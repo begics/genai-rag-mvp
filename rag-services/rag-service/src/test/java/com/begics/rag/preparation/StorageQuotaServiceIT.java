@@ -15,6 +15,10 @@ import com.begics.rag.failure.DocumentLimits;
 import com.begics.rag.storage.S3ObjectWriter;
 import com.begics.rag.storage.S3ObjectWriter.StoredObject;
 import com.begics.rag.store.IndexingJobStore;
+import com.begics.rag.store.UploadedObjectStore;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.mock.web.MockMultipartFile;
 import com.begics.rag.MigratedDatabase;
 import java.util.List;
 import java.util.UUID;
@@ -117,6 +121,48 @@ class StorageQuotaServiceIT {
     assertThat(usage.files().get(2)).isEqualTo(new StorageFileResponse(
         key("broken.md"), "broken.md", 3, false, true, 0, 0, "FAILED", "SCREENING", "screening failed"));
     assertThat(usage.files().get(3).indexable()).isTrue();
+  }
+
+  @Test
+  void cleanupSkipsLockedUploadsAndRegisteredFiles() {
+    var store = new UploadedObjectStore(jdbc);
+    var tx = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
+    String active = key("active.txt");
+    String abandoned = key("abandoned.txt");
+    store.reserveUploads(List.of(active, abandoned));
+    jdbc.update("update pending_object_deletions set retry_at=now()");
+    tx.executeWithoutResult(status -> {
+      store.lockUpload(active);
+      java.util.concurrent.CompletableFuture.runAsync(quota::retryObjectDeletions)
+          .orTimeout(5, java.util.concurrent.TimeUnit.SECONDS).join();
+      verify(objects).delete(abandoned);
+      verify(objects, never()).delete(active);
+      assertThatThrownBy(() -> store.lockUpload(abandoned)).isInstanceOf(IllegalStateException.class);
+      store.record(active, workspaceId, "owner");
+      store.finishUpload(active);
+    });
+    assertThat(jdbc.queryForList("select object_key from pending_object_deletions", String.class)).isEmpty();
+    jdbc.update("insert into pending_object_deletions(object_key) values (?)", active);
+    quota.retryObjectDeletions();
+    verify(objects, never()).delete(active);
+  }
+
+  @Test
+  void failedPutKeepsDurableCleanupEvenWithoutARollbackCallback() {
+    var tx = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
+    var service = new DocumentUploadService(objects, new UploadedObjectStore(jdbc), quota, transcription, tx);
+    var file = new MockMultipartFile("file", "test.txt", "text/plain", new byte[] {65});
+    var written = org.mockito.ArgumentCaptor.forClass(String.class);
+    org.mockito.Mockito.doThrow(new IllegalStateException("PUT accepted but response lost"))
+        .when(objects).write(written.capture(), org.mockito.ArgumentMatchers.anyString(),
+            org.mockito.ArgumentMatchers.eq(file));
+    assertThatThrownBy(() -> service.upload(file, workspaceId, "owner")).hasMessageContaining("PUT accepted");
+    jdbc.update("delete from workspaces where id=?", workspaceId);
+    assertThat(jdbc.queryForList("select object_key from pending_object_deletions", String.class))
+        .containsExactly(written.getValue());
+    jdbc.update("update pending_object_deletions set retry_at=now()");
+    quota.retryObjectDeletions();
+    verify(objects).delete(written.getValue());
   }
 
   @Test

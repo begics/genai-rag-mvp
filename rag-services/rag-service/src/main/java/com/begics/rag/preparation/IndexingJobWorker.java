@@ -21,6 +21,7 @@ import io.opentelemetry.api.trace.StatusCode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
@@ -51,6 +52,7 @@ public class IndexingJobWorker {
   private final IndexingJobDispatchTracker dispatchTracker;
   private final TraceOperations tracing;
   private final IndexingLeaseKeeper leases;
+  private final TransactionOperations transactions;
 
   @Autowired
   IndexingJobWorker(
@@ -58,7 +60,8 @@ public class IndexingJobWorker {
       S3ObjectWriter approvedTextObjects, DocumentRiskScreening screening,
       ObjectMapper objectMapper, IndexingJobDispatchTracker dispatchTracker,
       TextChunker chunker, OpenTelemetry openTelemetry, IndexingLeaseKeeper leases,
-      ChunkEnricher chunkEnricher) {
+      ChunkEnricher chunkEnricher, TransactionOperations transactions) {
+    this.transactions = transactions;
     this.jobs = jobs;
     this.leases = leases;
     this.indexingTarget = indexingTarget;
@@ -79,7 +82,7 @@ public class IndexingJobWorker {
       ObjectMapper objectMapper, IndexingJobDispatchTracker dispatchTracker) {
     this(jobs, indexingTarget, documents, approvedTextObjects, screening, objectMapper,
         dispatchTracker, new TextChunker(), OpenTelemetry.noop(), new IndexingLeaseKeeper(jobs),
-        ChunkEnricher.disabled());
+        ChunkEnricher.disabled(), TransactionOperations.withoutTransaction());
   }
 
   public IndexingJobWorker(
@@ -153,8 +156,11 @@ public class IndexingJobWorker {
           }
           if (contentRef == null && (approvedTextObjects != null || job.screenedAt() == null)) {
             jobs.requireLease(claim);
-            contentRef = approvedTextObjects == null
-                ? text : approvedTextObjects.writeApprovedText(job.workspaceId(), id, text);
+            String approvedText = text;
+            contentRef = approvedTextObjects == null ? text : transactions.execute(status -> {
+              jobs.lockArtifactWrite(claim);
+              return approvedTextObjects.writeApprovedText(job.workspaceId(), id, approvedText);
+            });
             if (layout == null) {
               jobs.saveScreeningText(claim, contentRef);
             } else {
@@ -291,8 +297,12 @@ public class IndexingJobWorker {
     DocumentLayout counts = approvedLayout == null ? null
         : new DocumentLayout(approvedLayout.physicalPages(), approvedLayout.detectedPictures(),
             approvedLayout.detectedTables(), List.of(), null, approvedLayout.slideCount());
-    return approvedTextObjects.writeApprovedChunks(
-        new IndexingChunkArtifact(job.workspaceId(), job.id(), chunks, ExtractedTextStatistics.calculate(text), counts));
+    var artifact = new IndexingChunkArtifact(
+        job.workspaceId(), job.id(), chunks, ExtractedTextStatistics.calculate(text), counts);
+    return transactions.execute(status -> {
+      jobs.lockArtifactWrite(claim);
+      return approvedTextObjects.writeApprovedChunks(artifact);
+    });
   }
 
   private static boolean leaseLost(Throwable exception) {

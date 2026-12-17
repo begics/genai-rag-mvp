@@ -4,7 +4,11 @@ Registered evaluations use isolated per-dataset workspaces. The RAG service
 tracks their ownership and run heartbeats in PostgreSQL. Expired work fails
 without automatically replaying provider requests. V43 also adds an object
 deletion queue: database changes commit before upload removal, and terminal
-indexing transitions retain staged object keys for idempotent cleanup.
+new uploads reserve their random physical keys in the queue before PUT.
+Registration clears the reservation in the same transaction. Cleanup skips
+locked rows and registered uploads. V44 derives both staged keys from the
+workspace and job IDs on terminal transitions or deletion of unfinished jobs.
+Staging locks the current job during PUT; retryable jobs retain their artifacts.
 
 ## Current architecture diagram and business use cases
 

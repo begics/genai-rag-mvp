@@ -440,6 +440,18 @@ public class IndexingJobStore {
         """, safeMessage(message), id) == 1;
   }
 
+  // Serialize the physical PUT with cancellation, recovery and workspace deletion.
+  @org.springframework.transaction.annotation.Transactional(
+      propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+  public void lockArtifactWrite(Claim claim) {
+    if (jdbc.queryForList("""
+        select id from indexing_jobs where id=? and status='PROCESSING'
+          and attempt_count=? and lease_expires_at > clock_timestamp() for update
+        """, UUID.class, claim.jobId(), claim.attempt()).isEmpty()) {
+      throw new LeaseLostException(claim);
+    }
+  }
+
   public void requireLease(Claim claim) {
     Boolean held = jdbc.queryForObject("""
         select exists (select 1 from indexing_jobs

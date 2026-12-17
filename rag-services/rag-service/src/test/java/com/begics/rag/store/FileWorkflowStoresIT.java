@@ -247,6 +247,36 @@ class FileWorkflowStoresIT {
   }
 
   @Test
+  void cancellationFencesLateWritesAndQueuesUnpublishedKeys() {
+    UUID workspace = createWorkspace("Cancelled PUT");
+    var job = jobs.create(workspace, "doc.txt", "uploads/" + workspace + "/doc.txt", null, "owner");
+    var claim = jobs.claim(job.id()).orElseThrow();
+    assertThat(jobs.cancel(job.id(), workspace)).isTrue();
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> jobs.lockArtifactWrite(claim))
+        .isInstanceOf(IndexingJobStore.LeaseLostException.class);
+    assertThat(jdbc.queryForList("select object_key from pending_object_deletions", String.class))
+        .containsExactlyInAnyOrder("approved-text/" + workspace + "/" + job.id() + ".txt",
+            "approved-chunks/" + workspace + "/" + job.id() + ".json");
+  }
+
+  @Test
+  void unpublishedArtifactsAreReclaimedOnlyAfterTheLastAttempt() {
+    UUID workspace = createWorkspace("Interrupted PUT");
+    var job = jobs.create(workspace, "doc.txt", "uploads/" + workspace + "/doc.txt", null, "owner");
+    for (int attempt = 1; attempt <= 4; attempt++) {
+      jobs.claim(job.id()).orElseThrow();
+      expireLease(job.id());
+      assertThat(jobs.recoverExpiredLeases()).isOne();
+      if (attempt < 4) {
+        assertThat(jdbc.queryForList("select object_key from pending_object_deletions", String.class)).isEmpty();
+      }
+    }
+    assertThat(jdbc.queryForList("select object_key from pending_object_deletions", String.class))
+        .containsExactlyInAnyOrder("approved-text/" + workspace + "/" + job.id() + ".txt",
+            "approved-chunks/" + workspace + "/" + job.id() + ".json");
+  }
+
+  @Test
   void terminalLeaseExpiryQueuesBothArtifacts() {
     UUID workspace = createWorkspace("Lease cleanup");
     var job = jobs.create(workspace, "doc.txt", "uploads/" + workspace + "/doc.txt", null, "owner");
