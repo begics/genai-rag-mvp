@@ -55,10 +55,10 @@ structural. The RAG cost split is unmeasured by design (see [rag-cost-profile.md
 
 ## Deferred (needs evidence or a decision)
 
-- Scripted user journeys: one continuous journey per client is now tested (`FrontendUserJourneyTest`):
-  upload, screen, review and approve, ask a cited question, delete. A small stateful stub plays the backend
-  and the worker, so each step reads the state the previous one made. Not covered: the Next client's
-  preparation wizard as a journey (its steps have separate tests), rejection and failure paths,
+- Scripted user journeys: `FrontendUserJourneyTest` runs, in both clients, against a small stateful stub
+  that plays the backend and the worker: upload, screen, review and approve, ask a cited question, delete;
+  rejection at review (never indexed); and a failed indexing run (failure message visible, file not
+  searchable, "Try again" recovers). Not covered: the Next client's preparation wizard as a journey,
   multi-file batches, workspace switching, and a real backend, worker or provider.
 - Workstream 1 baseline: both built frontends against stubbed providers with request, byte, render and
   p50/p95 measurements. Not run.

@@ -27,15 +27,18 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
     boolean stored;
     String status = "UPLOADED"; // UPLOADED, QUEUED, AWAITING_APPROVAL, COMPLETED
     boolean hasJob;
+    boolean failNextApproval;
+    String error; // the worker's failure message while the status is FAILED
     final List<String> calls = new CopyOnWriteArrayList<>();
 
     String file() {
       boolean indexed = "COMPLETED".equals(status);
       return """
           {"key":"%s","filename":"journey.txt","sizeBytes":42,"indexed":%s,"indexable":true,
-           "chunks":%d,"indexedBytes":%d,"status":"%s","stage":"%s","errorMessage":null}
+           "chunks":%d,"indexedBytes":%d,"status":"%s","stage":"%s","errorMessage":%s}
           """.formatted(KEY, indexed, indexed ? 2 : 0, indexed ? 42 : 0, status,
-          "UPLOADED".equals(status) ? "null" : status).replace("\"stage\":\"null\"", "\"stage\":null");
+          "UPLOADED".equals(status) ? "null" : status, error == null ? "null" : "\"" + error + "\"")
+          .replace("\"stage\":\"null\"", "\"stage\":null");
     }
 
     String storage() {
@@ -48,7 +51,9 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
     String jobs() {
       if (!hasJob) return "[]";
       String stage = "AWAITING_APPROVAL".equals(status) ? "REVIEW_PENDING" : status;
-      return "[" + JOB.formatted(JOB_ID, KEY, status, stage, "\"[]\"", "\"2026-01-01T10:01:00Z\"") + "]";
+      String job = JOB.formatted(JOB_ID, KEY, status, stage, "\"[]\"", "\"2026-01-01T10:01:00Z\"");
+      if (error != null) job = job.replace("\"errorMessage\":null", "\"errorMessage\":\"" + error + "\"");
+      return "[" + job + "]";
     }
 
     String documents() {
@@ -72,11 +77,19 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
       backend.calls.add("screen");
       backend.hasJob = true;
       backend.status = "QUEUED";
+      backend.error = null;
       json(route, 202, JOB.formatted(JOB_ID, KEY, "QUEUED", "QUEUED", "null", "null"));
     });
     page.route("**/api/indexing-jobs/*/approve", route -> {
       backend.calls.add("approve");
-      backend.status = "COMPLETED"; // the worker finishes indexing straight away in this stub
+      if (backend.failNextApproval) {
+        backend.failNextApproval = false;
+        backend.status = "FAILED"; // the worker fails while indexing
+        backend.error = "Embedding provider timed out";
+      } else {
+        backend.status = "COMPLETED"; // the worker finishes indexing straight away in this stub
+        backend.error = null;
+      }
       json(route, 200, "{}");
     });
     page.route("**/api/indexing-jobs/*/reject", route -> {
@@ -188,6 +201,67 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
     assertTrue(!(Boolean) page.evaluate("() => currentStorage.files[0].indexed"), origin + " must not be indexed");
     assertEquals(List.of("upload", "screen", "reject"), backend.calls.stream()
         .filter(call -> !call.equals("get")).toList());
+  }
+
+  private void rowButton(String name) {
+    page.locator("#file-rows tr").filter(new com.microsoft.playwright.Locator.FilterOptions()
+        .setHasText("journey.txt")).getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+        new com.microsoft.playwright.Locator.GetByRoleOptions().setName(name)).click();
+  }
+
+  /** Indexing fails after approval: the failure is visible, nothing is searchable, and a retry recovers. */
+  private void runFailedIndexing(String origin, Backend backend) {
+    page.onDialog(dialog -> dialog.accept());
+    backend.failNextApproval = true;
+    page.navigate(origin + "/files");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+    page.locator("#file-input").setInputFiles(new FilePayload(
+        "journey.txt", "text/plain", "A document whose indexing fails once.".getBytes(StandardCharsets.UTF_8)));
+    page.locator("#upload-button").click();
+    page.waitForFunction("() => currentStorage.files.some(file => file.filename === 'journey.txt')");
+    page.evaluate("() => { if (typeof defaultLibraryView !== 'undefined') defaultLibraryView = false;"
+        + " activeLibraryView = 'all'; renderFiles(); }");
+    rowButton("Screen");
+    page.waitForFunction("() => currentJobs.some(job => job.status === 'QUEUED')");
+    backend.status = "AWAITING_APPROVAL";
+    page.evaluate("() => refreshData()");
+    page.waitForFunction("() => currentStorage.files[0].status === 'AWAITING_APPROVAL' && !refreshInProgress");
+    rowButton("Details");
+    page.locator("#detail-content").getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+        new com.microsoft.playwright.Locator.GetByRoleOptions().setName("Approve and index")).click();
+
+    // The worker failed: the user sees why, and the file is not searchable.
+    page.waitForFunction("() => currentStorage.files[0].status === 'FAILED' && !refreshInProgress");
+    assertThat(page.locator("#file-rows")).containsText("Failed");
+    assertThat(page.locator("#file-rows")).containsText("Processing failed");
+    assertThat(page.locator("#file-rows")).containsText("Embedding provider timed out");
+    assertTrue(!(Boolean) page.evaluate("() => currentStorage.files[0].indexed"),
+        origin + " a failed file must not be searchable");
+
+    // Try again: screen, review and approve the same file once more, and it recovers.
+    rowButton("Try again");
+    page.waitForFunction("() => currentJobs.some(job => job.status === 'QUEUED')");
+    backend.status = "AWAITING_APPROVAL";
+    page.evaluate("() => refreshData()");
+    page.waitForFunction("() => currentStorage.files[0].status === 'AWAITING_APPROVAL' && !refreshInProgress");
+    assertThat(page.locator("#file-rows")).not().containsText("Embedding provider timed out");
+    rowButton("Details");
+    page.locator("#detail-content").getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+        new com.microsoft.playwright.Locator.GetByRoleOptions().setName("Approve and index")).click();
+    page.waitForFunction("() => currentStorage.files[0].status === 'COMPLETED' && !refreshInProgress");
+    assertThat(page.locator("#file-rows")).containsText("Searchable");
+    assertEquals(List.of("upload", "screen", "approve", "screen", "approve"), backend.calls.stream()
+        .filter(call -> !call.equals("get")).toList());
+  }
+
+  @Test
+  void aFailedIndexingRunIsVisibleAndCanBeRetriedInTheClassicClient() {
+    runFailedIndexing(baseUrl, install());
+  }
+
+  @Test
+  void aFailedIndexingRunIsVisibleAndCanBeRetriedInTheNextClient() {
+    runFailedIndexing(nextBaseUrl, install());
   }
 
   @Test
