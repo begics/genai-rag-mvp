@@ -192,11 +192,17 @@ async function refreshData() {
       apiRequest("/api/documents")
     ]);
     if (workspaceId !== activeWorkspaceId) return;
+    // An unchanged poll must not rebuild the table: that would drop keyboard focus, scroll and open details.
+    const unchanged = Boolean(currentStorage)
+      && JSON.stringify([currentStorage, currentJobs, currentDocuments])
+        === JSON.stringify([storage, jobs, documents]);
     currentStorage = storage;
     currentJobs = jobs;
     currentDocuments = documents;
-    renderStats(storage);
-    renderFiles();
+    if (!unchanged) {
+      renderStats(storage);
+      renderFiles();
+    }
     await refreshBudget();
     document.getElementById("folder-button").disabled = !isAuthenticated;
     lastUpdated.textContent = `Updated ${new Date().toLocaleTimeString()}`;

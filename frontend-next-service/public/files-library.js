@@ -56,16 +56,37 @@ function statusLabel(status, indexed) {
   return status.replaceAll("_", " ").toLowerCase().replace(/(^|\s)\S/g, value => value.toUpperCase());
 }
 
+// Per-source lookups are built once per jobs/documents array instead of scanning it for every row.
+// The first match wins, which keeps the newest-job precedence of the API ordering.
+const sourceIndexes = new WeakMap();
+
+function sourceIndex(items, name, accept = () => true) {
+  let byName = sourceIndexes.get(items);
+  if (!byName) {
+    byName = new Map();
+    sourceIndexes.set(items, byName);
+  }
+  let index = byName.get(name);
+  if (!index) {
+    index = new Map();
+    for (const item of items) {
+      if (accept(item) && !index.has(item.source)) index.set(item.source, item);
+    }
+    byName.set(name, index);
+  }
+  return index;
+}
+
 function jobForFile(file) {
-  return currentJobs.find(job => job.source === file.key);
+  return sourceIndex(currentJobs, "any").get(file.key);
 }
 
 function reviewJobForFile(file) {
-  return currentJobs.find(job => job.source === file.key && job.status === "AWAITING_APPROVAL");
+  return sourceIndex(currentJobs, "review", job => job.status === "AWAITING_APPROVAL").get(file.key);
 }
 
 function indexedDocumentForFile(file) {
-  return currentDocuments.find(document => document.source === file.key);
+  return sourceIndex(currentDocuments, "any").get(file.key);
 }
 
 function statusDetail(file, job) {
@@ -173,11 +194,21 @@ function filteredFiles() {
 
 function renderStats(storage) {
   const files = storage?.files || [];
-  const uploaded = files.filter(file => statusOf(file) === "UPLOADED").length;
-  const screenable = files.filter(file => statusOf(file) === "UPLOADED" && canSubmitForScreening(file)).length;
-  const active = files.filter(file => activeStatuses.has(statusOf(file))).length;
-  const review = files.filter(file => statusOf(file) === "AWAITING_APPROVAL").length;
-  const searchable = files.filter(file => file.indexed).length;
+  let uploaded = 0;
+  let screenable = 0;
+  let active = 0;
+  let review = 0;
+  let searchable = 0;
+  for (const file of files) {
+    const status = statusOf(file);
+    if (status === "UPLOADED") {
+      uploaded++;
+      if (canSubmitForScreening(file)) screenable++;
+    }
+    if (activeStatuses.has(status)) active++;
+    if (status === "AWAITING_APPROVAL") review++;
+    if (file.indexed) searchable++;
+  }
   for (const [id, count] of Object.entries({
     "workflow-uploaded": uploaded, "workflow-active": active,
     "workflow-review": review, "workflow-searchable": searchable
@@ -192,17 +223,17 @@ function renderStats(storage) {
     : "Next: choose files to upload.";
   document.getElementById("total-count").textContent = storage ? String(files.length) : "—";
   document.getElementById("active-count").textContent =
-    storage ? String(files.filter(file => activeStatuses.has(statusOf(file))).length) : "—";
+    storage ? String(active) : "—";
   document.getElementById("approval-count").textContent =
-    storage ? String(files.filter(file => statusOf(file) === "AWAITING_APPROVAL").length) : "—";
+    storage ? String(review) : "—";
   document.getElementById("indexed-count").textContent =
-    storage ? String(files.filter(file => file.indexed).length) : "—";
+    storage ? String(searchable) : "—";
   document.getElementById("review-tab-count").textContent =
-    storage ? String(files.filter(file => statusOf(file) === "AWAITING_APPROVAL").length) : "—";
+    storage ? String(review) : "—";
   document.getElementById("active-tab-count").textContent =
-    storage ? String(files.filter(file => activeStatuses.has(statusOf(file))).length) : "—";
+    storage ? String(active) : "—";
   document.getElementById("indexed-tab-count").textContent =
-    storage ? String(files.filter(file => file.indexed).length) : "—";
+    storage ? String(searchable) : "—";
   document.getElementById("s3-usage-label").textContent = storage
     ? `${formatBytes(storage.s3UsedBytes)} / ${formatBytes(storage.s3LimitBytes)}` : "—";
   document.getElementById("index-usage-label").textContent = storage
@@ -218,8 +249,9 @@ function renderStats(storage) {
 function renderFiles() {
   const files = currentStorage?.files || [];
   const visibleFiles = filteredFiles();
+  const knownKeys = new Set(files.map(file => file.key));
   selectedKeys.forEach(key => {
-    if (!files.some(file => file.key === key)) selectedKeys.delete(key);
+    if (!knownKeys.has(key)) selectedKeys.delete(key);
   });
   fileRows.replaceChildren();
   document.getElementById("visible-count").textContent =
