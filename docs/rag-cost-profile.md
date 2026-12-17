@@ -87,7 +87,49 @@ Candidate hypotheses, each unverified:
 - **H3** Rerank dominates retrieval latency. Test: stage split. Only then consider limiting
   candidates, and only with MRR unchanged.
 
+## Measured stage split (stubbed providers, local)
+
+Run with `RAG_STAGE_PROFILE=1 ./mvnw -pl rag-services/rag-service -am verify -Dtest=NoSuchTest
+-Dit.test=RagStageProfileIT -Dsurefire.failIfNoSpecifiedTests=false -Dfailsafe.failIfNoSpecifiedTests=false
+-Djacoco.skip=true` (opt-in; skipped otherwise). 40 distinct questions per phase, real PostgreSQL via
+Testcontainers, real `HybridRetriever`, `GroundedGenerator`, statistics and diagnostics stores.
+
+Mean milliseconds per query. **Provider rows are the configured stub delays, not measurements**:
+embedding 20, rerank 40, answer 300, grounding 150.
+
+| Library | Phase | search | rerank | statistics | prompt | answer_cache | answer | grounding | total |
+|---------|-------|-------:|-------:|-----------:|-------:|-------------:|-------:|----------:|------:|
+| 100 chunks | cold | 37.0 | 43.3 | 11.1 | 0.2 | 0.0 | 303.4 | 152.7 | 573.2 |
+| 100 chunks | cache hit | 9.4 | 42.9 | 8.2 | 0.2 | 0.0 | - | - | 75.5 |
+| 5,000 chunks | cold | 56.6 | 42.7 | 7.4 | 0.1 | 0.0 | 303.0 | 153.1 | 585.5 |
+| 5,000 chunks | cache hit | 22.7 | 43.3 | 6.4 | 0.1 | 0.0 | - | - | 84.1 |
+
+An empty library exits after search and rerank (about 83 ms cold, 60 ms warm). Two runs agreed within
+about 1.5 ms per cell. Search on a cache hit excludes the 20 ms embedding because the embedding is
+cached; on a cold query it includes it.
+
+Conditions that limit what this shows: one machine (Apple M5 Pro, loopback database in a container), 256
+vector dimensions instead of the production 3,584, at most 5,000 chunks, one workspace, no concurrency,
+no network latency to real providers, a JVM warmed by the first phase of each run (the 11 ms first
+statistics cell is partly warm-up). Real provider latencies will be far larger and variable.
+
+### What this says about the hypotheses
+
+- **A cache hit saves the two LLM calls and almost nothing else.** Even with optimistic stub delays,
+  generation plus grounding is about 455 of 575 ms cold, and everything a hit still pays (search,
+  rerank, statistics) is 75 to 84 ms of which 40 is the rerank stub.
+- **H1 (statistics) is not supported here.** 6 to 8 ms per query, roughly 8 to 10 percent of a hit, and
+  most of that is one database round trip. Not worth changing the lookup order, which would also change
+  what a hit means (finding 3).
+- **H2 (retrieval-result cache) is not justified.** Search is 9 to 23 ms on a hit at 5,000 chunks and
+  grows with library size, but a cache would need an index version that does not exist, and the
+  absolute saving is small next to rerank and the LLM calls.
+- **H3 (rerank dominates) cannot be judged**, because rerank is a fixed stub. Measure the real reranker
+  latency before drawing any conclusion.
+- Nothing here justifies changing caching. The decision rules above still apply to any future change.
+
 ## Smallest next step
 
-Run the stage split above on the stubbed fixtures with the new `rag.query.stage.duration` timers and
-record the results, with the stub delays, next to the hypotheses.
+Repeat the split against the real Infomaniak providers in a controlled, budgeted run to replace the stub
+rows, and at the production vector size on a larger library. That is a paid evaluation and needs an
+explicit decision; this document does not authorize it.
