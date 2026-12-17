@@ -57,6 +57,12 @@ close to the timer resolution to compare.
 Polling: with 200 or 2,000 files and one file in PROCESSING, the Files page made 15 API requests in
 10 seconds in both clients, and each refresh fetches storage, jobs and documents again.
 
+After job-only polling (same test, same stub): 3 API requests in 10 seconds in both clients, at 200 and
+2,000 files. The timer poll now reads `/api/indexing-jobs` only; a job that appears, disappears or
+changes status triggers a full refresh, and every 10th poll is a full refresh as a safety net. This is
+the request count against a stub. The saved bytes (about 852 KB per Files refresh at 2,000 files, less
+the jobs list) were not re-measured and no real latency was involved.
+
 ## Observations
 
 - The two clients make the same number of API calls on Files and Assistant (8 per load); Ops differs

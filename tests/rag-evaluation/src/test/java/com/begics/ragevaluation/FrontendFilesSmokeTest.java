@@ -10,6 +10,7 @@ import com.microsoft.playwright.Page;
 import java.nio.file.Files;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -31,6 +32,45 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
     page.evaluate("() => { fileRows.firstElementChild.dataset.marker = 'kept'; }");
     page.evaluate("async () => { await refreshData(); await refreshData(); }");
     assertEquals("kept", page.evaluate("() => fileRows.firstElementChild.dataset.marker"));
+  }
+
+  @Test
+  void aTimerPollReadsOnlyTheJobListUnlessAJobChangesStatusInBothClients() {
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      AtomicReference<String> jobs = new AtomicReference<>("[" + QUEUED_JOB + "]");
+      page.route("**/api/indexing-jobs", route -> route.fulfill(
+          new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+              .setBody(jobs.get())));
+      List<String> requested = new CopyOnWriteArrayList<>();
+      page.onRequest(request -> {
+        String path = java.net.URI.create(request.url()).getPath();
+        if (path.startsWith("/api/")) requested.add(path);
+      });
+      page.navigate(origin + "/files");
+      page.waitForFunction("() => isAuthenticated && !!currentStorage && currentJobs.length === 1 && !refreshInProgress");
+
+      requested.clear();
+      jobs.set("[" + QUEUED_JOB.replace("\"stage\":\"QUEUED\"", "\"stage\":\"SCANNING\"") + "]");
+      page.evaluate("() => pollJobs()");
+      page.waitForTimeout(300);
+      assertEquals(List.of("/api/indexing-jobs"), List.copyOf(requested),
+          origin + " a stage change must not refetch storage or documents");
+      assertEquals("SCANNING", page.evaluate("() => currentJobs[0].stage"), origin);
+
+      requested.clear();
+      jobs.set("[" + QUEUED_JOB.replace("\"status\":\"QUEUED\"", "\"status\":\"PROCESSING\"") + "]");
+      page.evaluate("() => pollJobs()");
+      page.waitForFunction("() => currentJobs[0].status === 'PROCESSING' && !refreshInProgress");
+      assertTrue(requested.contains("/api/storage") && requested.contains("/api/documents"),
+          origin + " a status change must trigger a full refresh: " + requested);
+
+      requested.clear();
+      page.evaluate("() => { pollsSinceFullRefresh = fullRefreshEveryPolls - 1; return pollJobs(); }");
+      page.waitForFunction("() => !refreshInProgress");
+      assertTrue(requested.contains("/api/storage"), origin + " every Nth poll is a full refresh");
+      page.unrouteAll();
+      page.offRequest(request -> { });
+    }
   }
 
   @Test

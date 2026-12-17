@@ -160,9 +160,60 @@ function schedulePolling() {
   refreshTimer = window.setTimeout(() => {
     refreshTimer = undefined;
     if (document.visibilityState === "visible") {
-      refreshData();
+      pollJobs();
     }
   }, 3_000);
+}
+
+// Storage and document lists only change when a job changes status, so a timer poll reads the (small) job
+// list alone and does a full refresh when a job appears, disappears or changes status. Every Nth poll
+// is a full refresh anyway, to pick up changes made elsewhere (another tab, a deleted file).
+const fullRefreshEveryPolls = 10;
+let pollsSinceFullRefresh = 0;
+
+function jobStatusSignature(jobs) {
+  return jobs.map(job => `${job.id ?? job.source}:${job.status}`).sort().join("|");
+}
+
+async function pollJobs() {
+  if (!activeWorkspaceId || !isAuthenticated) return;
+  if (refreshInProgress) {
+    refreshPending = true;
+    return;
+  }
+  pollsSinceFullRefresh += 1;
+  if (!currentStorage || pollsSinceFullRefresh >= fullRefreshEveryPolls) {
+    refreshData();
+    return;
+  }
+  refreshInProgress = true;
+  const workspaceId = activeWorkspaceId;
+  let needsFullRefresh = false;
+  try {
+    const jobs = await apiRequest("/api/indexing-jobs");
+    if (workspaceId !== activeWorkspaceId) return;
+    if (jobStatusSignature(jobs) !== jobStatusSignature(currentJobs)) {
+      needsFullRefresh = true;
+      return;
+    }
+    if (JSON.stringify(jobs) !== JSON.stringify(currentJobs)) {
+      currentJobs = jobs;
+      renderFiles();
+    }
+    lastUpdated.textContent = `Updated ${new Date().toLocaleTimeString()}`;
+    schedulePolling();
+  } catch (error) {
+    if (workspaceId === activeWorkspaceId) {
+      if (error.status === 401) showAuthenticationRequired();
+      else showLoadError(error);
+    }
+  } finally {
+    refreshInProgress = false;
+    if (needsFullRefresh || refreshPending) {
+      refreshPending = false;
+      refreshData();
+    }
+  }
 }
 
 document.addEventListener("visibilitychange", () => {
@@ -182,6 +233,7 @@ async function refreshData() {
     return;
   }
   refreshInProgress = true;
+  pollsSinceFullRefresh = 0;
   const workspaceId = activeWorkspaceId;
   refreshButton.disabled = true;
   fileRows.setAttribute("aria-busy", "true");
