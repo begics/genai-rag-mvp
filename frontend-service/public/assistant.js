@@ -41,7 +41,10 @@
     const screeningPrivacyDescription = document.getElementById("screening-privacy-description");
     const transcriptionPrivacyDescription = document.getElementById("transcription-privacy-description");
     const modelDataRouteDescription = document.getElementById("model-data-route-description");
-    let maxIndexFileBytes = 50 * 1024 * 1024;
+    // Indexing is capped by the extractor at 50 MiB whatever the configured upload limit is; the
+    // upload limit comes from /api/limits and can be lower.
+    const maxIndexFileBytes = 50 * 1024 * 1024;
+    let maxUploadFileBytes = maxIndexFileBytes;
     let maxUploadBatchFiles = 50;
     let maxUploadBatchBytes = 250 * 1024 * 1024;
     let activeWorkspaceId = sessionStorage.getItem("rag-workspace-id");
@@ -144,7 +147,7 @@
     uploadButton.addEventListener("click", async () => {
       const files = selectedFiles;
       if (!files.length || files.length > maxUploadBatchFiles
-          || files.some(file => file.size > maxIndexFileBytes)
+          || files.some(file => file.size > maxUploadFileBytes)
           || files.reduce((total, file) => total + file.size, 0) > maxUploadBatchBytes) return;
       uploadButton.disabled = true;
       uploadButton.textContent = `Uploading ${files.length} files...`;
@@ -318,7 +321,7 @@
       try {
         const account = await responseJson(await apiFetch("/api/me"));
         const limits = await responseJson(await apiFetch("/api/limits"));
-        maxIndexFileBytes = limits.fileBytes;
+        maxUploadFileBytes = limits.fileBytes;
         maxUploadBatchFiles = limits.batchFiles;
         maxUploadBatchBytes = limits.batchBytes;
         document.getElementById("upload-limit").textContent =

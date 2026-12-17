@@ -4,11 +4,11 @@
       const files = selectedFiles;
       const selectedBytes = files.reduce((total, file) => total + file.size, 0);
       const exceedsQuota = currentStorage && currentStorage.s3UsedBytes + selectedBytes > currentStorage.s3LimitBytes;
-      const exceedsFileLimit = files.some(file => file.size > maxIndexFileBytes);
+      const exceedsFileLimit = files.some(file => file.size > maxUploadFileBytes);
       const exceedsBatch = files.length > maxUploadBatchFiles || selectedBytes > maxUploadBatchBytes;
       uploadButton.disabled = !isAuthenticated || files.length === 0 || exceedsQuota || exceedsFileLimit || exceedsBatch;
       uploadButton.textContent = exceedsQuota ? "Over storage limit"
-        : exceedsFileLimit ? `A file exceeds ${formatBytes(maxIndexFileBytes)}`
+        : exceedsFileLimit ? `A file exceeds ${formatBytes(maxUploadFileBytes)}`
           : files.length > maxUploadBatchFiles ? `Select at most ${maxUploadBatchFiles} files`
             : selectedBytes > maxUploadBatchBytes ? `Batch exceeds ${formatBytes(maxUploadBatchBytes)}`
               : files.length
@@ -76,9 +76,9 @@
           details.textContent = "Awaiting approval · review the quoted findings and uncertainty";
         } else if (file.indexed) {
           details.textContent = `Indexed · ${file.chunks} chunks · ${formatBytes(file.indexedBytes)} index data`
-            + (file.sizeBytes > 50 * 1024 * 1024 ? " · re-indexing unavailable above 50 MiB" : "");
+            + (file.sizeBytes > maxIndexFileBytes ? " · re-indexing unavailable above 50 MiB" : "");
         } else if (file.indexable) {
-          details.textContent = file.sizeBytes > 50 * 1024 * 1024
+          details.textContent = file.sizeBytes > maxIndexFileBytes
             ? "Stored in S3 · too large to index (50 MiB maximum)"
             : "Stored in S3 · ready to index";
         } else if (isTranscribableName(file.filename)) {
@@ -87,7 +87,7 @@
           details.textContent = "Stored in S3 · this format cannot be indexed";
         }
         const actions = document.createElement("div");
-        if (file.indexable && file.sizeBytes <= 50 * 1024 * 1024) {
+        if (file.indexable && file.sizeBytes <= maxIndexFileBytes) {
           const indexButton = document.createElement("button");
           const idempotencyKey = crypto.randomUUID();
           indexButton.type = "button";
@@ -230,7 +230,7 @@
         uploadedFiles.forEach((uploaded, index) => {
           const status = rows[index].status;
           status.textContent = `Stored in private storage · ${(uploaded.sizeBytes / 1024 / 1024).toFixed(2)} MiB`;
-          if (uploaded.indexable && uploaded.sizeBytes > 50 * 1024 * 1024) {
+          if (uploaded.indexable && uploaded.sizeBytes > maxIndexFileBytes) {
             status.textContent += " · Files over 50 MiB cannot be indexed.";
           } else if (!uploaded.indexable) {
             status.textContent += isTranscribableName(uploaded.filename)
