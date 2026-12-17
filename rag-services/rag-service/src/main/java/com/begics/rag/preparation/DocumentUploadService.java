@@ -164,6 +164,13 @@ public class DocumentUploadService {
     try {
       return transactions.execute(status -> {
         keys.forEach(uploadedObjects::lockUpload);
+        // One quota check for every new file of the batch: it lists the owned prefixes once under the
+        // user's advisory lock, and the same lock keeps usage unchanged until the writes below commit.
+        long incomingBytes = prepared.stream().filter(item -> item.existing() == null)
+            .mapToLong(item -> item.file().getSize()).sum();
+        if (incomingBytes > 0) {
+          storageQuota.checkS3Upload(prepared.get(0).subject(), prepared.get(0).workspaceId(), incomingBytes);
+        }
         List<ApiModels.UploadResponse> uploads = new ArrayList<>(prepared.size());
         for (Prepared upload : prepared) {
           uploads.add(upload.existing() != null ? upload.existing() : store(upload, unwritten));
@@ -233,7 +240,7 @@ public class DocumentUploadService {
         existingResponse);
   }
 
-  // Runs inside the transaction: the quota check lists S3 under a transaction-scoped advisory lock,
+  // Runs inside the transaction after the batch quota check, which holds the user's advisory lock,
   // so the PUT must happen before that lock is released to keep concurrent uploads within quota.
   private ApiModels.UploadResponse store(Prepared prepared, List<String> unwritten) {
     MultipartFile file = prepared.file();
@@ -243,7 +250,6 @@ public class DocumentUploadService {
     String fingerprint = prepared.fingerprint();
     String filename = prepared.filename();
     FileType fileType = prepared.fileType();
-    storageQuota.checkS3Upload(subject, workspaceId, file.getSize());
     String key = prepared.key();
     // Even a failed PUT can have reached RustFS.
     unwritten.remove(key);

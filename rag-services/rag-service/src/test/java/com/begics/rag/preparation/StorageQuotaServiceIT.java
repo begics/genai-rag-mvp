@@ -49,6 +49,25 @@ class StorageQuotaServiceIT {
   }
 
   @Test
+  void listsEachOwnedPrefixOnceForAUsageReadAndAQuotaCheck() {
+    UUID second = createWorkspace("owner");
+    when(objects.list(prefix(workspaceId))).thenReturn(List.of(new StoredObject(key("a.txt"), 40)));
+    when(objects.list(prefix(second))).thenReturn(
+        List.of(new StoredObject("uploads/" + second + "/b.txt", 60)));
+
+    var usage = quota.usage("owner", workspaceId);
+
+    assertThat(usage.s3UsedBytes()).isEqualTo(100);
+    assertThat(usage.files()).extracting(file -> file.filename()).containsExactly("a.txt");
+    verify(objects, org.mockito.Mockito.times(1)).list(prefix(workspaceId));
+    verify(objects, org.mockito.Mockito.times(1)).list(prefix(second));
+
+    quota.checkS3Upload("owner", workspaceId, 1);
+    verify(objects, org.mockito.Mockito.times(2)).list(prefix(workspaceId));
+    verify(objects, org.mockito.Mockito.times(2)).list(prefix(second));
+  }
+
+  @Test
   void allowsUploadsThatFitAndRejectsUploadsBeyondTheUserLimit() {
     UUID second = createWorkspace("owner");
     when(objects.list(prefix(workspaceId))).thenReturn(List.of(new StoredObject(key("a.txt"), 400_000_000L)));
