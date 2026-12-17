@@ -4,7 +4,11 @@ import com.begics.rag.model.AgentPlanner;
 import com.begics.rag.observability.TraceOperations;
 import com.begics.rag.observability.QueryDiagnosticContext;
 import com.begics.rag.store.DocumentStore;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.opentelemetry.api.OpenTelemetry;
+import java.time.Duration;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.UUID;
@@ -21,13 +25,20 @@ public class AgentService {
   private final AgentPlanner planner;
   private final DocumentStore documents;
   private final TraceOperations tracing;
+  private final MeterRegistry meters;
 
   @Autowired
   public AgentService(
-      AgentPlanner planner, DocumentStore documents, OpenTelemetry openTelemetry) {
+      AgentPlanner planner, DocumentStore documents, OpenTelemetry openTelemetry, MeterRegistry meters) {
     this.planner = planner;
     this.documents = documents;
     this.tracing = new TraceOperations(openTelemetry);
+    this.meters = meters;
+  }
+
+  public AgentService(
+      AgentPlanner planner, DocumentStore documents, OpenTelemetry openTelemetry) {
+    this(planner, documents, openTelemetry, new SimpleMeterRegistry());
   }
 
   public AgentService(
@@ -57,16 +68,28 @@ public class AgentService {
         return planner.plan(question, plannerDocuments);
       }));
     } catch (AgentPlanner.PlannerUnavailableException exception) {
+      recordPlanStage(plannerCallStarted);
       throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
           "Agent planner is unavailable", exception);
     } catch (AgentPlanner.InvalidPlanException exception) {
+      recordPlanStage(plannerCallStarted);
       throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
           "Agent planner returned invalid structured output", exception);
     }
+    recordPlanStage(plannerCallStarted);
     long plannerDurationMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - plannerCallStarted);
     String plannerModelId = modelId(planner.modelId());
     QueryDiagnosticContext.plannerCompleted(plannerModelId, plannerDurationMs);
     return new PlanningResult(validatePlan(plan), plannerModelId, plannerDocuments.size());
+  }
+
+  private void recordPlanStage(long startedNanos) {
+    Timer.builder("rag.query.stage.duration")
+        .description("Duration of one RAG query stage")
+        .tag("stage", "plan")
+        .publishPercentileHistogram()
+        .register(meters)
+        .record(Duration.ofNanos(System.nanoTime() - startedNanos));
   }
 
   public record PlanningResult(List<String> searchQueries, String plannerModelId, int documentCount) {
