@@ -19,7 +19,11 @@ public class IndexingConfiguration {
   // A bounded platform pool (not virtual threads) caps concurrent DB and provider load and exposes queue metrics.
   ThreadPoolTaskExecutor indexingTaskExecutor(MeterRegistry meters,
       @Value("${rag.indexing.worker-threads:2}") int workerThreads,
-      @Value("${rag.indexing.queue-capacity:100}") int queueCapacity) {
+      @Value("${rag.indexing.queue-capacity:100}") int queueCapacity,
+      @Value("${spring.datasource.hikari.maximum-pool-size:20}") int poolSize) {
+    if (poolSize <= workerThreads) {
+      throw new IllegalStateException("RAG_DB_POOL_MAX_SIZE must exceed RAG_INDEXING_WORKER_THREADS");
+    }
     if (workerThreads < 1 || queueCapacity < 1) {
       throw new IllegalStateException("Indexing worker-threads and queue-capacity must be positive");
     }

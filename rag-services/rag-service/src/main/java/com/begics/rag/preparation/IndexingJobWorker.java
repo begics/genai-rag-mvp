@@ -172,7 +172,11 @@ public class IndexingJobWorker {
           }
           DocumentLayout approvedLayout = chunksRef == null
               ? jobs.documentLayout(id, job.workspaceId()).orElse(null) : null;
+          boolean staging = chunksRef == null;
           chunksRef = prepareApprovedChunks(job, claim, text, approvedLayout, chunksRef);
+          if (staging && chunksRef != null) {
+            jobs.saveChunksReference(claim, chunksRef);
+          }
           var result = tracing.span("indexing.index_approved_document", ignored ->
               indexingTarget.indexDocument(
                   new IndexingTarget.IndexDocumentRequest(job.source(), job.workspaceId(), id)));
@@ -287,10 +291,8 @@ public class IndexingJobWorker {
     DocumentLayout counts = approvedLayout == null ? null
         : new DocumentLayout(approvedLayout.physicalPages(), approvedLayout.detectedPictures(),
             approvedLayout.detectedTables(), List.of(), null, approvedLayout.slideCount());
-    String result = approvedTextObjects.writeApprovedChunks(
+    return approvedTextObjects.writeApprovedChunks(
         new IndexingChunkArtifact(job.workspaceId(), job.id(), chunks, ExtractedTextStatistics.calculate(text), counts));
-    jobs.saveChunksReference(claim, result);
-    return result;
   }
 
   private static boolean leaseLost(Throwable exception) {

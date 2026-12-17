@@ -8,6 +8,17 @@ import tools.jackson.databind.json.JsonMapper;
 
 class EvaluationDatasetCatalogTest {
   @Test
+  void includesExpectedAnswersInFingerprint() {
+    var catalog = new EvaluationDatasetCatalog(Path.of("."), JsonMapper.builder().build());
+    var empty = java.util.List.<String>of();
+    java.util.function.Function<String, String> hash = reference -> catalog.fingerprint("a",
+        EvaluationDatasetCatalog.Mode.RAGAS, java.util.List.of(),
+        java.util.List.of(new EvaluationDatasetCatalog.Question("1", "fee?", reference, null, false, empty)),
+        java.util.List.of());
+    assertThat(hash.apply("100")).isNotEqualTo(hash.apply("200"));
+  }
+
+  @Test
   void listsReusableRagasAndGoldenDatasets() {
     EvaluationDatasetCatalog catalog = new EvaluationDatasetCatalog(
         Path.of("..", "..", "tests"), JsonMapper.builder().build());

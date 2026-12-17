@@ -238,6 +238,21 @@ class IndexingJobWorkerOutcomesTest {
   }
 
   @Test
+  void cancellationDuringChunkPublicationRemovesTheJustWrittenObject() {
+    IndexingJobWorker worker = worker(objects);
+    IndexingJob cancelled = mock(IndexingJob.class);
+    when(cancelled.status()).thenReturn("CANCELLED");
+    when(jobs.get(id)).thenReturn(Optional.of(approved(null, "text-ref", null, 1)), Optional.of(cancelled));
+    when(objects.readApprovedText("text-ref")).thenReturn("Approved content for the index.");
+    when(objects.writeApprovedChunks(any())).thenReturn("chunks-ref");
+    Mockito.doThrow(new IndexingJobStore.LeaseLostException(claim)).when(jobs)
+        .saveChunksReference(claim, "chunks-ref");
+    worker.process(id);
+    verify(objects).delete("chunks-ref");
+    verify(indexingTarget, never()).indexDocument(any());
+  }
+
+  @Test
   void chunksApprovedTextWithTheStoredLayoutCountsOnly() {
     IndexingJobWorker worker = worker(objects);
     when(jobs.get(id)).thenReturn(Optional.of(approved(null, "text-ref", null, 1)));

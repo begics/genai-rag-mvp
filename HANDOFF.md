@@ -60,9 +60,13 @@ boundary.
   documents require reprocessing to gain enrichment.
 - Backups and end-to-end restoration remain manual; an archive listing alone
   does not prove a successful restore.
-- The optional extractor service is used by local deployment configuration.
+- The base Compose configuration requires the extractor service.
   Direct Docling extraction also exists; removing the service requires a
   separate assessment of isolation, concurrency and deployment impacts.
+- V43 tracks temporary evaluation workspaces and pending object deletions.
+  Drain evaluations before upgrading: older workers do not send heartbeats.
+  Check `evaluation_runs.error_type`, `evaluation_workspaces` and
+  `pending_object_deletions.attempts` for interrupted runs and cleanup backlog.
 - Keep credentials in ignored environment files and do not deploy, delete
   stored data, or change infrastructure without explicit approval.
 

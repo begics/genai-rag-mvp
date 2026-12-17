@@ -77,9 +77,13 @@
       `${run.dataset} · ${run.status} · ${run.completedCases}/${run.totalCases} cases`;
     const detail = document.createElement("p");
     const golden = run.report?.golden;
+    const retrieval = run.report?.source_retrieval;
     const ragas = run.report?.ragas?.mean_scores;
     const parts = [];
     if (golden) parts.push(`golden ${golden.passed} passed, ${golden.failed} failed`);
+    if (retrieval?.cases > 0) {
+      parts.push(`expected source ${retrieval.hits}/${retrieval.cases}, MRR ${Number(retrieval.mrr).toFixed(3)}`);
+    }
     if (ragas) parts.push(`RAGAS ${Object.entries(ragas)
       .map(([name, value]) => `${name} ${Number(value).toFixed(3)}`).join(", ")}`);
     if (run.evaluatorModel) parts.push(`judge ${run.evaluatorModel}`);

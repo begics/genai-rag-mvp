@@ -1,5 +1,11 @@
 # Architecture
 
+Registered evaluations use isolated per-dataset workspaces. The RAG service
+tracks their ownership and run heartbeats in PostgreSQL. Expired work fails
+without automatically replaying provider requests. V43 also adds an object
+deletion queue: database changes commit before upload removal, and terminal
+indexing transitions retain staged object keys for idempotent cleanup.
+
 ## Current architecture diagram and business use cases
 
 The [current component diagram](architecture-current.puml) is PlantUML source

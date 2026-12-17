@@ -30,6 +30,33 @@ class EvaluationRunStoreIT {
   }
 
   @Test
+  void expiresOnlyAbandonedRunsAndClaimsTheirWorkspacesOnce() {
+    var run = store.create(workspace, "alice", "all", EvaluationDatasetCatalog.Mode.ALL);
+    var active = store.create(workspace, "alice", "all", EvaluationDatasetCatalog.Mode.ALL);
+    var datasets = java.util.List.of("a", "b").stream().map(id ->
+        new EvaluationDatasetCatalog.LoadedDataset(id, EvaluationDatasetCatalog.Mode.GOLDEN,
+            java.util.List.of(), java.util.List.of(), java.util.List.of(), id.repeat(64))).toList();
+    store.start(run.id(), 2, "abc", EvaluationDatasetCatalog.runFingerprint(datasets));
+    assertThat(store.get(workspace, run.id()).datasetSha256()).matches("[0-9a-f]{64}");
+    UUID temp = UUID.randomUUID();
+    jdbc.update("insert into workspaces(id,name) values (?, 'temp')", temp);
+    store.createTemporaryWorkspace(run.id(), "alice", () -> temp);
+    store.scoring(run.id(), "model");
+    store.rememberScoringJob(run.id(), temp, UUID.randomUUID());
+    jdbc.update("update evaluation_workspaces set retry_at=now()");
+    assertThat(store.claimCleanup()).isEmpty();
+    jdbc.update("update evaluation_runs set heartbeat_at=now()-interval '6 minutes'");
+    store.heartbeat(active.id());
+    assertThat(store.expireInterrupted()).isOne();
+    assertThat(store.get(workspace, run.id()).status()).isEqualTo("FAILED");
+    assertThat(store.get(workspace, active.id()).status()).isEqualTo("QUEUED");
+    assertThatThrownBy(() -> store.complete(run.id(), JSON.createObjectNode(), null))
+        .isInstanceOf(IllegalStateException.class);
+    assertThat(store.claimCleanup()).containsExactly(new EvaluationRunStore.PendingWorkspace(temp, "alice"));
+    assertThat(store.claimCleanup()).isEmpty();
+  }
+
+  @Test
   void followsARunThroughCollectionScoringAndCompletion() {
     var queued = store.create(workspace, "alice", "hslu", EvaluationDatasetCatalog.Mode.RAGAS);
     assertThat(queued.status()).isEqualTo("QUEUED");
