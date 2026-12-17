@@ -35,6 +35,39 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
   }
 
   @Test
+  void aRefreshRebuildsOnlyTheRowsThatChangedInBothClients() {
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      AtomicReference<String> storage = new AtomicReference<>(STORAGE);
+      page.route("**/api/storage", route -> route.fulfill(
+          new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+              .setBody(storage.get())));
+      page.navigate(origin + "/files");
+      page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+      page.evaluate("() => { if (typeof defaultLibraryView !== 'undefined') defaultLibraryView = false;"
+          + " activeLibraryView = 'all'; renderFiles(); }");
+      page.waitForFunction("() => fileRows.children.length === 3");
+      page.evaluate("() => Array.from(fileRows.children).forEach((row, i) => { row.dataset.marker = 'row' + i; })");
+      @SuppressWarnings("unchecked")
+      List<String> before = (List<String>) page.evaluate(
+          "() => Array.from(fileRows.children).map(row => row.querySelector('.file-name').textContent)");
+
+      storage.set(STORAGE.replace("\"status\":\"UPLOADED\"", "\"status\":\"QUEUED\""));
+      page.evaluate("() => refreshData()");
+      page.waitForFunction("() => !refreshInProgress");
+      @SuppressWarnings("unchecked")
+      List<String> markers = (List<String>) page.evaluate(
+          "() => Array.from(fileRows.children).map(row => row.dataset.marker || 'rebuilt')");
+      assertEquals(List.of("row0", "row1", "rebuilt"), markers,
+          origin + " only the changed row may be rebuilt, in the same order");
+      assertEquals(before, page.evaluate(
+          "() => Array.from(fileRows.children).map(row => row.querySelector('.file-name').textContent)"),
+          origin + " order");
+
+      page.unrouteAll();
+    }
+  }
+
+  @Test
   void aTimerPollReadsOnlyTheJobListUnlessAJobChangesStatusInBothClients() {
     for (String origin : List.of(baseUrl, nextBaseUrl)) {
       AtomicReference<String> jobs = new AtomicReference<>("[" + QUEUED_JOB + "]");

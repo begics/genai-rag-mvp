@@ -63,6 +63,13 @@ changes status triggers a full refresh, and every 10th poll is a full refresh as
 the request count against a stub. The saved bytes (about 852 KB per Files refresh at 2,000 files, less
 the jobs list) were not re-measured and no real latency was involved.
 
+After row-level diffing, `renderFiles()` on repeated renders of the same data (the baseline's
+measurement loop, so every row is served from the row cache) measured: 200 files 0.3 ms in both clients;
+2,000 files 2.2 ms classic and 0.9 ms next, against 17.5 and 6.5 ms before. The first render of a
+library, and the render of any row that changed, still builds every needed row in full. The 2,000-file
+DOM node count is unchanged, because the same rows exist. Median of the same runs on one machine, stub
+data, no real browsers or devices.
+
 ## Observations
 
 - The two clients make the same number of API calls on Files and Assistant (8 per load); Ops differs

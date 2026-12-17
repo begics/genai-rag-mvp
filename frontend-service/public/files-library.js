@@ -242,6 +242,103 @@ function renderStats(storage) {
   document.getElementById("index-usage-bar").value = storage?.indexUsedBytes || 0;
 }
 
+const rowCache = new Map();
+
+// Brings the table body in line with `desired` while leaving every row that is already in the right place
+// untouched, so unchanged rows keep focus and are not re-inserted.
+function reconcileRows(desired) {
+  const wanted = new Set(desired);
+  Array.from(fileRows.children).forEach(child => { if (!wanted.has(child)) child.remove(); });
+  desired.forEach((row, index) => {
+    if (fileRows.children[index] !== row) fileRows.insertBefore(row, fileRows.children[index] || null);
+  });
+}
+
+function buildFileRow(file, status, job) {
+  const row = document.createElement("tr");
+  row.classList.toggle("is-selected", file.key === selectedFileKey);
+
+  const selectCell = document.createElement("td");
+  selectCell.className = "file-select";
+  const checkbox = document.createElement("input");
+  checkbox.type = "checkbox";
+  checkbox.checked = selectedKeys.has(file.key);
+  checkbox.setAttribute("aria-label", `Select ${file.filename}`);
+  checkbox.addEventListener("change", () => {
+    if (checkbox.checked) selectedKeys.add(file.key);
+    else selectedKeys.delete(file.key);
+    updateSelectedControls(filteredFiles());
+  });
+  selectCell.append(checkbox);
+  row.append(selectCell);
+
+  const nameCell = document.createElement("td");
+  nameCell.className = "file-cell";
+  const primary = document.createElement("div");
+  primary.className = "file-primary";
+  const icon = document.createElement("span");
+  icon.className = `file-type-icon type-${classifyFile(file)}`;
+  icon.textContent = iconLabel(file);
+  icon.setAttribute("aria-hidden", "true");
+  const info = document.createElement("span");
+  info.className = "file-info";
+  const name = document.createElement("span");
+  name.className = "file-name";
+  name.textContent = file.filename;
+  name.title = file.filename;
+  const subtitle = document.createElement("span");
+  subtitle.className = "file-subtitle";
+  subtitle.textContent = fileTypeLabel(file);
+  info.append(name, subtitle);
+  primary.append(icon, info);
+  nameCell.append(primary);
+  row.append(nameCell);
+
+  const statusCell = document.createElement("td");
+  statusCell.className = "status-cell";
+  const badge = document.createElement("span");
+  badge.className = `status-badge status-${status.toLowerCase().replaceAll("_", "-")}`;
+  badge.textContent = statusLabel(status, file.indexed);
+  statusCell.append(badge);
+  row.append(statusCell);
+
+  const sizeCell = document.createElement("td");
+  sizeCell.className = "size-cell";
+  sizeCell.textContent = formatBytes(file.sizeBytes);
+  sizeCell.title = `${formatBytes(file.indexedBytes)} indexed data`;
+  row.append(sizeCell);
+
+  const detailCell = document.createElement("td");
+  detailCell.className = "detail-cell";
+  const detail = document.createElement("span");
+  detail.className = "file-detail";
+  detail.textContent = statusDetail(file, job);
+  detailCell.append(detail);
+  if ((status === "FAILED" || status === "DEAD_LETTER") && file.errorMessage) {
+    const error = document.createElement("small");
+    error.className = "file-error";
+    error.textContent = file.errorMessage;
+    detailCell.append(error);
+  }
+  row.append(detailCell);
+
+  const actionsCell = document.createElement("td");
+  actionsCell.className = "actions-cell";
+  const actions = document.createElement("div");
+  actions.className = "row-actions";
+  actions.append(makeButton("Details", "row-action", () => selectFile(file.key)));
+  if (canSubmitForScreening(file)) {
+    const busy = activeStatuses.has(status) || status === "AWAITING_APPROVAL";
+    const indexLabel = status === "FAILED" || status === "DEAD_LETTER" || status === "CANCELLED"
+      ? "Try again" : file.indexed ? "Re-screen" : "Screen";
+    actions.append(makeButton(indexLabel, "row-action primary-action",
+      () => submitForScreening(file), busy || bulkInProgress, busy ? "Wait for the current review or job to finish" : ""));
+  }
+  actionsCell.append(actions);
+  row.append(actionsCell);
+  return row;
+}
+
 function renderFiles() {
   const files = currentStorage?.files || [];
   const visibleFiles = filteredFiles();
@@ -249,106 +346,35 @@ function renderFiles() {
   selectedKeys.forEach(key => {
     if (!knownKeys.has(key)) selectedKeys.delete(key);
   });
-  fileRows.replaceChildren();
   document.getElementById("visible-count").textContent =
     visibleFiles.length === files.length
       ? `${files.length} file${files.length === 1 ? "" : "s"}`
       : `${visibleFiles.length} of ${files.length} files`;
 
-  if (!visibleFiles.length) {
-    const message = files.length
-      ? "No files match these filters."
-      : "No files yet. Upload a document, image, or supported audio/video file to get started.";
-    fileRows.append(emptyRow(message));
-  }
-
+  const desired = [];
+  const liveKeys = new Set();
   for (const file of visibleFiles) {
     const status = statusOf(file);
     const job = jobForFile(file);
-    const reviewJob = reviewJobForFile(file);
-    const row = document.createElement("tr");
-    row.classList.toggle("is-selected", file.key === selectedFileKey);
-
-    const selectCell = document.createElement("td");
-    selectCell.className = "file-select";
-    const checkbox = document.createElement("input");
-    checkbox.type = "checkbox";
-    checkbox.checked = selectedKeys.has(file.key);
-    checkbox.setAttribute("aria-label", `Select ${file.filename}`);
-    checkbox.addEventListener("change", () => {
-      if (checkbox.checked) selectedKeys.add(file.key);
-      else selectedKeys.delete(file.key);
-      updateSelectedControls(filteredFiles());
-    });
-    selectCell.append(checkbox);
-    row.append(selectCell);
-
-    const nameCell = document.createElement("td");
-    nameCell.className = "file-cell";
-    const primary = document.createElement("div");
-    primary.className = "file-primary";
-    const icon = document.createElement("span");
-    icon.className = `file-type-icon type-${classifyFile(file)}`;
-    icon.textContent = iconLabel(file);
-    icon.setAttribute("aria-hidden", "true");
-    const info = document.createElement("span");
-    info.className = "file-info";
-    const name = document.createElement("span");
-    name.className = "file-name";
-    name.textContent = file.filename;
-    name.title = file.filename;
-    const subtitle = document.createElement("span");
-    subtitle.className = "file-subtitle";
-    subtitle.textContent = fileTypeLabel(file);
-    info.append(name, subtitle);
-    primary.append(icon, info);
-    nameCell.append(primary);
-    row.append(nameCell);
-
-    const statusCell = document.createElement("td");
-    statusCell.className = "status-cell";
-    const badge = document.createElement("span");
-    badge.className = `status-badge status-${status.toLowerCase().replaceAll("_", "-")}`;
-    badge.textContent = statusLabel(status, file.indexed);
-    statusCell.append(badge);
-    row.append(statusCell);
-
-    const sizeCell = document.createElement("td");
-    sizeCell.className = "size-cell";
-    sizeCell.textContent = formatBytes(file.sizeBytes);
-    sizeCell.title = `${formatBytes(file.indexedBytes)} indexed data`;
-    row.append(sizeCell);
-
-    const detailCell = document.createElement("td");
-    detailCell.className = "detail-cell";
-    const detail = document.createElement("span");
-    detail.className = "file-detail";
-    detail.textContent = statusDetail(file, job);
-    detailCell.append(detail);
-    if ((status === "FAILED" || status === "DEAD_LETTER") && file.errorMessage) {
-      const error = document.createElement("small");
-      error.className = "file-error";
-      error.textContent = file.errorMessage;
-      detailCell.append(error);
+    // A row is rebuilt only when something it shows or does has changed; otherwise the same element is kept,
+    // so a refresh does not drop focus, hover or an open control on the other rows of a large library.
+    const signature = JSON.stringify([file, job, reviewJobForFile(file)?.id, file.key === selectedFileKey,
+      selectedKeys.has(file.key), bulkInProgress]);
+    let cached = rowCache.get(file.key);
+    if (!cached || cached.signature !== signature) {
+      cached = { signature, row: buildFileRow(file, status, job) };
+      rowCache.set(file.key, cached);
     }
-    row.append(detailCell);
-
-    const actionsCell = document.createElement("td");
-    actionsCell.className = "actions-cell";
-    const actions = document.createElement("div");
-    actions.className = "row-actions";
-    actions.append(makeButton("Details", "row-action", () => selectFile(file.key)));
-    if (canSubmitForScreening(file)) {
-      const busy = activeStatuses.has(status) || status === "AWAITING_APPROVAL";
-      const indexLabel = status === "FAILED" || status === "DEAD_LETTER" || status === "CANCELLED"
-        ? "Try again" : file.indexed ? "Re-screen" : "Screen";
-      actions.append(makeButton(indexLabel, "row-action primary-action",
-        () => submitForScreening(file), busy || bulkInProgress, busy ? "Wait for the current review or job to finish" : ""));
-    }
-    actionsCell.append(actions);
-    row.append(actionsCell);
-    fileRows.append(row);
+    liveKeys.add(file.key);
+    desired.push(cached.row);
   }
+  rowCache.forEach((_, key) => { if (!liveKeys.has(key)) rowCache.delete(key); });
+  if (!visibleFiles.length) {
+    desired.push(emptyRow(files.length
+      ? "No files match these filters."
+      : "No files yet. Upload a document, image, or supported audio/video file to get started."));
+  }
+  reconcileRows(desired);
   updateSelectedControls(visibleFiles);
   if (selectedFileKey && files.some(file => file.key === selectedFileKey)) {
     renderDetail(files.find(file => file.key === selectedFileKey));
