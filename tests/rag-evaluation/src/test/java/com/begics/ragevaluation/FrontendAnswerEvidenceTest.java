@@ -67,6 +67,8 @@ class FrontendAnswerEvidenceTest extends FrontendSmokeSupport {
       assertEquals("source-panel-title", page.evaluate("() => document.activeElement.id"));
       assertThat(page.locator("#source-panel-title")).hasText("2 backup.md — passage 1");
       assertThat(cards.nth(1)).hasClass(java.util.regex.Pattern.compile(".*is-highlighted.*"));
+      // Wait for the passage itself: leaving the page while it loads would abort the request.
+      assertThat(page.locator("#source-panel .source-context")).hasText("Backups run nightly.");
       page.keyboard().press("Escape");
       page.unrouteAll();
     }

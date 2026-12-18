@@ -100,6 +100,7 @@ class FrontendSourcePanelTest extends FrontendSmokeSupport {
     var box = panel.boundingBox();
     assertTrue(box.y > 812 * 0.4 - 1 && box.width >= 374, "On a phone the panel is a sheet at the bottom: " + box.y + " " + box.width);
     assertEquals("[]", String.valueOf(page.evaluate(SMALL_TARGETS)));
+    assertThat(panel.locator(".source-context")).hasText("The window starts on Sunday at 02:00.");
     panel.locator(".source-panel-close").click();
     assertThat(panel).isHidden();
   }
