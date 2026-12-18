@@ -27,11 +27,16 @@
       <span class="brand-mark" aria-hidden="true">R</span>
       <span><span class="brand-name">RAG assistant - begic.ai</span><span class="brand-caption">Your private knowledge workspace</span></span>
     </a>
-    <nav class="app-nav" aria-label="Primary navigation">
-      <a href="/assistant">Document Knowledge Search</a>
-      <a href="/how-it-works">How it works</a>
-      <a href="/files">Files</a><a href="/ops" aria-current="page">Operations</a>
-    </nav>
+    <div class="account-actions">
+      <nav class="app-nav" aria-label="Primary navigation">
+        <a href="/assistant">Ask</a>
+        <a href="/how-it-works">How it works</a>
+        <a href="/files">Files</a><a href="/ops" aria-current="page">Ops</a>
+      </nav>
+      <span class="account-name" id="account-name"></span>
+      <a class="account-link" id="login-link" href="/sign-in?returnTo=ops">Sign in</a>
+      <button class="account-button" id="logout-button" type="button" hidden>Sign out</button>
+    </div>
   </header>
   <main id="main-content" tabindex="-1">
     <div class="page-heading">
@@ -68,7 +73,7 @@
           <select id="evaluation-dataset" disabled><option>Loading datasets…</option></select>
         </label>
         <label><input id="evaluation-paid-confirmed" type="checkbox"> I confirm this paid Infomaniak run.</label>
-        <button id="evaluation-start" type="submit" disabled>Run dataset or all</button>
+        <button class="button primary" id="evaluation-start" type="submit" disabled>Run dataset or all</button>
       </form>
       <p id="evaluation-status" role="status" aria-live="polite">Loading registered evaluation datasets…</p>
       <ol id="evaluation-runs"></ol>
@@ -83,10 +88,10 @@
         <p>The JSON must be an array, or an object with a <code>records</code> array. Each record requires
           <code>user_input</code>, <code>response</code>, <code>retrieved_contexts</code>, and
           <code>reference</code>.</p>
-        <button id="ragas-start" type="submit">Start evaluation</button>
+        <button class="button primary" id="ragas-start" type="submit">Start evaluation</button>
       </form>
       <p id="ragas-status" role="status" aria-live="polite">Loading RAGAS jobs…</p>
-      <button id="ragas-refresh" type="button">Refresh jobs</button>
+      <button class="button secondary" id="ragas-refresh" type="button">Refresh jobs</button>
       <ol id="ragas-jobs"></ol>
     </section>
     <section class="ops-records" aria-labelledby="incident-title">
@@ -98,7 +103,7 @@
         New failures may show the observed planner, search or rerank stage and elapsed time; the stage is not a diagnosis.
         Requests rejected before execution and failures to record are not included.</p>
       <p id="incident-status" role="status" aria-live="polite">Loading incident records…</p>
-      <button type="button" id="incident-retry">Refresh incidents</button>
+      <button class="button secondary" type="button" id="incident-retry">Refresh incidents</button>
       <h3>Untriaged signals</h3>
       <ul id="incident-signals"></ul>
       <h3>Incident notes</h3>
@@ -106,7 +111,7 @@
       <h3>Recent file-processing outcomes</h3>
       <p>These are current states from the 20 most recently updated jobs, not filtered by the selected period. Rejected and stopped files are not necessarily failures. See Files for details.</p>
       <ul id="incident-jobs"></ul>
-      <button type="button" id="incident-new" disabled>New manual note</button>
+      <button class="button secondary" type="button" id="incident-new" disabled>New manual note</button>
       <form id="incident-form" hidden>
         <h3 id="incident-form-title">Incident note</h3>
         <p id="incident-source"></p>
@@ -130,7 +135,7 @@
         <label>Verification and result <textarea name="verification" maxlength="4000"></textarea></label>
         <label>Open follow-ups <textarea name="followUp" maxlength="4000"></textarea></label>
         <label>Status <select name="status"><option value="OPEN">Open</option><option value="RESOLVED">Resolved</option></select></label>
-        <button type="submit">Save note</button><button type="button" id="incident-cancel">Cancel</button>
+        <button class="button primary" type="submit">Save note</button><button class="button secondary" type="button" id="incident-cancel">Cancel</button>
         <p id="incident-save-status" role="status" aria-live="polite"></p>
       </form>
       <h3>Debrief</h3>

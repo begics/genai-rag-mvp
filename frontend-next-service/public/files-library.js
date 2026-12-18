@@ -288,7 +288,10 @@ function buildFileRow(file, status, job) {
     else selectedKeys.delete(file.key);
     updateSelectedControls(filteredFiles());
   });
-  selectCell.append(checkbox);
+  const selectLabel = document.createElement("label");
+  selectLabel.className = "row-select";
+  selectLabel.append(checkbox);
+  selectCell.append(selectLabel);
   row.append(selectCell);
 
   const nameCell = document.createElement("td");

@@ -7,6 +7,9 @@ const actionPanel = document.getElementById("action-panel");
 const actionHeading = document.getElementById("action-heading");
 const actionDescription = document.getElementById("action-description");
 const signInLink = document.getElementById("sign-in-link");
+const accountName = document.getElementById("account-name");
+const loginLink = document.getElementById("login-link");
+const logoutButton = document.getElementById("logout-button");
 const retryButton = document.getElementById("retry-button");
 const searchInput = document.getElementById("search-input");
 const statusFilter = document.getElementById("status-filter");
@@ -113,6 +116,9 @@ function showAuthenticationRequired() {
   stopPolling();
   isAuthenticated = false;
   budgetAdmin = false;
+  accountName.textContent = "";
+  loginLink.hidden = false;
+  logoutButton.hidden = true;
   document.getElementById("budget-admin").hidden = true;
   document.getElementById("budget-admin-requests").replaceChildren();
   document.getElementById("budget-amount").textContent = "Sign in";
@@ -343,6 +349,10 @@ async function loadWorkspaces() {
     workspaceSelect.value = activeWorkspaceId;
     sessionStorage.setItem("rag-workspace-id", activeWorkspaceId);
     isAuthenticated = true;
+    accountName.textContent = user.displayName || user.subject;
+    accountName.title = accountName.textContent;
+    loginLink.hidden = true;
+    logoutButton.hidden = false;
     budgetAdmin = user.authorities.includes("ROLE_ADMIN");
     document.getElementById("budget-admin").hidden = !budgetAdmin;
     workspaceSelect.disabled = false;
@@ -458,6 +468,18 @@ dropZone.addEventListener("drop", event => {
   input.files = event.dataTransfer.files;
   document.getElementById("folder-input").value = "";
   renderUploadQueue();
+});
+
+logoutButton.addEventListener("click", async () => {
+  try {
+    const response = await RagApi.request("/logout", { method: "POST", headers: { Accept: "application/json" } });
+    if (!response.ok) await RagApi.responseJson(response);
+    const location = response.headers.get("X-Logout-Location");
+    if (!location) throw new Error("Logout response did not include the identity-provider destination.");
+    window.location.assign(location);
+  } catch (error) {
+    showNotice(`Logout failed: ${error.message}`, true);
+  }
 });
 
 renderUploadQueue();

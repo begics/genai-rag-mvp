@@ -16,21 +16,18 @@ was run, so none of this is a conformance claim.
 | Bulk review dialog: focus moves into it on open and returns to the opening button on Escape, both clients | Passes (native `dialog` with `showModal()`) |
 | Positive `tabindex`, and tab stops with no size, on all four pages, both clients | None found; every page's tab order reaches the end |
 
-## Found but not changed: colour contrast (opt-in report)
+## Colour contrast (fixed after the owner's decision)
 
-Run with `RAG_A11Y_AUDIT=1 ./mvnw -B -pl tests/rag-evaluation -Pfrontend test -Dtest=FrontendAccessibilityDepthTest#printContrastFindings`.
-It lists distinct text/colour pairs below WCAG AA (4.5:1, or 3:1 for large text).
+The text pairs below WCAG AA were found with `RAG_A11Y_AUDIT=1 ./mvnw -B -pl tests/rag-evaluation -Pfrontend test
+-Dtest=FrontendAccessibilityDepthTest#printContrastFindings`. Before the fix: Assistant 11 (classic) and 6 (Next)
+pairs, Files 14 and 12, Ops 2 and 4, How it works 2 and 2, with a lowest ratio of 1.29:1.
 
-| Page | Classic: pairs below AA (lowest ratio) | Next: pairs below AA (lowest ratio) |
-| --- | --- | --- |
-| Assistant | 11 (2.54:1) | 6 (2.54:1) |
-| Files | 14 (2.72:1) | 12 (2.67:1) |
-| Ops | 2 (3.74:1) | 4 (4.14:1) |
-| How it works | 2 (1.29:1) | 2 (1.29:1) |
-
-Typical offenders are secondary grey captions and helper text on a near-white background, plus the
-decorative stage numbers on How it works. Fixing them changes colours in both designs, which the plan
-says to preserve, so this is a design decision and was not made here.
+Decided: darken text only. Each failing grey is now the nearest darker value of the same hue that reaches 4.5:1 on
+the darkest background it sits on (for example `#718096` is `#5e6b7d`, `#98a2b1` is `#646a74`, the warm `#777166` is
+`#6f6a5f`). Backgrounds, layout and brand colours did not change. The "Prepare a document" link text on the Next
+assistant is white (5.6:1), the large guide stage numbers are `#78936e` (3.2:1, large text) and the small guide step
+numbers `#5a7152`. `FrontendAccessibilityDepthTest.textOnEveryPageMeetsAaContrastInBothClients` now fails on any pair
+below AA on the four pages in both clients.
 
 ## GUI audit: safe fixes applied, decisions left open
 
@@ -48,7 +45,16 @@ Fixed (tests in `FrontendGuiAuditFixesTest`, plus focus assertions in `FrontendU
 - G16 `aria-label` on generic elements now has a role (`group`, or `img` for the file count).
 - G17 Next assistant HTML nav labels equal the labels `app-shell.js` renders ("Ask", "Ops").
 
-Left as DECISION or not done: G07 (sign-out on classic Files and Ops), G09 to G13 (colour, touch targets, unstyled budget and Ops controls), G18, G19, G20, G21, the native file input on the classic assistant (G05), the unified navigation label set (G17), and windowing the approval-pending job list (owner decided against it).
+Decided by the owner and then done (tests in `FrontendGuiAuditFixesTest` and `FrontendAccessibilityDepthTest`):
+
+- G05 The classic assistant shows one "Choose files" button. It opens the file picker, and becomes "Upload N selected files" once files are chosen. The native input is a hidden helper.
+- G07 Classic Files and Ops show the account name and a Sign out button, as in the Next client.
+- G09 to G13 Contrast, see above. On a phone (580 px and narrower) every control is at least 44 px high and wide: buttons, links, selects, text fields, summaries, and checkboxes through their label (the file row checkbox sits in a 44 px label). The budget request form and the Operations forms use the Files field, label and button looks; desktop sizes are unchanged. `controlsOnEveryPageAreAtLeast44PixelsOnAPhoneInBothClients` checks the four pages, and the assistant smoke test checks the answer, source, diagnostics and feedback controls.
+- G17 One label set everywhere: Ask, How it works, Files, Ops (classic used "Document Knowledge Search" and "Operations" in the navigation).
+- G19 Next Ask view has one "Prepare a document" control (the top-bar button); the chat-header copy was removed.
+- G20 The classic Q&A panel keeps its own height instead of stretching to the side panel.
+
+Still not done: G18, G21, and windowing the approval-pending job list (owner decided against it). The classic brand links still carry an `aria-label` that does not start with their visible text (part of G15).
 
 ## Limits of this audit
 

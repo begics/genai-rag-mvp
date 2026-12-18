@@ -41,6 +41,28 @@ import org.junit.jupiter.api.BeforeEach;
  * service is contacted.
  */
 abstract class FrontendSmokeSupport {
+  protected static final String SMALL_TARGETS = """
+      () => {
+        const found = new Set();
+        const controls = document.querySelectorAll('button, a[href], input, select, textarea, summary, [role=button]');
+        for (const element of controls) {
+          if (element.closest('[hidden], dialog:not([open])') || element.matches('[type=hidden], .skip-link')) continue;
+          const style = getComputedStyle(element);
+          if (style.visibility === 'hidden' || style.display === 'none') continue;
+          // A link inside a sentence is sized by its text; a checkbox is clicked through its label.
+          if (element.tagName === 'A' && element.closest('p, li') && style.display === 'inline') continue;
+          let box = element.getBoundingClientRect();
+          const label = element.labels && element.labels[0];
+          if (label && ['checkbox', 'radio'].includes(element.type)) box = label.getBoundingClientRect();
+          if (box.width <= 1 || box.height <= 1) continue; // visually hidden inputs behind a styled button
+          if (box.height < 43.5 || box.width < 43.5 && !element.matches('input[type=text], input[type=search], input[type=number], select, textarea')) {
+            found.add(`${element.tagName.toLowerCase()}#${element.id}.${element.className} ${Math.round(box.width)}x${Math.round(box.height)} "${(element.textContent || element.value || element.getAttribute('aria-label') || '').trim().slice(0, 25)}"`);
+          }
+        }
+        return Array.from(found);
+      }
+      """;
+
   static final String WORKSPACE_ID = "11111111-2222-3333-4444-555555555555";
 
   static final String UPLOADS = "uploads/" + WORKSPACE_ID + "/";

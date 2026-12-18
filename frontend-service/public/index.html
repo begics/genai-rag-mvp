@@ -31,10 +31,10 @@
     </div>
     <div class="account-actions">
       <nav class="app-nav" aria-label="Primary navigation">
-        <a class="account-link" href="/assistant" aria-current="page">Document Knowledge Search</a>
+        <a class="account-link" href="/assistant" aria-current="page">Ask</a>
         <a class="account-link" href="/how-it-works">How it works</a>
         <a class="account-link" href="/files" data-full-access hidden>Files</a>
-        <a class="account-link" href="/ops" data-full-access hidden>Operations</a>
+        <a class="account-link" href="/ops" data-full-access hidden>Ops</a>
       </nav>
       <span class="account-name" id="account-name"></span>
       <a class="account-link" id="login-link" href="/sign-in?returnTo=assistant">Sign in</a>
@@ -147,12 +147,12 @@
         <div class="drop-zone" id="drop-zone">
           <div class="upload-symbol" aria-hidden="true">↥</div>
           <p class="drop-copy"><strong>Drop files here</strong><br>or choose from your device</p>
-          <input class="file-input" id="file-input" type="file" multiple
+          <input class="file-input" id="file-input" type="file" tabindex="-1" multiple
                  accept=".txt,.md,.csv,.pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg,.mp4,.webm,.mp3,.wav,.m4a,.aac,.ogg,.opus,.wma,.flac"
                  aria-label="Choose files to upload">
           <input class="folder-input" id="folder-input" type="file" tabindex="-1" webkitdirectory directory multiple
                  aria-label="Choose a directory to upload">
-          <button class="upload-button" id="upload-button" type="button" disabled>Choose files first</button>
+          <button class="upload-button" id="upload-button" type="button" disabled>Choose files</button>
           <button class="folder-button" id="folder-button" type="button" disabled>Choose folder</button>
           <p class="upload-limit" id="upload-limit">Loading upload limits…</p>
         </div>

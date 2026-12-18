@@ -35,12 +35,17 @@
         <span class="brand-caption">Your private knowledge workspace</span>
       </span>
     </a>
-    <nav class="app-nav" aria-label="Primary navigation">
-      <a href="/assistant">Document Knowledge Search</a>
-      <a href="/how-it-works">How it works</a>
-      <a href="/files" aria-current="page">Files</a>
-      <a href="/ops">Operations</a>
-    </nav>
+    <div class="account-actions">
+      <nav class="app-nav" aria-label="Primary navigation">
+        <a href="/assistant">Ask</a>
+        <a href="/how-it-works">How it works</a>
+        <a href="/files" aria-current="page">Files</a>
+        <a href="/ops">Ops</a>
+      </nav>
+      <span class="account-name" id="account-name"></span>
+      <a class="account-link" id="login-link" href="/sign-in?returnTo=files">Sign in</a>
+      <button class="account-button" id="logout-button" type="button" hidden>Sign out</button>
+    </div>
   </header>
 
   <main id="main-content" tabindex="-1">

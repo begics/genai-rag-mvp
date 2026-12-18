@@ -240,6 +240,36 @@ class FrontendAccessibilityDepthTest extends FrontendSmokeSupport {
     }
   }
 
+  /** On a phone-sized screen every control is at least 44 px high (and wide, except text fields that fill the row). */
+  @Test
+  void controlsOnEveryPageAreAtLeast44PixelsOnAPhoneInBothClients() {
+    StringBuilder report = new StringBuilder();
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      for (String path : List.of("/assistant", "/files", "/ops", "/how-it-works")) {
+        page.setViewportSize(375, 812);
+        page.navigate(origin + path);
+        page.waitForLoadState(com.microsoft.playwright.options.LoadState.NETWORKIDLE);
+        String small = String.valueOf(page.evaluate(SMALL_TARGETS));
+        if (!small.equals("[]")) report.append("\n").append(origin.equals(baseUrl) ? "classic" : "next").append(path)
+            .append(": ").append(small.replace(", ", "\n    "));
+      }
+    }
+    assertEquals("", report.toString());
+  }
+
+  /** Text on the four pages in both clients meets WCAG AA (4.5:1, or 3:1 for large text). */
+  @Test
+  void textOnEveryPageMeetsAaContrastInBothClients() {
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      for (String path : List.of("/assistant", "/files", "/ops", "/how-it-works")) {
+        page.setViewportSize(1280, 812);
+        page.navigate(origin + path);
+        page.waitForLoadState(com.microsoft.playwright.options.LoadState.NETWORKIDLE);
+        assertEquals("[]", String.valueOf(page.evaluate(CONTRAST)), origin + path);
+      }
+    }
+  }
+
   @Test
   @EnabledIfEnvironmentVariable(named = "RAG_A11Y_AUDIT", matches = "1")
   void printContrastFindings() {

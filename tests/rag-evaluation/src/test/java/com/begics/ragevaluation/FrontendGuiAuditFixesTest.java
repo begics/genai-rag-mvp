@@ -53,8 +53,11 @@ class FrontendGuiAuditFixesTest extends FrontendSmokeSupport {
     assertThat(page.locator("#workspace")).hasAttribute("data-view", "ask");
     assertThat(page.locator("#chat-title")).isFocused();
 
-    page.locator("#prepare-another").focus();
-    page.locator("#prepare-another").press("Enter");
+    // The top-bar button is the only "Prepare a document" control in the Ask view.
+    assertThat(page.getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+        new com.microsoft.playwright.Page.GetByRoleOptions().setName("Prepare a document"))).hasCount(1);
+    page.locator("#prepare-document").focus();
+    page.locator("#prepare-document").press("Enter");
     assertThat(page.locator("#wizard-upload-title")).isFocused();
     assertTrue((Boolean) page.evaluate("() => document.activeElement !== document.body"));
   }
@@ -202,6 +205,59 @@ class FrontendGuiAuditFixesTest extends FrontendSmokeSupport {
             + " return Boolean(target) && target.tagName === 'MAIN'; }"), where + ": the target must be main");
       }
     }
+  }
+
+  /** The same four navigation labels on every page of both clients, in the HTML as well as after scripts run. */
+  @Test
+  void g17EveryPageUsesTheSameNavigationLabelsInBothClients() {
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      for (String path : List.of("/assistant", "/files", "/ops", "/how-it-works")) {
+        page.navigate(origin + path);
+        assertThat(page.locator("#account-name")).hasText("smoke-user");
+        assertEquals(List.of("Ask", "How it works", "Files", "Ops"),
+            page.locator(".app-nav a:visible").allInnerTexts(), origin + path);
+      }
+    }
+  }
+
+  /** G07: Files and Ops show who is signed in and offer Sign out in both clients (classic had neither). */
+  @Test
+  void g07FilesAndOpsShowTheAccountAndSignOutInBothClients() {
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      for (String path : List.of("/files", "/ops")) {
+        page.navigate(origin + path);
+        assertThat(page.locator("#account-name")).hasText("smoke-user");
+        assertThat(page.locator("#logout-button")).isVisible();
+        assertThat(page.locator("#login-link")).isHidden();
+      }
+    }
+  }
+
+  /** G05: the classic assistant has one visible file control; the native input is a hidden helper. */
+  @Test
+  void g05ClassicAssistantShowsOneChooseFilesButtonThatOpensThePicker() {
+    page.navigate(baseUrl + "/assistant");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage");
+    assertTrue((Boolean) page.evaluate("() => { const box = document.getElementById('file-input')"
+        + ".getBoundingClientRect(); return box.width <= 1 && box.height <= 1; }"), "the native input is hidden");
+    assertThat(page.locator("#upload-button")).hasText("Choose files");
+    assertThat(page.locator("#upload-button")).isEnabled();
+    com.microsoft.playwright.FileChooser chooser = page.waitForFileChooser(() -> page.locator("#upload-button").click());
+    assertTrue(chooser.isMultiple());
+    chooser.setFiles(new com.microsoft.playwright.options.FilePayload(
+        "notes.txt", "text/plain", "Some notes.".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    assertThat(page.locator("#upload-button")).hasText("Upload 1 selected file");
+  }
+
+  /** G20: on a wide screen the classic Q&A panel keeps its own height instead of stretching to the side panel. */
+  @Test
+  void g20ClassicQuestionPanelDoesNotStretchToTheSidePanel() {
+    page.setViewportSize(1280, 900);
+    page.navigate(baseUrl + "/assistant");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage");
+    assertTrue((Boolean) page.evaluate("() => document.querySelector('.chat-panel').getBoundingClientRect().height"
+        + " < document.querySelector('.side-panel').getBoundingClientRect().height - 100"),
+        "the question panel must be shorter than the long side panel");
   }
 
   @Test

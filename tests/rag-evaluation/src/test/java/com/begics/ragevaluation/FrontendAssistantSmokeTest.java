@@ -658,6 +658,10 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
         new com.microsoft.playwright.Route.FulfillOptions().setStatus(200)
             .setContentType("application/json").setBody("{}")));
     page.locator("#chat-log .message.assistant .feedback-details summary").click();
+    // The answer, its sources, diagnostics and feedback controls are also touch-sized on a phone.
+    page.setViewportSize(375, 812);
+    assertEquals("[]", String.valueOf(page.evaluate(SMALL_TARGETS)));
+    page.setViewportSize(1280, 812);
     var feedbackRequest = page.waitForRequest("**/api/feedback", () ->
         page.getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
             new Page.GetByRoleOptions().setName("Not helpful").setExact(true)).click());

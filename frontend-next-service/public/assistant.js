@@ -305,7 +305,6 @@
     }
 
     prepareDocumentButton.addEventListener("click", beginNewPreparation);
-    document.getElementById("prepare-another").addEventListener("click", beginNewPreparation);
     wizardReturnButton.addEventListener("click", () => {
       showAsk();
       if (!chatPanel.hidden) moveFocusTo(document.getElementById("chat-title"));

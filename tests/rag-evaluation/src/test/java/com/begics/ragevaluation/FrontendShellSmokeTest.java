@@ -16,11 +16,11 @@ import org.junit.jupiter.api.Test;
 @Tag("frontend")
 class FrontendShellSmokeTest extends FrontendSmokeSupport {
   @Test
-  void navigationStartsWithDocumentKnowledgeSearch() {
+  void navigationStartsWithAsk() {
     for (String path : List.of("/", "/assistant", "/files", "/ops")) {
       page.navigate(baseUrl + path,
           new Page.NavigateOptions().setWaitUntil(com.microsoft.playwright.options.WaitUntilState.NETWORKIDLE));
-      assertThat(page.locator("nav[aria-label='Primary navigation'] a").first()).hasText("Document Knowledge Search");
+      assertThat(page.locator("nav[aria-label='Primary navigation'] a").first()).hasText("Ask");
     }
   }
 

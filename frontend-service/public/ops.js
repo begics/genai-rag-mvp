@@ -6,6 +6,9 @@
   const login = document.getElementById("ops-login");
   const changes = document.getElementById("ops-changes");
   const changesStatus = document.getElementById("ops-changes-status");
+  const accountName = document.getElementById("account-name");
+  const loginLink = document.getElementById("login-link");
+  const logoutButton = document.getElementById("logout-button");
   let requestNumber = 0;
   let changesRequestNumber = 0;
 
@@ -14,6 +17,37 @@
     // The shared parser shows the server's reason and error reference, and keeps error.status for the sign-in case.
     return RagApi.responseJson(response);
   }
+
+  async function loadAccount() {
+    try {
+      const user = await getJson("/api/me");
+      accountName.textContent = user.displayName || user.subject;
+      accountName.title = accountName.textContent;
+      loginLink.hidden = true;
+      logoutButton.hidden = false;
+    } catch (error) {
+      accountName.textContent = "";
+      loginLink.hidden = error.status !== 401;
+      logoutButton.hidden = true;
+    }
+  }
+
+  logoutButton.addEventListener("click", async () => {
+    try {
+      const response = await RagApi.request("/logout", { method: "POST", headers: { Accept: "application/json" } });
+      if (!response.ok) await RagApi.responseJson(response);
+      const location = response.headers.get("X-Logout-Location");
+      if (!location) {
+        status.textContent = "Logout failed: response did not include the identity-provider destination.";
+        return;
+      }
+      window.location.assign(location);
+    } catch (error) {
+      status.textContent = `Logout failed: ${error.message}`;
+    }
+  });
+
+  loadAccount();
 
   function showError(error) {
     tiles.hidden = true;

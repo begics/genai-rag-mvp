@@ -121,11 +121,8 @@ What was done, in order, and what each result was.
    problem fields, and the 429 reference is logged. Not changed: `reviewedBy` in the 409 (the job list already
    returns it to the same callers); custom validation messages (none use `${validatedValue}` today).
 
-### Still open, all needing a decision
+### Still open
 
-- Contrast pairs (1.29:1 and 2.54:1 text, and white text on the "Prepare a document" link, G09), 44 px touch targets,
-  unstyled budget and ops controls (G10 to G13), the native file control on the classic assistant (G05), the label set
-  (G17), a second "Prepare a document" control (G19), the classic Q&A panel height (G20).
 - The approval-pending job list holds about 91 % of the Assistant page's DOM at 2,000 files (5,995 of 6,569 nodes in
   the Next client). Windowing it was dropped earlier by decision.
 - API: 401 and 403 bodies (F6). F8, F9 and F12 are done, see below.
@@ -231,3 +228,14 @@ clients. Removing either new policy entry, or the retry in the bulk loops, fails
 
 The 429s are still keyed by the remote address; whether forwarded headers are applied behind the proxy is unverified,
 so users behind one proxy would share these budgets.
+
+### Design decisions applied
+
+The owner decided the open design calls (see `docs/accessibility-findings.md` for the detail): text colours were darkened
+to reach AA in both clients with no change to backgrounds or layout; on phones every control is at least 44 px; the
+budget request form and the Operations controls use the existing field, label and button looks; the navigation labels
+are Ask, How it works, Files and Ops in both clients, with the account name and Sign out added to classic Files and Ops;
+the classic assistant has one "Choose files" button and a top-aligned Q&A panel; the Next Ask view has one "Prepare a
+document" control. New regression tests: AA contrast on the four pages in both clients, 44 px controls on a phone, the
+labels and account controls, the single file control, and the panel height. The row checkbox in both Files tables is now
+inside a label (`row-select`) so that its click area is 44 px on a phone.

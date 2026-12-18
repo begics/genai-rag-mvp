@@ -6,14 +6,15 @@
       const exceedsQuota = currentStorage && currentStorage.s3UsedBytes + selectedBytes > currentStorage.s3LimitBytes;
       const exceedsFileLimit = files.some(file => file.size > maxUploadFileBytes);
       const exceedsBatch = files.length > maxUploadBatchFiles || selectedBytes > maxUploadBatchBytes;
-      uploadButton.disabled = !isAuthenticated || files.length === 0 || exceedsQuota || exceedsFileLimit || exceedsBatch;
+      // With nothing selected the button opens the file picker; the native file input is only a hidden helper.
+      uploadButton.disabled = !isAuthenticated || exceedsQuota || exceedsFileLimit || exceedsBatch;
       uploadButton.textContent = exceedsQuota ? "Over storage limit"
         : exceedsFileLimit ? `A file exceeds ${formatBytes(maxUploadFileBytes)}`
           : files.length > maxUploadBatchFiles ? `Select at most ${maxUploadBatchFiles} files`
             : selectedBytes > maxUploadBatchBytes ? `Batch exceeds ${formatBytes(maxUploadBatchBytes)}`
               : files.length
         ? `Upload ${files.length} selected file${files.length === 1 ? "" : "s"}`
-        : "Choose files first";
+        : "Choose files";
       if (exceedsQuota) {
         storageMessage.textContent = "These files exceed your remaining S3 space. Delete stored files before uploading.";
         storageMessage.classList.add("error");

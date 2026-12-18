@@ -269,7 +269,7 @@
 
 .guide-map-steps li > span {
   grid-row: span 2;
-  color: #78936e;
+  color: #5a7152;
   font-size: .7rem;
   font-weight: 800;
 }
@@ -350,7 +350,7 @@
 .guide-stage-number {
   display: block;
   margin-bottom: 20px;
-  color: #dce6d6;
+  color: #78936e;
   font-size: 3.5rem;
   font-weight: 800;
   line-height: .8;
@@ -509,4 +509,8 @@
     grid-template-columns: 1fr;
     gap: 5px;
   }
+}
+
+@media (max-width: 580px) {
+  .guide-button { min-height: 44px; }
 }

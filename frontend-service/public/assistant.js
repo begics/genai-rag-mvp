@@ -148,7 +148,11 @@
     folderButton.addEventListener("click", () => folderInput.click());
     uploadButton.addEventListener("click", async () => {
       const files = selectedFiles;
-      if (!files.length || files.length > maxUploadBatchFiles
+      if (!files.length) {
+        fileInput.click();
+        return;
+      }
+      if (files.length > maxUploadBatchFiles
           || files.some(file => file.size > maxUploadFileBytes)
           || files.reduce((total, file) => total + file.size, 0) > maxUploadBatchBytes) return;
       uploadButton.disabled = true;
