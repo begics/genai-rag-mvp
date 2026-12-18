@@ -55,6 +55,39 @@ public class IndexingJobStore {
     return leaseDuration;
   }
 
+  /**
+   * Holds the stored object's lock until the current transaction ends. Deleting a file takes the same lock, so a
+   * screening request and a delete of the same file cannot interleave whoever made them.
+   */
+  public void lockObjectKey(String objectKey) {
+    jdbc.queryForObject("select pg_advisory_xact_lock(hashtextextended(?, 1))::text", String.class,
+        "object:" + objectKey);
+  }
+
+  /**
+   * Creates a screening job for a stored file under the file's lock. A delete that committed first has left a
+   * pending deletion behind (the object itself is removed after commit), so the request is refused instead of
+   * creating a job that would fail on a missing file; {@code requireStored} then checks the object itself. A delete
+   * that comes second waits for this commit and then sees the active job. The job is dispatched after commit.
+   */
+  public IndexingJob createForStoredObject(UUID workspaceId, String objectKey, String submittedBy,
+      String traceparent, String idempotencyKey, Runnable requireStored) {
+    var transactions = new org.springframework.transaction.support.TransactionTemplate(
+        new org.springframework.jdbc.datasource.DataSourceTransactionManager(jdbc.getDataSource()));
+    return transactions.execute(status -> {
+      lockObjectKey(objectKey);
+      Boolean pending = jdbc.queryForObject(
+          "select exists(select 1 from pending_object_deletions where object_key = ?)", Boolean.class, objectKey);
+      if (Boolean.TRUE.equals(pending)) {
+        throw new org.springframework.web.server.ResponseStatusException(
+            org.springframework.http.HttpStatus.CONFLICT,
+            "This file is being deleted or is still uploading. Refresh the file list, then try again.");
+      }
+      requireStored.run();
+      return create(workspaceId, objectKey, objectKey, null, submittedBy, traceparent, idempotencyKey);
+    });
+  }
+
   public IndexingJob create(UUID workspaceId, String source, String objectKey, String content) {
     return create(workspaceId, source, objectKey, content, "system");
   }

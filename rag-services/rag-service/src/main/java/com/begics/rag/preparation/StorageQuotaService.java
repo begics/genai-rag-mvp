@@ -112,6 +112,9 @@ public class StorageQuotaService {
     WorkspaceAccessService.requireObjectKey(key, workspaceId);
     lockUser(subject);
     requireOwnedWorkspace(subject, workspaceId);
+    // The same lock as screening takes: either screening committed its job first (seen below), or it waits for this
+    // delete and then finds the pending deletion.
+    jobs.lockObjectKey(key);
     if (jobs.hasActiveObjectKey(workspaceId, key)) {
       throw new ResponseStatusException(HttpStatus.CONFLICT,
           "This file is currently being indexed. Wait for the job to finish, then delete it.");

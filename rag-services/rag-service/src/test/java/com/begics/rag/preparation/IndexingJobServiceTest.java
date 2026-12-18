@@ -85,13 +85,20 @@ class IndexingJobServiceTest {
     String key = "uploads/" + workspaceId + "/large.txt";
     doThrow(new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE, "too large"))
         .when(documents).validateIndexableSize(key);
+    // The store runs the size check under the file's lock, before it would create the job.
+    when(jobs.createForStoredObject(eq(workspaceId), eq(key), org.mockito.ArgumentMatchers.any(),
+        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+        .thenAnswer(invocation -> {
+          invocation.<Runnable>getArgument(5).run();
+          throw new AssertionError("the job must not be created");
+        });
 
     assertThatThrownBy(() -> service.enqueueS3(new ApiModels.S3IngestRequest(key), workspaceId))
         .isInstanceOf(ResponseStatusException.class)
         .extracting(error -> ((ResponseStatusException) error).getStatusCode())
         .isEqualTo(HttpStatus.CONTENT_TOO_LARGE);
 
-    verifyNoInteractions(jobs, worker);
+    verifyNoInteractions(worker);
   }
 
   @Test

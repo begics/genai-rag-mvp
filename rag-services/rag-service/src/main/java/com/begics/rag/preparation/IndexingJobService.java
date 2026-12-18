@@ -123,9 +123,8 @@ public class IndexingJobService {
             return enqueue(replay.get());
           }
         }
-        documents.validateIndexableSize(request.key());
-        IndexingJob job = jobs.create(workspaceId, request.key(), request.key(), null,
-            submittedBy, tracing.captureTraceparent(), validatedKey);
+        IndexingJob job = jobs.createForStoredObject(workspaceId, request.key(), submittedBy,
+            tracing.captureTraceparent(), validatedKey, () -> documents.validateIndexableSize(request.key()));
         return enqueue(job);
       } catch (IdempotencyConflictException exception) {
         throw new ResponseStatusException(HttpStatus.CONFLICT, exception.getMessage(), exception);
