@@ -221,6 +221,22 @@
       li.textContent = "No open incident notes.";
       debrief.append(li);
     }
+    const stageChart = document.getElementById("incident-stage-chart");
+    if (groups.size) {
+      const rows = [...groups].map(([stage, items]) => {
+        const noteCount = items.filter(item => !item.job).length;
+        return { stage: stage === "unknown" ? "Unknown stage" : stage, noteCount, jobCount: items.length - noteCount };
+      }).sort((a, b) => (b.noteCount + b.jobCount) - (a.noteCount + a.jobCount) || a.stage.localeCompare(b.stage));
+      RagCharts.barList(stageChart, {
+        title: "Open notes and file outcomes by stage",
+        caption: "Counts open incident notes and recent failed, rejected or stopped files, by the stage they point to.",
+        columns: ["Stage", "Open notes", "File outcomes", "Total"],
+        rows: rows.map(row => ({ label: row.stage, value: row.noteCount + row.jobCount })),
+        tableRows: rows.map(row => [row.stage, row.noteCount, row.jobCount, row.noteCount + row.jobCount])
+      });
+    } else {
+      RagCharts.clear(stageChart);
+    }
     map.setMarkers(markers, true);
   }
 
@@ -231,6 +247,7 @@
     list.replaceChildren();
     jobsList.replaceChildren();
     debrief.replaceChildren();
+    RagCharts.clear(document.getElementById("incident-stage-chart"));
     map.setMarkers({});
     status.textContent = "Loading incident records…";
     if (!selected || workspace.disabled) {

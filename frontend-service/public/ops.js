@@ -149,6 +149,23 @@
         : `${quality.sampleSize} samples; relevance ${quality.relevance.toFixed(2)}, `
           + `groundedness ${quality.groundedness.toFixed(2)}, citations ${quality.citationSupport.toFixed(2)} / 4. `
           + `Judge tokens ${quality.inputTokens + quality.outputTokens}.`;
+      const chart = document.getElementById("ops-quality-chart");
+      if (quality.sampleSize > 0 && scores.every(Number.isFinite)) {
+        RagCharts.barList(chart, {
+          title: "AI-judged quality by criterion",
+          caption: `Scores out of 4 from ${quality.sampleSize} judged sample${quality.sampleSize === 1 ? "" : "s"}. `
+            + "The judge is a heuristic, not ground truth.",
+          max: 4,
+          columns: ["Criterion", "Score (out of 4)"],
+          rows: [
+            { label: "Relevance", value: quality.relevance, text: quality.relevance.toFixed(2) },
+            { label: "Groundedness", value: quality.groundedness, text: quality.groundedness.toFixed(2) },
+            { label: "Citation support", value: quality.citationSupport, text: quality.citationSupport.toFixed(2) }
+          ]
+        });
+      } else {
+        RagCharts.clear(chart);
+      }
       status.textContent = `Period: ${new Date(data.from).toLocaleString()} to ${new Date(data.until).toLocaleString()}. Targets are not configured.`;
       tiles.hidden = false;
     } catch (error) {

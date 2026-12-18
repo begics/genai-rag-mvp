@@ -17,6 +17,7 @@
   <script src="/auth-status.js" defer></script>
   <script src="/how-map.js" defer></script>
   <script src="/api-client.js" defer></script>
+  <script src="/charts.js" defer></script>
   <script src="/ops-incidents.js" defer></script>
   <script src="/ops-ragas.js" defer></script>
   <script src="/ops.js" defer></script>
@@ -92,6 +93,7 @@
       <article class="ops-metric"><h2>Completed</h2><p class="ops-metric-value not-measured" id="ops-answered">Not measured</p><p class="ops-metric-note" id="ops-answered-note"></p></article>
       <article class="ops-metric"><h2>AI-judged quality</h2><p class="ops-metric-value not-measured" id="ops-quality">Not measured</p><p class="ops-metric-note" id="ops-quality-note"></p><span class="ops-metric-status">Heuristic, not ground truth</span></article>
     </div>
+    <section class="ops-chart" id="ops-quality-chart" aria-label="AI-judged quality scores" hidden></section>
     <p class="ops-metrics-intro">Query figures cover recorded execution attempts since this feature was enabled.
       They include refusals and cached responses as completed, exclude requests rejected before execution,
       and can be incomplete if recording fails. They are not uptime. AI-judged scores are heuristic;
@@ -172,6 +174,7 @@
       </form>
       <h3>Debrief</h3>
       <p>Numbered markers group open notes by user-selected stage and file jobs by recorded stage when unambiguous. Hollow markers mean no linked item in these limited results, not that the stage is healthy. Unassigned notes and untriaged signals remain unknown.</p>
+      <div class="ops-chart" id="incident-stage-chart" hidden></div>
       <div class="incident-debrief-layout">
         <div id="incident-map"></div>
         <ol id="incident-debrief" aria-label="Debrief items"></ol>

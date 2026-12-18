@@ -69,3 +69,6 @@ body.ops-page main, body.ops-page main > * { min-width: 0; }
   .ops-flow { grid-template-columns: 1fr; }
   .readiness-heading { align-items: flex-start; }
 }
+
+/* Operations: charts sit under the metric cards and above the debrief. */
+.ops-chart { margin: 4px 0 16px; padding: 16px 18px; border: 1px solid #e3e8f1; border-radius: 14px; background: #fff; }

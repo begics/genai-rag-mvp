@@ -6,3 +6,31 @@ body { font-variant-numeric: tabular-nums; }
   border-radius: 999px; font-size: .68rem; font-weight: 700;
 }
 .ops-metric-value.not-measured { color: #43536b; font-size: 1rem; }
+
+/* Charts (charts.js): colours meet 3:1 on white, and every figure also states its numbers as text. */
+.chart { margin: 0; }
+.chart-title { margin: 0 0 4px; color: #2b3a52; font-size: .86rem; font-weight: 700; }
+.chart-caption { margin: 0 0 10px; color: #43536b; font-size: .75rem; line-height: 1.45; }
+.chart-stack { display: flex; gap: 2px; height: 14px; overflow: hidden; border-radius: 7px; background: #e9edf4; }
+.chart-segment { display: block; flex-basis: 0; min-width: 4px; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 10px 0 0; padding: 0; list-style: none; color: #394a61; font-size: .76rem; }
+.chart-swatch { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 3px; }
+.chart-tone-1 { background: #2e7d5b; }
+.chart-tone-2 { background: #b7791f; }
+.chart-tone-3 { background: #3b63e0; }
+.chart-tone-4 { background: #c0392b; }
+.chart-tone-5 { background: #6b7a90; }
+.chart-bars { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.chart-bar { display: grid; grid-template-columns: minmax(96px, 150px) 1fr 3.2em; align-items: center; gap: 10px; color: #394a61; font-size: .78rem; }
+.chart-track { display: block; height: 10px; overflow: hidden; border-radius: 5px; background: #e9edf4; }
+.chart-fill { display: block; height: 100%; border-radius: 5px; background: #3b63e0; }
+.chart-bar-value { text-align: right; }
+.chart-table-toggle { margin-top: 10px; padding: 6px 0; border: 0; color: #244bc2; background: none; font: inherit; font-size: .76rem; font-weight: 650; text-decoration: underline; cursor: pointer; }
+.chart-table { margin-top: 6px; overflow-x: auto; }
+.chart-table table { border-collapse: collapse; font-size: .76rem; }
+.chart-table th, .chart-table td { padding: 5px 14px 5px 0; border-bottom: 1px solid #e9edf4; text-align: left; }
+.chart-table td { font-variant-numeric: tabular-nums; }
+@media (max-width: 580px) {
+  .chart-bar { grid-template-columns: 1fr 3.2em; }
+  .chart-bar .chart-track { grid-column: 1 / -1; grid-row: 2; }
+}

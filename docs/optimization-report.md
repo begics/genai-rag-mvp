@@ -239,3 +239,22 @@ the classic assistant has one "Choose files" button and a top-aligned Q&A panel;
 document" control. New regression tests: AA contrast on the four pages in both clients, 44 px controls on a phone, the
 labels and account controls, the single file control, and the panel height. The row checkbox in both Files tables is now
 inside a label (`row-select`) so that its click area is 44 px on a phone.
+
+### Charts, sorting and CSV export (frontend only)
+
+Inspired by a dashboard sample the owner shared (an unlicensed single-page file with inline styles and scripts), but none
+of its code is used: it would not pass the CSP (`script-src 'self'; style-src 'self'`) and it would have replaced the
+existing designs. The new `charts.js` is shared by both clients, vanilla, with no new dependency; every node is built
+with `textContent`, and widths are set through the CSSOM, which the CSP allows.
+
+- **Files:** a "Files by status" stacked bar (searchable, needs review, in progress, failed/rejected/stopped, uploaded but
+  not screened; each file counted once by its latest status), sortable File, Status and Size columns plus a sort select
+  (the select is the only sort control on a phone), and an Export CSV button. The export covers every file that matches
+  the current filters and sort, not only the 100 rows on screen. Every field is quoted and a field that starts with `=`,
+  `+`, `-`, `@`, tab or CR gets a leading `'`, so a hostile filename cannot become a spreadsheet formula.
+- **Ops:** bars for the AI-judged scores (relevance, groundedness, citation support, on the 4-point scale) and for open
+  notes and file outcomes by incident stage.
+- Each chart has a "Show data table" toggle (`aria-expanded`, `aria-controls`) so the numbers are available without
+  reading bar lengths; an unchanged redraw is skipped, so focus and the open table survive polling.
+- Tests: `FrontendChartsTest` (7 tests, both clients). Seven mutations (no redraw skip, lost table state, unquoted CSV,
+  no formula guard, export limited to the window, wrong bar width, sort ignored) were each caught.

@@ -403,6 +403,11 @@ statusFilter.addEventListener("change", () => {
   renderFiles();
 });
 typeFilter.addEventListener("change", () => { resetShownFiles(); renderFiles(); });
+document.getElementById("sort-select").addEventListener("change", event => setLibrarySort(event.target.value));
+document.querySelectorAll("[data-sort-toggle]").forEach(button => {
+  button.addEventListener("click", () => toggleLibrarySort(button.dataset.sortToggle));
+});
+document.getElementById("export-csv").addEventListener("click", exportLibraryCsv);
 document.getElementById("show-more-files").addEventListener("click", showMoreFiles);
 document.querySelectorAll("[data-library-view]").forEach(button => {
   button.addEventListener("click", () => {

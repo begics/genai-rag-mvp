@@ -3,6 +3,7 @@ access-denied.html
 access-denied.js
 api-client.js
 auth-status.js
+charts.js
 data-display.css
 files-budget.js
 files-bulk.js

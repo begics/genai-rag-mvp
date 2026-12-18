@@ -174,11 +174,92 @@ function updateSelectedControls(visibleFiles) {
   stop.disabled = bulkStopping || (!bulkInProgress && !selected.some(file => stoppableJob(jobForFile(file))));
 }
 
+// Sorting is a view over the same list: the toolbar select and the column buttons share one state.
+let librarySort = "default";
+const statusRank = { AWAITING_APPROVAL: 0, QUEUED: 1, PROCESSING: 1, RETRY_WAIT: 1, FAILED: 2, DEAD_LETTER: 2,
+  REJECTED: 3, CANCELLED: 3, UPLOADED: 4, COMPLETED: 5 };
+const sortComparators = {
+  "name-asc": (a, b) => a.filename.localeCompare(b.filename, undefined, { numeric: true, sensitivity: "base" }),
+  "name-desc": (a, b) => b.filename.localeCompare(a.filename, undefined, { numeric: true, sensitivity: "base" }),
+  "size-desc": (a, b) => (b.sizeBytes || 0) - (a.sizeBytes || 0),
+  "size-asc": (a, b) => (a.sizeBytes || 0) - (b.sizeBytes || 0),
+  status: (a, b) => (statusRank[statusOf(a)] ?? 9) - (statusRank[statusOf(b)] ?? 9)
+};
+
+function sortedFiles(files) {
+  const compare = sortComparators[librarySort];
+  if (!compare) return files;
+  // Array.sort is stable, so equal rows keep the server's order; ties fall back to the name.
+  return [...files].sort((a, b) => compare(a, b) || sortComparators["name-asc"](a, b));
+}
+
+function setLibrarySort(value) {
+  librarySort = value in sortComparators ? value : "default";
+  const select = document.getElementById("sort-select");
+  if (select) select.value = librarySort;
+  const [column, direction] = librarySort.split("-");
+  document.querySelectorAll("[data-sort-column]").forEach(header => {
+    header.setAttribute("aria-sort", header.dataset.sortColumn !== column ? "none"
+      : direction === "desc" ? "descending" : "ascending");
+  });
+  resetShownFiles();
+  renderFiles();
+}
+
+// A column button cycles that column through its orders and back to the server order.
+function toggleLibrarySort(column) {
+  const cycle = { name: ["name-asc", "name-desc", "default"], size: ["size-desc", "size-asc", "default"],
+    status: ["status", "default"] }[column];
+  const next = cycle[(cycle.indexOf(librarySort) + 1) % cycle.length];
+  setLibrarySort(cycle.includes(librarySort) ? next : cycle[0]);
+}
+
+// Files by latest status, each file counted once. The cards above count by workflow step, so a searchable file whose
+// latest run failed shows here as failed.
+function renderStatusChart(storage) {
+  const host = document.getElementById("status-chart");
+  const files = storage?.files || [];
+  if (!files.length) {
+    RagCharts.clear(host);
+    return;
+  }
+  const buckets = { searchable: 0, review: 0, active: 0, failed: 0, other: 0 };
+  for (const file of files) {
+    const status = statusOf(file);
+    if (status === "COMPLETED" && file.indexed) buckets.searchable++;
+    else if (status === "AWAITING_APPROVAL") buckets.review++;
+    else if (activeStatuses.has(status)) buckets.active++;
+    else if (["FAILED", "DEAD_LETTER", "REJECTED", "CANCELLED"].includes(status)) buckets.failed++;
+    else buckets.other++;
+  }
+  RagCharts.stackedBar(host, {
+    title: "Files by status",
+    caption: "Each file is counted once, by its latest status.",
+    segments: [
+      { label: "Searchable", value: buckets.searchable, tone: 1 },
+      { label: "Needs review", value: buckets.review, tone: 2 },
+      { label: "In progress", value: buckets.active, tone: 3 },
+      { label: "Failed, rejected or stopped", value: buckets.failed, tone: 4 },
+      { label: "Uploaded, not screened", value: buckets.other, tone: 5 }
+    ]
+  });
+}
+
+// Every file that matches the current filters and sort, not only the rows on screen.
+function exportLibraryCsv() {
+  const files = filteredFiles();
+  const columns = ["File", "Status", "Type", "Size (bytes)", "Searchable", "Chunks", "Error"];
+  RagCharts.download(`files-${new Date().toISOString().slice(0, 10)}.csv`, RagCharts.csv(columns,
+    files.map(file => [file.filename, statusLabel(statusOf(file), file.indexed), fileTypeLabel(file),
+      file.sizeBytes ?? "", file.indexed ? "yes" : "no", file.chunks ?? "", file.errorMessage || ""])));
+  showNotice(`Exported ${files.length} file${files.length === 1 ? "" : "s"} as CSV.`);
+}
+
 function filteredFiles() {
   const search = searchInput.value.trim().toLocaleLowerCase();
   const status = statusFilter.value;
   const type = typeFilter.value;
-  return (currentStorage?.files || []).filter(file => {
+  return sortedFiles((currentStorage?.files || []).filter(file => {
     const fileStatus = statusOf(file);
     const matchesView = activeLibraryView === "all"
       || (activeLibraryView === "review" && fileStatus === "AWAITING_APPROVAL")
@@ -189,7 +270,7 @@ function filteredFiles() {
       ? activeStatuses.has(fileStatus) : fileStatus === status);
     const matchesType = type === "all" || classifyFile(file) === type;
     return matchesView && matchesSearch && matchesStatus && matchesType;
-  });
+  }));
 }
 
 function renderStats(storage) {
@@ -240,6 +321,8 @@ function renderStats(storage) {
     ? `${formatBytes(storage.indexUsedBytes)} / ${formatBytes(storage.indexLimitBytes)}` : "—";
   document.getElementById("s3-usage-bar").value = storage?.s3UsedBytes || 0;
   document.getElementById("index-usage-bar").value = storage?.indexUsedBytes || 0;
+  renderStatusChart(storage);
+  document.getElementById("export-csv").disabled = !files.length;
 }
 
 const rowCache = new Map();

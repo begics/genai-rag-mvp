@@ -341,6 +341,18 @@ main[tabindex="-1"]:focus { outline: none; }
   .account-actions { flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-left: auto; }
 }
 
+/* Files: status chart, sortable column headers. */
+.status-chart { margin-bottom: 16px; padding: 16px 18px; }
+.sort-button { padding: 0; border: 0; color: inherit; background: none; font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; }
+.sort-button::after { content: " ↕"; opacity: .6; }
+th[aria-sort=ascending] .sort-button::after { content: " ↑"; opacity: 1; }
+th[aria-sort=descending] .sort-button::after { content: " ↓"; opacity: 1; }
+.sort-button:focus-visible { outline: 2px solid #244bc2; outline-offset: 3px; border-radius: 3px; }
+@media (max-width: 580px) {
+  .status-chart { padding: 14px 13px; }
+  .sort-button { display: none; }
+}
+
 /* Forms on the Operations page and the budget request use the same field and label look as the Files toolbar. */
 .ops-records form, #budget-request-form { display: grid; gap: 10px; max-width: 520px; margin: 12px 0; }
 .ops-records label, #budget-request-form label { display: grid; gap: 5px; color: #394a61; font-size: .78rem; font-weight: 650; }
