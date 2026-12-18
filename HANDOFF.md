@@ -31,15 +31,13 @@ only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
-- Local `dev_test_2` was updated in place from commit `f83cc49` on 2026-12-18 with `scripts/local-development/deploy-dev-test-2.sh`;
-  volumes were kept and Flyway moved from V44 to V46. All services were healthy, both one-shot initializers exited 0, an
-  unauthenticated `/api/limits` returned the structured 401 body, and the logs showed no errors. No authenticated or
-  provider-charged check was run.
-- The `integration_test` VM was updated in place to release folder `integration-20261218-f83cc49` (commit `f83cc49`) on
-  2026-12-18 with `scripts/local-development/release-integration-test.sh main`, without `--reset`. Flyway moved from V42 to
-  V46; all 14 services were healthy, both initializers exited 0, and the same unauthenticated check passed on the VM's
-  loopback port 4443. The previous release folder `integration-20261216-6906b58` is kept on the VM for rollback. The new
-  migrations only add tables, so an older image should still start, but no rollback was tried.
+- Local `dev_test_2` and the `integration_test` VM were updated in place to commit `05cbc17` on 2026-12-18 (live processing
+  progress and answer evidence), after CI passed on that commit. `dev_test_2` used `deploy-dev-test-2.sh`; the VM used
+  `release-integration-test.sh main` without `--reset` and now runs release folder `integration-20261218-05cbc17`, with
+  `integration-20261218-f83cc49` kept for rollback. Flyway moved from V46 to V47 (additive progress columns) on both;
+  all services were healthy, both one-shot initializers exited 0, the unauthenticated `/api/limits` returned the
+  structured 401, the new frontend assets were served, and the logs showed no errors. No authenticated or
+  provider-charged check was run, so the citation rule's effect on real answers is still unmeasured.
 - Paper import (`POST /api/uploads/arxiv` and `/doi`, see the [rag-service README](rag-services/rag-service/README.md)) is on by
   default in `compose.yaml` since `588b8f2`. An environment file that sets `RAG_SCHOLARLY_IMPORT_ENABLED=false` overrides it,
   and DOI import also needs `RAG_SCHOLARLY_IMPORT_UNPAYWALL_EMAIL`. Nothing was imported from the real arXiv during the rollout.
