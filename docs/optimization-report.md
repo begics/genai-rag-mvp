@@ -226,8 +226,8 @@ files. Tests: exact allowed counts per route (`RateLimitFilterTest`), a gateway 
 routes that stay closed, a backend test for cancel by a limited user, and a browser test per bulk action for both
 clients. Removing either new policy entry, or the retry in the bulk loops, fails a test.
 
-The 429s are still keyed by the remote address; whether forwarded headers are applied behind the proxy is unverified,
-so users behind one proxy would share these budgets.
+The 429s are keyed by the client address, which was checked afterwards (see "Rate-limit client address behind the
+proxy" below).
 
 ### Design decisions applied
 
@@ -258,3 +258,25 @@ with `textContent`, and widths are set through the CSSOM, which the CSP allows.
   reading bar lengths; an unchanged redraw is skipped, so focus and the open table survive polling.
 - Tests: `FrontendChartsTest` (7 tests, both clients). Seven mutations (no redraw skip, lost table state, unquoted CSV,
   no formula guard, export limited to the window, wrong bar width, sort ignored) were each caught.
+
+### Rate-limit client address behind the proxy (checked, no change needed)
+
+The gateway counts requests per client address. Requests pass Traefik, then Nginx, then the gateway:
+
+- Traefik (the pinned v3.8.0 image, checked against a local echo server) replaces a client-sent `X-Forwarded-For` and
+  `X-Real-IP` with the address it sees, and drops `X-Forwarded-Prefix`. It passes the standard `Forwarded` header and
+  `X-Forwarded-Ssl` through unchanged.
+- Nginx appends its peer to `X-Forwarded-For` and always sets `X-Forwarded-Proto` and `X-Forwarded-Host`.
+- The gateway (`forward-headers-strategy: framework`, Spring Framework 7.1) reads only the `X-Forwarded-*` family:
+  `Forwarded` is ignored, `X-Forwarded-Ssl` only matters without `X-Forwarded-Proto`, and `X-Forwarded-Prefix` is off.
+  The client address is the first `X-Forwarded-For` entry, which is Traefik's.
+
+So each client has its own budget, and the headers a client can still send change neither its address nor the
+scheme and host of the login redirect. Only Traefik is published; Nginx and the gateway are reachable only on the
+Compose network. `ForwardedClientAddressTest` pins this: separate budgets per forwarded client, no fresh budget from a
+forged `Forwarded` header, and an unchanged login `redirect_uri`. Turning forwarded-header handling off fails it.
+
+Two limits remain. When the app is reached through an SSH tunnel, as on the test VM, every request comes from the
+tunnel's address and all users share one budget; that is acceptable for a single operator. If a load balancer is put in
+front of Traefik, Traefik must be told to trust it (`forwardedHeaders.trustedIPs` on the entry point), or every client
+will again share the balancer's address.
