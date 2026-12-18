@@ -339,3 +339,11 @@ without sending it, keep feedback visible with a "Wrong source" report per card,
 is unchanged. Not measured: how the citation rule changes real answers (needs a real-provider evaluation). Design:
 `docs/superpowers/specs/2026-12-18-answer-evidence-design.md`.
 
+### Next client redesign, phase 1: side navigation
+
+The owner chose to converge on the Next client and approved a redesign
+(`docs/superpowers/specs/2026-12-18-next-client-redesign-design.md`). Phase 1 gives every Next page a left navigation
+(Ask, Library, Admin; How it works and the account at its foot) on wide screens and a menu button below 1024 px.
+Questions sent from Ask are remembered in the browser, per workspace (at most 50, never sent anywhere), and listed in
+the navigation; choosing one only fills the question box. The classic client is unchanged until it is retired.
+

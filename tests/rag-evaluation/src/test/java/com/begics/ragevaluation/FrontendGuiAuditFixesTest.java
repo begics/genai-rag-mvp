@@ -207,16 +207,24 @@ class FrontendGuiAuditFixesTest extends FrontendSmokeSupport {
     }
   }
 
-  /** The same four navigation labels on every page of both clients, in the HTML as well as after scripts run. */
+  /**
+   * The same navigation labels on every page of a client. The classic client keeps its four labels until it is retired;
+   * the Next client's side navigation names the areas Ask, Library and Admin (How it works sits in its foot). The Next
+   * client's How it works page is still the classic page it borrows, so it shows the classic labels until it is moved.
+   */
   @Test
   void g17EveryPageUsesTheSameNavigationLabelsInBothClients() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
-      for (String path : List.of("/assistant", "/files", "/ops", "/how-it-works")) {
-        page.navigate(origin + path);
-        assertThat(page.locator("#account-name")).hasText("smoke-user");
-        assertEquals(List.of("Ask", "How it works", "Files", "Ops"),
-            page.locator(".app-nav a:visible").allInnerTexts(), origin + path);
-      }
+    for (String path : List.of("/assistant", "/files", "/ops", "/how-it-works")) {
+      page.navigate(baseUrl + path);
+      assertThat(page.locator("#account-name")).hasText("smoke-user");
+      assertEquals(List.of("Ask", "How it works", "Files", "Ops"),
+          page.locator(".app-nav a:visible").allInnerTexts(), baseUrl + path);
+    }
+    for (String path : List.of("/assistant", "/files", "/ops")) {
+      page.navigate(nextBaseUrl + path);
+      assertThat(page.locator("#account-name")).hasText("smoke-user");
+      assertEquals(List.of("Ask", "Library", "Admin"),
+          page.locator(".app-nav a:visible").allInnerTexts(), nextBaseUrl + path);
     }
   }
 
@@ -302,7 +310,7 @@ class FrontendGuiAuditFixesTest extends FrontendSmokeSupport {
       page.navigate(nextBaseUrl + path);
       page.waitForLoadState();
       for (var entry : declared.entrySet()) {
-        assertThat(page.locator(".app-nav a[href='" + entry.getKey() + "']")).hasText(entry.getValue());
+        assertThat(page.locator("header.topbar a.account-link[href='" + entry.getKey() + "']")).hasText(entry.getValue());
       }
       assertEquals(4, declared.size(), path);
     }

@@ -32,8 +32,8 @@ class FrontendShellSmokeTest extends FrontendSmokeSupport {
       page.setViewportSize(375, 812);
 
       assertThat(page.locator("nav[aria-label='Primary navigation'] a[href='/assistant']")).hasText("Ask");
-      assertThat(page.locator("nav[aria-label='Primary navigation'] a[href='/files']")).hasText("Files");
-      assertThat(page.locator("nav[aria-label='Primary navigation'] a[href='/ops']")).hasText("Ops");
+      assertThat(page.locator("nav[aria-label='Primary navigation'] a[href='/files']")).hasText("Library");
+      assertThat(page.locator("nav[aria-label='Primary navigation'] a[href='/ops']")).hasText("Admin");
       assertThat(page.locator("nav[aria-label='Primary navigation'] a[href='" + path + "']"))
           .hasAttribute("aria-current", "page");
       assertTrue((Boolean) page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"),

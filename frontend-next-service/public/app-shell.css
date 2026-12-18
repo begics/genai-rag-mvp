@@ -99,3 +99,52 @@ body {
     padding-left: max(12px, env(safe-area-inset-left));
   }
 }
+/* Side navigation (app-shell.js). Wide screens: a left column beside the page. Narrower: a top bar with a menu button
+   that opens the same navigation below it. */
+.rail-menu { display: none; }
+.topbar .rail-body { align-items: stretch; }
+.rail-recent { display: grid; gap: 6px; }
+.rail-heading { margin: 0; color: #6f6a5f; font-size: .7rem; font-weight: 750; letter-spacing: .06em; text-transform: uppercase; }
+.rail-new { display: inline-flex; align-items: center; min-height: 36px; padding: 6px 10px; border: 1px solid #d1dfc8;
+  border-radius: 999px; color: #304f32; background: #eaf0e3; font-size: .82rem; font-weight: 650; text-decoration: none; }
+.rail-new:hover { background: #dfe8d6; }
+.rail-questions { display: grid; gap: 2px; max-height: 40vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.rail-question { width: 100%; min-height: 36px; padding: 6px 8px; overflow: hidden; border: 0; border-radius: 8px;
+  color: #302f28; background: transparent; font: inherit; font-size: .82rem; text-align: left; text-overflow: ellipsis;
+  white-space: nowrap; cursor: pointer; }
+.rail-question:hover { background: #f0f3e9; }
+.rail-question:focus-visible, .rail-new:focus-visible, .rail-clear:focus-visible, .rail-menu:focus-visible {
+  outline: 2px solid #385836; outline-offset: 2px; }
+.rail-empty { margin: 0; color: #6f6a5f; font-size: .8rem; }
+.rail-clear { justify-self: start; min-height: 36px; padding: 4px 8px; border: 0; color: #6f6a5f; background: transparent;
+  font: inherit; font-size: .78rem; text-decoration: underline; cursor: pointer; }
+.rail-foot { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding-top: 12px; border-top: 1px solid #e5ddce; }
+
+@media (min-width: 1024px) {
+  body { display: grid; grid-template-columns: 248px minmax(0, 1fr); }
+  body > * { grid-column: 2; }
+  body > .topbar { position: sticky; top: 0; grid-column: 1; grid-row: 1 / span 60; align-self: start;
+    display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 18px; height: 100vh;
+    min-height: 0; padding: 18px 14px; overflow-y: auto; border-right: 1px solid #e5ddce; border-bottom: 0; }
+  .topbar .rail-body { display: flex; flex: 1; flex-direction: column; gap: 18px; }
+  .topbar .app-nav { flex-direction: column; align-items: stretch; gap: 4px; }
+  .topbar .app-nav a { justify-content: flex-start; }
+  .rail-foot { margin-top: auto; }
+}
+
+@media (max-width: 1023px) {
+  .topbar { flex-wrap: wrap; }
+  .rail-menu { display: inline-flex; align-items: center; min-height: 44px; margin-left: auto; padding: 8px 14px;
+    border: 1px solid #e5ddce; border-radius: 999px; color: #302f28; background: #fffdf8; font: inherit; font-weight: 650; cursor: pointer; }
+  .topbar .rail-body { display: none; }
+  .topbar.is-open .rail-body { display: flex; flex-direction: column; gap: 14px; width: 100%; padding-top: 8px; }
+  .topbar.is-open .app-nav { flex-direction: column; align-items: stretch; }
+  .rail-question, .rail-new, .rail-clear { min-height: 44px; }
+}
+
+/* The navigation looks the same on every page, whatever the page's own stylesheet says about links. */
+.topbar .app-nav a, .rail-foot .account-link { display: flex; align-items: center; justify-content: flex-start;
+  min-height: 44px; padding: 0 14px; border: 1px solid transparent; border-radius: 999px; color: #302f28;
+  background: transparent; font-size: .9rem; font-weight: 650; text-decoration: none; }
+.topbar .app-nav a[aria-current="page"] { color: #304f32; border-color: #d1dfc8; background: #eaf0e3; }
+.topbar .app-nav a:hover, .rail-foot .account-link:hover { color: #304f32; background: #f0f3e9; }

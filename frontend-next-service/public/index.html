@@ -30,16 +30,19 @@
         <div class="brand-caption">Your private knowledge workspace</div>
       </div>
     </div>
-    <div class="account-actions">
+    <button class="rail-menu" id="rail-menu" type="button" aria-expanded="false" aria-controls="app-rail-body">Menu</button>
+    <div class="account-actions rail-body" id="app-rail-body">
       <nav class="app-nav" aria-label="Primary navigation">
-        <a class="account-link" href="/assistant" aria-current="page">Ask</a>
-        <a class="account-link" href="/how-it-works">How it works</a>
-        <a class="account-link" href="/files" data-full-access hidden>Files</a>
-        <a class="account-link" href="/ops" data-full-access hidden>Ops</a>
+        <a class="account-link" href="/assistant">Ask</a>
+        <a class="account-link" href="/files" data-full-access hidden>Library</a>
+        <a class="account-link" href="/ops" data-full-access hidden>Admin</a>
       </nav>
-      <span class="account-name" id="account-name"></span>
-      <a class="account-link" id="login-link" href="/sign-in?returnTo=assistant">Sign in</a>
-      <button class="account-button" id="logout-button" type="button" hidden>Sign out</button>
+      <div class="rail-foot">
+        <a class="account-link" href="/how-it-works">How it works</a>
+        <span class="account-name" id="account-name"></span>
+        <a class="account-link" id="login-link" href="/sign-in?returnTo=assistant">Sign in</a>
+        <button class="account-button" id="logout-button" type="button" hidden>Sign out</button>
+      </div>
     </div>
   </header>
   <main id="assistant-main" tabindex="-1">
@@ -306,6 +309,7 @@
   <script src="/assistant-files.js"></script>
   <script src="/assistant-pipeline.js"></script>
   <script src="/assistant.js"></script>
+  <script src="/recent-questions.js" defer></script>
   <script src="/app-shell.js" defer></script>
 </body>
 </html>

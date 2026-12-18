@@ -650,6 +650,11 @@
       const question = questionInput.value.trim();
       if (!question || askButton.disabled) return;
       addMessage(question, "user");
+      // Kept in this browser only, for the side navigation's recent questions.
+      if (typeof RecentQuestions !== "undefined") {
+        RecentQuestions.remember(activeWorkspaceId, question);
+        window.dispatchEvent(new Event("rag-recent-questions"));
+      }
       questionInput.value = "";
       askButton.disabled = true;
       chatStatus.classList.remove("error");
