@@ -238,15 +238,20 @@
       document.getElementById("clear-chat").click();
     });
 
+    let pendingWorkspace = null;
     document.getElementById("workspace-create").addEventListener("click", async () => {
       const name = window.prompt("Name for the workspace:");
       if (!name?.trim()) return;
+      // A retry of the same name after a failure reuses the key, so a request that did reach the server
+      // but whose answer was lost does not create a second workspace.
+      if (pendingWorkspace?.name !== name.trim()) pendingWorkspace = { name: name.trim(), key: crypto.randomUUID() };
       try {
         const created = await responseJson(await apiFetch("/api/workspaces", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", "Idempotency-Key": pendingWorkspace.key },
           body: JSON.stringify({ name: name.trim() })
         }));
+        pendingWorkspace = null;
         activeWorkspaceId = created.id;
         sessionStorage.setItem("rag-workspace-id", activeWorkspaceId);
         await loadWorkspaces();

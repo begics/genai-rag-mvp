@@ -74,9 +74,11 @@ class WorkspaceScopedControllersTest {
       mock(com.begics.rag.service.OpsReadinessService.class);
   private final com.begics.rag.service.OpsIncidentService incidents =
       mock(com.begics.rag.service.OpsIncidentService.class);
+  private final com.begics.rag.service.IdempotentCreations creations = new com.begics.rag.service.IdempotentCreations(
+      mock(org.springframework.jdbc.core.JdbcTemplate.class), workspaces, incidents);
   private final MockMvc mvc = MockMvcBuilders.standaloneSetup(
       new DocumentController(content, workspaces),
-      new WorkspaceController(workspaces, documents, storage),
+      new WorkspaceController(workspaces, documents, storage, creations),
       new FeedbackController(feedback, workspaces),
       new SelfImprovementController(selfImprovement, promptVersions, workspaces),
       new AgentController(coordinator, workspaces, tools.jackson.databind.json.JsonMapper.builder().build(),
@@ -84,7 +86,7 @@ class WorkspaceScopedControllersTest {
       new QueryDiagnosticsController(diagnostics, workspaces),
       new OpsMetricsController(opsMetrics, workspaces),
       new OpsReadinessController(readiness),
-      new OpsIncidentController(incidents, workspaces)).build();
+      new OpsIncidentController(incidents, workspaces, creations)).build();
 
   @BeforeEach
   void resolveTheRequestedWorkspace() {

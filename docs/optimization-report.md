@@ -129,7 +129,7 @@ What was done, in order, and what each result was.
 - The approval-pending job list holds about 91 % of the Assistant page's DOM at 2,000 files (5,995 of 6,569 nodes in
   the Next client). Windowing it was dropped earlier by decision.
 - API: 401 and 403 bodies (F6), rate limits for paid
-  endpoints (F9), who may call statistics, cancel and budget (F8), (F10 and F12 remain as safe but larger follow-ups).
+  endpoints (F9), who may call statistics, cancel and budget (F8), (F12, ETags on the list endpoints, remains as a safe but larger follow-up).
 - The real-provider stage split (owner runs it, see `docs/rag-cost-profile.md`) and the integration VM redeploy.
 
 ### Bulk approve and bulk screening wait out the rate limit (F1)
@@ -183,3 +183,19 @@ deleted or is still uploading" when a pending deletion exists (the object itself
 runs the existing size check, creates the job, commits, and only then dispatches it. A delete that comes second waits
 and then sees the active job, as before. `DeleteScreenRaceIT` runs both orders on Postgres plus the plain and failed
 cases; both race tests fail when the screening lock is removed.
+
+### Creating a workspace or an incident note twice (F10)
+
+Both creates now accept an optional `Idempotency-Key` header, so a retry after a lost answer returns the first
+result instead of creating a second workspace or note. Without the header nothing changes. `create_requests`
+(migration V45) stores, per user, scope and key, a request fingerprint and the id of the created item; the scope is
+`WORKSPACE`, or `INCIDENT:<workspace id>`. A per-key advisory lock makes two simultaneous retries wait and return one
+result. The same key with a different body is a 409, a key that is not 1 to 200 visible ASCII characters is a 400, and
+keys older than 7 days are purged hourly. Signal-linked notes already had a unique index, so the new path matters for
+notes without a signal and for workspaces.
+
+Both clients send the key: the workspace "New" button keeps one key per name until the create succeeds (a different
+name gets a new key), and the incident form uses one id per opened form plus a hash of the text, so an identical retry
+reuses the key and an edited note gets a new one. `IdempotentCreationsIT` has 10 tests on Postgres (replay, conflict,
+no key, other user, invalid key, concurrent retries, purge). One browser test per create covers both clients, and
+four client mutations (no header, a new key on every attempt, no body hash, a random key) each fail one of them.

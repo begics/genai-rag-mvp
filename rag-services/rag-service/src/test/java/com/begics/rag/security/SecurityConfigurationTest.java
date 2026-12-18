@@ -99,6 +99,9 @@ class SecurityConfigurationTest {
     private WorkspaceAccessService workspaces;
 
     @MockitoBean
+    private com.begics.rag.service.IdempotentCreations creations;
+
+    @MockitoBean
     private AnswerFeedbackService answerFeedbackService;
 
     @MockitoBean

@@ -2,8 +2,11 @@ package com.begics.ragevaluation;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.microsoft.playwright.Locator;
+import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Route;
 import com.microsoft.playwright.options.FilePayload;
 import java.nio.charset.StandardCharsets;
@@ -307,6 +310,107 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
       assertEquals(List.of("screen-after:" + JOB_ID, "screen-after:" + JOB_ID), List.copyOf(backend.screenKeys),
           origin);
       browserErrors.clear(); // the lost answer is an expected failed request
+      page.unrouteAll();
+    }
+  }
+
+  private static String currentOrigin;
+
+  /** Waits until the stub has seen the given number of requests. */
+  private void waitForRequests(List<String> keys, int count) {
+    long deadline = System.currentTimeMillis() + 10_000;
+    while (keys.size() < count && System.currentTimeMillis() < deadline) {
+      page.waitForTimeout(50); // Playwright runs the route handlers while a page call is waiting
+    }
+    assertEquals(count, keys.size(), "requests seen: " + keys + " on " + java.util.Objects.toString(currentOrigin));
+  }
+
+  /**
+   * Creating a workspace after a lost answer must not create a second one: a retry of the same name sends the same
+   * Idempotency-Key, and a different name gets a new key.
+   */
+  @Test
+  void creatingAWorkspaceAgainAfterALostAnswerReusesTheKeyInBothClients() {
+    java.util.concurrent.atomic.AtomicReference<String> name = new java.util.concurrent.atomic.AtomicReference<>();
+    page.onDialog(dialog -> dialog.accept(name.get())); // registered once: the page outlives the loop
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      currentOrigin = origin;
+      java.util.concurrent.atomic.AtomicBoolean answerLost = new java.util.concurrent.atomic.AtomicBoolean(true);
+      List<String> keys = new CopyOnWriteArrayList<>();
+      installWorkspaces(false);
+      page.route("**/api/workspaces", route -> {
+        if (!route.request().method().equals("POST")) {
+          route.fallback();
+          return;
+        }
+        keys.add(String.valueOf(route.request().headers().get("idempotency-key")));
+        if (answerLost.get()) route.abort("failed");
+        else json(route, 201, "{\"id\":\"" + WORKSPACE_TWO + "\",\"name\":\"Project Alpha\",\"role\":\"OWNER\"}");
+      });
+      page.navigate(origin + "/assistant");
+      page.waitForFunction("() => isAuthenticated && !!currentStorage");
+      page.waitForFunction("() => !document.getElementById('workspace-create').disabled");
+
+      name.set("Project Alpha");
+      page.locator("#workspace-create").click();
+      waitForRequests(keys, 1);
+      page.waitForFunction("() => document.querySelector('#chat-status').classList.contains('error')");
+      name.set("Project Beta");
+      page.locator("#workspace-create").click();
+      waitForRequests(keys, 2);
+      page.waitForFunction("() => document.querySelector('#chat-status').classList.contains('error')");
+      name.set("Project Beta");
+      answerLost.set(false);
+      page.locator("#workspace-create").click();
+      waitForRequests(keys, 3);
+
+      assertTrue(keys.stream().noneMatch(key -> key.equals("null") || key.isBlank()), origin + " " + keys);
+      assertNotEquals(keys.get(0), keys.get(1), origin + " a different name needs a new key");
+      assertEquals(keys.get(1), keys.get(2), origin + " the same name retried must reuse the key");
+      browserErrors.clear(); // the lost answers are expected failed requests
+      page.unrouteAll();
+    }
+  }
+
+  /**
+   * Saving an incident note after a lost answer must not create a second note: the same text sends the same key,
+   * an edited text a new one.
+   */
+  @Test
+  void savingAnIncidentNoteAgainAfterALostAnswerReusesTheKeyInBothClients() {
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      currentOrigin = origin;
+      java.util.concurrent.atomic.AtomicBoolean answerLost = new java.util.concurrent.atomic.AtomicBoolean(true);
+      List<String> keys = new CopyOnWriteArrayList<>();
+      page.route("**/api/ops/incidents", route -> {
+        if (!route.request().method().equals("POST")) {
+          json(route, 200, "[]");
+          return;
+        }
+        keys.add(String.valueOf(route.request().headers().get("idempotency-key")));
+        if (answerLost.get()) route.abort("failed");
+        else json(route, 201, "{\"id\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\"}");
+      });
+      page.navigate(origin + "/ops");
+      page.locator("#incident-new").click();
+      page.locator("#incident-form [name=symptom]").fill("Upload failed");
+      Locator save = page.getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+          new Page.GetByRoleOptions().setName("Save note"));
+      save.click();
+      waitForRequests(keys, 1);
+      page.waitForFunction("() => document.querySelector('#incident-save-status').textContent.includes('could not be saved')");
+      save.click();
+      waitForRequests(keys, 2);
+      page.waitForFunction("() => document.querySelector('#incident-save-status').textContent.includes('could not be saved')");
+      page.locator("#incident-form [name=symptom]").fill("Upload failed again");
+      answerLost.set(false);
+      save.click();
+      waitForRequests(keys, 3);
+
+      assertTrue(keys.stream().noneMatch(key -> key.equals("null") || key.isBlank()), origin + " " + keys);
+      assertEquals(keys.get(0), keys.get(1), origin + " an identical retry must reuse the key");
+      assertNotEquals(keys.get(1), keys.get(2), origin + " an edited note needs a new key");
+      browserErrors.clear();
       page.unrouteAll();
     }
   }

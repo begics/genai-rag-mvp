@@ -1,5 +1,6 @@
 package com.begics.rag.api;
 
+import com.begics.rag.service.IdempotentCreations;
 import com.begics.rag.service.OpsIncidentService;
 import com.begics.rag.service.WorkspaceAccessService;
 import jakarta.validation.Valid;
@@ -23,10 +24,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class OpsIncidentController {
   private final OpsIncidentService incidents;
   private final WorkspaceAccessService workspaces;
+  private final IdempotentCreations creations;
 
-  public OpsIncidentController(OpsIncidentService incidents, WorkspaceAccessService workspaces) {
+  public OpsIncidentController(
+      OpsIncidentService incidents, WorkspaceAccessService workspaces, IdempotentCreations creations) {
     this.incidents = incidents;
     this.workspaces = workspaces;
+    this.creations = creations;
   }
 
   @GetMapping("/signals")
@@ -46,8 +50,10 @@ public class OpsIncidentController {
   @ResponseStatus(HttpStatus.CREATED)
   public Created create(Authentication auth,
       @RequestHeader(name = "X-Workspace-ID", required = false) String workspace,
+      @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
       @Valid @RequestBody OpsIncidentService.Request request) {
-    return new Created(incidents.create(workspaces.resolve(auth, workspace), auth.getName(), request));
+    return new Created(creations.incident(
+        workspaces.resolve(auth, workspace), auth.getName(), request, idempotencyKey));
   }
 
   @PutMapping("/incidents/{id}")

@@ -33,6 +33,14 @@
   let source = null;
   let saving = false;
   let formRevision = 0;
+  // One id per opened form: an identical retry of a failed save reuses the key (so the server creates the
+  // note once), while an edited note gets a new key.
+  let formSession = crypto.randomUUID();
+  const bodyKey = text => {
+    let hash = 5381;
+    for (let index = 0; index < text.length; index++) hash = ((hash * 33) ^ text.charCodeAt(index)) >>> 0;
+    return hash.toString(36);
+  };
 
   async function json(url, options = {}) {
     const response = await fetch(url, { credentials: "same-origin", ...options });
@@ -50,6 +58,7 @@
 
   function edit(note, signal) {
     formRevision++;
+    formSession = crypto.randomUUID();
     editing = note?.id || null;
     source = signal ? { signalType: signal.type, signalId: signal.id } : null;
     form.reset();
@@ -262,10 +271,12 @@
     form.querySelector('button[type="submit"]').disabled = true;
     saveStatus.textContent = "Saving…";
     try {
+      const body = JSON.stringify(note);
       const response = await RagApi.request(id ? `/api/ops/incidents/${encodeURIComponent(id)}` : "/api/ops/incidents", {
         method: id ? "PUT" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(note)
+        headers: id ? { "Content-Type": "application/json" }
+          : { "Content-Type": "application/json", "Idempotency-Key": `note-${formSession}-${bodyKey(body)}` },
+        body
       }, selected);
       if (!response.ok) await RagApi.responseJson(response);
       if (revision !== formRevision || workspace.value !== selected) return;

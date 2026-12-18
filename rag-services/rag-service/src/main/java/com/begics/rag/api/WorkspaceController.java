@@ -2,6 +2,7 @@ package com.begics.rag.api;
 
 import com.begics.rag.contract.ApiModels;
 import com.begics.rag.contract.ApiModels.IndexedDocumentResponse;
+import com.begics.rag.service.IdempotentCreations;
 import com.begics.rag.service.WorkspaceAccessService;
 import com.begics.rag.service.WorkspaceAccessService.Workspace;
 import com.begics.rag.document.IndexedDocumentService;
@@ -24,12 +25,14 @@ public class WorkspaceController {
   private final WorkspaceAccessService workspaces;
   private final IndexedDocumentService documents;
   private final StorageQuotaService storage;
+  private final IdempotentCreations creations;
 
-  public WorkspaceController(
-      WorkspaceAccessService workspaces, IndexedDocumentService documents, StorageQuotaService storage) {
+  public WorkspaceController(WorkspaceAccessService workspaces, IndexedDocumentService documents,
+      StorageQuotaService storage, IdempotentCreations creations) {
     this.workspaces = workspaces;
     this.documents = documents;
     this.storage = storage;
+    this.creations = creations;
   }
 
   @GetMapping("/me")
@@ -62,8 +65,9 @@ public class WorkspaceController {
   @PostMapping("/workspaces")
   @ResponseStatus(HttpStatus.CREATED)
   public Workspace create(Authentication authentication,
+      @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
       @Valid @RequestBody ApiModels.WorkspaceRequest request) {
-    return workspaces.create(authentication, request.name());
+    return creations.workspace(authentication, request.name(), idempotencyKey);
   }
 
   public record UserResponse(String subject, List<String> authorities) {}

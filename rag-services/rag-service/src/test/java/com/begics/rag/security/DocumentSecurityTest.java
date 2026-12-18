@@ -55,6 +55,9 @@ class DocumentSecurityTest {
     private WorkspaceAccessService workspaces;
 
     @MockitoBean
+    private com.begics.rag.service.IdempotentCreations creations;
+
+    @MockitoBean
     private PipelineInfoService pipelineInfo;
 
     @MockitoBean

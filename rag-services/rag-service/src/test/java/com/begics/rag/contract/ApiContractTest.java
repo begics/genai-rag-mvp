@@ -39,6 +39,7 @@ class ApiContractTest {
   @Autowired MockMvc mockMvc;
   @MockitoBean DocumentUploadService uploadService;
   @MockitoBean WorkspaceAccessService workspaces;
+  @MockitoBean com.begics.rag.service.IdempotentCreations creations;
   @MockitoBean DocumentContentService documentContent;
   @MockitoBean IndexedDocumentService indexedDocuments;
   @MockitoBean StorageQuotaService storageQuota;
