@@ -39,14 +39,23 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtGra
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
-import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 
 @Configuration
 @EnableWebSecurity
 public class SecurityConfiguration {
+  /** The paths a script calls: they get a JSON problem, where a page visit is redirected to sign in. */
+  private static final RequestMatcher API_PATHS = new OrRequestMatcher(
+      PathPatternRequestMatcher.pathPattern("/api/**"),
+      PathPatternRequestMatcher.pathPattern("/security/csrf"),
+      PathPatternRequestMatcher.pathPattern("/security/me"),
+      PathPatternRequestMatcher.pathPattern("/security/page-access"));
+
   @Bean
   @Order(1)
   SecurityFilterChain bearerSecurityFilterChain(
@@ -60,10 +69,10 @@ public class SecurityConfiguration {
         .csrf(csrf -> csrf.disable())
         .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .authorizeHttpRequests(this::authorizeApiRequests)
-        .exceptionHandling(exceptions -> exceptions.authenticationEntryPoint(
-            new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
-        .oauth2ResourceServer(resource -> resource.jwt(jwt ->
-            jwt.decoder(apiJwtDecoder).jwtAuthenticationConverter(jwtAuthenticationConverter())))
+        .oauth2ResourceServer(resource -> resource
+            .authenticationEntryPoint(ApiProblemResponses.BEARER_AUTHENTICATION_REQUIRED)
+            .accessDeniedHandler(ApiProblemResponses.BEARER_ACCESS_DENIED)
+            .jwt(jwt -> jwt.decoder(apiJwtDecoder).jwtAuthenticationConverter(jwtAuthenticationConverter())))
         .addFilterBefore(new MixedCredentialFilter(), UsernamePasswordAuthenticationFilter.class)
         .addFilterBefore(rateLimitFilter, UsernamePasswordAuthenticationFilter.class)
         .addFilterAfter(
@@ -121,12 +130,11 @@ public class SecurityConfiguration {
               .permitAll();
           authorizeApiRequests(authorize);
         })
-        .exceptionHandling(exceptions -> exceptions.defaultAuthenticationEntryPointFor(
-            new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),
-            request -> request.getServletPath().startsWith("/api/")
-                || request.getServletPath().equals("/security/csrf")
-                || request.getServletPath().equals("/security/me")
-                || request.getServletPath().equals("/security/page-access")))
+        .exceptionHandling(exceptions -> exceptions
+            .defaultAuthenticationEntryPointFor(ApiProblemResponses.AUTHENTICATION_REQUIRED,
+                API_PATHS)
+            .defaultAccessDeniedHandlerFor(ApiProblemResponses.ACCESS_DENIED,
+                API_PATHS))
         .headers(headers -> headers
             .frameOptions(frame -> frame.deny())
             .contentTypeOptions(Customizer.withDefaults()))

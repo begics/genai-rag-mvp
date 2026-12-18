@@ -7,7 +7,6 @@ import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -22,7 +21,6 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
-import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
@@ -61,9 +59,6 @@ public class SecurityConfiguration {
             .requestMatchers(HttpMethod.DELETE, ApiAccessPolicy.authenticatedDelete()).authenticated()
             .requestMatchers("/api/**").hasRole("FULL_ACCESS")
             .anyRequest().authenticated())
-        .exceptionHandling(exceptions -> exceptions.defaultAuthenticationEntryPointFor(
-            new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),
-            request -> request.getServletPath().startsWith("/api/")))
         .headers(headers -> headers
             .contentSecurityPolicy(csp -> csp.policyDirectives(CONTENT_SECURITY_POLICY))
             .frameOptions(frame -> frame.deny())
@@ -72,8 +67,10 @@ public class SecurityConfiguration {
                 ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
             .permissionsPolicy(permissions -> permissions.policy(
                 "camera=(), microphone=(), geolocation=()")))
-        .oauth2ResourceServer(resource -> resource.jwt(jwt ->
-            jwt.decoder(apiJwtDecoder).jwtAuthenticationConverter(jwtAuthenticationConverter())))
+        .oauth2ResourceServer(resource -> resource
+            .authenticationEntryPoint(ApiProblemResponses.BEARER_AUTHENTICATION_REQUIRED)
+            .accessDeniedHandler(ApiProblemResponses.BEARER_ACCESS_DENIED)
+            .jwt(jwt -> jwt.decoder(apiJwtDecoder).jwtAuthenticationConverter(jwtAuthenticationConverter())))
         .addFilterAfter(new UsageContextFilter(), AnonymousAuthenticationFilter.class)
         .addFilterAfter(new BudgetUserFilter(), AnonymousAuthenticationFilter.class)
         .addFilterAfter(new ListEtagFilter(), AnonymousAuthenticationFilter.class)

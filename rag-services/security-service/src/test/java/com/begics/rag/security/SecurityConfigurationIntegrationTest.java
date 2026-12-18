@@ -141,6 +141,60 @@ class SecurityConfigurationIntegrationTest {
         () -> "http://127.0.0.1:" + backend.getAddress().getPort());
   }
 
+  private static org.springframework.test.web.servlet.ResultActions problem(
+      org.springframework.test.web.servlet.ResultActions result, int status, String code, String message)
+      throws Exception {
+    return result.andExpect(status().is(status))
+        .andExpect(header().string("Content-Type", org.hamcrest.Matchers.startsWith("application/problem+json")))
+        .andExpect(header().string("Cache-Control", "no-store"))
+        .andExpect(header().exists("X-Error-ID"))
+        .andExpect(jsonPath("$.status").value(status))
+        .andExpect(jsonPath("$.code").value(code))
+        .andExpect(jsonPath("$.detail").value(message))
+        .andExpect(jsonPath("$.message").value(message))
+        .andExpect(jsonPath("$.errorId").isNotEmpty());
+  }
+
+  @Test
+  void securityRejectionsCarryTheSameProblemBodyAsOtherApiErrors() throws Exception {
+    String signIn = "Your session has expired. Sign in again.";
+    String denied = "You do not have permission for this action.";
+    String csrf = "The page's security token has expired. Reload the page and try again.";
+    // Browser chain: no session, a session without the right, and a missing or stale CSRF token.
+    problem(mvc.perform(get("/api/limits")), 401, "AUTHENTICATION_REQUIRED", signIn);
+    problem(mvc.perform(get("/security/me")), 401, "AUTHENTICATION_REQUIRED", signIn);
+    // A script's fetch may send a browser Accept header; these paths still answer with a problem, not a redirect.
+    for (String path : List.of("/api/limits", "/security/me", "/security/csrf", "/security/page-access")) {
+      problem(mvc.perform(get(path).accept(org.springframework.http.MediaType.TEXT_HTML)),
+          401, "AUTHENTICATION_REQUIRED", signIn);
+    }
+    problem(mvc.perform(get("/api/budget/requests").with(oidcLogin())), 403, "ACCESS_DENIED", denied);
+    problem(mvc.perform(post("/api/query").with(oidcLogin())), 403, "ACCESS_DENIED", csrf);
+    problem(mvc.perform(post("/api/query").with(oidcLogin())
+        .cookie(new Cookie("XSRF-TOKEN", "current")).header("X-XSRF-TOKEN", "stale")), 403, "ACCESS_DENIED", csrf);
+    // Bearer chain: a valid token that lacks full access.
+    token("broker-admin", List.of("ADMIN"), "broker");
+    problem(mvc.perform(get("/api/admin/provider-usage").header("Authorization", "Bearer broker-admin")),
+        403, "ACCESS_DENIED", denied);
+    // A token the decoder refuses keeps the standard challenge and gains the body.
+    when(apiJwtDecoder.decode("expired-token"))
+        .thenThrow(new org.springframework.security.oauth2.jwt.BadJwtException("Jwt expired"));
+    problem(mvc.perform(get("/api/limits").header("Authorization", "Bearer expired-token")),
+        401, "AUTHENTICATION_REQUIRED", signIn)
+        .andExpect(header().string("WWW-Authenticate", org.hamcrest.Matchers.containsString("invalid_token")));
+    // Each rejection has its own reference.
+    String first = mvc.perform(get("/api/limits")).andReturn().getResponse().getHeader("X-Error-ID");
+    String second = mvc.perform(get("/api/limits")).andReturn().getResponse().getHeader("X-Error-ID");
+    assertThat(first).isNotEqualTo(second);
+  }
+
+  @Test
+  void aPageVisitWithoutASessionIsStillSentToSignIn() throws Exception {
+    mvc.perform(get("/files").accept(org.springframework.http.MediaType.TEXT_HTML))
+        .andExpect(status().is3xxRedirection())
+        .andExpect(header().string("Location", org.hamcrest.Matchers.containsString("/oauth2/authorization/")));
+  }
+
   @Test
   void rejectsUnauthenticatedApiRequestsAtTheGateway() throws Exception {
     mvc.perform(get("/api/limits")).andExpect(status().isUnauthorized());

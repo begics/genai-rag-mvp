@@ -125,7 +125,7 @@ What was done, in order, and what each result was.
 
 - The approval-pending job list holds about 91 % of the Assistant page's DOM at 2,000 files (5,995 of 6,569 nodes in
   the Next client). Windowing it was dropped earlier by decision.
-- API: 401 and 403 bodies (F6). F8, F9 and F12 are done, see below.
+- API: nothing open. F6, F8, F9 and F12 are done, see below.
 - The real-provider stage split (owner runs it, see `docs/rag-cost-profile.md`) and the integration VM redeploy.
 
 ### Bulk approve and bulk screening wait out the rate limit (F1)
@@ -280,3 +280,18 @@ Two limits remain. When the app is reached through an SSH tunnel, as on the test
 tunnel's address and all users share one budget; that is acceptable for a single operator. If a load balancer is put in
 front of Traefik, Traefik must be told to trust it (`forwardedHeaders.trustedIPs` on the entry point), or every client
 will again share the balancer's address.
+
+### 401 and 403 from the security layer carry a body (F6)
+
+The gateway and rag-service answered their own 401 and 403 with an empty body, so a client could only show "Request
+failed (403)". Both now write the same JSON as every other API error (`status`, `code`, `detail`, `message`,
+`errorId`, `traceId` when a trace is active) with `Content-Type: application/problem+json`, `Cache-Control: no-store`
+and `X-Error-ID`. Status codes are unchanged, and a page visit without a session is still redirected to sign in.
+
+- Codes are `AUTHENTICATION_REQUIRED` (401) and `ACCESS_DENIED` (403). A missing or stale CSRF token is a 403 with
+  its own text, "Reload the page and try again", which the clients' one automatic retry does not depend on.
+- A rejected bearer token keeps the standard `WWW-Authenticate` challenge, with the reason, and gains the body.
+- One class, `ApiProblemResponses` in shared-spring-common, serves the gateway's bearer and browser chains and
+  rag-service's chain. Where the resource-server handler already covered a case, no second handler was added.
+- Tests go through the real chains: anonymous, session without the right, missing and stale CSRF token, valid token
+  without full access, and an expired token, in both services. Dropping any handler or path in the gateway fails one.

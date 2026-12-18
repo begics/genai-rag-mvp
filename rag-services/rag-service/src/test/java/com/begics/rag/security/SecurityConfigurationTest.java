@@ -146,6 +146,37 @@ class SecurityConfigurationTest {
     }
 
     @Test
+    void securityRejectionsCarryTheSameProblemBodyAsOtherApiErrors() throws Exception {
+        var anonymous = mvc.perform(get("/api/ops/metrics")).andExpect(status().isUnauthorized());
+        var limited = mvc.perform(get("/api/admin/provider-usage").with(oidcLogin().authorities(
+                new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_USER"))))
+                .andExpect(status().isForbidden());
+        var noToken = mvc.perform(post("/api/query").with(oidcLogin())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"question\":\"test\"}"))
+                .andExpect(status().isForbidden());
+        for (var result : List.of(anonymous, limited, noToken)) {
+            result.andExpect(header().string("Content-Type", org.hamcrest.Matchers.startsWith("application/problem+json")))
+                    .andExpect(header().string("Cache-Control", "no-store"))
+                    .andExpect(header().exists("X-Error-ID"))
+                    .andExpect(jsonPath("$.errorId").isNotEmpty())
+                    .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.emptyString())));
+        }
+        when(apiJwtDecoder.decode("expired-token"))
+                .thenThrow(new org.springframework.security.oauth2.jwt.BadJwtException("Jwt expired"));
+        mvc.perform(get("/api/ops/metrics").header("Authorization", "Bearer expired-token"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string("WWW-Authenticate", org.hamcrest.Matchers.containsString("invalid_token")))
+                .andExpect(header().string("Content-Type", org.hamcrest.Matchers.startsWith("application/problem+json")))
+                .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"))
+                .andExpect(jsonPath("$.errorId").isNotEmpty());
+        anonymous.andExpect(jsonPath("$.status").value(401)).andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
+        limited.andExpect(jsonPath("$.status").value(403)).andExpect(jsonPath("$.code").value("ACCESS_DENIED"))
+                .andExpect(jsonPath("$.message").value("You do not have permission for this action."));
+        noToken.andExpect(jsonPath("$.status").value(403)).andExpect(jsonPath("$.code").value("ACCESS_DENIED"))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("Reload the page")));
+    }
+
+    @Test
     void restrictsUsageReportsToAdministrators() throws Exception {
         mvc.perform(get("/api/admin/provider-usage"))
                 .andExpect(status().isUnauthorized());
