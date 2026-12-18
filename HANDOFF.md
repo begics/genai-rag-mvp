@@ -19,11 +19,15 @@ removed from the source. The redesigned `frontend-next` remains available in
 parallel with the original frontend; both use the same backend and identity
 boundary.
 
-GitHub organization membership checks and the requested 15-minute revocation
-policy are **not implemented**. GitHub sign-in can therefore grant access to
-users outside the intended organization, including actions that incur provider
-charges. Resolve this before relying on organization membership as an access
-boundary.
+GitHub sign-in and brokered bearer-token API requests are admitted only while the user is an active member of the
+GitHub organization `begic-ai` (`RAG_GITHUB_ORG`; the check is on unless `RAG_GITHUB_ORG_CHECK_ENABLED=false`).
+`security-service` asks GitHub through the Keycloak broker at sign-in, and re-checks browser sessions and bearer
+tokens at most every 15 minutes (`GithubOrganizationAdmission`, `GithubOrganizationRecheckFilter`,
+`GithubOrganizationBearerFilter`); a lookup failure denies access. The behaviour is covered by unit and integration
+tests against stubs and described in the [README](README.md#sign-in-with-github) and the
+[security-service README](rag-services/security-service/README.md). It has not been verified against the real GitHub
+organization in any environment recorded here, so confirm a removed member is denied before relying on it as the
+only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 

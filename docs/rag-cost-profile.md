@@ -156,6 +156,19 @@ Steps:
    authenticated caller. Provide a bearer token in `RAG_METRICS_BEARER` (or a session cookie in
    `RAG_METRICS_COOKIE`) and a base URL that reaches the rag-service port directly, not through the
    frontend, which proxies only `/api`. If the service port is not published, this step is the blocker.
+   On a local compose stack that does not publish the service port (such as `dev_test_2`), a throwaway container on
+   the stack's network reaches it without changing the stack. The network is named `<project>_rag-network`; for
+   `dev_test_2` the base URL is `http://rag-service:8080`, and `/actuator/health` answers there while
+   `/actuator/metrics` answers 401 without a token (checked 2026-12-18; no token was available to check the rest):
+
+   ```sh
+   docker run --rm --network genai-rag-mvp-dev-test-2_rag-network \
+     -e RAG_METRICS_BEARER -v "$PWD/scripts/testing:/s:ro" -v "$PWD:/out" -w /out python:3-alpine \
+     python -I /s/stage-split.py snapshot --base-url http://rag-service:8080 --out before.json
+   ```
+
+   Use `report ... --since before.json` the same way for step 5. Export `RAG_METRICS_BEARER` in your shell first
+   (a bearer token for the `rag-api` audience); `-e RAG_METRICS_BEARER` passes it through without printing it.
 3. Take a baseline: `python3 scripts/testing/stage-split.py snapshot --base-url URL --out before.json`
 4. Run the queries (UI or API).
 5. Read the split: `python3 scripts/testing/stage-split.py report --base-url URL --since before.json`
