@@ -415,6 +415,65 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
     }
   }
 
+  /**
+   * The pages poll three lists. The server tags each answer with an ETag; the client sends it back and treats a 304
+   * as "unchanged", so the page keeps showing the list it has, and a changed list still arrives in full.
+   */
+  @Test
+  void pollingTheListsUsesEtagsAndStillShowsChangesInBothClients() {
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      Backend backend = new Backend();
+      backend.stored = true;
+      backend.status = "COMPLETED";
+      List<String> storageTags = new CopyOnWriteArrayList<>(); // If-None-Match of every /api/storage request
+      java.util.concurrent.atomic.AtomicInteger notModified = new java.util.concurrent.atomic.AtomicInteger();
+      page.route("**/api/storage", route -> etagged(route, backend.storage(), storageTags, notModified));
+      page.route("**/api/indexing-jobs", route -> etagged(route, backend.jobs(), new CopyOnWriteArrayList<>(), notModified));
+      page.route("**/api/documents", route -> etagged(route, backend.documents(), new CopyOnWriteArrayList<>(), notModified));
+      page.navigate(origin + "/files");
+      page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+      assertEquals("null", storageTags.get(0), origin + " the first request has nothing to compare with");
+
+      page.evaluate("() => refreshData()");
+      page.waitForFunction("() => !refreshInProgress");
+      assertNotEquals("null", storageTags.get(storageTags.size() - 1), origin + " the second request sends the tag");
+      assertTrue(notModified.get() >= 1, origin + " the unchanged list is answered with 304");
+      assertEquals("journey.txt", page.evaluate("() => currentStorage.files[0].filename"), origin);
+      assertEquals(false, page.evaluate("() => document.querySelector('#page-status').classList.contains('error')"),
+          origin + " a 304 must not be shown as a failed refresh");
+
+      // The list changes on the server: the full list arrives and is shown.
+      backend.status = "FAILED";
+      backend.error = "Embedding provider timed out";
+      page.evaluate("() => refreshData()");
+      page.waitForFunction("() => currentStorage.files[0].status === 'FAILED' && !refreshInProgress");
+
+      // Another workspace never receives this workspace's tag.
+      Object tagForOther = page.evaluate("async () => { let seen = null;"
+          + " const original = window.fetch; window.fetch = (url, options) => {"
+          + " seen = new Headers(options.headers).get('If-None-Match'); return original(url, options); };"
+          + " await RagApi.request('/api/storage', {}, '99999999-0000-0000-0000-000000000000');"
+          + " window.fetch = original; return seen; }");
+      assertEquals(null, tagForOther, origin);
+      page.unrouteAll();
+    }
+  }
+
+  /** Answers with an ETag of the body, or 304 when the request already holds it. */
+  private static void etagged(Route route, String body, List<String> seen,
+      java.util.concurrent.atomic.AtomicInteger notModified) {
+    String tag = "\"" + Integer.toHexString(body.hashCode()) + "\"";
+    String sent = route.request().headers().get("if-none-match");
+    seen.add(String.valueOf(sent));
+    if (tag.equals(sent)) {
+      notModified.incrementAndGet();
+      route.fulfill(new Route.FulfillOptions().setStatus(304).setHeaders(Map.of("ETag", tag)));
+      return;
+    }
+    route.fulfill(new Route.FulfillOptions().setStatus(200).setContentType("application/json")
+        .setHeaders(Map.of("ETag", tag)).setBody(body));
+  }
+
   @Test
   void aFailedIndexingRunIsVisibleAndCanBeRetriedInTheClassicClient() {
     runFailedIndexing(baseUrl, install());

@@ -129,7 +129,7 @@ What was done, in order, and what each result was.
 - The approval-pending job list holds about 91 % of the Assistant page's DOM at 2,000 files (5,995 of 6,569 nodes in
   the Next client). Windowing it was dropped earlier by decision.
 - API: 401 and 403 bodies (F6), rate limits for paid
-  endpoints (F9), who may call statistics, cancel and budget (F8), (F12, ETags on the list endpoints, remains as a safe but larger follow-up).
+  endpoints (F9), who may call statistics, cancel and budget (F8), (F12 is done, see below).
 - The real-provider stage split (owner runs it, see `docs/rag-cost-profile.md`) and the integration VM redeploy.
 
 ### Bulk approve and bulk screening wait out the rate limit (F1)
@@ -199,3 +199,16 @@ name gets a new key), and the incident form uses one id per opened form plus a h
 reuses the key and an edited note gets a new one. `IdempotentCreationsIT` has 10 tests on Postgres (replay, conflict,
 no key, other user, invalid key, concurrent retries, purge). One browser test per create covers both clients, and
 four client mutations (no header, a new key on every attempt, no body hash, a random key) each fail one of them.
+
+### Unchanged lists are answered with 304 (F12)
+
+`GET /api/storage`, `/api/indexing-jobs` and `/api/documents` now carry an `ETag`, a hash of the response body, and
+answer 304 with no body when the request's `If-None-Match` matches (`ListEtagFilter`, in the API security chain). The
+responses stay `Cache-Control: no-store`, so the browser still keeps nothing on disk: `RagApi.request` holds the last
+body of each list in memory, per workspace, sends its tag back, and turns a 304 into the 200 answer it stands for, so
+no page code changed. A different workspace never sends another workspace's tag, and the tag can only match identical
+content. This saves the transfer and the JSON parse of an unchanged list; the server still builds the list, so it does
+not reduce database work. `ListEtagFilterTest` (7 tests), a test through the real security chain
+(`DocumentSecurityTest`), a gateway test that the ETag and the 304 are relayed
+(`SecurityConfigurationIntegrationTest`) and one browser test for both clients. Mutations (no tag sent, 304 not
+converted, key without workspace) each fail it.

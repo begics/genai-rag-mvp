@@ -86,6 +86,18 @@ class SecurityConfigurationIntegrationTest {
       exchange.getResponseBody().write(body);
       exchange.close();
     });
+    backend.createContext("/api/storage", exchange -> {
+      exchange.getResponseHeaders().set("ETag", "\"list-v1\"");
+      if ("\"list-v1\"".equals(exchange.getRequestHeaders().getFirst("If-None-Match"))) {
+        exchange.sendResponseHeaders(HttpStatus.NOT_MODIFIED.value(), -1);
+      } else {
+        byte[] body = "{\"files\":[]}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "application/json");
+        exchange.sendResponseHeaders(HttpStatus.OK.value(), body.length);
+        exchange.getResponseBody().write(body);
+      }
+      exchange.close();
+    });
     backend.createContext("/api/workspaces", exchange -> {
       authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
       exchange.getResponseBody();
@@ -145,6 +157,18 @@ class SecurityConfigurationIntegrationTest {
     assertThat(authorization.get()).isEqualTo("Bearer agent-token");
     verify(githubOrganizationAdmission).isAdmitted(
         "http://localhost/realms/rag|agent-token-subject", "agent-token");
+  }
+
+  @Test
+  void relaysTheEtagAndANotModifiedAnswerForAListRequest() throws Exception {
+    token("agent-token", List.of("USER"), "broker");
+    mvc.perform(get("/api/storage").header("Authorization", "Bearer agent-token"))
+        .andExpect(status().isOk())
+        .andExpect(header().string("ETag", "\"list-v1\""));
+    mvc.perform(get("/api/storage").header("Authorization", "Bearer agent-token")
+            .header("If-None-Match", "\"list-v1\""))
+        .andExpect(status().isNotModified())
+        .andExpect(header().string("ETag", "\"list-v1\""));
   }
 
   @Test

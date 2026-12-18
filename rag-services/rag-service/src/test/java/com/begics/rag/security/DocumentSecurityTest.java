@@ -96,6 +96,24 @@ class DocumentSecurityTest {
     }
 
     @Test
+    void anUnchangedJobListIsAnsweredWithNotModifiedAndStaysOutOfTheBrowserCache() throws Exception {
+        when(workspaces.resolve(any(), isNull())).thenReturn(WORKSPACE_ID);
+        when(jobs.recent(WORKSPACE_ID)).thenReturn(List.of());
+        var first = mvc.perform(get("/api/indexing-jobs").with(oidcLogin()))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
+                .andReturn().getResponse();
+        String etag = first.getHeader("ETag");
+        org.assertj.core.api.Assertions.assertThat(etag).isNotBlank();
+
+        mvc.perform(get("/api/indexing-jobs").with(oidcLogin()).header("If-None-Match", etag))
+                .andExpect(status().isNotModified());
+        mvc.perform(get("/api/indexing-jobs").with(oidcLogin()).header("If-None-Match", "\"stale\""))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     void limitedUsersCannotReadAnotherUsersWorkspace() throws Exception {
         String otherWorkspace = UUID.randomUUID().toString();
         when(workspaces.resolve(any(), org.mockito.ArgumentMatchers.eq(otherWorkspace)))

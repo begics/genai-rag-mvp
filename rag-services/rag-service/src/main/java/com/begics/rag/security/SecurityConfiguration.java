@@ -83,6 +83,7 @@ public class SecurityConfiguration {
             jwt.decoder(apiJwtDecoder).jwtAuthenticationConverter(jwtAuthenticationConverter())))
         .addFilterAfter(new UsageContextFilter(), AnonymousAuthenticationFilter.class)
         .addFilterAfter(new BudgetUserFilter(), AnonymousAuthenticationFilter.class)
+        .addFilterAfter(new ListEtagFilter(), AnonymousAuthenticationFilter.class)
         .build();
   }
 
