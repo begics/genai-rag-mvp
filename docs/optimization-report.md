@@ -295,3 +295,19 @@ and `X-Error-ID`. Status codes are unchanged, and a page visit without a session
   rag-service's chain. Where the resource-server handler already covered a case, no second handler was added.
 - Tests go through the real chains: anonymous, session without the right, missing and stale CSRF token, valid token
   without full access, and an expired token, in both services. Dropping any handler or path in the gateway fails one.
+
+### The rare gateway test failure inside the JDK HTTP client (looked at, no change)
+
+`SecurityConfigurationIntegrationTest` failed once in about 25 CI runs on `main` (run 50050788597, test
+`doesNotCallGithubMembershipForNonBrokerTokens`): the gateway's relay of a `GET /api/limits` to the local stub backend
+threw `ResourceAccessException ... NullPointerException: Cannot invoke "jdk.internal.net.http.Http1Exchange$Http1RequestBodySubscriber.request(long)"
+because "this.bodySubscriber" is null`. The exception is raised inside the JDK's `java.net.http.HttpClient`, which
+Spring Boot picks for the gateway because no other client is on the classpath. It did not reproduce in 15 local runs
+under CPU load, and a search found no JDK bug filed for that frame, so the cause is unconfirmed.
+
+Nothing was changed. The one alternative is Apache HttpClient 5 (`spring.http.clients.imperative.factory:
+http-components`), and it is not free: its pool defaults to 25 connections in total and 5 per route, and every gateway
+request goes to the same route, so concurrent streamed answers and uploads could queue behind each other unless the
+pool is sized for it. It also handles the `Host` header differently. That is a production change with its own
+verification (the proxy-upload lane and a streaming test) for a flake seen once. If the failure comes back in CI or
+in the gateway's logs, start from the pool sizing above.
