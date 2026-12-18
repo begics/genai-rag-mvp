@@ -422,6 +422,9 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
     final Map<String, String> jobIds = new LinkedHashMap<>();
     final Map<String, String> errors = new LinkedHashMap<>(); // the worker's failure message per file
     final java.util.Set<String> failApproval = new java.util.HashSet<>(); // approving these files fails
+    List<String> names = List.of("alpha.txt", "beta.txt", "gamma.txt"); // the files one upload creates
+    final java.util.Set<Integer> rateLimitedApprovals = new java.util.HashSet<>(); // approve call numbers (1-based) answered 429
+    int approveRequests;
     final List<String> calls = new CopyOnWriteArrayList<>();
 
     static String name(String key) {
@@ -481,7 +484,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
     page.route("**/api/uploads/batch", route -> {
       backend.calls.add("upload");
       StringBuilder created = new StringBuilder();
-      for (String name : List.of("alpha.txt", "beta.txt", "gamma.txt")) {
+      for (String name : backend.names) {
         String key = UPLOADS + name;
         backend.status.put(key, "UPLOADED");
         if (created.length() > 0) created.append(',');
@@ -498,6 +501,15 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
       json(route, 202, JOB.formatted(backend.jobIds.get(key), key, "QUEUED", "QUEUED", "null", "null"));
     });
     page.route("**/api/indexing-jobs/*/approve", route -> {
+      if (backend.rateLimitedApprovals.contains(++backend.approveRequests)) {
+        backend.calls.add("approve-429");
+        route.fulfill(new Route.FulfillOptions().setStatus(429).setContentType("application/problem+json")
+            .setHeaders(Map.of("Retry-After", "1"))
+            .setBody("{\"status\":429,\"code\":\"RATE_LIMITED\",\"detail\":\"Too many requests. Wait 1 seconds,"
+                + " then try again.\",\"message\":\"Too many requests. Wait 1 seconds, then try again.\","
+                + "\"retryAfterSeconds\":1}"));
+        return;
+      }
       backend.calls.add("approve");
       String id = route.request().url().replaceAll(".*/indexing-jobs/([^/]+)/approve.*", "$1");
       boolean[] failed = {false};
@@ -684,6 +696,67 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
   @Test
   void aBatchWithMixedOutcomesKeepsEachOutcomeOnItsOwnFileInTheNextClient() {
     runMixedBatch(nextBaseUrl, installBatch());
+  }
+
+  /** Uploads {@code count} files, screens them together, and approves them together in the review dialog. */
+  private void bulkApproveMany(String origin, BatchBackend backend, int count) {
+    backend.names = java.util.stream.IntStream.rangeClosed(1, count).mapToObj(i -> String.format("doc-%02d.txt", i)).toList();
+    page.navigate(origin + "/files");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+    FilePayload[] payloads = backend.names.stream().map(name -> new FilePayload(
+        name, "text/plain", ("Document " + name + ".").getBytes(StandardCharsets.UTF_8))).toArray(FilePayload[]::new);
+    page.locator("#file-input").setInputFiles(payloads);
+    page.locator("#upload-button").click();
+    page.waitForFunction("(n) => currentStorage.files.length === n", count);
+    page.evaluate("() => { if (typeof defaultLibraryView !== 'undefined') defaultLibraryView = false;"
+        + " activeLibraryView = 'all'; renderFiles(); }");
+    page.locator("#select-all").check();
+    page.locator("#bulk-index-button").click();
+    page.waitForFunction("(n) => currentJobs.length === n", count);
+    backend.worker("QUEUED", "AWAITING_APPROVAL");
+    page.evaluate("() => refreshData()");
+    page.waitForFunction("() => currentStorage.files.every(file => file.status === 'AWAITING_APPROVAL')"
+        + " && !refreshInProgress");
+    page.locator("#bulk-approve-button").click();
+    assertThat(page.locator("#bulk-review-dialog")).isVisible();
+    page.locator("#bulk-review-confirmation").check();
+    page.locator("#bulk-review-submit").click();
+  }
+
+  /** The server allows ten approvals a minute per client; a bulk approve of more files must wait, not fail. */
+  @Test
+  void aBulkApproveWaitsOutARateLimitAndFinishesEveryFileInBothClients() {
+    page.onDialog(dialog -> dialog.accept());
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      BatchBackend backend = installBatch();
+      backend.rateLimitedApprovals.add(11); // the eleventh approval is refused once
+      bulkApproveMany(origin, backend, 12);
+      assertThat(page.locator("#page-status")).containsText("Waiting 1 s");
+      page.waitForFunction("() => currentStorage.files.every(file => file.status === 'COMPLETED')"
+          + " && !refreshInProgress");
+      assertThat(page.locator("#page-status")).containsText("12 approved for indexing; 0 failed");
+      assertEquals(1, backend.calls.stream().filter("approve-429"::equals).count(), origin);
+      assertEquals(12, backend.calls.stream().filter("approve"::equals).count(), origin);
+      browserErrors.clear(); // the refused approval is an expected HTTP 429
+      page.unrouteAll();
+    }
+  }
+
+  /** A limit that does not clear after one wait is reported for that file, and the others still finish. */
+  @Test
+  void aRateLimitThatDoesNotClearIsReportedForThatFileInBothClients() {
+    page.onDialog(dialog -> dialog.accept());
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      BatchBackend backend = installBatch();
+      backend.rateLimitedApprovals.addAll(List.of(2, 3)); // the second file is refused, and so is its retry
+      bulkApproveMany(origin, backend, 3);
+      assertThat(page.locator("#page-status")).containsText("2 approved for indexing; 1 failed");
+      assertThat(page.locator("#page-status")).containsText("doc-02.txt");
+      assertEquals(2, backend.calls.stream().filter("approve-429"::equals).count(), origin);
+      assertEquals(2, backend.calls.stream().filter("approve"::equals).count(), origin);
+      browserErrors.clear();
+      page.unrouteAll();
+    }
   }
 
   private static final String WORKSPACE_ONE = "11111111-2222-3333-4444-555555555555";

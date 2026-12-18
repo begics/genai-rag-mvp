@@ -128,8 +128,18 @@ What was done, in order, and what each result was.
   (G17), a second "Prepare a document" control (G19), the classic Q&A panel height (G20).
 - The approval-pending job list holds about 91 % of the Assistant page's DOM at 2,000 files (5,995 of 6,569 nodes in
   the Next client). Windowing it was dropped earlier by decision.
-- API: waiting out a 429 during a bulk approve of more than 10 files (F1), a retry idempotency key (F3), ops pages
+- API: a retry idempotency key (F3), ops pages
   showing server reasons (F7), limits fields for the clients (F11), 401 and 403 bodies (F6), rate limits for paid
   endpoints (F9), who may call statistics, cancel and budget (F8), and `IllegalStateException` business refusals in the
   improvement store that still surface as 500.
 - The real-provider stage split (owner runs it, see `docs/rag-cost-profile.md`) and the integration VM redeploy.
+
+### Bulk approve and bulk screening wait out the rate limit (F1)
+
+The server allows ten approvals (and ten screenings) a minute per client, so a bulk action on more than ten files used
+to fail every file after the tenth. Both clients now read the wait time from a 429 (`retryAfterSeconds` in the body,
+else the `Retry-After` header), tell the user "the server limits how fast files are handled, waiting N s", and send the
+same request once more (same idempotency key for screening). A wait over 60 seconds, or a limit that does not clear after
+one wait, is reported for that file as before; the wait can be stopped with the existing Stop control. Covered by a
+12-file journey (the eleventh approval refused once, all twelve finish) and a persistent-limit journey, in both clients.
+The limit itself is unchanged.

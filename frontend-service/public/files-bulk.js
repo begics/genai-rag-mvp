@@ -4,6 +4,32 @@ function stoppableJob(job) {
   return job && (activeStatuses.has(job.status) || job.status === "AWAITING_APPROVAL");
 }
 
+// The server allows only a few approvals or screenings per minute per client. When it asks the client to wait,
+// a bulk loop waits (at most this long) and sends the same request once more instead of failing the file.
+const maxRateLimitWaitSeconds = 60;
+
+function waitSeconds(seconds, signal) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, seconds * 1000);
+    signal?.addEventListener("abort", () => {
+      clearTimeout(timer);
+      reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+    }, { once: true });
+  });
+}
+
+async function requestWithRateLimitRetry(path, options, progress) {
+  try {
+    return await apiRequest(path, options);
+  } catch (error) {
+    const seconds = error.retryAfterSeconds;
+    if (error.status !== 429 || !seconds || seconds > maxRateLimitWaitSeconds) throw error;
+    showNotice(`${progress}: the server limits how fast files are handled. Waiting ${Math.ceil(seconds)} s, then trying again…`);
+    await waitSeconds(seconds, options.signal);
+    return apiRequest(path, options);
+  }
+}
+
 function beginBulk() {
   bulkInProgress = true;
   bulkStopping = false;
@@ -115,12 +141,12 @@ async function bulkSubmit() {
     showNotice(`Submitting ${submitted + failures.length + 1} of ${files.length} for screening…`);
     try {
       bulkAttempted.add(file.key);
-      const job = await apiRequest("/api/indexing-jobs/s3", {
+      const job = await requestWithRateLimitRetry("/api/indexing-jobs/s3", {
         method: "POST",
         signal: bulkController.signal,
         headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
         body: JSON.stringify({ key: file.key })
-      });
+      }, `Submitting ${submitted + failures.length + 1} of ${files.length}`);
       bulkJobs.set(file.key, job);
       submitted++;
     } catch (error) {
@@ -184,8 +210,9 @@ async function approveBulkReviewed() {
       showNotice(`Approving ${approved + failures.length + 1} of ${batch.jobs.length}…`);
       try {
         bulkAttempted.add(file.key);
-        const updated = await apiRequest(`/api/indexing-jobs/${encodeURIComponent(job.id)}/approve`,
-          { method: "POST", signal: bulkController.signal });
+        const updated = await requestWithRateLimitRetry(`/api/indexing-jobs/${encodeURIComponent(job.id)}/approve`,
+          { method: "POST", signal: bulkController.signal },
+          `Approving ${approved + failures.length + 1} of ${batch.jobs.length}`);
         bulkJobs.set(file.key, updated || job);
         selectedKeys.delete(file.key);
         approved++;
