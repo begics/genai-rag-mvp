@@ -387,7 +387,8 @@ class RagServiceTest {
     ApiModels.QueryResponse response = rerankedService.query(new ApiModels.QueryRequest("question"), WORKSPACE);
 
     assertThat(reranked).containsExactly(lessRelevant, moreRelevant);
-    assertThat(suppliedContext).containsExactly("more relevant\n");
+    assertThat(suppliedContext).containsExactly(
+        "[1] more relevant\n" + com.begics.rag.generation.GroundedGenerator.CITATION_RULE);
     assertThat(response.sources())
         .containsExactly(new ApiModels.SourceReference("doc-2", "other.txt", 1, "more relevant"));
   }

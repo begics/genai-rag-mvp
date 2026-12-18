@@ -32,6 +32,10 @@ import java.util.stream.Collectors;
 public class GroundedGenerator implements Generator {
   static final String UNGROUNDED_ANSWER =
       "I could not verify that the retrieved evidence supports a reliable answer.";
+  /** Passages are numbered in the order of the returned sources, so the page can link each marker to its source. */
+  public static final String CITATION_RULE = "\nThe passages above are numbered. When a sentence relies on a passage, end "
+      + "that sentence with the passage number in square brackets, for example [2], or [1][3] for several. Use only "
+      + "these numbers and never cite anything else.\n";
 
   private final ChatModel chat;
   private final GroundingVerifier groundingVerifier;
@@ -145,9 +149,9 @@ public class GroundedGenerator implements Generator {
       ApiModels.QueryResponse cached = cachedAnswer.get();
       ApiModels.ExecutionMetadata cachedMetadata = cached.executionMetadata();
       ApiModels.ExecutionMetadata cacheHitMetadata = cachedMetadata == null
-          ? new ApiModels.ExecutionMetadata(null, null, null, true, diagnosticId, traceId)
+          ? new ApiModels.ExecutionMetadata(null, null, null, true, diagnosticId, traceId, "REUSED")
           : new ApiModels.ExecutionMetadata(cachedMetadata.answerModelId(), cachedMetadata.plannerModelId(),
-          cachedMetadata.groundingModelId(), true, diagnosticId, traceId);
+          cachedMetadata.groundingModelId(), true, diagnosticId, traceId, "REUSED");
       ApiModels.QueryResponse response =
           new ApiModels.QueryResponse(cached.answer(), cached.sources(), cacheHitMetadata);
       GenerationDecision decision = new GenerationDecision(
@@ -232,12 +236,12 @@ public class GroundedGenerator implements Generator {
     }
     if (!grounded) {
       ApiModels.QueryResponse response = new ApiModels.QueryResponse(
-          UNGROUNDED_ANSWER, sources, executionMetadata(chat, false, diagnosticId, traceId));
+          UNGROUNDED_ANSWER, sources, executionMetadata(chat, false, diagnosticId, traceId, "NOT_SUPPORTED"));
       return new GenerationDecision(new GenerationResult(response, GenerationResult.Outcome.UNGROUNDED),
           answer, "REJECTED", attempt.answerDurationMs, attempt.groundingDurationMs);
     }
     ApiModels.QueryResponse response =
-        new ApiModels.QueryResponse(answer, sources, executionMetadata(chat, false, diagnosticId, traceId));
+        new ApiModels.QueryResponse(answer, sources, executionMetadata(chat, false, diagnosticId, traceId, "SUPPORTED"));
     return new GenerationDecision(new GenerationResult(response, GenerationResult.Outcome.ANSWERED),
         answer, "ACCEPTED_NOT_PROOF_OF_CORRECTNESS", attempt.answerDurationMs, attempt.groundingDurationMs);
   }
@@ -265,9 +269,9 @@ public class GroundedGenerator implements Generator {
   }
 
   private ApiModels.ExecutionMetadata executionMetadata(
-      ChatModel selected, boolean cacheHit, UUID diagnosticId, String traceId) {
+      ChatModel selected, boolean cacheHit, UUID diagnosticId, String traceId, String grounding) {
     return new ApiModels.ExecutionMetadata(modelId(selected.modelId()), null,
-        modelId(groundingVerifier.modelId()), cacheHit, diagnosticId, traceId);
+        modelId(groundingVerifier.modelId()), cacheHit, diagnosticId, traceId, grounding);
   }
 
   private static String modelId(String value) {
@@ -298,12 +302,17 @@ public class GroundedGenerator implements Generator {
   private static String context(
       List<RetrievedChunk> matches, Map<String, ApiModels.DocumentStatisticsEvidence> statistics) {
     if (statistics.isEmpty()) {
-      return matches.stream().map(RetrievedChunk::content).collect(Collectors.joining("\n", "", "\n"));
+      StringBuilder plain = new StringBuilder();
+      for (int i = 0; i < matches.size(); i++) {
+        plain.append('[').append(i + 1).append("] ").append(matches.get(i).content()).append('\n');
+      }
+      return plain.append(CITATION_RULE).toString();
     }
     StringBuilder result = new StringBuilder();
     java.util.Set<String> described = new java.util.HashSet<>();
+    int number = 0;
     for (RetrievedChunk chunk : matches) {
-      result.append(chunk.content()).append("\nDocument ID: ").append(chunk.documentId()).append("\nFilename: ")
+      result.append('[').append(++number).append("] ").append(chunk.content()).append("\nDocument ID: ").append(chunk.documentId()).append("\nFilename: ")
           .append(displayFilename(chunk.source()).replaceAll("[\\p{Cntrl}]", " ")).append('\n');
       if (chunk.pageNumber() != null) {
         result.append("Passage PDF page reported by converter: ").append(chunk.pageNumber()).append('\n');
@@ -325,7 +334,7 @@ public class GroundedGenerator implements Generator {
         + "picture and table counts are detections, "
         + "not guaranteed totals. Characters, letters and words count approved extracted text, including "
         + "OCR where available; OCR may be incomplete. Citation and quotation counts are unknown.\n");
-    return result.toString();
+    return result.append(CITATION_RULE).toString();
   }
 
   private static String known(Number value) {

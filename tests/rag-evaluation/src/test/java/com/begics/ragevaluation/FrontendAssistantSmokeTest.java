@@ -47,7 +47,8 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
         .containsText("The maintenance window starts on Sunday at 02:00.");
     var sources = page.locator(".message.assistant .source-reference");
     assertThat(sources).hasCount(1);
-    assertFalse((Boolean) sources.evaluate("details => details.open"));
+    // Sources are visible cards, not folded rows.
+    assertThat(sources.locator(".source-excerpt")).isVisible();
     String answer = page.locator(".message.assistant .message-body").innerText();
     assertTrue(answer.indexOf("The maintenance window starts on Sunday at 02:00.") < answer.indexOf("Sources"));
 
@@ -657,7 +658,7 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
     page.route("**/api/feedback", route -> route.fulfill(
         new com.microsoft.playwright.Route.FulfillOptions().setStatus(200)
             .setContentType("application/json").setBody("{}")));
-    page.locator("#chat-log .message.assistant .feedback-details summary").click();
+    assertThat(page.locator("#chat-log .message.assistant .feedback-question")).isVisible();
     // The answer, its sources, diagnostics and feedback controls are also touch-sized on a phone.
     page.setViewportSize(375, 812);
     assertEquals("[]", String.valueOf(page.evaluate(SMALL_TARGETS)));
@@ -676,9 +677,10 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
     page.locator("#question").fill("How many pages?");
     page.locator("#ask-button").click();
 
+    assertThat(page.locator("#chat-log .message.assistant .source-title")).containsText("PDF page 3");
     var summary = page.locator("#chat-log .message.assistant .source-reference summary");
     assertThat(summary).hasCount(1);
-    assertThat(summary).containsText("PDF page 3");
+    assertThat(summary).hasText("Document statistics");
     summary.focus();
     page.keyboard().press("Enter");
     var statistics = page.locator("#chat-log .message.assistant .source-statistics");

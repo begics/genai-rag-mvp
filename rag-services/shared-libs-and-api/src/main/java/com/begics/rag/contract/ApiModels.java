@@ -79,9 +79,19 @@ public final class ApiModels {
       this(documentId, source, chunk, "", null, null);
     }
   }
+  /**
+   * {@code grounding}: {@code SUPPORTED} when the answer was checked against the passages and accepted now,
+   * {@code NOT_SUPPORTED} when the check withheld it, {@code REUSED} for an earlier checked answer; null if unknown.
+   */
   public record ExecutionMetadata(
       String answerModelId, String plannerModelId, String groundingModelId, Boolean answerCacheHit,
-      UUID diagnosticId, String traceId) {
+      UUID diagnosticId, String traceId, String grounding) {
+    public ExecutionMetadata(
+        String answerModelId, String plannerModelId, String groundingModelId, Boolean answerCacheHit,
+        UUID diagnosticId, String traceId) {
+      this(answerModelId, plannerModelId, groundingModelId, answerCacheHit, diagnosticId, traceId, null);
+    }
+
     public ExecutionMetadata(
         String answerModelId, String plannerModelId, String groundingModelId, Boolean answerCacheHit) {
       this(answerModelId, plannerModelId, groundingModelId, answerCacheHit, null, null);

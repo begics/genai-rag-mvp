@@ -1,0 +1,156 @@
+package com.begics.ragevaluation;
+
+import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.microsoft.playwright.Route;
+import java.util.List;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+/** Assistant answers: numbered citations, visible source cards, the check sentence, follow-ups and feedback. */
+@Tag("frontend")
+class FrontendAnswerEvidenceTest extends FrontendSmokeSupport {
+  private static final String SOURCES = "[{\"documentId\":\"doc-1\",\"source\":\"handbook.pdf\",\"chunk\":2,"
+      + "\"excerpt\":\"Maintenance starts on Sunday.\",\"pageNumber\":3},"
+      + "{\"documentId\":\"doc-2\",\"source\":\"backup.md\",\"chunk\":0,\"excerpt\":\"Backups run nightly.\"}]";
+
+  private static String result(String answer, String grounding) {
+    String metadata = grounding == null ? "{\"answerModelId\":\"m\",\"groundingModelId\":\"g\",\"answerCacheHit\":false}"
+        : "{\"answerModelId\":\"m\",\"groundingModelId\":\"g\",\"answerCacheHit\":false,\"grounding\":\"" + grounding + "\"}";
+    return "{\"answer\":" + quote(answer) + ",\"sources\":" + SOURCES + ",\"steps\":[],\"maxSteps\":5,"
+        + "\"executionMetadata\":" + metadata + "}";
+  }
+
+  private static String quote(String text) {
+    return "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+  }
+
+  private void answerWith(String json) {
+    for (String path : List.of("**/api/query/stream", "**/api/agent/query/stream")) {
+      page.route(path, route -> route.fulfill(new Route.FulfillOptions().setContentType("text/event-stream;charset=UTF-8")
+          .setBody("event: result\ndata: " + json + "\n\n")));
+    }
+    for (String path : List.of("**/api/query", "**/api/agent/query")) {
+      page.route(path, route -> route.fulfill(new Route.FulfillOptions().setContentType("application/json").setBody(json)));
+    }
+  }
+
+  private void ask(String origin, String question) {
+    page.navigate(origin + "/assistant");
+    assertThat(page.locator("#account-name")).hasText("smoke-user");
+    page.locator("#question").fill(question);
+    page.locator("#ask-button").click();
+    page.locator("#chat-log .message.assistant .answer-text").waitFor();
+  }
+
+  @Test
+  void citationsAreNumberedLinksToVisibleSourceCardsAndOtherMarkersStayText() {
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      answerWith(result("Maintenance is on Sunday [1]. Backups run nightly [1, 2]. Unknown [7] and [0] stay text.", "SUPPORTED"));
+      ask(origin, "When is maintenance?");
+      var answer = page.locator("#chat-log .message.assistant .answer-text");
+      assertThat(answer.locator("a.citation")).hasText(new String[] {"1", "1", "2"});
+      assertThat(answer.locator("a.citation").first()).hasAttribute("aria-label", "Source 1: handbook.pdf");
+      assertThat(answer).containsText("Unknown [7] and [0] stay text.");
+      var cards = page.locator("#chat-log .message.assistant .source-reference");
+      assertThat(cards).hasCount(2);
+      assertThat(cards.nth(1)).isVisible();
+      assertThat(cards.nth(0).locator(".source-title")).containsText("1 handbook.pdf — passage 3 · PDF page 3");
+
+      answer.locator("a.citation").nth(2).click();
+      assertEquals(cards.nth(1).getAttribute("id"), page.evaluate("() => document.activeElement.id"));
+      assertThat(cards.nth(1)).hasClass(java.util.regex.Pattern.compile(".*is-highlighted.*"));
+      page.unrouteAll();
+    }
+  }
+
+  @Test
+  void answerTextIsNeverInterpretedAsMarkup() {
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      answerWith(result("<img src=x onerror=window.pwned=1> Sunday [1]", "SUPPORTED"));
+      ask(origin, "When?");
+      var answer = page.locator("#chat-log .message.assistant .answer-text");
+      assertThat(answer).containsText("<img src=x onerror=window.pwned=1> Sunday");
+      assertThat(answer.locator("img")).hasCount(0);
+      assertEquals(null, page.evaluate("() => window.pwned ?? null"));
+      page.unrouteAll();
+    }
+  }
+
+  @Test
+  void eachAnswerSaysInPlainWordsHowItWasChecked() {
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      String[][] cases = {
+          {"SUPPORTED", "checked", "Checked against 2 passages from 2 documents before it was shown."},
+          {"REUSED", "reused", "Reused from an earlier answer to the same question"},
+          {"NOT_SUPPORTED", "warning", "The passages found did not support a reliable answer"}};
+      for (String[] expected : cases) {
+        answerWith(result("Sunday [1].", expected[0]));
+        ask(origin, "When?");
+        var line = page.locator("#chat-log .message.assistant .answer-reliability");
+        assertThat(line).hasAttribute("data-tone", expected[1]);
+        assertThat(line).containsText(expected[2]);
+        page.unrouteAll();
+      }
+      answerWith(result("Sunday [1].", null)); // a server from before the verdict existed
+      ask(origin, "When?");
+      assertThat(page.locator("#chat-log .message.assistant .answer-reliability")).hasCount(0);
+      page.unrouteAll();
+    }
+  }
+
+  @Test
+  void followUpsScopeTheNextQuestionOrAskForMoreDetailWithoutSendingAnything() {
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      answerWith(result("Backups run nightly [2].", "SUPPORTED"));
+      ask(origin, "When do backups run?");
+      var followUps = page.locator("#chat-log .message.assistant .follow-ups button");
+      assertThat(followUps).hasText(new String[] {"Ask only in backup.md", "Ask only in handbook.pdf", "Explain in more detail"});
+      int queries = apiCalls.size();
+
+      followUps.nth(0).click();
+      assertEquals("backup.md", page.locator("#source-filter").inputValue());
+      assertEquals("question", page.evaluate("() => document.activeElement.id"));
+      followUps.nth(2).click();
+      assertEquals("Explain in more detail: When do backups run?", page.locator("#question").inputValue());
+      assertEquals(queries, apiCalls.size(), "A follow-up must not send a question by itself");
+      page.unrouteAll();
+    }
+  }
+
+  @Test
+  void feedbackIsVisibleAndASourceCanBeReportedAsWrong() throws Exception {
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      answerWith(result("Backups run nightly [2].", "SUPPORTED"));
+      page.route("**/api/feedback", route -> route.fulfill(new Route.FulfillOptions()
+          .setStatus(200).setContentType("application/json").setBody("{}")));
+      ask(origin, "When do backups run?");
+      assertThat(page.locator("#chat-log .message.assistant .feedback-question")).isVisible();
+      assertThat(page.locator("#chat-log .message.assistant .technical-details")).not().hasAttribute("open", "");
+      assertThat(page.locator("#chat-log .message.assistant .model-provenance")).isHidden();
+
+      var wrong = page.locator("#chat-log .message.assistant .source-reference").nth(1).locator(".source-wrong");
+      var request = page.waitForRequest("**/api/feedback", wrong::click);
+      var body = new ObjectMapper().readTree(request.postData());
+      assertEquals(false, body.path("helpful").asBoolean(true));
+      assertEquals("Wrong source: [2] backup.md, passage 1", body.path("comment").asText());
+      assertEquals("[\"doc-2\"]", body.path("sourceIds").toString());
+      assertThat(wrong).hasText("Reported as wrong");
+      page.unrouteAll();
+    }
+  }
+
+  @Test
+  void theNewControlsAreTouchSizedOnAPhone() {
+    page.setViewportSize(375, 812);
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      answerWith(result("Maintenance is on Sunday [1].", "SUPPORTED"));
+      ask(origin, "When?");
+      String small = String.valueOf(page.evaluate(SMALL_TARGETS));
+      assertEquals("[]", small, origin + " small targets: " + small);
+      page.unrouteAll();
+    }
+  }
+}

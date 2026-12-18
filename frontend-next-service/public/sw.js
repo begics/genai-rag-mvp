@@ -5,7 +5,7 @@ const SHELL = [
   '/offline.html',
   '/auth-status.js', '/ops-ragas.js', '/rag-overview.css',
   '/app-shell.css', '/app-shell.js',
-  '/assistant.css', '/assistant.js', '/assistant-answers.js', '/assistant-files.js', '/assistant-pipeline.js',
+  '/assistant.css', '/assistant.js', '/assistant-answers.js', '/answer-evidence.js', '/assistant-files.js', '/assistant-pipeline.js',
   '/files.css', '/files.js', '/files-library.js', '/files-detail.js', '/files-bulk.js',
   '/files-upload.js', '/files-budget.js', '/files-progress.js', '/progress-model.js', '/charts.js',
   '/rag-flow.css', '/ops-metrics.css', '/data-display.css', '/offline.css', '/pwa.js', '/api-client.js',

@@ -2,6 +2,7 @@
 access-denied.html
 access-denied.js
 api-client.js
+answer-evidence.js
 auth-status.js
 charts.js
 data-display.css

@@ -205,11 +205,11 @@ class GroundedGeneratorTest {
     assertThat(answer.response().answer()).isEqualTo("grounded answer");
     assertThat(answer.response().executionMetadata()).isEqualTo(
         new com.begics.rag.contract.ApiModels.ExecutionMetadata(
-            "deployment-answer-model", null, "grounding-model", false));
+            "deployment-answer-model", null, "grounding-model", false, null, null, "SUPPORTED"));
     assertThat(cached.outcome()).isEqualTo(GenerationResult.Outcome.CACHED);
     assertThat(cached.response().executionMetadata()).isEqualTo(
         new com.begics.rag.contract.ApiModels.ExecutionMetadata(
-            "deployment-answer-model", null, "grounding-model", true));
+            "deployment-answer-model", null, "grounding-model", true, null, null, "REUSED"));
     assertThat(calls).containsExactly("answer");
   }
 
@@ -227,11 +227,14 @@ class GroundedGeneratorTest {
         .containsExactly("pump.pdf", "faq.md");
     assertThat(prompts).singleElement().asString()
         .startsWith("Summarize only the retrieved source passages").endsWith("Question: How do I reset?");
-    assertThat(contexts).containsExactly("Reset the pump.\nCheck the fuse.\n");
+    assertThat(contexts).containsExactly(
+        "[1] Reset the pump.\n[2] Check the fuse.\n" + GroundedGenerator.CITATION_RULE);
+    assertThat(first.response().executionMetadata().grounding()).isEqualTo("SUPPORTED");
     assertThat(second.outcome()).isEqualTo(GenerationResult.Outcome.CACHED);
     assertThat(second.response().answer()).isEqualTo(first.response().answer());
     assertThat(second.response().sources()).isEqualTo(first.response().sources());
     assertThat(second.response().executionMetadata().answerCacheHit()).isTrue();
+    assertThat(second.response().executionMetadata().grounding()).isEqualTo("REUSED");
   }
 
   @Test
@@ -274,6 +277,7 @@ class GroundedGeneratorTest {
 
     assertThat(first.outcome()).isEqualTo(GenerationResult.Outcome.UNGROUNDED);
     assertThat(first.response().answer()).isEqualTo(GroundedGenerator.UNGROUNDED_ANSWER);
+    assertThat(first.response().executionMetadata().grounding()).isEqualTo("NOT_SUPPORTED");
     assertThat(first.response().sources()).hasSize(2);
     assertThat(second.outcome()).isEqualTo(GenerationResult.Outcome.UNGROUNDED);
     assertThat(prompts).hasSize(2);
@@ -307,7 +311,8 @@ class GroundedGeneratorTest {
     assertThat(cachedAnswer.outcome()).isEqualTo(GenerationResult.Outcome.CACHED);
     assertThat(changedAnswer.outcome()).isEqualTo(GenerationResult.Outcome.ANSWERED);
     assertThat(contexts).hasSize(2);
-    assertThat(contexts.getFirst()).startsWith("First page.\n").contains("Document ID: " + first, "Filename: report.pdf",
+    assertThat(contexts.getFirst()).startsWith("[1] First page.\n").contains("[2] Other page.\n", "[3] Office text.\n")
+        .endsWith(GroundedGenerator.CITATION_RULE).contains("Document ID: " + first, "Filename: report.pdf",
         "Passage PDF page reported by converter: 1",
         "PDF pages reported by converter: 4; presentation slides reported by converter: 3; detected pictures: 0; detected tables: 1",
         "extracted text characters: 100; extracted text letters: 70; extracted text words: 20",

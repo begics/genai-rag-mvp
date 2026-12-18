@@ -329,3 +329,13 @@ and `docs/superpowers/plans/2026-12-18-live-processing-progress.md`.
 - Not done: a percentage or estimate for the whole file (it needs a stored history of step durations), estimates for
   single-call steps, push updates, and the Assistant page's job panels.
 
+### Answer evidence in the Assistant (redesign roadmap items 1 to 5)
+
+From the benchmark in `docs/gui-redesign-brief.md`: answers in both clients now link numbered citations to visible
+source cards, state in one plain sentence how the answer was checked (`executionMetadata.grounding`: `SUPPORTED`,
+`NOT_SUPPORTED`, `REUSED`), offer follow-ups (ask only in a cited file, explain in more detail) that fill the question box
+without sending it, keep feedback visible with a "Wrong source" report per card, and fold model ids and timings into
+"Technical details". The server numbers the passages in the answer context and asks the model to cite them; grounding
+is unchanged. Not measured: how the citation rule changes real answers (needs a real-provider evaluation). Design:
+`docs/superpowers/specs/2026-12-18-answer-evidence-design.md`.
+

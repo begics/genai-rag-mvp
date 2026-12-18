@@ -58,7 +58,37 @@
       meta.textContent = kind === "user" ? "You" : "Assistant";
       const body = document.createElement("div");
       body.className = "message-body";
-      body.textContent = text;
+      const evidenceKey = AnswerEvidence.nextKey();
+      let cited = new Set();
+      let technical;
+      if (kind === "assistant") {
+        const answerText = document.createElement("p");
+        answerText.className = "answer-text";
+        cited = AnswerEvidence.fillAnswer(answerText, text, sources || [], evidenceKey);
+        body.append(answerText);
+        const check = AnswerEvidence.reliability(executionMetadata, sources);
+        if (check) {
+          const line = document.createElement("p");
+          line.className = "answer-reliability";
+          line.dataset.tone = check.tone;
+          line.textContent = check.text;
+          body.append(line);
+        }
+      } else {
+        body.textContent = text;
+      }
+      const sendFeedback = async (isHelpful, commentText, sourceIds) => responseJson(await apiFetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          question: question || "",
+          answer: text,
+          helpful: isHelpful,
+          comment: commentText || null,
+          sourceIds,
+          diagnosticId: executionMetadata?.diagnosticId || null
+        })
+      }));
       if (kind === "assistant" && (!sources || sources.length === 0)) {
         const notice = document.createElement("p");
         notice.className = "source-empty";
@@ -84,10 +114,15 @@
           details.push(`Answer cache: ${executionMetadata.answerCacheHit ? "hit" : "miss"}`);
         }
         if (details.length) {
+          // Model ids, timings and references are for checking and support, so they stay folded.
+          technical = document.createElement("details");
+          technical.className = "technical-details";
+          const technicalSummary = document.createElement("summary");
+          technicalSummary.textContent = "Technical details";
           const provenance = document.createElement("p");
           provenance.className = "model-provenance";
           provenance.textContent = details.join(" · ");
-          body.append(provenance);
+          technical.append(technicalSummary, provenance);
         }
       }
       message.append(meta, body);
@@ -209,77 +244,24 @@
         message.append(trace);
       }
       if (sources && sources.length) {
-        const heading = document.createElement("h3");
-        heading.className = "sources-heading";
-        heading.textContent = "Sources";
-        const list = document.createElement("ul");
-        list.className = "sources";
-        list.setAttribute("aria-label", "Supporting source passages");
-        for (const source of sources) {
-          const item = document.createElement("li");
-          const disclosure = document.createElement("details");
-          disclosure.className = "source-reference";
-          const summary = document.createElement("summary");
-          summary.textContent = `${source.source} — passage ${source.chunk + 1}`
-            + (Number.isInteger(source.pageNumber) && source.pageNumber > 0
-              ? ` · PDF page ${source.pageNumber}` : "");
-          const excerpt = document.createElement("p");
-          excerpt.className = "source-excerpt";
-          excerpt.textContent = source.excerpt;
-          disclosure.append(summary, excerpt);
-          if (source.statistics) {
-            const statistics = source.statistics;
-            const known = value => value == null ? "unknown" : String(value);
-            const metadata = document.createElement("p");
-            metadata.className = "source-statistics";
-            metadata.textContent = `Document statistics: PDF pages reported by converter ${known(statistics.physicalPages)}; `
-              + `presentation slides reported by converter ${known(statistics.slideCount)}; `
-              + `detected pictures ${known(statistics.detectedPictures)}; detected tables ${known(statistics.detectedTables)}; `
-              + `extracted text characters ${known(statistics.characters)}, letters ${known(statistics.letters)}, `
-              + `words ${known(statistics.words)}. Counts are based on extracted text or converter detections, `
-              + "which may be incomplete; citation and quotation counts are unknown.";
-            disclosure.append(metadata);
-          }
-          const openSource = document.createElement("button");
-          openSource.type = "button";
-          openSource.className = "source-open";
-          openSource.textContent = "Open indexed source context";
-          openSource.addEventListener("click", async () => {
-            openSource.disabled = true;
-            try {
-              const context = await responseJson(await apiFetch(
-                `/api/documents/${encodeURIComponent(source.documentId)}/content?${new URLSearchParams({ chunk: source.chunk, excerpt: source.excerpt })}`));
-              const preview = document.createElement("pre");
-              preview.className = "source-context";
-              const offset = context.matchOffset;
-              if (offset >= 0 && source.excerpt) {
-                preview.append(document.createTextNode(context.text.slice(0, offset)));
-                const match = document.createElement("mark");
-                match.className = "source-match";
-                match.textContent = context.text.slice(offset, offset + source.excerpt.length);
-                preview.append(match, document.createTextNode(context.text.slice(offset + source.excerpt.length)));
-              } else {
-                preview.textContent = context.text;
-              }
-              disclosure.querySelector(".source-context")?.remove();
-              disclosure.append(preview);
-              openSource.textContent = `${context.filename} · extracted text`;
-            } catch (error) {
-              openSource.textContent = error.message;
-            } finally {
-              openSource.disabled = false;
-            }
-          });
-          disclosure.append(openSource);
-          item.append(disclosure);
-          list.append(item);
-        }
-        body.append(heading, list);
+        body.append(AnswerEvidence.sourceSection(sources, evidenceKey, {
+          loadContext: async source => responseJson(await apiFetch(
+            `/api/documents/${encodeURIComponent(source.documentId)}/content?${new URLSearchParams({ chunk: source.chunk, excerpt: source.excerpt })}`)),
+          reportWrong: (source, number) => sendFeedback(false,
+            `Wrong source: [${number}] ${source.source}, passage ${source.chunk + 1}`, [source.documentId])
+        }));
       }
       if (kind === "assistant") {
-        const feedbackDetails = document.createElement("details");
+        const items = AnswerEvidence.followUps(question, sources || [], cited);
+        if (items.length) body.append(AnswerEvidence.followUpGroup(items));
+      }
+      if (technical) body.append(technical);
+      if (kind === "assistant") {
+        // Visible by default: feedback hidden behind a disclosure is rarely given.
+        const feedbackDetails = document.createElement("div");
         feedbackDetails.className = "feedback-details";
-        const feedbackSummary = document.createElement("summary");
+        const feedbackSummary = document.createElement("p");
+        feedbackSummary.className = "feedback-question";
         feedbackSummary.textContent = "Was this answer helpful?";
         const controls = document.createElement("div");
         controls.className = "feedback-controls";
@@ -303,18 +285,7 @@
           button.addEventListener("click", async () => {
             button.disabled = true;
             try {
-              await responseJson(await apiFetch("/api/feedback", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  question: question || "",
-                  answer: text,
-                  helpful: isHelpful,
-                  comment: comment.value.trim() || null,
-                  sourceIds: (sources || []).map(source => source.documentId),
-                  diagnosticId: executionMetadata?.diagnosticId || null
-                })
-              }));
+              await sendFeedback(isHelpful, comment.value.trim(), (sources || []).map(source => source.documentId));
               helpful.classList.toggle("selected", isHelpful);
               unhelpful.classList.toggle("selected", !isHelpful);
               comment.disabled = true;

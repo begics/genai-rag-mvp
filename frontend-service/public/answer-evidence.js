@@ -1,0 +1,227 @@
+// How an answer shows its evidence: numbered citations in the text, visible source cards, a plain sentence about how
+// the answer was checked, and follow-up questions. Shared by both clients; every text from the server is set as text.
+(() => {
+  const MARKER = /\[(\d{1,3}(?:\s*,\s*\d{1,3})*)\]/g;
+  let answers = 0;
+
+  // Splits answer text into text and citation parts. A marker cites only if every number in it names a source.
+  function segments(text, sourceCount) {
+    const parts = [];
+    let last = 0;
+    for (const match of String(text).matchAll(MARKER)) {
+      const numbers = match[1].split(",").map(value => Number(value.trim()));
+      if (!numbers.every(number => Number.isInteger(number) && number >= 1 && number <= sourceCount)) continue;
+      if (match.index > last) parts.push({ text: text.slice(last, match.index) });
+      numbers.forEach(number => parts.push({ cite: number }));
+      last = match.index + match[0].length;
+    }
+    if (last < text.length) parts.push({ text: text.slice(last) });
+    return parts;
+  }
+
+  function plural(count, word) {
+    return `${count} ${word}${count === 1 ? "" : "s"}`;
+  }
+
+  // One plain sentence about how this answer was checked; null when the server did not say.
+  function reliability(metadata, sources) {
+    const passages = sources?.length ?? 0;
+    const documents = new Set((sources || []).map(source => source.documentId ?? source.source)).size;
+    switch (metadata?.grounding) {
+      case "SUPPORTED":
+        return { tone: "checked", text: `Checked against ${plural(passages, "passage")} from ${plural(documents, "document")} `
+          + "before it was shown. The check lowers the risk of unsupported claims; it is not proof." };
+      case "REUSED":
+        return { tone: "reused", text: "Reused from an earlier answer to the same question, which was checked against "
+          + `the same ${plural(passages, "passage")}.` };
+      case "NOT_SUPPORTED":
+        return { tone: "warning", text: "The passages found did not support a reliable answer, so none is shown. "
+          + "Rephrase the question, ask in a specific file, or add the documents that cover it." };
+      default:
+        return null;
+    }
+  }
+
+  // Up to two "ask only in this file" suggestions (cited files first) and one "explain in more detail".
+  function followUps(question, sources, cited) {
+    const files = [];
+    const add = name => { if (name && !files.includes(name) && files.length < 2) files.push(name); };
+    [...(cited || [])].sort((a, b) => a - b).forEach(number => add(sources[number - 1]?.source));
+    (sources || []).forEach(source => add(source.source));
+    const items = files.map(file => ({ kind: "scope", file, label: `Ask only in ${file}` }));
+    if (question) items.push({ kind: "deeper", label: "Explain in more detail", question: `Explain in more detail: ${question}` });
+    return items;
+  }
+
+  function cardId(key, number) {
+    return `answer-${key}-source-${number}`;
+  }
+
+  // Fills {@code container} with the answer text and a link per citation; returns the cited source numbers.
+  function fillAnswer(container, text, sources, key) {
+    const cited = new Set();
+    for (const part of segments(text, sources?.length ?? 0)) {
+      if (part.text !== undefined) {
+        container.append(document.createTextNode(part.text));
+        continue;
+      }
+      cited.add(part.cite);
+      const source = sources[part.cite - 1];
+      const link = document.createElement("a");
+      link.className = "citation";
+      link.href = `#${cardId(key, part.cite)}`;
+      link.textContent = String(part.cite);
+      link.setAttribute("aria-label", `Source ${part.cite}: ${source.source}`);
+      link.addEventListener("click", event => {
+        const card = document.getElementById(cardId(key, part.cite));
+        if (!card) return;
+        event.preventDefault();
+        card.scrollIntoView({ block: "nearest" });
+        card.focus({ preventScroll: true });
+        card.classList.add("is-highlighted");
+        window.setTimeout(() => card.classList.remove("is-highlighted"), 2000);
+      });
+      container.append(link);
+    }
+    return cited;
+  }
+
+  function button(label, className, onClick) {
+    const node = document.createElement("button");
+    node.type = "button";
+    node.className = className;
+    node.textContent = label;
+    node.addEventListener("click", onClick);
+    return node;
+  }
+
+  function statisticsText(statistics) {
+    const known = value => value == null ? "unknown" : String(value);
+    return `Document statistics: PDF pages reported by converter ${known(statistics.physicalPages)}; `
+      + `presentation slides reported by converter ${known(statistics.slideCount)}; `
+      + `detected pictures ${known(statistics.detectedPictures)}; detected tables ${known(statistics.detectedTables)}; `
+      + `extracted text characters ${known(statistics.characters)}, letters ${known(statistics.letters)}, `
+      + `words ${known(statistics.words)}. Counts are based on extracted text or converter detections, `
+      + "which may be incomplete; citation and quotation counts are unknown.";
+  }
+
+  // Visible source cards, numbered like the citations. {@code loadContext(source)} resolves to the indexed text around
+  // the passage; {@code reportWrong(source, number)} records that the source does not support the answer.
+  function sourceSection(sources, key, { loadContext, reportWrong }) {
+    const section = document.createElement("section");
+    section.className = "answer-sources";
+    const heading = document.createElement("h3");
+    heading.className = "sources-heading";
+    heading.textContent = "Sources";
+    const list = document.createElement("ol");
+    list.className = "sources";
+    list.setAttribute("aria-label", "Supporting source passages");
+    sources.forEach((source, index) => {
+      const number = index + 1;
+      const item = document.createElement("li");
+      const card = document.createElement("article");
+      card.className = "source-reference";
+      card.id = cardId(key, number);
+      card.tabIndex = -1;
+      const title = document.createElement("p");
+      title.className = "source-title";
+      const badge = document.createElement("span");
+      badge.className = "source-number";
+      badge.textContent = String(number);
+      title.append(badge, document.createTextNode(` ${source.source} — passage ${source.chunk + 1}`
+        + (Number.isInteger(source.pageNumber) && source.pageNumber > 0 ? ` · PDF page ${source.pageNumber}` : "")));
+      const excerpt = document.createElement("p");
+      excerpt.className = "source-excerpt";
+      excerpt.textContent = source.excerpt;
+      card.append(title, excerpt);
+      if (source.statistics) {
+        const more = document.createElement("details");
+        more.className = "source-details";
+        const summary = document.createElement("summary");
+        summary.textContent = "Document statistics";
+        const statistics = document.createElement("p");
+        statistics.className = "source-statistics";
+        statistics.textContent = statisticsText(source.statistics);
+        more.append(summary, statistics);
+        card.append(more);
+      }
+      const actions = document.createElement("div");
+      actions.className = "source-actions";
+      const open = button("Open indexed source context", "source-open", async () => {
+        open.disabled = true;
+        try {
+          const context = await loadContext(source);
+          const preview = document.createElement("pre");
+          preview.className = "source-context";
+          const offset = context.matchOffset;
+          if (offset >= 0 && source.excerpt) {
+            const match = document.createElement("mark");
+            match.className = "source-match";
+            match.textContent = context.text.slice(offset, offset + source.excerpt.length);
+            preview.append(document.createTextNode(context.text.slice(0, offset)), match,
+              document.createTextNode(context.text.slice(offset + source.excerpt.length)));
+          } else {
+            preview.textContent = context.text;
+          }
+          card.querySelector(".source-context")?.remove();
+          card.append(preview);
+          open.textContent = `${context.filename} · extracted text`;
+        } catch (error) {
+          open.textContent = error.message;
+        } finally {
+          open.disabled = false;
+        }
+      });
+      const wrong = button("Wrong source", "source-wrong", async () => {
+        wrong.disabled = true;
+        try {
+          await reportWrong(source, number);
+          wrong.textContent = "Reported as wrong";
+        } catch (error) {
+          wrong.disabled = false;
+          wrong.textContent = "Could not report · try again";
+        }
+      });
+      actions.append(open, wrong);
+      card.append(actions);
+      item.append(card);
+      list.append(item);
+    });
+    section.append(heading, list);
+    return section;
+  }
+
+  // Follow-up buttons. Scoping sets the page's file-name filter; nothing is asked until the person sends it.
+  function followUpGroup(items) {
+    const group = document.createElement("div");
+    group.className = "follow-ups";
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", "Follow-up questions");
+    for (const item of items) {
+      group.append(button(item.label, "follow-up", () => {
+        const question = document.getElementById("question");
+        if (item.kind === "scope") {
+          const filter = document.getElementById("source-filter");
+          if (filter) {
+            filter.value = item.file;
+            filter.dispatchEvent(new Event("input", { bubbles: true }));
+            filter.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+        } else if (question) {
+          question.value = item.question;
+        }
+        question?.focus();
+      }));
+    }
+    return group;
+  }
+
+  function nextKey() {
+    answers += 1;
+    return String(answers);
+  }
+
+  window.AnswerEvidence = Object.freeze({
+    segments, reliability, followUps, fillAnswer, sourceSection, followUpGroup, nextKey
+  });
+})();

@@ -369,3 +369,33 @@
   .brand, .account-link, .app-nav a, .guide-toc a { display: inline-flex; align-items: center; min-height: 44px; }
   label:has(> input[type=checkbox]) { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 }
+
+/* Answer evidence: numbered citations, visible source cards, the check sentence and follow-ups (answer-evidence.js). */
+.answer-text { margin: 0; white-space: pre-wrap; }
+.citation { display: inline; margin: 0 2px; padding: 1px 6px; border-radius: 999px; background: #e8eefc; color: #1f3f9e;
+  font-size: .78em; font-weight: 700; text-decoration: none; vertical-align: super; line-height: 1; }
+.citation:hover { background: #d4defa; }
+.citation:focus-visible { outline: 2px solid #1f3f9e; outline-offset: 2px; }
+.answer-reliability { margin: 10px 0 0; padding: 8px 10px; border-radius: 10px; font-size: .86rem; line-height: 1.45; }
+.answer-reliability[data-tone="checked"] { background: #eef7f2; color: #14573c; }
+.answer-reliability[data-tone="reused"] { background: #f1f4f9; color: #3c4a5e; }
+.answer-reliability[data-tone="warning"] { background: #fff4e5; color: #6b4300; }
+.answer-sources { margin-top: 12px; }
+.answer-sources .sources { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.source-reference { padding: 10px 12px; border: 1px solid #e1e7f0; border-radius: 12px; background: #fff; }
+.source-reference:focus { outline: none; }
+.source-reference.is-highlighted, .source-reference:focus-visible { border-color: #1f3f9e; box-shadow: 0 0 0 3px #d4defa; }
+.source-title { margin: 0 0 4px; font-weight: 700; overflow-wrap: anywhere; }
+.source-number { display: inline-block; min-width: 1.5em; margin-right: 4px; padding: 0 6px; border-radius: 999px;
+  background: #e8eefc; color: #1f3f9e; text-align: center; font-size: .8rem; }
+.source-reference .source-excerpt { margin: 0; color: #3c4a5e; }
+.source-actions, .follow-ups { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.source-wrong, .follow-up { border: 1px solid #d5dce8; background: #fff; border-radius: 999px; padding: 6px 12px; cursor: pointer; font: inherit; font-size: .84rem; }
+.follow-up:hover, .source-wrong:hover { background: #f1f4f9; }
+.source-wrong { padding: 4px 10px; font-size: .74rem; }
+.technical-details { margin-top: 10px; font-size: .8rem; color: #5e6b7d; }
+.feedback-question { margin: 0 0 6px; font-size: .86rem; }
+@media (max-width: 640px) {
+  .source-wrong, .follow-up, .source-open, .source-details summary { min-height: 44px; }
+  .technical-details summary { min-height: 44px; display: flex; align-items: center; }
+}

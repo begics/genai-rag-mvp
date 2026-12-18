@@ -119,6 +119,28 @@ class AgentPlanningFlowTest {
   }
 
   @Test
+  void theAgentAnswerKeepsTheGroundingVerdictOfTheAnswerItWraps() {
+    when(plannerChat.answerWithSchema(anyString(), anyString(), anyString()))
+        .thenReturn(plan("""
+            "searchQueries":["setup overview"]
+            """));
+    when(retriever.retrieve(any())).thenReturn(new RetrievalResult(EVIDENCE, EVIDENCE.size()));
+    when(generator.generate(any(), any())).thenReturn(new GenerationResult(
+        new ApiModels.QueryResponse("Install it [1].",
+            List.of(new ApiModels.SourceReference("manual-1", "manual.md", 1, "Install the package.")),
+            new ApiModels.ExecutionMetadata("answer-model", null, "grounding-model", false, null, null, "SUPPORTED")),
+        GenerationResult.Outcome.ANSWERED));
+    var coordinator = new QueryCoordinator(
+        new RagService(retriever, generator, new RequestGuardrails(""), OpenTelemetry.noop()),
+        new AgentService(planner, documents), OpenTelemetry.noop());
+
+    var response = coordinator.agentQuery(new ApiModels.AgentQueryRequest("How do I set this up?", null, null, null),
+        WORKSPACE_ID, com.begics.rag.service.AnswerProgress.NONE);
+
+    org.assertj.core.api.Assertions.assertThat(response.executionMetadata().grounding()).isEqualTo("SUPPORTED");
+  }
+
+  @Test
   void plansSearchesAndReturnsAnswerSourcesAndVisibleToolTrace() throws Exception {
     when(plannerChat.answerWithSchema(anyString(), anyString(), anyString()))
         .thenReturn(plan("""

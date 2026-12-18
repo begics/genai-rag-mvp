@@ -63,6 +63,17 @@ now, `200` when it was already in the workspace.
 | `rag.scholarly-import.arxiv-request-interval` | `3s` | Spacing between arXiv metadata requests, as arXiv asks; a request that would wait more than 15 s gets `503` |
 | `rag.scholarly-import.arxiv-oai-url`, `arxiv-pdf-url`, `unpaywall-url` | public endpoints | Source addresses; they pass the same download checks |
 
+## Answer evidence
+
+The answer context numbers each retrieved passage (`[1]`, `[2]`, … in the order of the returned `sources`) and ends with a
+rule asking the model to cite those numbers, so a client can link each marker to its source. Grounding still decides
+whether an answer is shown. `executionMetadata.grounding` reports the verdict: `SUPPORTED` (checked now and accepted),
+`NOT_SUPPORTED` (withheld; the fixed refusal text is returned) or `REUSED` (an earlier checked answer from the cache); it is
+null from older servers. Both Assistant pages render this with `frontend-service/public/answer-evidence.js`: citation
+links to visible source cards, one sentence about the check, follow-ups, visible feedback with a per-source "Wrong
+source" report (sent as not-helpful feedback naming the source), and folded technical details. The effect of the
+citation rule on real answers is unmeasured until a real-provider evaluation.
+
 ## Live processing progress
 
 While a job is `PROCESSING`, `GET /api/indexing-jobs` (and the single-job read) returns three extra fields: `progressDone`
