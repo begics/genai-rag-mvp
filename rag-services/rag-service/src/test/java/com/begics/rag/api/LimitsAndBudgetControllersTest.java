@@ -10,12 +10,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.begics.rag.failure.DocumentLimits;
+import com.begics.rag.preparation.scholarly.ScholarlyImportService;
 import com.begics.rag.service.UserBudgetService;
 import com.begics.rag.store.UserBudgetStore;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
@@ -25,7 +28,8 @@ class LimitsAndBudgetControllersTest {
   private final UserBudgetStore store = mock(UserBudgetStore.class);
   private final TestingAuthenticationToken user = new TestingAuthenticationToken("admin", "");
   private final MockMvc mvc = MockMvcBuilders.standaloneSetup(
-      new LimitsController(DocumentLimits.defaults()), new UserBudgetController(new UserBudgetService(store)))
+      new LimitsController(DocumentLimits.defaults(), imports(null)),
+      new UserBudgetController(new UserBudgetService(store)))
       .setControllerAdvice(new ApiExceptionHandler()).build();
 
   @Test
@@ -39,7 +43,28 @@ class LimitsAndBudgetControllersTest {
         .andExpect(jsonPath("$.storageBytes").value(DocumentLimits.defaults().storageBytes()))
         .andExpect(jsonPath("$.indexBytes").value(DocumentLimits.defaults().indexBytes()))
         .andExpect(jsonPath("$.indexFileBytes").value(com.begics.rag.storage.S3DocumentReader.MAX_INDEX_DOCUMENT_BYTES))
-        .andExpect(jsonPath("$.maxAttempts").value(com.begics.rag.store.IndexingJobStore.MAX_PROCESSING_ATTEMPTS));
+        .andExpect(jsonPath("$.maxAttempts").value(com.begics.rag.store.IndexingJobStore.MAX_PROCESSING_ATTEMPTS))
+        .andExpect(jsonPath("$.paperImport.arxiv").value(false))
+        .andExpect(jsonPath("$.paperImport.doi").value(false));
+  }
+
+  @Test
+  void reportsWhichPaperImportsAreTurnedOn() throws Exception {
+    var service = mock(ScholarlyImportService.class);
+    when(service.availability()).thenReturn(new ScholarlyImportService.Availability(true, false));
+    MockMvcBuilders.standaloneSetup(new LimitsController(DocumentLimits.defaults(), imports(service))).build()
+        .perform(get("/api/limits"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.paperImport.arxiv").value(true))
+        .andExpect(jsonPath("$.paperImport.doi").value(false));
+  }
+
+  private static ObjectProvider<ScholarlyImportService> imports(ScholarlyImportService service) {
+    var beans = new StaticListableBeanFactory();
+    if (service != null) {
+      beans.addBean("scholarlyImportService", service);
+    }
+    return beans.getBeanProvider(ScholarlyImportService.class);
   }
 
   @Test

@@ -113,6 +113,7 @@ function handleActionError(error) {
 }
 
 function showAuthenticationRequired() {
+  configurePaperImport(null);
   stopPolling();
   isAuthenticated = false;
   budgetAdmin = false;
@@ -336,6 +337,7 @@ async function loadWorkspaces() {
     maxUploadFileBytes = limits.fileBytes;
     maxUploadBatchFiles = limits.batchFiles;
     maxUploadBatchBytes = limits.batchBytes;
+    configurePaperImport(limits.paperImport);
     document.getElementById("upload-limits").textContent =
       `Max ${formatUploadBytes(maxUploadFileBytes)}/file · ${formatUploadBytes(maxUploadBatchBytes)}/batch · ${maxUploadBatchFiles} files`;
     if (!workspaces.length) throw new Error("No workspace is assigned to this account.");
@@ -454,6 +456,7 @@ document.getElementById("clear-queue-button").addEventListener("click", () => {
   renderUploadQueue();
 });
 document.getElementById("upload-button").addEventListener("click", uploadSelectedFiles);
+document.getElementById("paper-import-form").addEventListener("submit", importPaper);
 const dropZone = document.getElementById("drop-zone");
 for (const eventName of ["dragenter", "dragover"]) {
   dropZone.addEventListener(eventName, event => {

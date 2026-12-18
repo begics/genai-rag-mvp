@@ -150,3 +150,65 @@ function formatUploadBytes(bytes) {
   if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
   return `${bytes} B`;
 }
+
+// Paper import: shown only when /api/limits reports it, so servers without it look unchanged.
+let paperImportAvailability = { arxiv: false, doi: false };
+let paperImportInProgress = false;
+const DOI_INPUT = /^\s*(?:doi:|https?:\/\/(?:dx\.)?doi\.org\/)?10\.\d{4,9}\//i;
+// arXiv registers a DOI for each paper; the server imports those from arXiv, without Unpaywall.
+const ARXIV_DOI_INPUT = /10\.48550\/arxiv\./i;
+
+function configurePaperImport(availability) {
+  paperImportAvailability = { arxiv: availability?.arxiv === true, doi: availability?.doi === true };
+  document.getElementById("paper-import-form").hidden = !paperImportAvailability.arxiv;
+  document.getElementById("paper-import-help").textContent = (paperImportAvailability.doi
+    ? "An arXiv identifier such as 2401.01234, or a DOI such as 10.1371/journal.pone.0000308."
+    : "An arXiv identifier such as 2401.01234.")
+    + " Only papers with an open licence are imported, and they are screened like any upload.";
+}
+
+async function importPaper(event) {
+  event.preventDefault();
+  const input = document.getElementById("paper-import-id");
+  const button = document.getElementById("paper-import-button");
+  const value = input.value.trim();
+  if (!value || paperImportInProgress) return;
+  const isDoi = DOI_INPUT.test(value);
+  if (isDoi && !paperImportAvailability.doi && !ARXIV_DOI_INPUT.test(value)) {
+    showNotice("DOI import is not set up on this server. Enter an arXiv identifier instead.", true);
+    return;
+  }
+  paperImportInProgress = true;
+  button.disabled = true;
+  showNotice("Importing the paper. This can take up to a minute…");
+  let outcome;
+  try {
+    const response = await RagApi.request(isDoi ? "/api/uploads/doi" : "/api/uploads/arxiv", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(isDoi ? { doi: value } : { arxivId: value })
+    }, activeWorkspaceId);
+    const upload = await RagApi.responseJson(response);
+    input.value = "";
+    outcome = response.status === 201
+      ? `Imported “${upload.filename}”. Choose “Screen” on it to start review.`
+      : `“${upload.filename}” is already in this workspace.`;
+  } catch (error) {
+    if (error.status === 401) {
+      showAuthenticationRequired();
+      return;
+    }
+    // Without a status the answer was lost; the import may still have finished, and repeating it is safe.
+    showNotice(error.status
+      ? `The paper was not imported. ${error.message}`
+      : "The answer did not arrive. Refresh the library to see whether the paper was imported; importing it again is safe.",
+    true);
+    return;
+  } finally {
+    paperImportInProgress = false;
+    button.disabled = false;
+  }
+  // The refresh rewrites the status line, so the outcome is shown after it, unless the refresh failed.
+  await refreshData();
+  if (!pageStatus.classList.contains("error")) showNotice(outcome);
+}

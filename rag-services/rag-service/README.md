@@ -27,6 +27,9 @@ now, `200` when it was already in the workspace.
 
 - **Off by default.** With `RAG_SCHOLARLY_IMPORT_ENABLED` unset the routes answer `503` and nothing is sent to arXiv
   or Unpaywall. Unit and integration tests use local stub servers only.
+- **Discoverable.** `GET /api/limits` reports `paperImport: {"arxiv": …, "doi": …}`; `doi` is true only when the
+  Unpaywall contact email is set. The Files page of both clients shows an import field only when `arxiv` is true,
+  and mentions DOIs only when `doi` is true (arXiv DOIs are accepted either way).
 - **Identifiers.** arXiv accepts `2401.01234`, `arXiv:2401.01234v2`, `hep-th/9901001` and abs/pdf links; the
   version is dropped and the latest version is imported. DOIs may carry `doi:` or a `doi.org` link. An arXiv DOI
   (`10.48550/arXiv.…`) is imported from arXiv, so the same paper is not stored twice.

@@ -33,8 +33,13 @@ public class UnpaywallClient {
     this.json = json;
   }
 
+  /** Unpaywall refuses requests without a contact email, so DOI import is available only with one. */
+  public boolean configured() {
+    return !email.isEmpty();
+  }
+
   public PaperMetadata metadata(String doi) {
-    if (email.isEmpty()) {
+    if (!configured()) {
       throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
           "DOI import needs a contact email for Unpaywall; ask the operator to set RAG_SCHOLARLY_IMPORT_UNPAYWALL_EMAIL");
     }

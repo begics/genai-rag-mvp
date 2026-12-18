@@ -233,6 +233,14 @@ class ScholarlyImportServiceTest {
   }
 
   @Test
+  void reportsArxivWhenTurnedOnAndDoiOnlyWithAnUnpaywallContact() {
+    assertThat(imports.availability()).isEqualTo(new ScholarlyImportService.Availability(true, false));
+    when(unpaywall.configured()).thenReturn(true);
+    assertThat(imports.availability()).isEqualTo(new ScholarlyImportService.Availability(true, true));
+    assertThat(service(false).availability()).isEqualTo(new ScholarlyImportService.Availability(false, false));
+  }
+
+  @Test
   void nothingHappensWhileTheImportIsTurnedOff() {
     var off = service(false);
     assertStatus(catchThrowable(() -> off.importArxiv("1706.03762", WORKSPACE, "alice")),

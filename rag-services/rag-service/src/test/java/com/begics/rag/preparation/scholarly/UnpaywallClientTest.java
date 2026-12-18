@@ -141,6 +141,8 @@ class UnpaywallClientTest {
     assertStatus(catchThrowable(() -> client(null).metadata("10.1000/x")), HttpStatus.SERVICE_UNAVAILABLE,
         "contact email");
     assertThat(server.requests).isEmpty();
+    assertThat(client(" ").configured()).isFalse();
+    assertThat(client("ops@example.org").configured()).isTrue();
   }
 
   @Test

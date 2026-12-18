@@ -62,6 +62,13 @@ public class ScholarlyImportService {
   /** The upload, and whether this request created it (false when the paper was already imported). */
   public record Result(ApiModels.UploadResponse upload, boolean created) {}
 
+  /** Which imports this server accepts; clients use it to show or hide the import control. */
+  public record Availability(boolean arxiv, boolean doi) {}
+
+  public Availability availability() {
+    return new Availability(enabled, enabled && unpaywall.configured());
+  }
+
   public Result importArxiv(String input, UUID workspaceId, String subject) {
     requireEnabled();
     return importArxivId(PaperIds.arxiv(input), workspaceId, subject);
