@@ -28,7 +28,7 @@ class FrontendNavigationShellTest extends FrontendSmokeSupport {
   @Test
   void onAWideScreenTheNavigationIsALeftColumnWithTheThreeAreas() {
     page.setViewportSize(1280, 900);
-    for (String path : List.of("/assistant", "/files", "/ops")) {
+    for (String path : List.of("/assistant", "/files", "/ops", "/how-it-works")) {
       page.navigate(nextBaseUrl + path);
       assertThat(page.locator("#account-name")).hasText("smoke-user");
       page.waitForLoadState(com.microsoft.playwright.options.LoadState.NETWORKIDLE);
@@ -38,6 +38,9 @@ class FrontendNavigationShellTest extends FrontendSmokeSupport {
       assertTrue(main.x >= header.width - 1, path + " main does not sit right of the navigation");
       assertEquals(List.of("Ask", "Library", "Admin"), page.locator(".app-nav a:visible").allInnerTexts(), path);
       assertThat(page.locator(".rail-foot a[href='/how-it-works']")).hasText("How it works");
+      if (path.equals("/how-it-works")) {
+        assertThat(page.locator(".rail-foot a[href='/how-it-works']")).hasAttribute("aria-current", "page");
+      }
       assertTrue((Boolean) page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"), path);
     }
   }

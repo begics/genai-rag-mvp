@@ -12,7 +12,6 @@ files-upload.js
 progress-model.js
 how-map.js
 how-it-works.css
-how-it-works.html
 how-it-works.js
 icons/apple-touch-icon.png
 icons/icon-192.png

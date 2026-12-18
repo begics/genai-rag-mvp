@@ -59,9 +59,15 @@ class FrontendAnswerEvidenceTest extends FrontendSmokeSupport {
       assertThat(cards.nth(1)).isVisible();
       assertThat(cards.nth(0).locator(".source-title")).containsText("1 handbook.pdf — passage 3 · PDF page 3");
 
+      // A citation now opens its passage in the source panel and still marks its card.
+      page.route("**/api/documents/doc-2/content*", route -> route.fulfill(new Route.FulfillOptions()
+          .setContentType("application/json")
+          .setBody("{\"documentId\":\"doc-2\",\"filename\":\"backup.md\",\"text\":\"Backups run nightly.\",\"matchOffset\":0}")));
       answer.locator("a.citation").nth(2).click();
-      assertEquals(cards.nth(1).getAttribute("id"), page.evaluate("() => document.activeElement.id"));
+      assertEquals("source-panel-title", page.evaluate("() => document.activeElement.id"));
+      assertThat(page.locator("#source-panel-title")).hasText("2 backup.md — passage 1");
       assertThat(cards.nth(1)).hasClass(java.util.regex.Pattern.compile(".*is-highlighted.*"));
+      page.keyboard().press("Escape");
       page.unrouteAll();
     }
   }

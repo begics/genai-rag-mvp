@@ -73,13 +73,18 @@
       link.textContent = String(part.cite);
       link.setAttribute("aria-label", `Source ${part.cite}: ${source.source}`);
       link.addEventListener("click", event => {
-        const card = document.getElementById(cardId(key, part.cite));
-        if (!card) return;
         event.preventDefault();
-        card.scrollIntoView({ block: "nearest" });
-        card.focus({ preventScroll: true });
-        card.classList.add("is-highlighted");
-        window.setTimeout(() => card.classList.remove("is-highlighted"), 2000);
+        const card = document.getElementById(cardId(key, part.cite));
+        if (card) {
+          card.classList.add("is-highlighted");
+          window.setTimeout(() => card.classList.remove("is-highlighted"), 2000);
+        }
+        if (answersByKey.has(key)) {
+          openSource(key, part.cite, link);
+        } else if (card) {
+          card.scrollIntoView({ block: "nearest" });
+          card.focus({ preventScroll: true });
+        }
       });
       container.append(link);
     }
@@ -105,9 +110,148 @@
       + "which may be incomplete; citation and quotation counts are unknown.";
   }
 
+  // Each answer's sources and callbacks, so a citation can open its own answer's passages.
+  const answersByKey = new Map();
+
+  function sourceLabel(source, number) {
+    return `${number} ${source.source} — passage ${source.chunk + 1}`
+      + (Number.isInteger(source.pageNumber) && source.pageNumber > 0 ? ` · PDF page ${source.pageNumber}` : "");
+  }
+
+  // One report per source and answer; the card's and the panel's buttons show the same state.
+  async function report(key, number) {
+    const entry = answersByKey.get(key);
+    if (!entry || entry.reported.has(number)) return;
+    await entry.reportWrong(entry.sources[number - 1], number);
+    entry.reported.add(number);
+    entry.cards.get(number)?.querySelectorAll(".source-wrong").forEach(button => {
+      button.textContent = "Reported as wrong";
+      button.disabled = true;
+    });
+    if (panelState.key === key && panelState.number === number) updateWrongButton();
+  }
+
+  // The source panel: beside the answer on wide screens, a sheet from the bottom on phones (placed by CSS). It is a
+  // non-modal region: the answer stays usable, Escape or Close returns focus to what opened it.
+  const panelState = { key: null, number: 0, opener: null, token: 0 };
+  let panel;
+
+  function panelButton(label, className, onClick) {
+    return button(label, className, onClick);
+  }
+
+  function ensurePanel() {
+    if (panel) return panel;
+    panel = document.createElement("aside");
+    panel.className = "source-panel";
+    panel.id = "source-panel";
+    panel.hidden = true;
+    panel.setAttribute("aria-labelledby", "source-panel-title");
+    const header = document.createElement("div");
+    header.className = "source-panel-header";
+    const title = document.createElement("h2");
+    title.id = "source-panel-title";
+    title.tabIndex = -1;
+    header.append(title, panelButton("Close", "source-panel-close", closePanel));
+    const position = document.createElement("p");
+    position.className = "source-panel-position";
+    const body = document.createElement("div");
+    body.className = "source-panel-body";
+    const actions = document.createElement("div");
+    actions.className = "source-panel-actions";
+    actions.append(
+      panelButton("Previous", "source-panel-previous", () => showSource(panelState.number - 1)),
+      panelButton("Next", "source-panel-next", () => showSource(panelState.number + 1)),
+      panelButton("Wrong source", "source-wrong", async () => {
+        const wrong = panel.querySelector(".source-panel-actions .source-wrong");
+        wrong.disabled = true;
+        try {
+          await report(panelState.key, panelState.number);
+        } catch {
+          wrong.disabled = false;
+          wrong.textContent = "Could not report · try again";
+        }
+      }));
+    panel.append(header, position, body, actions);
+    document.body.append(panel);
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape" && !panel.hidden) closePanel();
+    });
+    return panel;
+  }
+
+  function updateWrongButton() {
+    const entry = answersByKey.get(panelState.key);
+    const wrong = panel.querySelector(".source-panel-actions .source-wrong");
+    const reported = entry?.reported.has(panelState.number);
+    wrong.textContent = reported ? "Reported as wrong" : "Wrong source";
+    wrong.disabled = Boolean(reported);
+  }
+
+  function showSource(number) {
+    const entry = answersByKey.get(panelState.key);
+    if (!entry || number < 1 || number > entry.sources.length) return;
+    panelState.number = number;
+    const source = entry.sources[number - 1];
+    panel.querySelector("#source-panel-title").textContent = sourceLabel(source, number);
+    panel.querySelector(".source-panel-position").textContent = `Source ${number} of ${entry.sources.length}`;
+    panel.querySelector(".source-panel-previous").disabled = number <= 1;
+    panel.querySelector(".source-panel-next").disabled = number >= entry.sources.length;
+    updateWrongButton();
+    const body = panel.querySelector(".source-panel-body");
+    const loading = document.createElement("p");
+    loading.className = "source-panel-loading";
+    loading.textContent = "Loading the passage…";
+    body.replaceChildren(loading);
+    // A response for a source the person has already left is dropped.
+    const token = ++panelState.token;
+    Promise.resolve().then(() => entry.loadContext(source)).then(context => {
+      if (token !== panelState.token) return;
+      const preview = document.createElement("pre");
+      preview.className = "source-context";
+      const offset = context.matchOffset;
+      if (offset >= 0 && source.excerpt) {
+        const match = document.createElement("mark");
+        match.className = "source-match";
+        match.textContent = context.text.slice(offset, offset + source.excerpt.length);
+        preview.append(document.createTextNode(context.text.slice(0, offset)), match,
+          document.createTextNode(context.text.slice(offset + source.excerpt.length)));
+      } else {
+        preview.textContent = context.text;
+      }
+      body.replaceChildren(preview);
+    }).catch(() => {
+      if (token !== panelState.token) return;
+      const error = document.createElement("p");
+      error.className = "source-panel-error";
+      error.textContent = "The passage could not be loaded.";
+      body.replaceChildren(error, panelButton("Retry", "source-panel-retry", () => showSource(number)));
+    });
+  }
+
+  function openSource(key, number, opener) {
+    ensurePanel();
+    panelState.key = key;
+    panelState.opener = opener || null;
+    panel.hidden = false;
+    document.body.classList.add("has-source-panel");
+    showSource(number);
+    panel.querySelector("#source-panel-title").focus();
+  }
+
+  function closePanel() {
+    if (!panel || panel.hidden) return;
+    panel.hidden = true;
+    panelState.token += 1;
+    document.body.classList.remove("has-source-panel");
+    if (panelState.opener?.isConnected) panelState.opener.focus();
+  }
+
   // Visible source cards, numbered like the citations. {@code loadContext(source)} resolves to the indexed text around
   // the passage; {@code reportWrong(source, number)} records that the source does not support the answer.
   function sourceSection(sources, key, { loadContext, reportWrong }) {
+    const entry = { sources, loadContext, reportWrong, reported: new Set(), cards: new Map() };
+    answersByKey.set(key, entry);
     const section = document.createElement("section");
     section.className = "answer-sources";
     const heading = document.createElement("h3");
@@ -123,6 +267,7 @@
       card.className = "source-reference";
       card.id = cardId(key, number);
       card.tabIndex = -1;
+      entry.cards.set(number, card);
       const title = document.createElement("p");
       title.className = "source-title";
       const badge = document.createElement("span");
@@ -147,36 +292,11 @@
       }
       const actions = document.createElement("div");
       actions.className = "source-actions";
-      const open = button("Open indexed source context", "source-open", async () => {
-        open.disabled = true;
-        try {
-          const context = await loadContext(source);
-          const preview = document.createElement("pre");
-          preview.className = "source-context";
-          const offset = context.matchOffset;
-          if (offset >= 0 && source.excerpt) {
-            const match = document.createElement("mark");
-            match.className = "source-match";
-            match.textContent = context.text.slice(offset, offset + source.excerpt.length);
-            preview.append(document.createTextNode(context.text.slice(0, offset)), match,
-              document.createTextNode(context.text.slice(offset + source.excerpt.length)));
-          } else {
-            preview.textContent = context.text;
-          }
-          card.querySelector(".source-context")?.remove();
-          card.append(preview);
-          open.textContent = `${context.filename} · extracted text`;
-        } catch (error) {
-          open.textContent = error.message;
-        } finally {
-          open.disabled = false;
-        }
-      });
+      const open = button("Show in context", "source-open", () => openSource(key, number, open));
       const wrong = button("Wrong source", "source-wrong", async () => {
         wrong.disabled = true;
         try {
-          await reportWrong(source, number);
-          wrong.textContent = "Reported as wrong";
+          await report(key, number);
         } catch (error) {
           wrong.disabled = false;
           wrong.textContent = "Could not report · try again";
@@ -222,6 +342,6 @@
   }
 
   window.AnswerEvidence = Object.freeze({
-    segments, reliability, followUps, fillAnswer, sourceSection, followUpGroup, nextKey
+    segments, reliability, followUps, fillAnswer, sourceSection, followUpGroup, nextKey, openSource
   });
 })();

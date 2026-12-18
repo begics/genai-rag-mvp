@@ -220,7 +220,7 @@ class FrontendGuiAuditFixesTest extends FrontendSmokeSupport {
       assertEquals(List.of("Ask", "How it works", "Files", "Ops"),
           page.locator(".app-nav a:visible").allInnerTexts(), baseUrl + path);
     }
-    for (String path : List.of("/assistant", "/files", "/ops")) {
+    for (String path : List.of("/assistant", "/files", "/ops", "/how-it-works")) {
       page.navigate(nextBaseUrl + path);
       assertThat(page.locator("#account-name")).hasText("smoke-user");
       assertEquals(List.of("Ask", "Library", "Admin"),

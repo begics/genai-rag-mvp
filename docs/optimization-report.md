@@ -347,3 +347,10 @@ The owner chose to converge on the Next client and approved a redesign
 Questions sent from Ask are remembered in the browser, per workspace (at most 50, never sent anywhere), and listed in
 the navigation; choosing one only fills the question box. The classic client is unchanged until it is retired.
 
+### Next client redesign, phase 2: source panel and How it works
+
+Clicking a citation, or a source card's "Show in context", opens the passage in its surrounding text with the quote
+highlighted: a panel beside the answer on wide screens (the page makes room for it), a sheet from the bottom on phones.
+It steps between the answer's sources, shares "Wrong source" with the card, drops a response for a source already left,
+and offers Retry when a load fails. The Next client now has its own How it works page in the side navigation.
+
