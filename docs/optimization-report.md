@@ -128,8 +128,7 @@ What was done, in order, and what each result was.
   (G17), a second "Prepare a document" control (G19), the classic Q&A panel height (G20).
 - The approval-pending job list holds about 91 % of the Assistant page's DOM at 2,000 files (5,995 of 6,569 nodes in
   the Next client). Windowing it was dropped earlier by decision.
-- API: 401 and 403 bodies (F6), rate limits for paid
-  endpoints (F9), who may call statistics, cancel and budget (F8), (F12 is done, see below).
+- API: 401 and 403 bodies (F6). F8, F9 and F12 are done, see below.
 - The real-provider stage split (owner runs it, see `docs/rag-cost-profile.md`) and the integration VM redeploy.
 
 ### Bulk approve and bulk screening wait out the rate limit (F1)
@@ -212,3 +211,23 @@ not reduce database work. `ListEtagFilterTest` (7 tests), a test through the rea
 (`DocumentSecurityTest`), a gateway test that the ETag and the 304 are relayed
 (`SecurityConfigurationIntegrationTest`) and one browser test for both clients. Mutations (no tag sent, 304 not
 converted, key without workspace) each fail it.
+
+### Who may call statistics and cancel, and limits on paid and repeatable routes (F8, F9)
+
+Decided by the owner: signed-in users without the full-access role may now call `GET /api/documents/{id}/statistics`
+and `POST /api/indexing-jobs/{id}/cancel`, which the Files page already uses; both are scoped to the caller's
+workspace by their controllers. Budget routes, reindex and the other administrative routes still need full access. The
+list of routes open to signed-in users used to be written out in both the gateway and the backend; it now lives in
+`ApiAccessPolicy` (shared module), which both read, so they cannot drift.
+
+Per-client, per-minute limits were added on top of the global 300: 10 for the routes that start paid work (`POST
+/api/ops/ragas/jobs`, `/api/ops/evaluations`, `/api/self-improvement/cycle`) and 30 for create workspace, feedback,
+cancel (one bucket for all job ids) and `DELETE /api/uploads`. A refused request has the same 429 body and
+`Retry-After` as the existing limits. Because bulk stop and bulk delete send one request per file, both now use the
+same wait-and-retry-once helper as bulk approve, so a selection of more than 30 files finishes instead of failing
+files. Tests: exact allowed counts per route (`RateLimitFilterTest`), a gateway test for the new open routes and the
+routes that stay closed, a backend test for cancel by a limited user, and a browser test per bulk action for both
+clients. Removing either new policy entry, or the retry in the bulk loops, fails a test.
+
+The 429s are still keyed by the remote address; whether forwarded headers are applied behind the proxy is unverified,
+so users behind one proxy would share these budgets.

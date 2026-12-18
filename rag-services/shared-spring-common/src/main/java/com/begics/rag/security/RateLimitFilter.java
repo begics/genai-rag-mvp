@@ -18,6 +18,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
   private static final int GLOBAL_LIMIT = 300;
   private static final Pattern INDEXING_JOB_ACTION =
       Pattern.compile("^/api/indexing-jobs/[^/]+/(approve|reject)$");
+  private static final Pattern INDEXING_JOB_CANCEL = Pattern.compile("^/api/indexing-jobs/[^/]+/cancel$");
+  // Routes that start paid provider work.
+  private static final java.util.Set<String> PAID_ROUTES =
+      java.util.Set.of("/api/ops/ragas/jobs", "/api/ops/evaluations", "/api/self-improvement/cycle");
+  private static final java.util.Set<String> WRITE_ROUTES = java.util.Set.of("/api/workspaces", "/api/feedback");
   private static final Pattern INDEXING_JOB =
       Pattern.compile("^/api/indexing-jobs/[^/]+$");
 
@@ -105,6 +110,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
       }
       return "/api/indexing-jobs/{id}/reject";
     }
+    if ("POST".equalsIgnoreCase(method) && INDEXING_JOB_CANCEL.matcher(path).matches()) {
+      return "/api/indexing-jobs/{id}/cancel";
+    }
     if (INDEXING_JOB.matcher(path).matches()) {
       return "/api/indexing-jobs/{id}";
     }
@@ -132,6 +140,15 @@ public class RateLimitFilter extends OncePerRequestFilter {
     }
     if ("POST".equalsIgnoreCase(method) && INDEXING_JOB_ACTION.matcher(path).matches()) {
       return 10;
+    }
+    if ("POST".equalsIgnoreCase(method) && PAID_ROUTES.contains(path)) {
+      return 10;
+    }
+    // Writes that are not paid but are easy to repeat by mistake or by script.
+    if (("POST".equalsIgnoreCase(method) && (WRITE_ROUTES.contains(path)
+        || "/api/indexing-jobs/{id}/cancel".equals(path)))
+        || ("DELETE".equalsIgnoreCase(method) && "/api/uploads".equals(path))) {
+      return 30;
     }
     if ("GET".equalsIgnoreCase(method)
         && (path.equals("/api/indexing-jobs") || INDEXING_JOB.matcher(path).matches())) {

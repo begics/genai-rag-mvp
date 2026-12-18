@@ -342,8 +342,9 @@ class RagPipelineContextIT {
         .andExpect(jsonPath("$.physicalPages").value(3))
         .andExpect(jsonPath("$.detectedPictures").value(2))
         .andExpect(jsonPath("$.detectedTables").value(1));
+    // A signed-in user without access to the workspace may call the route, but finds nothing in their own workspace.
     mvc.perform(asOtherUser(get("/api/documents/" + documentId + "/statistics")))
-        .andExpect(status().isForbidden());
+        .andExpect(status().isNotFound());
 
     String response = mvc.perform(asUser(post("/api/query")).header("X-Workspace-ID", workspaceId)
             .contentType(MediaType.APPLICATION_JSON)

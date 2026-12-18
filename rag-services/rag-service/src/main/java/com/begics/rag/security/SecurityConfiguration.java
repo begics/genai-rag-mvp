@@ -56,16 +56,9 @@ public class SecurityConfiguration {
             .permitAll()
             .requestMatchers("/internal/quality-evaluations/**")
             .permitAll()
-            .requestMatchers(HttpMethod.GET, "/api/me", "/api/pipeline-info", "/api/csrf", "/api/limits",
-                "/api/workspaces", "/api/documents", "/api/storage", "/api/indexing-jobs",
-                "/api/indexing-jobs/*", "/api/documents/*/content", "/api/query-diagnostics/*",
-                "/api/feedback/summary").authenticated()
-            .requestMatchers(HttpMethod.POST, "/api/workspaces", "/api/uploads", "/api/uploads/batch",
-                "/api/indexing-jobs/s3", "/api/indexing-jobs/*/approve",
-                "/api/indexing-jobs/*/reject",
-                "/api/query", "/api/query/stream", "/api/agent/query", "/api/agent/query/stream",
-                "/api/feedback").authenticated()
-            .requestMatchers(HttpMethod.DELETE, "/api/uploads").authenticated()
+            .requestMatchers(HttpMethod.GET, ApiAccessPolicy.authenticatedGet()).authenticated()
+            .requestMatchers(HttpMethod.POST, ApiAccessPolicy.authenticatedPost()).authenticated()
+            .requestMatchers(HttpMethod.DELETE, ApiAccessPolicy.authenticatedDelete()).authenticated()
             .requestMatchers("/api/**").hasRole("FULL_ACCESS")
             .anyRequest().authenticated())
         .exceptionHandling(exceptions -> exceptions.defaultAuthenticationEntryPointFor(

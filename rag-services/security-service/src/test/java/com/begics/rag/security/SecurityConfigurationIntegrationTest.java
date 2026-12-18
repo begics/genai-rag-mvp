@@ -98,6 +98,10 @@ class SecurityConfigurationIntegrationTest {
       }
       exchange.close();
     });
+    backend.createContext("/api/documents", exchange -> {
+      exchange.sendResponseHeaders(HttpStatus.OK.value(), -1);
+      exchange.close();
+    });
     backend.createContext("/api/workspaces", exchange -> {
       authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
       exchange.getResponseBody();
@@ -212,6 +216,19 @@ class SecurityConfigurationIntegrationTest {
     token("broker-admin", List.of("ADMIN"), "broker");
     mvc.perform(get("/api/admin/provider-usage")
             .header("Authorization", "Bearer broker-admin"))
+        .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void signedInUsersWithoutFullAccessMayReadStatisticsAndCancelJobsButNotUseTheBudget() throws Exception {
+    token("limited-user", List.of("USER"), "broker");
+    mvc.perform(get("/api/documents/doc-1/statistics").header("Authorization", "Bearer limited-user"))
+        .andExpect(status().isOk());
+    mvc.perform(post("/api/indexing-jobs/job-1/cancel").header("Authorization", "Bearer limited-user"))
+        .andExpect(status().is2xxSuccessful());
+    mvc.perform(get("/api/budget/requests").header("Authorization", "Bearer limited-user"))
+        .andExpect(status().isForbidden());
+    mvc.perform(post("/api/documents/reindex-embeddings").header("Authorization", "Bearer limited-user"))
         .andExpect(status().isForbidden());
   }
 

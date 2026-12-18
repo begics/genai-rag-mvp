@@ -643,6 +643,10 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
     List<String> names = List.of("alpha.txt", "beta.txt", "gamma.txt"); // the files one upload creates
     final java.util.Set<Integer> rateLimitedApprovals = new java.util.HashSet<>(); // approve call numbers (1-based) answered 429
     int approveRequests;
+    final java.util.Set<Integer> rateLimitedDeletes = new java.util.HashSet<>(); // delete call numbers answered 429
+    final java.util.Set<Integer> rateLimitedCancels = new java.util.HashSet<>(); // cancel call numbers answered 429
+    int deleteRequests;
+    int cancelRequests;
     final List<String> calls = new CopyOnWriteArrayList<>();
 
     static String name(String key) {
@@ -747,7 +751,26 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
       });
       json(route, 200, "{}");
     });
+    page.route("**/api/indexing-jobs/*/cancel", route -> {
+      if (backend.rateLimitedCancels.contains(++backend.cancelRequests)) {
+        backend.calls.add("cancel-429");
+        rateLimited(route);
+        return;
+      }
+      backend.calls.add("cancel");
+      String id = route.request().url().replaceAll(".*/indexing-jobs/([^/]+)/cancel.*", "$1");
+      String[] source = {null};
+      backend.jobIds.forEach((key, jobId) -> {
+        if (jobId.equals(id)) { backend.status.put(key, "CANCELLED"); source[0] = key; }
+      });
+      json(route, 200, JOB.formatted(id, source[0], "CANCELLED", "CANCELLED", "null", "null"));
+    });
     page.route("**/api/uploads?*", route -> {
+      if (backend.rateLimitedDeletes.contains(++backend.deleteRequests)) {
+        backend.calls.add("delete-429");
+        rateLimited(route);
+        return;
+      }
       backend.calls.add("delete");
       String key = java.net.URLDecoder.decode(route.request().url().replaceAll(".*[?&]key=([^&]+).*", "$1"),
           StandardCharsets.UTF_8);
@@ -756,6 +779,14 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
       route.fulfill(new Route.FulfillOptions().setStatus(204));
     });
     return backend;
+  }
+
+  private static void rateLimited(Route route) {
+    route.fulfill(new Route.FulfillOptions().setStatus(429).setContentType("application/problem+json")
+        .setHeaders(Map.of("Retry-After", "1"))
+        .setBody("{\"status\":429,\"code\":\"RATE_LIMITED\",\"detail\":\"Too many requests. Wait 1 seconds,"
+            + " then try again.\",\"message\":\"Too many requests. Wait 1 seconds, then try again.\","
+            + "\"retryAfterSeconds\":1}"));
   }
 
   /** Three files in one upload: screen them together, approve them together, then delete them together. */
@@ -956,6 +987,58 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
       assertEquals(1, backend.calls.stream().filter("approve-429"::equals).count(), origin);
       assertEquals(12, backend.calls.stream().filter("approve"::equals).count(), origin);
       browserErrors.clear(); // the refused approval is an expected HTTP 429
+      page.unrouteAll();
+    }
+  }
+
+  private void uploadAndSelectAll(String origin, BatchBackend backend, int count) {
+    backend.names = java.util.stream.IntStream.rangeClosed(1, count).mapToObj(i -> String.format("doc-%02d.txt", i)).toList();
+    page.navigate(origin + "/files");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+    page.locator("#file-input").setInputFiles(backend.names.stream().map(name -> new FilePayload(
+        name, "text/plain", ("Document " + name + ".").getBytes(StandardCharsets.UTF_8))).toArray(FilePayload[]::new));
+    page.locator("#upload-button").click();
+    page.waitForFunction("(n) => currentStorage.files.length === n", count);
+    page.evaluate("() => { if (typeof defaultLibraryView !== 'undefined') defaultLibraryView = false;"
+        + " activeLibraryView = 'all'; renderFiles(); }");
+    page.locator("#select-all").check();
+  }
+
+  /** The server allows 30 deletes a minute per client; a bulk delete of more files must wait, not fail. */
+  @Test
+  void aBulkDeleteWaitsOutARateLimitAndDeletesEveryFileInBothClients() {
+    page.onDialog(dialog -> dialog.accept());
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      BatchBackend backend = installBatch();
+      backend.rateLimitedDeletes.add(2);
+      uploadAndSelectAll(origin, backend, 3);
+      page.locator("#bulk-delete-button").click();
+      page.waitForFunction("() => currentStorage.files.length === 0 && !refreshInProgress");
+      assertEquals(1, backend.calls.stream().filter("delete-429"::equals).count(), origin);
+      assertEquals(3, backend.calls.stream().filter("delete"::equals).count(), origin);
+      browserErrors.clear(); // the refused delete is an expected HTTP 429
+      page.unrouteAll();
+    }
+  }
+
+  /** Stopping many jobs hits the 30 a minute cancel limit the same way. */
+  @Test
+  void aBulkStopWaitsOutARateLimitAndCancelsEveryJobInBothClients() {
+    page.onDialog(dialog -> dialog.accept());
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      BatchBackend backend = installBatch();
+      backend.rateLimitedCancels.add(2);
+      uploadAndSelectAll(origin, backend, 3);
+      page.locator("#bulk-index-button").click();
+      page.waitForFunction("() => currentJobs.length === 3");
+      page.evaluate("() => refreshData()");
+      page.waitForFunction("() => !refreshInProgress");
+      page.locator("#bulk-stop-button").click();
+      page.waitForFunction("() => currentStorage.files.every(file => file.status === 'CANCELLED')");
+      assertThat(page.locator("#page-status")).containsText("3 jobs cancelled; 0 could not be stopped");
+      assertEquals(1, backend.calls.stream().filter("cancel-429"::equals).count(), origin);
+      assertEquals(3, backend.calls.stream().filter("cancel"::equals).count(), origin);
+      browserErrors.clear();
       page.unrouteAll();
     }
   }

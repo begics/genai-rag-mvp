@@ -186,7 +186,8 @@ class FrontendGuiAuditFixesTest extends FrontendSmokeSupport {
     for (String origin : List.of(baseUrl, nextBaseUrl)) {
       for (String path : List.of("/assistant", "/files", "/ops", "/how-it-works")) {
         page.navigate(origin + path);
-        page.waitForLoadState();
+        // Let the page finish its first requests: leaving while one is in flight is reported as a failed request.
+        page.waitForLoadState(com.microsoft.playwright.options.LoadState.NETWORKIDLE);
         String where = origin + path;
         assertEquals(1, (Integer) page.evaluate("() => document.querySelectorAll('a.skip-link').length"), where);
         assertTrue((Boolean) page.evaluate("() => document.querySelector('a.skip-link')"

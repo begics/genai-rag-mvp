@@ -153,37 +153,14 @@ public class SecurityConfiguration {
       org.springframework.security.config.annotation.web.configurers.AuthorizeHttpRequestsConfigurer<
           HttpSecurity>.AuthorizationManagerRequestMatcherRegistry authorize) {
     authorize
-        .requestMatchers(
-            HttpMethod.GET,
-            "/api/me",
-            "/api/pipeline-info",
-            "/security/csrf",
-            "/security/me",
-            "/api/limits",
-            "/api/workspaces",
-            "/api/documents",
-            "/api/storage",
-            "/api/indexing-jobs",
-            "/api/indexing-jobs/*",
-            "/api/documents/*/content",
-            "/api/query-diagnostics/*",
-            "/api/feedback/summary")
+        .requestMatchers(HttpMethod.GET, ApiAccessPolicy.authenticatedGet())
         .authenticated()
-        .requestMatchers(
-            HttpMethod.POST,
-            "/api/workspaces",
-            "/api/uploads",
-            "/api/uploads/batch",
-            "/api/indexing-jobs/s3",
-            "/api/indexing-jobs/*/approve",
-            "/api/indexing-jobs/*/reject",
-            "/api/query",
-            "/api/query/stream",
-            "/api/agent/query",
-            "/api/agent/query/stream",
-            "/api/feedback")
+        .requestMatchers(HttpMethod.GET, "/security/csrf", "/security/me")
         .authenticated()
-        .requestMatchers(HttpMethod.DELETE, "/api/uploads").authenticated()
+        .requestMatchers(HttpMethod.POST, ApiAccessPolicy.authenticatedPost())
+        .authenticated()
+        .requestMatchers(HttpMethod.DELETE, ApiAccessPolicy.authenticatedDelete())
+        .authenticated()
         .requestMatchers("/security/page-access").hasRole("FULL_ACCESS")
         .requestMatchers("/api/**").hasRole("FULL_ACCESS")
         .anyRequest().authenticated();

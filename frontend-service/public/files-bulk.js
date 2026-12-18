@@ -84,8 +84,8 @@ async function cancelFiles(files, interrupted = false) {
     }
     if (!stoppableJob(job)) continue;
     try {
-      const stopped = await apiRequest(`/api/indexing-jobs/${encodeURIComponent(job.id)}/cancel`,
-        { method: "POST", signal: AbortSignal.timeout(15_000) });
+      const stopped = await requestWithRateLimitRetry(`/api/indexing-jobs/${encodeURIComponent(job.id)}/cancel`,
+        { method: "POST", signal: AbortSignal.timeout(15_000) }, `Stopping ${file.filename}`);
       currentJobs = currentJobs.map(existing => existing.id === job.id ? stopped : existing);
       if (currentStorage) currentStorage.files = currentStorage.files.map(existing =>
         existing.key === file.key ? { ...existing, status: "CANCELLED", stage: "CANCELLED" } : existing);
@@ -249,7 +249,8 @@ async function bulkDelete() {
   const failures = [];
   for (const file of files) {
     try {
-      await apiRequest(`/api/uploads?${new URLSearchParams({ key: file.key })}`, { method: "DELETE" });
+      await requestWithRateLimitRetry(`/api/uploads?${new URLSearchParams({ key: file.key })}`,
+        { method: "DELETE" }, `Deleting ${file.filename}`);
       selectedKeys.delete(file.key);
       if (selectedFileKey === file.key) selectedFileKey = undefined;
       deleted++;

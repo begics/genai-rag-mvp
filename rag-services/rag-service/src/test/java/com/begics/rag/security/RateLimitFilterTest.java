@@ -183,6 +183,50 @@ class RateLimitFilterTest {
         org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
   }
 
+  private static MockHttpServletRequest request(String method, String path, String remoteAddress) {
+    MockHttpServletRequest request = new MockHttpServletRequest(method, path);
+    request.setRemoteAddr(remoteAddress);
+    return request;
+  }
+
+  /** Sends requests until the filter refuses one; returns how many were let through. */
+  private static int allowedBeforeRefusal(RateLimitFilter filter, String method, java.util.function.IntFunction<String> path)
+      throws Exception {
+    FilterChain chain = mock(FilterChain.class);
+    for (int i = 0; i < 250; i++) {
+      MockHttpServletResponse response = new MockHttpServletResponse();
+      filter.doFilter(request(method, path.apply(i), "192.0.2.50"), response, chain);
+      if (response.getStatus() == 429) return i;
+    }
+    return 250;
+  }
+
+  private static RateLimitFilter freshFilter() {
+    return new RateLimitFilter(Clock.fixed(Instant.parse("2026-11-25T18:00:00Z"), ZoneOffset.UTC));
+  }
+
+  @Test
+  void limitsTheRoutesThatStartPaidWorkToTenPerMinute() throws Exception {
+    for (String path : new String[] {"/api/ops/ragas/jobs", "/api/ops/evaluations", "/api/self-improvement/cycle"}) {
+      assertThat(allowedBeforeRefusal(freshFilter(), "POST", i -> path)).as(path).isEqualTo(10);
+    }
+  }
+
+  @Test
+  void limitsRepeatableWritesToThirtyPerMinuteAndSharesTheCancelBucketAcrossJobs() throws Exception {
+    assertThat(allowedBeforeRefusal(freshFilter(), "POST", i -> "/api/workspaces")).isEqualTo(30);
+    assertThat(allowedBeforeRefusal(freshFilter(), "POST", i -> "/api/feedback")).isEqualTo(30);
+    assertThat(allowedBeforeRefusal(freshFilter(), "DELETE", i -> "/api/uploads")).isEqualTo(30);
+    assertThat(allowedBeforeRefusal(freshFilter(), "POST", i -> "/api/indexing-jobs/job-" + i + "/cancel"))
+        .isEqualTo(30);
+  }
+
+  @Test
+  void readsOfTheSameRoutesAreNotLimitedByTheWriteLimits() throws Exception {
+    assertThat(allowedBeforeRefusal(freshFilter(), "GET", i -> "/api/workspaces")).isEqualTo(250);
+    assertThat(allowedBeforeRefusal(freshFilter(), "GET", i -> "/api/ops/evaluations")).isEqualTo(250);
+  }
+
   private static MockHttpServletRequest request(String path, String remoteAddress) {
     MockHttpServletRequest request = new MockHttpServletRequest("POST", path);
     request.setRemoteAddr(remoteAddress);

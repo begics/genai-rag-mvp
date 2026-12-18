@@ -114,6 +114,20 @@ class DocumentSecurityTest {
     }
 
     @Test
+    void limitedUsersCanCancelAJobInTheirWorkspace() throws Exception {
+        when(workspaces.resolve(any(), isNull())).thenReturn(WORKSPACE_ID);
+        UUID job = UUID.randomUUID();
+
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/indexing-jobs/" + job + "/cancel")
+                        .with(oidcLogin()).with(org.springframework.security.test.web.servlet.request
+                                .SecurityMockMvcRequestPostProcessors.csrf()))
+                .andExpect(status().isOk());
+
+        verify(jobs).cancel(job, WORKSPACE_ID);
+    }
+
+    @Test
     void limitedUsersCannotReadAnotherUsersWorkspace() throws Exception {
         String otherWorkspace = UUID.randomUUID().toString();
         when(workspaces.resolve(any(), org.mockito.ArgumentMatchers.eq(otherWorkspace)))
