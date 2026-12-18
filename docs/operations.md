@@ -25,14 +25,15 @@ requires migration V33 and has not been deployed by this change.
 
 ## Deployment inventory
 
-The inventory below is historical and predates the operations GUI candidate
-rollout. For its pinned images, preprod backup and live-check results see
+The first two rows are the latest recorded rollout (2026-12-18). The preprod row below them is historical and predates
+the operations GUI candidate rollout; for its pinned images, preprod backup and live-check results see
 the [archived handoff](history/handoff-2026-12-07.md#preprod-operations-gui-rollout).
-For the latest recorded local deployment, see the [current handoff](../HANDOFF.md).
+For details, see the [current handoff](../HANDOFF.md).
 
 | Target | Application revision | Access | Latest checks |
 | --- | --- | --- | --- |
-| Local `dev_test_2` | `4bb190e`, Flyway V26 applied | `https://app.localhost:4443/`, then Sign in | Compose startup/readiness, app and identity HTTP 200; no local test suites |
+| Local `dev_test_2` | `f83cc49`, Flyway V46 applied | `https://app.localhost:4443/`, then Sign in | All services healthy, initializers exited 0, unauthenticated `/api/limits` returns the structured 401; CI green on this commit; no authenticated check |
+| `integration_test` VM | `f83cc49`, release `integration-20261218-f83cc49`, Flyway V46 applied | SSH to the VM, then its loopback port 4443 | Same checks as above, run on the VM; previous release `integration-20261216-6906b58` kept for rollback |
 | Private preprod | `41fd5b5`, optimization V26 not rolled out | `https://app.localhost/` through SSH loopback forwarding to remote 443 | Running app/frontend health confirmed; candidate-source tests ran separately on the VM |
 
 The local deployment used the existing deploy script and preserved persistent

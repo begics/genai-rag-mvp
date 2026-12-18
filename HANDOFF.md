@@ -27,10 +27,18 @@ boundary.
 
 ## Last recorded deployments
 
-- Local `dev_test_2` was rebuilt from commit `9fe8fa4` on 2026-12-07 with
-  Infomaniak model routing; service health, routing and authentication checks
-  passed at that time. The later documentation-only commit `4a4cc62` does not
-  establish a new deployment.
+- Local `dev_test_2` was updated in place from commit `f83cc49` on 2026-12-18 with `scripts/local-development/deploy-dev-test-2.sh`;
+  volumes were kept and Flyway moved from V44 to V46. All services were healthy, both one-shot initializers exited 0, an
+  unauthenticated `/api/limits` returned the structured 401 body, and the logs showed no errors. No authenticated or
+  provider-charged check was run.
+- The `integration_test` VM was updated in place to release folder `integration-20261218-f83cc49` (commit `f83cc49`) on
+  2026-12-18 with `scripts/local-development/release-integration-test.sh main`, without `--reset`. Flyway moved from V42 to
+  V46; all 14 services were healthy, both initializers exited 0, and the same unauthenticated check passed on the VM's
+  loopback port 4443. The previous release folder `integration-20261216-6906b58` is kept on the VM for rollback. The new
+  migrations only add tables, so an older image should still start, but no rollback was tried.
+- Paper import (`POST /api/uploads/arxiv` and `/doi`, see the [rag-service README](rag-services/rag-service/README.md)) is on by
+  default in `compose.yaml` since `588b8f2`. An environment file that sets `RAG_SCHOLARLY_IMPORT_ENABLED=false` overrides it,
+  and DOI import also needs `RAG_SCHOLARLY_IMPORT_UNPAYWALL_EMAIL`. Nothing was imported from the real arXiv during the rollout.
 - `integration_test` uses its own `.env.integration_test` and
   `compose.integration_test.yaml`, runs Keycloak in production mode, and is
   accessed only through SSH port 22 with loopback service forwards. Its Compose
