@@ -25,8 +25,9 @@ Flyway migrations.
 the upload rate limit (10 per minute). The answer is the usual upload response: `201` when the paper was imported
 now, `200` when it was already in the workspace.
 
-- **Off by default.** With `RAG_SCHOLARLY_IMPORT_ENABLED` unset the routes answer `503` and nothing is sent to arXiv
-  or Unpaywall. Unit and integration tests use local stub servers only.
+- **On in the compose stacks, off in the service itself.** `compose.yaml` sets `RAG_SCHOLARLY_IMPORT_ENABLED=true`
+  unless the environment file says `false`; the service on its own defaults to off. When off, the routes answer
+  `503` and nothing is sent to arXiv or Unpaywall. Unit and integration tests use local stub servers only.
 - **Discoverable.** `GET /api/limits` reports `paperImport: {"arxiv": …, "doi": …}`; `doi` is true only when the
   Unpaywall contact email is set. The Files page of both clients shows an import field only when `arxiv` is true,
   and mentions DOIs only when `doi` is true (arXiv DOIs are accepted either way).
