@@ -31,6 +31,9 @@ only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- Both were then updated in place to `eb9210a` (redesign phase 3: Library as one table for every signed-in user, wizard
+  removed from Ask, budget moved to Admin) on 2026-12-19 after CI passed; the VM runs `integration-20261219-eb9210a` with
+  `integration-20261218-aaed452` kept for rollback. Flyway stays at V47; the usual checks passed.
 - Both were then updated in place to `aaed452` (redesign phase 2: source panel, Next How it works page, and a test-race
   fix after CI failed once on `8d96e8d`) on 2026-12-18; the VM runs `integration-20261218-aaed452` with
   `integration-20261218-f1f6d70` kept for rollback. Flyway stays at V47; the usual checks passed.
