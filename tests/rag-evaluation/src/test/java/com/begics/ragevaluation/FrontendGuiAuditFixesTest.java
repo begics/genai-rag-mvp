@@ -59,6 +59,39 @@ class FrontendGuiAuditFixesTest extends FrontendSmokeSupport {
     assertTrue((Boolean) page.evaluate("() => document.activeElement !== document.body"));
   }
 
+  /** Focus is moved only when a step change hides the control that had it; focus the user left elsewhere stays. */
+  @Test
+  void g02TheWizardNeverTakesFocusThatWasNotInsideTheStepThatLeaves() {
+    page.navigate(nextBaseUrl + "/assistant");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage");
+    page.locator("#prepare-document").click();
+    assertThat(page.locator("#workspace")).hasAttribute("data-view", "prepare");
+
+    // The user was in the wizard, then clicked on empty page space: focus is on the body.
+    page.locator("#file-input").focus();
+    page.evaluate("() => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))");
+    page.evaluate("() => document.activeElement.blur()");
+    page.evaluate("() => setWizardStep('screening', 'Screening')");
+    assertTrue((Boolean) page.evaluate("() => document.activeElement === document.body"),
+        "a background step change must not pull focus to the heading");
+
+    // Focus inside the step that leaves is carried to the new step.
+    page.evaluate("() => setWizardStep('upload', 'Choose')");
+    page.locator("#file-input").focus();
+    page.evaluate("() => setWizardStep('review', 'Review')");
+    assertThat(page.locator("#wizard-review-title")).isFocused();
+  }
+
+  @Test
+  void g01TheLoadErrorDisappearsOnSignOut() {
+    failStorage();
+    page.navigate(nextBaseUrl + "/assistant");
+    assertThat(page.locator("#wizard-load-error")).isVisible();
+    page.evaluate("() => setAuthenticated(false)");
+    assertThat(page.locator("#wizard-load-error")).isHidden();
+    ignoreExpectedServerErrors();
+  }
+
   @Test
   void g03VisuallyHiddenLabelsOnTheAssistantAreNotRenderedAsVisibleText() {
     for (String origin : List.of(baseUrl, nextBaseUrl)) {

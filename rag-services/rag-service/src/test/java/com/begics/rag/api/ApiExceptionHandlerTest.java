@@ -52,6 +52,14 @@ class ApiExceptionHandlerTest {
         throw new com.begics.rag.failure.ApprovalConflictException(
             "This job is not awaiting approval", "QUEUED", "alice");
       }
+      if ("spoofing".equals(request.get("kind"))) {
+        throw new com.begics.rag.failure.ApprovalConflictException("Conflict", "QUEUED", "alice") {
+          @Override
+          public java.util.Map<String, Object> problemProperties() {
+            return java.util.Map.of("errorId", "spoofed", "code", "SPOOFED", "extra", "kept");
+          }
+        };
+      }
       if ("busy".equals(request.get("kind"))) {
         throw new CapacityExceededException("The AI service is busy. Wait a moment, then try again.");
       }
@@ -67,6 +75,15 @@ class ApiExceptionHandlerTest {
         .andExpect(jsonPath("$.message").value("The AI service is busy. Wait a moment, then try again."))
         .andExpect(header().string("Retry-After", "5"))
         .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"));
+  }
+
+  @Test
+  void extrasCanNeverReplaceTheCodeOrTheErrorReference() throws Exception {
+    mvc.perform(post("/api/failure").contentType(MediaType.APPLICATION_JSON).content("{\"kind\":\"spoofing\"}"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("CONFLICT"))
+        .andExpect(jsonPath("$.errorId").value(org.hamcrest.Matchers.not("spoofed")))
+        .andExpect(jsonPath("$.extra").value("kept"));
   }
 
   @Test

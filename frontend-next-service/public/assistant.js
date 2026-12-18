@@ -82,16 +82,22 @@
     let wizardOperationInFlight = false;
     let workspaceHasSearchableDocuments = false;
 
-    // Hiding the panel that holds the focused control would leave focus on the page body, so a keyboard
-    // user would start again from the top of the page. Track whether focus is in the wizard and move it to
-    // the heading of the new view or step when its control disappears.
-    let focusWasInWizard = false;
+    // Hiding or re-rendering the control that holds focus would leave focus on the page body, so a keyboard
+    // user would start again from the top of the page. Remember the wizard control that last had focus; when
+    // a step change finds focus on the body and that control is gone or hidden, move focus to the heading of
+    // the new step. If the user left focus on purpose (they clicked on nothing focusable), it is not touched.
+    let lastWizardFocus = null;
     document.addEventListener("focusin", event => {
-      focusWasInWizard = Boolean(event.target.closest?.("#preparation-panel"));
+      lastWizardFocus = event.target.closest?.("#preparation-panel") ? event.target : null;
     });
-    function focusIsLost() {
+    // Clicking on nothing focusable moves focus to the body on purpose; do not take it back later.
+    document.addEventListener("pointerdown", event => {
+      if (!event.target.closest?.("button, a[href], input, select, textarea, summary, [tabindex]")) lastWizardFocus = null;
+    });
+    function wizardFocusWasLost() {
       const active = document.activeElement;
-      return !active || active === document.body || Boolean(active.closest("[hidden]"));
+      if (active && active !== document.body && !active.closest("[hidden]")) return false;
+      return Boolean(lastWizardFocus) && (!lastWizardFocus.isConnected || Boolean(lastWizardFocus.closest("[hidden]")));
     }
     function moveFocusTo(element) {
       if (element && !element.closest("[hidden]")) element.focus({ preventScroll: false });
@@ -108,9 +114,7 @@
         }
       });
       if (message) wizardStatus.textContent = message;
-      if (changed && focusWasInWizard && focusIsLost()) {
-        moveFocusTo(wizardSteps[step].querySelector("h3"));
-      }
+      if (changed && wizardFocusWasLost()) moveFocusTo(wizardSteps[step].querySelector("h3"));
     }
 
     function setWizardLocked(locked) {
@@ -328,6 +332,7 @@
 
     function setAuthenticated(authenticated) {
       isAuthenticated = authenticated;
+      if (!authenticated) wizardLoadError.hidden = true;
       document.querySelectorAll("button, input, textarea, select").forEach(control => {
         control.disabled = !authenticated;
       });
@@ -571,7 +576,8 @@
         storageMessage.classList.add("error");
         // The storage details are collapsed, and without them the empty wizard would read as a new
         // workspace: show the failure where the user is looking.
-        wizardLoadErrorText.textContent = `Could not load your files: ${error.message}. Your workspace was not changed.`;
+        const loadErrorMessage = `Could not load your files: ${error.message}. Your workspace was not changed.`;
+        if (wizardLoadErrorText.textContent !== loadErrorMessage) wizardLoadErrorText.textContent = loadErrorMessage;
         wizardLoadError.hidden = false;
       }
     }

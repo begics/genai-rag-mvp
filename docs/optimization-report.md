@@ -96,3 +96,40 @@ Safe, additive changes only; every existing status, field and message is unchang
 Not done, by decision or because they need a client change: waiting out a 429 during bulk approve (F1), a retry idempotency key
 (F3), ops pages showing server reasons (F7), limits fields for the clients (F11), the 401/403 bodies (F6, touches the security
 chain), rate limits for paid endpoints (F9), and who may call statistics, cancel and budget (F8). Details are in the audit.
+
+## The 8-hour plan: audits, parallel GUI and API lines, test reliability and review (2026-12-18)
+
+What was done, in order, and what each result was.
+
+1. **Audits (read-only, two agents in parallel).** `docs/gui-audit.md` lists 21 findings for both clients and
+   `docs/api-audit.md` lists the endpoints and 19 findings. Each is marked SAFE or DECISION.
+2. **GUI line (both clients, one commit per finding, tests per fix).** G01 visible storage-load error in the Next
+   assistant, G02 focus moves with view and step changes, G03 `.sr-only` defined, G04 classic assistant visual order,
+   G05 folder inputs out of the tab order, G06 shared sign-out styles, G08 "not loaded" instead of stale "Loading",
+   G14 skip link, G15 label-in-name, G16 group roles, G17 Next labels match what it renders. G02 and G08 were also
+   checked by reverting the fix and seeing the test fail.
+3. **API line (additive only).** See the section above: conflict status on approve and reject, field errors, `message`
+   on every problem body, the 429 and 503 recovery fields, 409 for prompt refusals, a limit clamp, HTTP contract tests,
+   and a concurrent-approval integration test.
+4. **Test reliability.**
+   - Mutation check: 12 behaviours broken on purpose, table in `docs/frontend-baseline.md`. Two survived and exposed
+     two weak tests; both were strengthened and now kill their mutation.
+   - Flakiness: the frontend lane ran 10 times (133 tests each) and the load lane 3 times, with no failure.
+5. **Review.** A high-effort review of the changes since `c63eddc` found no correctness bug and six nits plus one
+   pre-existing issue. Fixed: focus is only moved when the control that had it was removed or hidden (the user's own
+   click-away is respected), the load error hides on sign-out and is not re-announced, extras cannot replace reserved
+   problem fields, and the 429 reference is logged. Not changed: `reviewedBy` in the 409 (the job list already
+   returns it to the same callers); custom validation messages (none use `${validatedValue}` today).
+
+### Still open, all needing a decision
+
+- Contrast pairs (1.29:1 and 2.54:1 text, and white text on the "Prepare a document" link, G09), 44 px touch targets,
+  unstyled budget and ops controls (G10 to G13), the native file control on the classic assistant (G05), the label set
+  (G17), a second "Prepare a document" control (G19), the classic Q&A panel height (G20).
+- The approval-pending job list holds about 91 % of the Assistant page's DOM at 2,000 files (5,995 of 6,569 nodes in
+  the Next client). Windowing it was dropped earlier by decision.
+- API: waiting out a 429 during a bulk approve of more than 10 files (F1), a retry idempotency key (F3), ops pages
+  showing server reasons (F7), limits fields for the clients (F11), 401 and 403 bodies (F6), rate limits for paid
+  endpoints (F9), who may call statistics, cancel and budget (F8), and `IllegalStateException` business refusals in the
+  improvement store that still surface as 500.
+- The real-provider stage split (owner runs it, see `docs/rag-cost-profile.md`) and the integration VM redeploy.

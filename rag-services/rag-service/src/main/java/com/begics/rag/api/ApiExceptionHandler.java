@@ -24,6 +24,8 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 @RestControllerAdvice
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
   private static final int CAPACITY_RETRY_SECONDS = 5;
+  private static final java.util.Set<String> RESERVED_PROPERTIES =
+      java.util.Set.of("status", "code", "message", "detail", "errorId", "traceId", "errors");
 
   @Override
   protected ResponseEntity<Object> handleExceptionInternal(Exception exception, Object body,
@@ -36,7 +38,10 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
       if (!key.equals("status") && !key.equals("message")) problem.setProperty(key, value);
     });
     if (exception instanceof ProblemProperties extra) {
-      extra.problemProperties().forEach(problem::setProperty);
+      // Extras add to the contract; they must never replace the correlation and status fields.
+      extra.problemProperties().forEach((key, value) -> {
+        if (!RESERVED_PROPERTIES.contains(key)) problem.setProperty(key, value);
+      });
     }
     List<Map<String, String>> errors = fieldErrors(exception);
     if (!errors.isEmpty()) problem.setProperty("errors", errors);
