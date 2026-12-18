@@ -17,6 +17,44 @@ Flyway migrations.
 - `docker/Dockerfile` — image definition; build context is the repository root
 - `scripts/` — module-specific test helpers
 
+## Importing open-access papers
+
+`POST /api/uploads/arxiv` with `{"arxivId": "2401.01234"}` and `POST /api/uploads/doi` with
+`{"doi": "10.1038/nature12373"}` download a paper's PDF and store it as an ordinary upload in the caller's workspace
+(`X-Workspace-ID`), so it is screened and reviewed like any other file. Both need the full-access role and share
+the upload rate limit (10 per minute). The answer is the usual upload response: `201` when the paper was imported
+now, `200` when it was already in the workspace.
+
+- **Off by default.** With `RAG_SCHOLARLY_IMPORT_ENABLED` unset the routes answer `503` and nothing is sent to arXiv
+  or Unpaywall. Unit and integration tests use local stub servers only.
+- **Identifiers.** arXiv accepts `2401.01234`, `arXiv:2401.01234v2`, `hep-th/9901001` and abs/pdf links; the
+  version is dropped and the latest version is imported. DOIs may carry `doi:` or a `doi.org` link. An arXiv DOI
+  (`10.48550/arXiv.…`) is imported from arXiv, so the same paper is not stored twice.
+- **Once per workspace.** Provenance is kept in `scholarly_sources` (title, authors, year, licence, canonical URL),
+  keyed by workspace, source and identifier. A repeat returns the first import without contacting the source; a
+  request that arrives while the same paper is downloading gets `409`. Deleting the file deletes its provenance, so
+  the paper can be imported again.
+- **Licence.** A paper is imported only if its source reports a licence on the allowed list; a missing or other
+  licence is refused with `422` before anything is downloaded. arXiv's licence comes from its OAI-PMH record (the
+  Atom API has none); Unpaywall's from the open-access location, and the first location with a PDF and an allowed
+  licence is used.
+- **Download safety.** Every request goes over HTTPS on port 443 to a host whose addresses are all public (no
+  loopback, private, link-local, shared or reserved ranges, including IPv4 inside IPv6); the connection uses exactly
+  the checked addresses. Redirects are followed by hand, at most three, each checked again. The body must start
+  with `%PDF-`, may not exceed the upload limit (`RAG_LIMITS_FILE_BYTES`), and must arrive within the download
+  timeout. The XML parser refuses DOCTYPEs.
+
+| Property (environment variable) | Default | Meaning |
+| --- | --- | --- |
+| `rag.scholarly-import.enabled` (`RAG_SCHOLARLY_IMPORT_ENABLED`) | `false` | Turns the import on |
+| `rag.scholarly-import.unpaywall-email` (`RAG_SCHOLARLY_IMPORT_UNPAYWALL_EMAIL`) | empty | Contact email Unpaywall requires; DOI import answers `503` without it. Also sent in the User-Agent |
+| `rag.scholarly-import.allowed-licenses` | CC licences, `cc0`, `public-domain`, `arxiv-nonexclusive-distrib` | Comma-separated licence codes that may be imported (`implied-oa` and publisher-specific licences are not on it) |
+| `rag.scholarly-import.connect-timeout` | `5s` | Connect timeout per request |
+| `rag.scholarly-import.read-timeout` | `20s` | Longest wait for data on an open connection |
+| `rag.scholarly-import.download-timeout` | `60s` | Longest time for one metadata request or PDF download, redirects included |
+| `rag.scholarly-import.arxiv-request-interval` | `3s` | Spacing between arXiv metadata requests, as arXiv asks; a request that would wait more than 15 s gets `503` |
+| `rag.scholarly-import.arxiv-oai-url`, `arxiv-pdf-url`, `unpaywall-url` | public endpoints | Source addresses; they pass the same download checks |
+
 ## Verify
 
 Run commands from the repository root:

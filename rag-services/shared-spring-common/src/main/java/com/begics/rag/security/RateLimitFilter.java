@@ -134,6 +134,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
     }
     if ("POST".equalsIgnoreCase(method) && ("/api/uploads".equals(path)
         || "/api/uploads/batch".equals(path)
+        // Paper imports also make outbound requests and download up to the upload limit.
+        || "/api/uploads/arxiv".equals(path)
+        || "/api/uploads/doi".equals(path)
         || path.equals("/api/indexing-jobs")
         || path.equals("/api/indexing-jobs/s3"))) {
       return 10;

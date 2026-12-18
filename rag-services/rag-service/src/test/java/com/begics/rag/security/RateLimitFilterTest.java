@@ -222,6 +222,12 @@ class RateLimitFilterTest {
   }
 
   @Test
+  void limitsPaperImportsLikeUploadsToTenPerMinute() throws Exception {
+    assertThat(allowedBeforeRefusal(freshFilter(), "POST", i -> "/api/uploads/arxiv")).isEqualTo(10);
+    assertThat(allowedBeforeRefusal(freshFilter(), "POST", i -> "/api/uploads/doi")).isEqualTo(10);
+  }
+
+  @Test
   void readsOfTheSameRoutesAreNotLimitedByTheWriteLimits() throws Exception {
     assertThat(allowedBeforeRefusal(freshFilter(), "GET", i -> "/api/workspaces")).isEqualTo(250);
     assertThat(allowedBeforeRefusal(freshFilter(), "GET", i -> "/api/ops/evaluations")).isEqualTo(250);

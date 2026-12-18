@@ -233,6 +233,21 @@ class SecurityConfigurationIntegrationTest {
   }
 
   @Test
+  void onlyFullAccessUsersMayImportPapers() throws Exception {
+    token("limited-user", List.of("USER"), "broker");
+    // Full access is granted to administrators who signed in locally, not by a realm role of that name.
+    token("full-user", List.of("ADMIN"), "local");
+    for (String path : List.of("/api/uploads/arxiv", "/api/uploads/doi")) {
+      mvc.perform(post(path).header("Authorization", "Bearer limited-user"))
+          .andExpect(status().isForbidden());
+      authorization.set(null);
+      mvc.perform(post(path).header("Authorization", "Bearer full-user"))
+          .andExpect(status().is2xxSuccessful());
+      assertThat(authorization.get()).as(path).startsWith("Bearer ");
+    }
+  }
+
+  @Test
   void servesIdentityAndPagePolicyFromTheBrowserSession() throws Exception {
     mvc.perform(get("/security/me").with(oidcLogin().authorities(
             new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_USER"))))

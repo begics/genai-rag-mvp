@@ -35,6 +35,8 @@ public final class ApiModels {
   }
   public record UploadResponse(String key, String filename, String contentType, long sizeBytes,
                                boolean indexable) {}
+  public record ArxivImportRequest(@NotBlank @Size(max = 200) String arxivId) {}
+  public record DoiImportRequest(@NotBlank @Size(max = 400) String doi) {}
   public record QueryRequest(@NotBlank @Size(max = 10_000) String question,
                              @Size(max = 500) String source,
                              @Size(max = 20) String documentType,
