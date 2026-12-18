@@ -302,6 +302,25 @@ class FrontendOpsSmokeTest extends FrontendSmokeSupport {
         && WORKSPACE_ID.equals(call.headers().get("x-workspace-id"))));
   }
 
+  /** A refused request shows the server's reason and error reference, not only "Request failed (400)". */
+  @Test
+  void operationsShowsTheServersReasonWhenARequestIsRefusedInBothClients() {
+    String problem = "{\"status\":400,\"code\":\"BAD_REQUEST\",\"detail\":\"%s\",\"errorId\":\"ref-123\"}";
+    page.route("**/api/ops/metrics?*", route -> route.fulfill(new com.microsoft.playwright.Route.FulfillOptions()
+        .setStatus(400).setContentType("application/problem+json")
+        .setBody(problem.formatted("Period must be between 1 and 90 days"))));
+    page.route("**/api/ops/incidents", route -> route.fulfill(new com.microsoft.playwright.Route.FulfillOptions()
+        .setStatus(400).setContentType("application/problem+json")
+        .setBody(problem.formatted("Incident notes are not available for this workspace"))));
+    for (String origin : java.util.List.of(baseUrl, nextBaseUrl)) {
+      page.navigate(origin + "/ops");
+      assertThat(page.locator("#ops-status")).containsText("Period must be between 1 and 90 days");
+      assertThat(page.locator("#ops-status")).containsText("Error reference: ref-123");
+      assertThat(page.locator("#incident-status")).containsText("Incident notes are not available for this workspace");
+    }
+    browserErrors.clear(); // the refused requests are expected HTTP 400s
+  }
+
   @Test
   void operationsShowsSignInInsteadOfMetricsWhenAnonymous() {
     signedIn = false;

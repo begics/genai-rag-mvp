@@ -31,6 +31,8 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
     boolean hasJob;
     boolean failNextApproval;
     String error; // the worker's failure message while the status is FAILED
+    final List<String> screenKeys = new CopyOnWriteArrayList<>(); // Idempotency-Key of every screening request
+    boolean loseNextScreenResponse; // the server creates the job but the answer never reaches the page
     final List<String> calls = new CopyOnWriteArrayList<>();
 
     String file() {
@@ -76,6 +78,13 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
           + "\"indexable\":true}]");
     });
     page.route("**/api/indexing-jobs/s3", route -> {
+      backend.screenKeys.add(String.valueOf(route.request().headers().get("idempotency-key")));
+      if (backend.loseNextScreenResponse) {
+        backend.loseNextScreenResponse = false;
+        backend.calls.add("screen");
+        route.abort("failed");
+        return;
+      }
       backend.calls.add("screen");
       backend.hasJob = true;
       backend.status = "QUEUED";
@@ -254,6 +263,52 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
     assertThat(page.locator("#file-rows")).containsText("Searchable");
     assertEquals(List.of("upload", "screen", "approve", "screen", "approve"), backend.calls.stream()
         .filter(call -> !call.equals("get")).toList());
+  }
+
+  /**
+   * "Try again" must not create two jobs: a double click sends one request, and a retry after a lost response
+   * sends the same Idempotency-Key, so the server can answer with the job it already created.
+   */
+  @Test
+  void tryAgainNeverCreatesTwoJobsInBothClients() {
+    page.onDialog(dialog -> dialog.accept());
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      Backend backend = install();
+      backend.failNextApproval = true;
+      page.navigate(origin + "/files");
+      page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+      page.locator("#file-input").setInputFiles(new FilePayload(
+          "journey.txt", "text/plain", "A document whose indexing fails once.".getBytes(StandardCharsets.UTF_8)));
+      page.locator("#upload-button").click();
+      page.waitForFunction("() => currentStorage.files.some(file => file.filename === 'journey.txt')");
+      page.evaluate("() => { if (typeof defaultLibraryView !== 'undefined') defaultLibraryView = false;"
+          + " activeLibraryView = 'all'; renderFiles(); }");
+      rowButton("Screen");
+      page.waitForFunction("() => currentJobs.some(job => job.status === 'QUEUED')");
+      backend.status = "AWAITING_APPROVAL";
+      page.evaluate("() => refreshData()");
+      page.waitForFunction("() => currentStorage.files[0].status === 'AWAITING_APPROVAL' && !refreshInProgress");
+      rowButton("Details");
+      page.locator("#detail-content").getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+          new com.microsoft.playwright.Locator.GetByRoleOptions().setName("Approve and index")).click();
+      page.waitForFunction("() => currentStorage.files[0].status === 'FAILED' && !refreshInProgress");
+      backend.screenKeys.clear();
+
+      // A double click: the second click is ignored while the first request is on its way, and its answer is lost.
+      backend.loseNextScreenResponse = true;
+      page.evaluate("() => { const button = [...document.querySelectorAll('#file-rows button')]"
+          + ".find(candidate => candidate.textContent === 'Try again'); button.click(); button.click(); }");
+      page.waitForFunction("() => !refreshInProgress && document.querySelector('#page-status').classList.contains('error')");
+      assertEquals(1, backend.screenKeys.size(), origin + " a double click must send one request");
+
+      // The user tries again after the lost answer: the same key goes out, so no second job is made.
+      rowButton("Try again");
+      page.waitForFunction("() => currentJobs.some(job => job.status === 'QUEUED')");
+      assertEquals(List.of("screen-after:" + JOB_ID, "screen-after:" + JOB_ID), List.copyOf(backend.screenKeys),
+          origin);
+      browserErrors.clear(); // the lost answer is an expected failed request
+      page.unrouteAll();
+    }
   }
 
   @Test

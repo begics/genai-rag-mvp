@@ -11,12 +11,8 @@
 
   async function getJson(url, headers = {}) {
     const response = await fetch(url, { credentials: "same-origin", headers: { Accept: "application/json", ...headers } });
-    if (!response.ok) {
-      const error = new Error(`Request failed (${response.status})`);
-      error.status = response.status;
-      throw error;
-    }
-    return response.json();
+    // The shared parser shows the server's reason and error reference, and keeps error.status for the sign-in case.
+    return RagApi.responseJson(response);
   }
 
   function showError(error) {

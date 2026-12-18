@@ -36,8 +36,8 @@
 
   async function json(url, options = {}) {
     const response = await fetch(url, { credentials: "same-origin", ...options });
-    if (!response.ok) throw new Error(`Request failed (${response.status})`);
-    return response.status === 204 ? null : response.json();
+    // The shared parser shows the server's reason and error reference instead of only the status code.
+    return response.status === 204 ? null : RagApi.responseJson(response);
   }
 
   function button(label, action) {
@@ -267,7 +267,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(note)
       }, selected);
-      if (!response.ok) throw new Error(`Request failed (${response.status})`);
+      if (!response.ok) await RagApi.responseJson(response);
       if (revision !== formRevision || workspace.value !== selected) return;
       form.hidden = true;
       await load();

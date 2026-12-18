@@ -30,6 +30,14 @@ async function requestWithRateLimitRetry(path, options, progress) {
   }
 }
 
+// Sending the same screening request twice (a double click, or "Try again" after a lost response) must not create
+// a second job. The key is derived from the file's latest job, so it stays the same until an attempt has produced a
+// new job; a file that was never screened gets a fresh key (a repeat is blocked in the page instead).
+function screeningIdempotencyKey(file) {
+  const previous = jobForFile(file);
+  return previous?.id ? `screen-after:${previous.id}` : crypto.randomUUID();
+}
+
 function beginBulk() {
   bulkInProgress = true;
   bulkStopping = false;
@@ -144,7 +152,7 @@ async function bulkSubmit() {
       const job = await requestWithRateLimitRetry("/api/indexing-jobs/s3", {
         method: "POST",
         signal: bulkController.signal,
-        headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+        headers: { "Content-Type": "application/json", "Idempotency-Key": screeningIdempotencyKey(file) },
         body: JSON.stringify({ key: file.key })
       }, `Submitting ${submitted + failures.length + 1} of ${files.length}`);
       bulkJobs.set(file.key, job);

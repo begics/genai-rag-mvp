@@ -274,19 +274,24 @@ function selectFile(key) {
   document.getElementById("detail-panel").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
+const screeningInFlight = new Set();
+
 async function submitForScreening(file) {
-  if (bulkInProgress) return;
+  if (bulkInProgress || screeningInFlight.has(file.key)) return;
+  screeningInFlight.add(file.key);
   try {
     showNotice(`Submitting ${file.filename} for screening…`);
     await apiRequest("/api/indexing-jobs/s3", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+      headers: { "Content-Type": "application/json", "Idempotency-Key": screeningIdempotencyKey(file) },
       body: JSON.stringify({ key: file.key })
     });
     showNotice(`${file.filename} was submitted. Review it after screening completes.`);
     await refreshData();
   } catch (error) {
     handleActionError(error);
+  } finally {
+    screeningInFlight.delete(file.key);
   }
 }
 

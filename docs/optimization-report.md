@@ -128,8 +128,7 @@ What was done, in order, and what each result was.
   (G17), a second "Prepare a document" control (G19), the classic Q&A panel height (G20).
 - The approval-pending job list holds about 91 % of the Assistant page's DOM at 2,000 files (5,995 of 6,569 nodes in
   the Next client). Windowing it was dropped earlier by decision.
-- API: a retry idempotency key (F3), ops pages
-  showing server reasons (F7), limits fields for the clients (F11), 401 and 403 bodies (F6), rate limits for paid
+- API: limits fields for the clients (F11), 401 and 403 bodies (F6), rate limits for paid
   endpoints (F9), who may call statistics, cancel and budget (F8), and `IllegalStateException` business refusals in the
   improvement store that still surface as 500.
 - The real-provider stage split (owner runs it, see `docs/rag-cost-profile.md`) and the integration VM redeploy.
@@ -143,3 +142,13 @@ same request once more (same idempotency key for screening). A wait over 60 seco
 one wait, is reported for that file as before; the wait can be stopped with the existing Stop control. Covered by a
 12-file journey (the eleventh approval refused once, all twelve finish) and a persistent-limit journey, in both clients.
 The limit itself is unchanged.
+
+### Try again never creates two jobs (F3), and ops pages show the server's reason (F7)
+
+- Screening a file again sends an Idempotency-Key derived from the file's latest job (`screen-after:<job id>`), so a
+  retry after a lost response is answered with the job the server already created. A repeat click while the request
+  is on its way is ignored. A file that was never screened still gets a fresh key. Bulk screening uses the same key.
+  Covered in both clients by a journey with a double click and a lost response; it fails with a random key or without
+  the click guard.
+- Both ops pages now read errors through the shared parser, so a refused request shows the server's reason and error
+  reference (for example "Period must be between 1 and 90 days. Error reference: ...") instead of "Request failed (400)".
