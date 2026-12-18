@@ -254,13 +254,13 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
   }
 
   @Test
-  void bothFilesPagesShowLiveProcessingForTheVirusScanStage() {
+  void theClassicFilesPageShowsLiveProcessingForTheVirusScanStage() {
     String scanning = JOB.formatted("aaaaaaaa-0000-0000-0000-000000000003", UPLOADS + "scan.pdf",
         "PROCESSING", "SCANNING", "null", "null");
     page.route("**/api/indexing-jobs", route -> route.fulfill(
         new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
             .setBody("[" + scanning + "]")));
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       page.navigate(origin + "/files");
       assertThat(page.locator("#live-progress")).isVisible();
       assertThat(page.locator("#live-progress-list")).containsText("scan.pdf");

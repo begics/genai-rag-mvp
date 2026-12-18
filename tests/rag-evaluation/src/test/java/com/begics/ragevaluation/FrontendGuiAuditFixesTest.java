@@ -24,78 +24,6 @@ class FrontendGuiAuditFixesTest extends FrontendSmokeSupport {
   }
 
   @Test
-  void g01NextAssistantShowsTheStorageLoadErrorVisiblyInsteadOfOnlyInsideCollapsedDetails() {
-    failStorage();
-    page.navigate(nextBaseUrl + "/assistant");
-    assertThat(page.locator("#wizard-load-error")).isVisible();
-    assertThat(page.locator("#wizard-load-error-text")).containsText("Could not load your files");
-    assertThat(page.locator("#wizard-load-refresh")).isVisible();
-    assertFalse((Boolean) page.locator(".workspace-files").evaluate("details => details.open"));
-
-    page.unroute("**/api/storage");
-    page.locator("#wizard-load-refresh").click();
-    assertThat(page.locator("#wizard-load-error")).isHidden();
-    ignoreExpectedServerErrors();
-  }
-
-  @Test
-  void g02NextAssistantMovesFocusWhenTheViewChanges() {
-    page.navigate(nextBaseUrl + "/assistant");
-    page.waitForFunction("() => isAuthenticated && !!currentStorage");
-    assertThat(page.locator("#workspace")).hasAttribute("data-view", "ask");
-
-    page.locator("#prepare-document").focus();
-    page.locator("#prepare-document").press("Enter");
-    assertThat(page.locator("#workspace")).hasAttribute("data-view", "prepare");
-    assertThat(page.locator("#wizard-upload-title")).isFocused();
-
-    page.locator("#wizard-return").press("Enter");
-    assertThat(page.locator("#workspace")).hasAttribute("data-view", "ask");
-    assertThat(page.locator("#chat-title")).isFocused();
-
-    // The top-bar button is the only "Prepare a document" control in the Ask view.
-    assertThat(page.getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
-        new com.microsoft.playwright.Page.GetByRoleOptions().setName("Prepare a document"))).hasCount(1);
-    page.locator("#prepare-document").focus();
-    page.locator("#prepare-document").press("Enter");
-    assertThat(page.locator("#wizard-upload-title")).isFocused();
-    assertTrue((Boolean) page.evaluate("() => document.activeElement !== document.body"));
-  }
-
-  /** Focus is moved only when a step change hides the control that had it; focus the user left elsewhere stays. */
-  @Test
-  void g02TheWizardNeverTakesFocusThatWasNotInsideTheStepThatLeaves() {
-    page.navigate(nextBaseUrl + "/assistant");
-    page.waitForFunction("() => isAuthenticated && !!currentStorage");
-    page.locator("#prepare-document").click();
-    assertThat(page.locator("#workspace")).hasAttribute("data-view", "prepare");
-
-    // The user was in the wizard, then clicked on empty page space: focus is on the body.
-    page.locator("#file-input").focus();
-    page.evaluate("() => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))");
-    page.evaluate("() => document.activeElement.blur()");
-    page.evaluate("() => setWizardStep('screening', 'Screening')");
-    assertTrue((Boolean) page.evaluate("() => document.activeElement === document.body"),
-        "a background step change must not pull focus to the heading");
-
-    // Focus inside the step that leaves is carried to the new step.
-    page.evaluate("() => setWizardStep('upload', 'Choose')");
-    page.locator("#file-input").focus();
-    page.evaluate("() => setWizardStep('review', 'Review')");
-    assertThat(page.locator("#wizard-review-title")).isFocused();
-  }
-
-  @Test
-  void g01TheLoadErrorDisappearsOnSignOut() {
-    failStorage();
-    page.navigate(nextBaseUrl + "/assistant");
-    assertThat(page.locator("#wizard-load-error")).isVisible();
-    page.evaluate("() => setAuthenticated(false)");
-    assertThat(page.locator("#wizard-load-error")).isHidden();
-    ignoreExpectedServerErrors();
-  }
-
-  @Test
   void g03VisuallyHiddenLabelsOnTheAssistantAreNotRenderedAsVisibleText() {
     for (String origin : List.of(baseUrl, nextBaseUrl)) {
       page.navigate(origin + "/assistant");
@@ -131,7 +59,8 @@ class FrontendGuiAuditFixesTest extends FrontendSmokeSupport {
   @Test
   void g05HiddenFolderInputsAreNotTabStopsButTheVisibleChooseFilesPathRemains() {
     for (String origin : List.of(baseUrl, nextBaseUrl)) {
-      for (String path : List.of("/assistant", "/files")) {
+      // The Next client no longer has file inputs on its Ask page; adding documents is in its Library.
+      for (String path : origin.equals(nextBaseUrl) ? List.of("/files") : List.of("/assistant", "/files")) {
         page.navigate(origin + path);
         page.waitForFunction("() => !!document.getElementById('folder-input')");
         assertEquals("-1", page.locator("#folder-input").getAttribute("tabindex"),
@@ -171,8 +100,10 @@ class FrontendGuiAuditFixesTest extends FrontendSmokeSupport {
           .setContentType("application/problem+json").setBody("{\"detail\":\"boom\"}")));
       page.navigate(origin + "/files");
       assertThat(page.locator("#page-status")).containsText("Could not load your library");
-      assertThat(page.locator("#budget-status")).hasText("Estimated usage not loaded.");
-      assertThat(page.locator("#budget-amount")).hasText("Not loaded");
+      if (origin.equals(baseUrl)) { // the Next client's budget moved to Admin
+        assertThat(page.locator("#budget-status")).hasText("Estimated usage not loaded.");
+        assertThat(page.locator("#budget-amount")).hasText("Not loaded");
+      }
       assertThat(page.locator("#visible-count")).hasText("Not loaded");
       assertThat(page.locator("#file-rows")).not().containsText("Loading");
       assertThat(page.locator("#file-rows")).containsText("Files not loaded.");

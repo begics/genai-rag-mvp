@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
-/** Files page: the live processing panel in both clients, drawn from the progress fields of the job list. */
+/** Classic Files page: the live processing panel, drawn from the progress fields of the job list. The Next client shows the same progress inside the Library rows (FrontendLibraryTableTest). */
 @Tag("frontend")
 class FrontendLiveProgressTest extends FrontendSmokeSupport {
   private static final String KEY = UPLOADS + "handbook.pdf";
@@ -52,7 +52,7 @@ class FrontendLiveProgressTest extends FrontendSmokeSupport {
 
   @Test
   void aStepWithCountsShowsItsNameABarThePercentageAndTheTimeLeftInBothClients() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       serve("PROCESSING", "EMBEDDING", poll -> job("PROCESSING", "EMBEDDING", true,
           ",\"progressDone\":120,\"progressTotal\":480,\"stageElapsedMillis\":30000"));
       open(origin);
@@ -79,7 +79,7 @@ class FrontendLiveProgressTest extends FrontendSmokeSupport {
 
   @Test
   void aStepWithoutCountsIsShownAsRunningWithItsElapsedTimeAndAnOlderServerStillWorks() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       serve("PROCESSING", "READING", poll -> job("PROCESSING", "READING", false,
           ",\"progressDone\":null,\"progressTotal\":null,\"stageElapsedMillis\":14000"));
       open(origin);
@@ -101,7 +101,7 @@ class FrontendLiveProgressTest extends FrontendSmokeSupport {
 
   @Test
   void theListIsPolledEverySecondWhileAJobRunsAndNotAtAllWhenIdle() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       serve("PROCESSING", "EMBEDDING", poll -> job("PROCESSING", "EMBEDDING", true,
           ",\"progressDone\":10,\"progressTotal\":100,\"stageElapsedMillis\":" + (1000 * poll)));
       open(origin);
@@ -123,7 +123,7 @@ class FrontendLiveProgressTest extends FrontendSmokeSupport {
 
   @Test
   void ticksUpdateInPlaceWithoutRebuildingTheTableOrTheAnnouncedStepName() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       serve("PROCESSING", "EMBEDDING", poll -> job("PROCESSING", "EMBEDDING", true,
           ",\"progressDone\":" + Math.min(poll * 10, 100) + ",\"progressTotal\":100,\"stageElapsedMillis\":" + (1000 * poll)));
       open(origin);
@@ -150,7 +150,7 @@ class FrontendLiveProgressTest extends FrontendSmokeSupport {
 
   @Test
   void whenTheStepChangesTheBarMovesFromCountsBackToRunningAndTheStepsAdvance() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       serve("PROCESSING", "EMBEDDING", poll -> poll < 3
           ? job("PROCESSING", "EMBEDDING", true,
               ",\"progressDone\":50,\"progressTotal\":100,\"stageElapsedMillis\":5000")

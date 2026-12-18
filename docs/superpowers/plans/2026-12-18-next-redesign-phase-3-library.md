@@ -58,3 +58,11 @@
 ### Task 5: Verification
 
 - [ ] Mutation checks (chip filter wrong, Next action wrong for a status, progress not in row, budget visible to non-administrators, Nginx rule reverted), screenshots at 375/1280, full verify, frontend, load and frontend-auth lanes, docs (spec phase list, optimization report, README access note), commit, squash-merge into local `main`.
+
+## Notes from the build
+
+- The filter chips are `data-library-view` buttons: all, needs-you, active, indexed, failed (not the names planned above).
+- The failed-file button is labelled "Try again" because the journey tests already use that wording.
+- Ask lost the wizard entirely, not only its upload controls; `assistant-files.js` keeps `updateEmptyState` and `loadStorage`.
+- The mutation run found three survivors (progress rendered at row build, row reuse while progress moves, stale Ask
+  pointer); each now has a test and all 11 mutants are killed.

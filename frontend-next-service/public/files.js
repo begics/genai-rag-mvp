@@ -71,7 +71,7 @@ let isUploading = false;
 let selectedFileKey;
 let selectedChunk = 0;
 let previewText;
-let activeLibraryView = "review";
+let activeLibraryView = "needs-you";
 let defaultLibraryView = true;
 let bulkInProgress = false;
 let pendingBulkApproval;
@@ -79,25 +79,6 @@ let bulkController;
 let bulkStopping = false;
 let bulkJobs = new Map();
 let bulkAttempted = new Set();
-let budgetAdmin = false;
-
-document.getElementById("budget-request-form").addEventListener("submit", async event => {
-  event.preventDefault();
-  const button = event.currentTarget.querySelector("button");
-  const status = document.getElementById("budget-request-status");
-  button.disabled = true;
-  try {
-    await apiRequest("/api/budget/requests", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ requestedChf: document.getElementById("budget-request-amount").value })
-    });
-      refreshBudget().catch(error => console.error("Could not load budget", error));
-  } catch (error) {
-    status.textContent = `Request not confirmed: ${error.message}`;
-  } finally {
-    button.disabled = false;
-  }
-});
 
 function showNotice(message, isError = false) {
   pageStatus.textContent = message;
@@ -109,8 +90,7 @@ function arrangeFilesLanding() {
   const upload = document.getElementById("upload-panel");
   const summary = document.querySelector(".summary-grid");
   const usage = document.querySelector(".usage-grid");
-  const budget = document.getElementById("budget-heading").closest(".panel");
-  actionPanel.after(library, upload, summary, usage, budget);
+  actionPanel.after(library, upload, summary, usage);
 }
 
 function updateMobileReviewView() {
@@ -122,23 +102,22 @@ function updateMobileReviewView() {
 
 function updateDefaultLibraryView() {
   if (!defaultLibraryView || !currentStorage) return;
-  activeLibraryView = currentStorage.files.some(file => statusOf(file) === "AWAITING_APPROVAL")
-    ? "review" : "all";
+  activeLibraryView = currentStorage.files.some(needsYou) ? "needs-you" : "all";
   document.querySelectorAll("[data-library-view]").forEach(tab => {
     const selected = tab.dataset.libraryView === activeLibraryView;
     tab.classList.toggle("is-active", selected);
     tab.setAttribute("aria-pressed", String(selected));
   });
-  document.getElementById("files-heading").textContent =
-    activeLibraryView === "review" ? "Pending approvals" : "Recent files";
+  updateLibraryHeading(activeLibraryView);
 }
 
 function updateLibraryHeading(view) {
   document.getElementById("files-heading").textContent = ({
-    all: "Recent files",
-    review: "Pending approvals",
-    active: "In-progress files",
-    indexed: "Searchable files"
+    all: "All files",
+    "needs-you": "Needs you",
+    active: "Running",
+    indexed: "Searchable",
+    failed: "Failed"
   })[view] || "Filtered files";
 }
 
@@ -160,16 +139,10 @@ function showAuthenticationRequired() {
   configurePaperImport(null);
   stopPolling();
   isAuthenticated = false;
-  budgetAdmin = false;
   accountName.textContent = "";
   loginLink.hidden = false;
   logoutButton.hidden = true;
   document.querySelectorAll("[data-full-access]").forEach(link => { link.hidden = true; });
-  document.getElementById("budget-admin").hidden = true;
-  document.getElementById("budget-admin-requests").replaceChildren();
-  document.getElementById("budget-amount").textContent = "Sign in";
-  document.getElementById("budget-status").textContent = "Sign in to view your budget.";
-  document.getElementById("budget-request-status").textContent = "";
   currentStorage = undefined;
   currentJobs = [];
   renderLiveProgress([]);
@@ -201,8 +174,6 @@ function showAuthenticationRequired() {
 function markNotLoaded() {
   const placeholders = {
     "visible-count": "Not loaded",
-    "budget-amount": "Not loaded",
-    "budget-status": "Estimated usage not loaded.",
     "upload-limits": "Upload limits not loaded"
   };
   for (const [id, text] of Object.entries(placeholders)) {
@@ -348,7 +319,6 @@ async function refreshData() {
     }
     renderLiveProgress(jobs);
     updateMobileReviewView();
-    await refreshBudget();
     document.getElementById("folder-button").disabled = !isAuthenticated;
     lastUpdated.textContent = `Updated ${new Date().toLocaleTimeString()}`;
     actionPanel.hidden = true;
@@ -390,7 +360,6 @@ async function loadWorkspaces() {
     maxUploadFileBytes = limits.fileBytes;
     maxUploadBatchFiles = limits.batchFiles;
     maxUploadBatchBytes = limits.batchBytes;
-    configurePaperImport(limits.paperImport);
     document.getElementById("upload-limits").textContent =
       `${formatBytes(maxUploadFileBytes)}/file · ${formatBytes(maxUploadBatchBytes)}/batch · ${maxUploadBatchFiles} files`;
     if (!workspaces.length) throw new Error("No workspace is assigned to this account.");
@@ -410,8 +379,8 @@ async function loadWorkspaces() {
     logoutButton.hidden = false;
     const fullAccess = Array.isArray(user.authorities) && user.authorities.includes("ROLE_FULL_ACCESS");
     document.querySelectorAll("[data-full-access]").forEach(link => { link.hidden = !fullAccess; });
-    budgetAdmin = Array.isArray(user.authorities) && user.authorities.includes("ROLE_ADMIN");
-    document.getElementById("budget-admin").hidden = !budgetAdmin;
+    // The Library is for every signed-in user; paper import stays with full access (the server enforces it too).
+    configurePaperImport(fullAccess ? limits.paperImport : null);
     workspaceSelect.disabled = false;
     refreshButton.disabled = false;
     document.getElementById("file-input").disabled = false;
@@ -439,7 +408,7 @@ workspaceSelect.addEventListener("change", () => {
   renderLiveProgress([]);
   currentDocuments = [];
   defaultLibraryView = true;
-  activeLibraryView = "review";
+  activeLibraryView = "needs-you";
   selectedKeys.clear();
   selectedFileKey = undefined;
   previewText = undefined;

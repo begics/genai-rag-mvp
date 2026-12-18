@@ -199,6 +199,10 @@ jobs:
         if: steps.changes.outputs.build == 'true'
         run: sh scripts/testing/test-frontend-auth.sh
 
+      - name: Test frontend authentication routing (Next client)
+        if: steps.changes.outputs.build == 'true'
+        run: FRONTEND_DOCKERFILE=frontend-next-service/Dockerfile LIBRARY_FOR_SIGNED_IN=200 sh scripts/testing/test-frontend-auth.sh
+
   # Aggregates the parallel jobs into one status check for an optional branch rule.
   verify:
     name: verify

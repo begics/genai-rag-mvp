@@ -85,10 +85,17 @@ class FrontendAccessibilityDepthTest extends FrontendSmokeSupport {
   private String uploadButtonFor(String origin, String files) {
     page.route("**/api/limits", route -> route.fulfill(
         new Route.FulfillOptions().setContentType("application/json").setBody(LIMITS)));
-    page.navigate(origin + "/assistant");
+    // Classic adds documents on its Ask page; the Next client's Library is its Files page.
+    page.navigate(origin + (origin.equals(baseUrl) ? "/assistant" : "/files"));
     page.waitForFunction("() => isAuthenticated && !!currentStorage");
-    if (page.locator("#prepare-document").count() > 0) page.locator("#prepare-document").click();
-    page.evaluate("() => { selectedFiles = " + files + "; updateFileSelection(); }");
+    if (page.locator("#prepare-document").count() > 0 && origin.equals(baseUrl)) page.locator("#prepare-document").click();
+    if (origin.equals(baseUrl)) {
+      page.evaluate("() => { selectedFiles = " + files + "; updateFileSelection(); }");
+    } else {
+      // The Library reads the selection from its file input.
+      page.evaluate("() => { Object.defineProperty(document.getElementById('file-input'), 'files',"
+          + " { configurable: true, value: " + files + " }); renderUploadQueue(); }");
+    }
     return page.locator("#upload-button").textContent().trim()
         + "|" + page.locator("#upload-button").isDisabled();
   }
@@ -105,7 +112,8 @@ class FrontendAccessibilityDepthTest extends FrontendSmokeSupport {
     for (String origin : List.of(baseUrl, nextBaseUrl)) {
       expectUpload(origin, "[{name:'a.txt',size:9}]", null, false, "below the file limit");
       expectUpload(origin, "[{name:'a.txt',size:10}]", null, false, "at the file limit");
-      expectUpload(origin, "[{name:'a.txt',size:11}]", "A file exceeds 10 bytes", true,
+      expectUpload(origin, "[{name:'a.txt',size:11}]",
+          origin.equals(baseUrl) ? "A file exceeds 10 bytes" : "1 file(s) exceed 10 B", true,
           "above the file limit");
     }
   }

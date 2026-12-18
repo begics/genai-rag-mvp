@@ -354,3 +354,13 @@ highlighted: a panel beside the answer on wide screens (the page makes room for 
 It steps between the answer's sources, shares "Wrong source" with the card, drops a response for a source already left,
 and offers Retry when a load fails. The Next client now has its own How it works page in the side navigation.
 
+
+### Next client redesign, phase 3: Library
+
+In the Next client the Library is one table: filter chips (All, Needs you, Active, Searchable, Failed) with counts,
+a status badge per file, a "Next" column with at most one button (Screen, Review, Try again), and the running step with
+its progress bar inside the row, updated in place every second without rebuilding the row. The page opens to every
+signed-in user for their own workspaces (Nginx now requires full access only for `ops.html`); paper import, the
+storage budget and other full-access controls stay hidden for others and the server still enforces them. The budget
+moved to Admin. The preparation wizard left Ask: Ask is questions and answers, and its empty state points to the
+Library. The classic client is unchanged until it is retired.

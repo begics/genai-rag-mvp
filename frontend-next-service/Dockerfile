@@ -37,7 +37,7 @@ FROM nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c68
 
 USER root
 RUN mkdir -p /etc/nginx/snippets && chmod 755 /etc/nginx/snippets
-COPY --chmod=644 frontend-service/nginx/default.conf /etc/nginx/conf.d/default.conf
+COPY --chmod=644 frontend-next-service/nginx/default.conf /etc/nginx/conf.d/default.conf
 COPY --chmod=644 frontend-service/nginx/security-headers.conf /etc/nginx/snippets/frontend-security-headers.conf
 COPY --chmod=644 frontend-service/nginx/backend-proxy.conf /etc/nginx/snippets/backend-proxy.conf
 COPY --from=shell /build/ /usr/share/nginx/html/

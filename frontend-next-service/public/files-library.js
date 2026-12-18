@@ -255,6 +255,17 @@ function exportLibraryCsv() {
   showNotice(`Exported ${files.length} file${files.length === 1 ? "" : "s"} as CSV.`);
 }
 
+// What needs a person: a file not yet screened, findings waiting for a decision, or a failure to look at.
+function needsYou(file) {
+  const status = statusOf(file);
+  return status === "UPLOADED" || status === "AWAITING_APPROVAL" || status === "FAILED" || status === "DEAD_LETTER";
+}
+
+function isFailed(file) {
+  const status = statusOf(file);
+  return status === "FAILED" || status === "DEAD_LETTER";
+}
+
 function filteredFiles() {
   const search = searchInput.value.trim().toLocaleLowerCase();
   const status = statusFilter.value;
@@ -262,9 +273,10 @@ function filteredFiles() {
   return sortedFiles((currentStorage?.files || []).filter(file => {
     const fileStatus = statusOf(file);
     const matchesView = activeLibraryView === "all"
-      || (activeLibraryView === "review" && fileStatus === "AWAITING_APPROVAL")
+      || (activeLibraryView === "needs-you" && needsYou(file))
       || (activeLibraryView === "active" && activeStatuses.has(fileStatus))
-      || (activeLibraryView === "indexed" && file.indexed);
+      || (activeLibraryView === "indexed" && file.indexed)
+      || (activeLibraryView === "failed" && isFailed(file));
     const matchesSearch = !search || file.filename.toLocaleLowerCase().includes(search);
     const matchesStatus = status === "all" || (status === "active"
       ? activeStatuses.has(fileStatus) : fileStatus === status);
@@ -280,7 +292,11 @@ function renderStats(storage) {
   let active = 0;
   let review = 0;
   let searchable = 0;
+  let attention = 0;
+  let failed = 0;
   for (const file of files) {
+    if (needsYou(file)) attention++;
+    if (isFailed(file)) failed++;
     const status = statusOf(file);
     if (status === "UPLOADED") {
       uploaded++;
@@ -309,8 +325,9 @@ function renderStats(storage) {
     storage ? String(review) : "—";
   document.getElementById("indexed-count").textContent =
     storage ? String(searchable) : "—";
-  document.getElementById("review-tab-count").textContent =
-    storage ? String(review) : "—";
+  document.getElementById("all-tab-count").textContent = storage ? String(files.length) : "—";
+  document.getElementById("needs-you-tab-count").textContent = storage ? String(attention) : "—";
+  document.getElementById("failed-tab-count").textContent = storage ? String(failed) : "—";
   document.getElementById("active-tab-count").textContent =
     storage ? String(active) : "—";
   document.getElementById("indexed-tab-count").textContent =
@@ -358,6 +375,7 @@ function reconcileRows(desired) {
 
 function buildFileRow(file, status, job) {
   const row = document.createElement("tr");
+  row.dataset.key = file.key;
   row.classList.toggle("is-selected", file.key === selectedFileKey);
 
   const selectCell = document.createElement("td");
@@ -405,6 +423,13 @@ function buildFileRow(file, status, job) {
   badge.className = `status-badge status-${status.toLowerCase().replaceAll("_", "-")}`;
   badge.textContent = statusLabel(status, file.indexed);
   statusCell.append(badge);
+  if (job && (job.status === "QUEUED" || job.status === "PROCESSING")) {
+    // The running step and its progress live in the row and are kept up to date by updateRowProgress.
+    const progress = document.createElement("div");
+    progress.className = "row-progress";
+    ProgressModel.renderActive(progress, job);
+    statusCell.append(progress);
+  }
   row.append(statusCell);
 
   const sizeCell = document.createElement("td");
@@ -427,21 +452,42 @@ function buildFileRow(file, status, job) {
   }
   row.append(detailCell);
 
+  // One next step per file: screen what is new, decide what has findings, try again what failed. A file that is
+  // running, already searchable or stopped has none; every other action stays in the details.
+  const nextCell = document.createElement("td");
+  nextCell.className = "next-action";
+  const next = nextActionFor(file, status);
+  if (next) nextCell.append(makeButton(next.label, "row-action primary-action", next.run, bulkInProgress));
+  row.append(nextCell);
+
   const actionsCell = document.createElement("td");
   actionsCell.className = "actions-cell";
   const actions = document.createElement("div");
   actions.className = "row-actions";
   actions.append(makeButton("Details", "row-action", () => selectFile(file.key)));
-  if (canSubmitForScreening(file)) {
-    const busy = activeStatuses.has(status) || status === "AWAITING_APPROVAL";
-    const indexLabel = status === "FAILED" || status === "DEAD_LETTER" || status === "CANCELLED"
-      ? "Try again" : file.indexed ? "Re-screen" : "Screen";
-    actions.append(makeButton(indexLabel, "row-action primary-action",
-      () => submitForScreening(file), busy || bulkInProgress, busy ? "Wait for the current review or job to finish" : ""));
-  }
   actionsCell.append(actions);
   row.append(actionsCell);
   return row;
+}
+
+function nextActionFor(file, status) {
+  if (status === "UPLOADED" && canSubmitForScreening(file)) {
+    return { label: "Screen", run: () => submitForScreening(file) };
+  }
+  if (status === "AWAITING_APPROVAL") return { label: "Review", run: () => selectFile(file.key) };
+  if ((status === "FAILED" || status === "DEAD_LETTER") && canSubmitForScreening(file)) {
+    return { label: "Try again", run: () => submitForScreening(file) };
+  }
+  return null;
+}
+
+// Keeps the progress inside running rows current without rebuilding them.
+function updateRowProgress(jobs) {
+  for (const job of jobs) {
+    if (job.status !== "QUEUED" && job.status !== "PROCESSING") continue;
+    const container = fileRows.querySelector(`tr[data-key="${CSS.escape(job.source)}"] .row-progress`);
+    if (container) ProgressModel.renderActive(container, job);
+  }
 }
 
 function renderFiles() {
@@ -476,7 +522,8 @@ function renderFiles() {
     const job = jobForFile(file);
     // A row is rebuilt only when something it shows or does has changed; otherwise the same element is kept,
     // so a refresh does not drop focus, hover or an open control on the other rows of a large library.
-    const signature = JSON.stringify([file, job, reviewJobForFile(file)?.id, file.key === selectedFileKey,
+    const stableJob = job ? ProgressModel.withoutProgress([job])[0] : job;
+    const signature = JSON.stringify([file, stableJob, reviewJobForFile(file)?.id, file.key === selectedFileKey,
       selectedKeys.has(file.key), bulkInProgress]);
     let cached = rowCache.get(file.key);
     if (!cached || cached.signature !== signature) {

@@ -2,6 +2,10 @@
 set -eu
 
 cd "$(git rev-parse --show-toplevel)"
+# FRONTEND_DOCKERFILE picks the image; LIBRARY_FOR_SIGNED_IN is what a signed-in user without full access gets for
+# /files: the classic client keeps it administrator-only (403), the Next client opens its Library to them (200).
+dockerfile=${FRONTEND_DOCKERFILE:-frontend-service/Dockerfile}
+library=${LIBRARY_FOR_SIGNED_IN:-403}
 network="rag-frontend-auth-$$"
 backend="rag-frontend-auth-backend-$$"
 frontend="rag-frontend-auth-proxy-$$"
@@ -13,7 +17,7 @@ cleanup() {
 }
 trap cleanup EXIT HUP INT TERM
 
-docker build -q -f frontend-service/Dockerfile -t "$image" . >/dev/null
+docker build -q -f "$dockerfile" -t "$image" . >/dev/null
 docker network create "$network" >/dev/null
 docker run -d --name "$backend" --network "$network" \
   --network-alias rag-service --network-alias security-service \
@@ -54,14 +58,14 @@ done
 for path in / /assistant /index.html; do
   check_status 200 -H 'Cookie: session=limited' "$base$path"
 done
-for path in /files /files.html /ops /ops.html; do
-  check_status 403 -H 'Cookie: session=limited' "$base$path"
+for path in /files /files.html '/%66iles.html' '/./files.html'; do
+  check_status "$library" --path-as-is -H 'Cookie: session=limited' "$base$path"
 done
-denied=$(curl -sS -H 'Cookie: session=limited' "$base/files")
-echo "$denied" | grep -q '<h1>Access denied</h1>' || exit 1
-for path in '/%66iles.html' '/%6fps.html' '/./files.html' '//ops.html'; do
+for path in /ops /ops.html '/%6fps.html' '//ops.html'; do
   check_status 403 --path-as-is -H 'Cookie: session=limited' "$base$path"
 done
+denied=$(curl -sS -H 'Cookie: session=limited' "$base/ops")
+echo "$denied" | grep -q '<h1>Access denied</h1>' || exit 1
 for pair in 'assistant:assistant' 'index.html:assistant' 'files:files' 'ops:ops'; do
   path=${pair%:*}
   destination=${pair#*:}
@@ -87,4 +91,4 @@ headers=$(curl -sS -D - -o /dev/null -H 'Cookie: session=valid' "$base/index.htm
 echo "$headers" | grep -qi '^Cache-Control: no-store' || exit 1
 docker stop "$backend" >/dev/null
 check_status 500 -H 'Cookie: session=valid' "$base/assistant"
-echo "Nginx authentication routing and fail-closed checks passed."
+echo "Nginx authentication routing and fail-closed checks passed for $dockerfile."

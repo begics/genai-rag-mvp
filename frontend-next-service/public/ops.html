@@ -21,6 +21,7 @@
   <script src="/ops-incidents.js" defer></script>
   <script src="/ops-ragas.js" defer></script>
   <script src="/ops.js" defer></script>
+  <script src="/admin-budget.js" defer></script>
   <script src="/recent-questions.js" defer></script>
   <script src="/app-shell.js" defer></script>
 </head>
@@ -195,6 +196,28 @@
       </div>
     </section>
     <p class="author-credit">Author: Slaven Begic · <a href="mailto:slaven@begic.ai">slaven@begic.ai</a></p>
+
+    <section class="panel ops-budget" id="budget" aria-labelledby="budget-heading">
+      <div class="section-heading">
+        <div>
+          <h2 id="budget-heading">API usage budget</h2>
+          <p>Monthly advisory budget per account, across workspaces (UTC).</p>
+        </div>
+        <strong id="budget-amount">Loading…</strong>
+      </div>
+      <p id="budget-status" role="status" aria-live="polite">Loading estimated usage…</p>
+      <p class="privacy-note">Estimates are incomplete: older calls, unknown prices or tokens, retries, and some provider operations may not be included. This is not a spending cap; requests continue when the budget is reached.</p>
+      <form id="budget-request-form">
+        <label for="budget-request-amount">Requested total monthly budget (CHF)</label>
+        <input id="budget-request-amount" type="number" min="0.01" max="99999999999999.99" step="0.01" required>
+        <button class="button secondary" type="submit">Request administrator approval</button>
+      </form>
+      <p id="budget-request-status" role="status" aria-live="polite"></p>
+      <div id="budget-admin" hidden>
+        <h3>Budget requests awaiting administrator decision</h3>
+        <div id="budget-admin-requests"></div>
+      </div>
+    </section>
   </main>
 </body>
 </html>

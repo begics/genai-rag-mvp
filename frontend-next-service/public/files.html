@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light">
   <meta name="theme-color" content="#f6f2e8">
   <meta name="description" content="Manage files, review screening findings, and control what is searchable in your private RAG workspace.">
-  <title>Files · RAG assistant - begic.ai</title>
+  <title>Library · RAG assistant - begic.ai</title>
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="RAG assistant - begic.ai">
@@ -25,7 +25,6 @@
   <script src="/files-detail.js" defer></script>
   <script src="/files-bulk.js" defer></script>
   <script src="/files-upload.js" defer></script>
-  <script src="/files-budget.js" defer></script>
   <script src="/files-progress.js" defer></script>
   <script src="/files.js" defer></script>
 </head>
@@ -59,7 +58,7 @@
     <div class="page-heading">
       <div>
         <div class="eyebrow">Knowledge workspace</div>
-        <h1>Files</h1>
+        <h1>Library</h1>
         <p>Review pending approvals first, then manage the rest of your workspace files.</p>
       </div>
       <a class="primary-link" href="#upload-panel">Add files</a>
@@ -105,27 +104,6 @@
       </article>
     </section>
 
-    <section class="panel upload-panel" aria-labelledby="budget-heading">
-      <div class="section-heading">
-        <div>
-          <h2 id="budget-heading">API usage budget</h2>
-          <p>Monthly advisory budget per account, across workspaces (UTC).</p>
-        </div>
-        <strong id="budget-amount">Loading…</strong>
-      </div>
-      <p id="budget-status" role="status" aria-live="polite">Loading estimated usage…</p>
-      <p class="privacy-note">Estimates are incomplete: older calls, unknown prices or tokens, retries, and some provider operations may not be included. This is not a spending cap; requests continue when the budget is reached.</p>
-      <form id="budget-request-form">
-        <label for="budget-request-amount">Requested total monthly budget (CHF)</label>
-        <input id="budget-request-amount" type="number" min="0.01" max="99999999999999.99" step="0.01" required>
-        <button class="button secondary" type="submit">Request administrator approval</button>
-      </form>
-      <p id="budget-request-status" role="status" aria-live="polite"></p>
-      <div id="budget-admin" hidden>
-        <h3>Budget requests awaiting administrator decision</h3>
-        <div id="budget-admin-requests"></div>
-      </div>
-    </section>
 
     <section class="summary-grid" aria-label="Library overview">
       <article class="summary-card"><span>All files</span><strong id="total-count">—</strong></article>
@@ -135,11 +113,6 @@
     </section>
 
     <section class="panel status-chart" id="status-chart" aria-label="Files by status" hidden></section>
-
-    <section class="panel" id="live-progress" aria-labelledby="live-progress-heading" hidden>
-      <h2 id="live-progress-heading">Live processing</h2>
-      <ul id="live-progress-list" class="live-list"></ul>
-    </section>
 
     <section class="panel upload-panel" id="upload-panel" aria-labelledby="upload-heading">
       <div class="section-heading">
@@ -195,16 +168,17 @@
       <section class="panel files-panel" aria-labelledby="files-heading">
         <div class="files-heading">
           <div>
-    <h2 id="files-heading" tabindex="-1">Pending approvals</h2>
+    <h2 id="files-heading" tabindex="-1">Needs you</h2>
             <p id="visible-count">Loading…</p>
           </div>
           <button type="button" class="button secondary" id="export-csv" disabled>Export CSV</button>
         </div>
-        <nav class="library-tabs" aria-label="Filter files by workflow">
-          <button type="button" class="library-tab" data-library-view="all" aria-pressed="false">Recent files</button>
-          <button type="button" class="library-tab is-active" data-library-view="review" aria-pressed="true">Needs review <span class="tab-count" id="review-tab-count">—</span></button>
-          <button type="button" class="library-tab" data-library-view="active" aria-pressed="false">In progress <span class="tab-count" id="active-tab-count">—</span></button>
+        <nav class="library-tabs" aria-label="Filter files by stage">
+          <button type="button" class="library-tab" data-library-view="all" aria-pressed="false">All <span class="tab-count" id="all-tab-count">—</span></button>
+          <button type="button" class="library-tab is-active" data-library-view="needs-you" aria-pressed="true">Needs you <span class="tab-count" id="needs-you-tab-count">—</span></button>
+          <button type="button" class="library-tab" data-library-view="active" aria-pressed="false">Running <span class="tab-count" id="active-tab-count">—</span></button>
           <button type="button" class="library-tab" data-library-view="indexed" aria-pressed="false">Searchable <span class="tab-count" id="indexed-tab-count">—</span></button>
+          <button type="button" class="library-tab" data-library-view="failed" aria-pressed="false">Failed <span class="tab-count" id="failed-tab-count">—</span></button>
         </nav>
         <div class="filter-toolbar">
           <label class="search-field">
@@ -263,7 +237,7 @@
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th scope="col"><span class="visually-hidden">Select</span></th><th scope="col" aria-sort="none" data-sort-column="name"><button type="button" class="sort-button" data-sort-toggle="name">File</button></th><th scope="col" aria-sort="none" data-sort-column="status"><button type="button" class="sort-button" data-sort-toggle="status">Status</button></th><th scope="col" aria-sort="none" data-sort-column="size"><button type="button" class="sort-button" data-sort-toggle="size">Size</button></th><th scope="col">Details</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+              <tr><th scope="col"><span class="visually-hidden">Select</span></th><th scope="col" aria-sort="none" data-sort-column="name"><button type="button" class="sort-button" data-sort-toggle="name">File</button></th><th scope="col" aria-sort="none" data-sort-column="status"><button type="button" class="sort-button" data-sort-toggle="status">Status</button></th><th scope="col" aria-sort="none" data-sort-column="size"><button type="button" class="sort-button" data-sort-toggle="size">Size</button></th><th scope="col">Details</th><th scope="col">Next</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
             </thead>
             <tbody id="file-rows"><tr><td class="empty-row" colspan="6">Loading files…</td></tr></tbody>
           </table>

@@ -88,21 +88,40 @@
     if (node.textContent !== text) node.textContent = text;
   }
 
-  function createRow(id) {
-    const item = element("li", "live-job");
-    item.dataset.jobId = id;
-    const file = element("strong", "live-file");
-    const steps = element("ol", "live-steps");
-    const active = element("div", "live-active");
-    // Only the step's name is announced, and only when it changes; the bar and its text update silently.
+  // The running step's name, bar and text. Only the name is announced, and only when it changes; the bar and its text
+  // update silently.
+  function createActive() {
+    const root = element("div", "live-active");
     const name = element("span", "live-active-name");
     name.setAttribute("aria-live", "polite");
     name.setAttribute("aria-atomic", "true");
     const bar = element("progress", "live-bar");
     const text = element("span", "live-active-text");
-    active.append(name, bar, text);
-    item.append(file, steps, active);
-    return { item, file, steps, name, bar, text, signature: "" };
+    root.append(name, bar, text);
+    return { root, name, bar, text };
+  }
+
+  function updateActive(refs, active) {
+    setText(refs.name, active.label);
+    refs.bar.setAttribute("aria-label", `${active.label} progress`);
+    if (active.determinate) {
+      refs.bar.max = active.total;
+      refs.bar.value = active.done;
+    } else {
+      refs.bar.removeAttribute("value");
+      refs.bar.removeAttribute("max");
+    }
+    setText(refs.text, progressText(active));
+  }
+
+  function createRow(id) {
+    const item = element("li", "live-job");
+    item.dataset.jobId = id;
+    const file = element("strong", "live-file");
+    const steps = element("ol", "live-steps");
+    const refs = createActive();
+    item.append(file, steps, refs.root);
+    return { item, file, steps, active: refs, signature: "" };
   }
 
   function updateRow(row, job) {
@@ -123,17 +142,21 @@
       if (step.state === "current") item.setAttribute("aria-current", "step");
       else item.removeAttribute("aria-current");
     });
-    const active = model.active;
-    setText(row.name, active.label);
-    row.bar.setAttribute("aria-label", `${active.label} progress`);
-    if (active.determinate) {
-      row.bar.max = active.total;
-      row.bar.value = active.done;
-    } else {
-      row.bar.removeAttribute("value");
-      row.bar.removeAttribute("max");
+    updateActive(row.active, model.active);
+  }
+
+  const activeByContainer = new WeakMap();
+
+  // Draws only the running step of one job (no steps list) into {@code container}, for a table row. The elements are
+  // kept between calls, so a refresh every second changes only the text and the bar.
+  function renderActive(container, job) {
+    let refs = activeByContainer.get(container);
+    if (!refs) {
+      refs = createActive();
+      activeByContainer.set(container, refs);
+      container.append(refs.root);
     }
-    setText(row.text, progressText(active));
+    updateActive(refs, describe(job).active);
   }
 
   // Draws the given active jobs into {@code list}, keeping each job's elements between calls so a refresh every second
@@ -164,5 +187,5 @@
     }
   }
 
-  window.ProgressModel = Object.freeze({ describe, formatElapsed, formatRemaining, withoutProgress, render });
+  window.ProgressModel = Object.freeze({ describe, formatElapsed, formatRemaining, withoutProgress, render, renderActive });
 })();

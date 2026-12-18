@@ -121,6 +121,7 @@ progress::-webkit-progress-value { border-radius: 999px; background: linear-grad
 .usage-card:nth-child(2) progress::-webkit-progress-value { background: linear-gradient(90deg, #52b788, #21845b); }
 progress::-moz-progress-bar { border-radius: 999px; background: #315ee8; }
 .upload-panel { padding: 19px 20px 14px; margin-bottom: 16px; }
+.ops-budget { padding: 19px 20px 14px; margin: 16px 0; }
 .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
 .section-heading h2, .files-heading h2 { margin: 0; font-size: .98rem; letter-spacing: -.015em; }
 .section-heading p, .files-heading p { margin: 4px 0 0; color: var(--muted); font-size: .75rem; line-height: 1.5; }
@@ -394,3 +395,10 @@ th[aria-sort=descending] .sort-button::after { content: " ↓"; opacity: 1; }
   .brand, .account-link, .app-nav a, .guide-toc a { display: inline-flex; align-items: center; min-height: 44px; }
   label:has(> input[type=checkbox]) { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 }
+
+/* Library: the Next column and progress inside a running row. */
+.next-action { white-space: nowrap; }
+.row-progress { display: grid; gap: 4px; margin-top: 6px; min-width: 150px; }
+.row-progress .live-active { grid-template-columns: 1fr; }
+.row-progress .live-active-name { font-size: .78rem; }
+.row-progress .live-active-text { font-size: .74rem; }
