@@ -31,6 +31,9 @@ only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- Both were then updated in place to `f1f6d70` (Next client redesign phase 1, side navigation) on 2026-12-18 after CI
+  passed; the VM runs `integration-20261218-f1f6d70` with `integration-20261218-05cbc17` kept for rollback. No migration;
+  Flyway stays at V47. Same health, initializer, 401 and log checks as below, plus the new navigation assets served.
 - Local `dev_test_2` and the `integration_test` VM were updated in place to commit `05cbc17` on 2026-12-18 (live processing
   progress and answer evidence), after CI passed on that commit. `dev_test_2` used `deploy-dev-test-2.sh`; the VM used
   `release-integration-test.sh main` without `--reset` and now runs release folder `integration-20261218-05cbc17`, with
