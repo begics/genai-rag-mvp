@@ -24,6 +24,23 @@ class SharedContractCoverageTest {
   }
 
   @Test
+  void indexingJobResponsesCarryProgressAndTheOlderFormsLeaveItOut() {
+    var running = new ApiModels.IndexingJobResponse(
+        UUID.randomUUID(), "a.pdf", "PROCESSING", "EMBEDDING", 0, null, "INDEX", "[]", null,
+        null, null, null, null, null, null, null, 1, null, 120, 480, 12_500L);
+    assertThat(running.progressDone()).isEqualTo(120);
+    assertThat(running.progressTotal()).isEqualTo(480);
+    assertThat(running.stageElapsedMillis()).isEqualTo(12_500L);
+
+    var older = new ApiModels.IndexingJobResponse(
+        UUID.randomUUID(), "a.pdf", "PROCESSING", "EMBEDDING", 0, null, "INDEX", "[]", null,
+        null, null, null, null, null, null, null, 1, null);
+    assertThat(older.progressDone()).isNull();
+    assertThat(older.progressTotal()).isNull();
+    assertThat(older.stageElapsedMillis()).isNull();
+  }
+
+  @Test
   void preservesIndexingChunkSearchContent() {
     var chunk = new IndexingTarget.IndexingChunk(0, "Original", 2, 10L, 20L)
         .withSearchContent("Q: Why?\nA: Because.");

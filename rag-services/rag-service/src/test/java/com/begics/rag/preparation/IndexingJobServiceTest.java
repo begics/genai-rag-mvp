@@ -80,6 +80,22 @@ class IndexingJobServiceTest {
   }
 
   @Test
+  void returnsTheStepProgressOfARunningJobInTheListAndSingleReads() {
+    UUID id = UUID.randomUUID();
+    var running = new IndexingJob(id, "big.pdf", null, null, "PROCESSING", Stage.EMBEDDING, 0, null, "INDEX",
+        workspaceId, null, null, null, null, null, null, null, null, null, null, 1, null, null, null,
+        120, 480, 12_500L);
+    when(jobs.get(id, workspaceId)).thenReturn(Optional.of(running));
+    when(jobs.recent(workspaceId)).thenReturn(List.of(running));
+
+    for (var response : List.of(service.get(id, workspaceId), service.recent(workspaceId).getFirst())) {
+      assertThat(response.progressDone()).isEqualTo(120);
+      assertThat(response.progressTotal()).isEqualTo(480);
+      assertThat(response.stageElapsedMillis()).isEqualTo(12_500L);
+    }
+  }
+
+  @Test
   void rejectsOversizedObjectsBeforeCreatingOrStartingAnIndexingJob() {
     UUID workspaceId = UUID.randomUUID();
     String key = "uploads/" + workspaceId + "/large.txt";

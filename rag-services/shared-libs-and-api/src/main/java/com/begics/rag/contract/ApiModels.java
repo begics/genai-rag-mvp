@@ -17,7 +17,19 @@ public final class ApiModels {
       UUID id, String source, String status, String stage, int chunks, String errorMessage, String jobType,
       String reviewFindings, Instant screenedAt,
       String submittedBy, String uploadedBy, Instant uploadedAt, String reviewedBy, Instant reviewedAt,
-      String indexedDocumentId, Instant indexedAt, int attemptCount, Instant nextAttemptAt) {
+      String indexedDocumentId, Instant indexedAt, int attemptCount, Instant nextAttemptAt,
+      Integer progressDone, Integer progressTotal, Long stageElapsedMillis) {
+    /** Without step progress: the form every caller used before progress was reported. */
+    public IndexingJobResponse(
+        UUID id, String source, String status, String stage, int chunks, String errorMessage, String jobType,
+        String reviewFindings, Instant screenedAt,
+        String submittedBy, String uploadedBy, Instant uploadedAt, String reviewedBy, Instant reviewedAt,
+        String indexedDocumentId, Instant indexedAt, int attemptCount, Instant nextAttemptAt) {
+      this(id, source, status, stage, chunks, errorMessage, jobType, reviewFindings, screenedAt,
+          submittedBy, uploadedBy, uploadedAt, reviewedBy, reviewedAt, indexedDocumentId, indexedAt,
+          attemptCount, nextAttemptAt, null, null, null);
+    }
+
     public IndexingJobResponse(
         UUID id, String source, String status, String stage, int chunks, String errorMessage, String jobType,
         String reviewFindings, Instant screenedAt,

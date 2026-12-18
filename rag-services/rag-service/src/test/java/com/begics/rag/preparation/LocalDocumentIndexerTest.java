@@ -77,11 +77,31 @@ class LocalDocumentIndexerTest {
     when(models.embedAll(anyList())).thenAnswer(call -> vectors(call.getArgument(0, List.class).size()));
     org.mockito.Mockito.doNothing().doThrow(
         new IndexingJobStore.LeaseLostException(new IndexingJobStore.Claim(JOB, 0)))
-        .when(jobs).updateStage(any(), eq(Stage.EMBEDDING));
+        .when(jobs).updateProgress(any(), eq(Stage.EMBEDDING), org.mockito.ArgumentMatchers.anyInt(),
+            org.mockito.ArgumentMatchers.anyInt());
     assertThatThrownBy(() -> indexer.indexDocument(new IndexDocumentRequest("a.pdf", WORKSPACE, JOB)))
         .isInstanceOf(IndexingJobStore.LeaseLostException.class);
     verify(models, times(1)).embedAll(anyList());
     org.mockito.Mockito.verifyNoInteractions(store);
+  }
+
+  @Test
+  void reportsHowManyChunksAreEmbeddedBeforeEachBatchAndThenMovesToSaving() {
+    approvedJob(CHUNKS_REF, Instant.now());
+    List<IndexingChunk> chunks = IntStream.range(0, 150).mapToObj(i -> new IndexingChunk(i, "chunk " + i)).toList();
+    when(objects.readApprovedChunks(CHUNKS_REF, WORKSPACE, JOB))
+        .thenReturn(new IndexingChunkArtifact(WORKSPACE, JOB, chunks));
+    when(models.embedAll(anyList())).thenAnswer(call -> vectors(call.getArgument(0, List.class).size()));
+    when(store.saveChunks(eq(WORKSPACE), eq("a.pdf"), anyList(), anyList(), eq("model-a"), eq(JOB), any(), any()))
+        .thenReturn("doc-1");
+
+    indexer.indexDocument(new IndexDocumentRequest("a.pdf", WORKSPACE, JOB));
+
+    var order = org.mockito.Mockito.inOrder(jobs);
+    order.verify(jobs).updateProgress(any(), eq(Stage.EMBEDDING), eq(0), eq(150));
+    order.verify(jobs).updateProgress(any(), eq(Stage.EMBEDDING), eq(100), eq(150));
+    order.verify(jobs).updateStage(any(), eq(Stage.SAVING));
+    verify(jobs, org.mockito.Mockito.never()).updateStage(any(), eq(Stage.EMBEDDING));
   }
 
   @Test

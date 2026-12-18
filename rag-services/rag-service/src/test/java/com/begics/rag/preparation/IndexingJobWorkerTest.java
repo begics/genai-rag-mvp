@@ -169,6 +169,36 @@ class IndexingJobWorkerTest {
   }
 
   @Test
+  void reportsEachScreeningWindowOfALongDocumentButNotAShortOne() {
+    UUID id = UUID.randomUUID();
+    String key = "uploads/" + WorkspaceAccessService.LEGACY_WORKSPACE_ID + "/file/long.txt";
+    DocumentRiskScreening screening = Mockito.mock(DocumentRiskScreening.class);
+    IndexingJobWorker screeningWorker =
+        new IndexingJobWorker(jobs, indexingTarget, documents, screening, new ObjectMapper());
+    when(jobs.claim(id)).thenReturn(Optional.of(claim(id)));
+    when(jobs.get(id)).thenReturn(Optional.of(new IndexingJob(
+        id, key, key, null, "PROCESSING", Stage.READING, 0, null, "INDEX",
+        WorkspaceAccessService.LEGACY_WORKSPACE_ID)));
+    when(screening.evaluate(any())).thenReturn(new DocumentRiskScreening.ScreeningResult(List.of()));
+
+    when(documents.read(eq(key), any())).thenReturn("x".repeat(200_001));
+    screeningWorker.process(id);
+    var order = Mockito.inOrder(jobs);
+    order.verify(jobs).updateProgress(claim(id), Stage.SCREENING, 0, 3);
+    order.verify(jobs).updateProgress(claim(id), Stage.SCREENING, 1, 3);
+    order.verify(jobs).updateProgress(claim(id), Stage.SCREENING, 2, 3);
+
+    Mockito.clearInvocations(jobs);
+    when(jobs.claim(id)).thenReturn(Optional.of(claim(id)));
+    when(jobs.get(id)).thenReturn(Optional.of(new IndexingJob(
+        id, key, key, null, "PROCESSING", Stage.READING, 0, null, "INDEX",
+        WorkspaceAccessService.LEGACY_WORKSPACE_ID)));
+    when(documents.read(eq(key), any())).thenReturn("short text");
+    screeningWorker.process(id);
+    verify(jobs, Mockito.never()).updateProgress(any(), eq(Stage.SCREENING), Mockito.anyInt(), Mockito.anyInt());
+  }
+
+  @Test
   void stagesConverterLayoutWithTheScreenedText() {
     UUID id = UUID.randomUUID();
     String key = "uploads/" + WorkspaceAccessService.LEGACY_WORKSPACE_ID + "/file/scan.pdf";

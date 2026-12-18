@@ -172,6 +172,7 @@ function showAuthenticationRequired() {
   document.getElementById("budget-request-status").textContent = "";
   currentStorage = undefined;
   currentJobs = [];
+  renderLiveProgress([]);
   currentDocuments = [];
   selectedKeys.clear();
   bulkToolbar.hidden = true;
@@ -243,13 +244,14 @@ function schedulePolling() {
     if (document.visibilityState === "visible") {
       pollJobs();
     }
-  }, 3_000);
+  }, 1_000);
 }
 
 // Storage and document lists only change when a job changes status, so a timer poll reads the (small) job
 // list alone and does a full refresh when a job appears, disappears or changes status. Every Nth poll
 // is a full refresh anyway, to pick up changes made elsewhere (another tab, a deleted file).
-const fullRefreshEveryPolls = 10;
+// A poll is a second apart while something runs, so thirty of them keep the full refresh at about every 30 seconds.
+const fullRefreshEveryPolls = 30;
 let pollsSinceFullRefresh = 0;
 
 function jobStatusSignature(jobs) {
@@ -279,10 +281,11 @@ async function pollJobs() {
       needsFullRefresh = true;
       return;
     }
-    if (JSON.stringify(jobs) !== JSON.stringify(currentJobs)) {
-      currentJobs = jobs;
-      renderFiles();
-    }
+    // Elapsed time and counts change on every poll; only a change in what the table shows rebuilds it.
+    const changed = JSON.stringify(ProgressModel.withoutProgress(jobs))
+      !== JSON.stringify(ProgressModel.withoutProgress(currentJobs));
+    currentJobs = jobs;
+    if (changed) renderFiles();
     renderLiveProgress(jobs);
     lastUpdated.textContent = `Updated ${new Date().toLocaleTimeString()}`;
     schedulePolling();
@@ -333,8 +336,8 @@ async function refreshData() {
     if (workspaceId !== activeWorkspaceId) return;
     // An unchanged poll must not rebuild the table: that would drop keyboard focus, scroll and open details.
     const unchanged = Boolean(currentStorage)
-      && JSON.stringify([currentStorage, currentJobs, currentDocuments])
-        === JSON.stringify([storage, jobs, documents]);
+      && JSON.stringify([currentStorage, ProgressModel.withoutProgress(currentJobs), currentDocuments])
+        === JSON.stringify([storage, ProgressModel.withoutProgress(jobs), documents]);
     currentStorage = storage;
     currentJobs = jobs;
     currentDocuments = documents;
@@ -433,6 +436,7 @@ workspaceSelect.addEventListener("change", () => {
   sessionStorage.setItem("rag-workspace-id", activeWorkspaceId);
   currentStorage = undefined;
   currentJobs = [];
+  renderLiveProgress([]);
   currentDocuments = [];
   defaultLibraryView = true;
   activeLibraryView = "review";

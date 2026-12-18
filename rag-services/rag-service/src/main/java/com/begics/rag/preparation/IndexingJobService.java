@@ -284,7 +284,8 @@ public class IndexingJobService {
         job.id(), job.source(), job.status(), job.stage().name(), job.chunks(), job.errorMessage(), job.jobType(),
         job.reviewFindings(), job.screenedAt(), job.submittedBy(),
         job.uploadedBy(), job.uploadedAt(), job.reviewedBy(), job.reviewedAt(),
-        job.indexedDocumentId(), job.indexedAt(), job.attemptCount(), job.nextAttemptAt());
+        job.indexedDocumentId(), job.indexedAt(), job.attemptCount(), job.nextAttemptAt(),
+        job.progressDone(), job.progressTotal(), job.stageElapsedMillis());
   }
 
   private static String validateIdempotencyKey(String key) {

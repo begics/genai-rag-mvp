@@ -264,7 +264,12 @@ public class IndexingJobWorker {
     jobs.updateStage(claim, Stage.SCREENING);
     DocumentRiskScreening.ScreeningResult result = tracing.span("indexing.screening", screeningSpan -> {
       screeningSpan.setAttribute("indexing.screening.input_character_count", text.length());
-      return screening.screen(text, () -> jobs.requireLease(claim));
+      return screening.screen(text, (windowsDone, windowCount) -> {
+        jobs.requireLease(claim);
+        if (windowCount > 1) {
+          jobs.updateProgress(claim, Stage.SCREENING, windowsDone, windowCount);
+        }
+      });
     });
     String findings;
     try {

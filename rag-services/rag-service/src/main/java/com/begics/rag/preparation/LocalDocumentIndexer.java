@@ -135,7 +135,7 @@ public class LocalDocumentIndexer implements IndexingTarget {
     String modelId = null;
     int batchSize = MAX_EMBED_BATCH_SIZE;
     for (int start = 0; start < chunks.size(); start += batchSize) {
-      jobs.updateStage(claim, IndexingJobStore.Stage.EMBEDDING);
+      jobs.updateProgress(claim, IndexingJobStore.Stage.EMBEDDING, start, chunks.size());
       List<String> batch = chunks.subList(start, Math.min(start + batchSize, chunks.size()));
       EmbedResponse response = embed(batch);
       if (modelId == null) {

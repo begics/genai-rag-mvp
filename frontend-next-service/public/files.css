@@ -333,7 +333,12 @@ tbody tr.is-selected { background: #f3f6ff; box-shadow: inset 3px 0 #5278f4; }
 
 .live-list, .live-steps { list-style: none; margin: 0; padding: 0; }
 .live-job { display: grid; gap: .4rem; padding: .6rem 0; border-top: 1px solid var(--border, #ddd); }
-.live-elapsed { color: var(--muted, #555); font-size: .875rem; }
+.live-file { overflow-wrap: anywhere; }
+.live-active { display: grid; grid-template-columns: minmax(8rem, max-content) minmax(8rem, 1fr); gap: .25rem .75rem; align-items: center; }
+.live-active-name { font-weight: 700; }
+.live-bar { width: 100%; height: .75rem; accent-color: var(--green); }
+.live-active-text { grid-column: 1 / -1; color: var(--muted); font-size: .875rem; }
+@media (max-width: 480px) { .live-active { grid-template-columns: 1fr; } }
 .live-steps { display: flex; flex-wrap: wrap; gap: .4rem; }
 .live-steps li { padding: .2rem .6rem; border-radius: 999px; border: 1px solid var(--border, #ccc); font-size: .8125rem; }
 .live-steps li[data-state="done"] { opacity: .65; }
@@ -345,6 +350,8 @@ main[tabindex="-1"]:focus { outline: none; }
 
 /* Files: status chart, sortable column headers. */
 .status-chart { margin-bottom: 16px; padding: 16px 18px; }
+#live-progress { margin-bottom: 16px; padding: 16px 18px; }
+#live-progress h2 { margin: 0; font-size: 1rem; }
 .sort-button { padding: 0; border: 0; color: inherit; background: none; font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; }
 .sort-button::after { content: " ↕"; opacity: .6; }
 th[aria-sort=ascending] .sort-button::after { content: " ↑"; opacity: 1; }
@@ -352,6 +359,7 @@ th[aria-sort=descending] .sort-button::after { content: " ↓"; opacity: 1; }
 .sort-button:focus-visible { outline: 2px solid #244bc2; outline-offset: 3px; border-radius: 3px; }
 @media (max-width: 580px) {
   .status-chart { padding: 14px 13px; }
+  #live-progress { padding: 14px 13px; }
   .sort-button { display: none; }
 }
 

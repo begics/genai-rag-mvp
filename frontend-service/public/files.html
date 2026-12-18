@@ -18,12 +18,14 @@
   <link rel="stylesheet" href="/data-display.css">
   <link rel="stylesheet" href="/files.css">
   <script src="/api-client.js" defer></script>
+  <script src="/progress-model.js" defer></script>
   <script src="/charts.js" defer></script>
   <script src="/files-library.js" defer></script>
   <script src="/files-detail.js" defer></script>
   <script src="/files-bulk.js" defer></script>
   <script src="/files-upload.js" defer></script>
   <script src="/files-budget.js" defer></script>
+  <script src="/files-progress.js" defer></script>
   <script src="/files.js" defer></script>
 </head>
 <body>
@@ -129,6 +131,11 @@
     </section>
 
     <section class="panel status-chart" id="status-chart" aria-label="Files by status" hidden></section>
+
+    <section class="panel live-panel" id="live-progress" aria-labelledby="live-progress-heading" hidden>
+      <h2 id="live-progress-heading">Live processing</h2>
+      <ul id="live-progress-list" class="live-list"></ul>
+    </section>
 
     <section class="panel upload-panel" id="upload-panel" aria-labelledby="upload-heading">
       <div class="section-heading">

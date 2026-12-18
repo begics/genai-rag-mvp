@@ -29,7 +29,11 @@ public class IndexingJobStore {
              j.error_message, j.job_type, j.workspace_id, j.review_findings::text,
              j.screened_at, j.submitted_by, j.reviewed_by, j.reviewed_at,
              j.indexed_document_id, j.indexed_at, u.uploaded_by, u.uploaded_at, j.traceparent,
-             j.attempt_count, j.next_attempt_at, j.content_ref, j.chunks_ref
+             j.attempt_count, j.next_attempt_at, j.content_ref, j.chunks_ref,
+             case when j.status = 'PROCESSING' then j.progress_done end,
+             case when j.status = 'PROCESSING' then j.progress_total end,
+             case when j.status = 'PROCESSING' and j.stage_started_at is not null
+                  then (extract(epoch from clock_timestamp() - j.stage_started_at) * 1000)::bigint end
         from indexing_jobs j
         left join uploaded_objects u on u.object_key = j.source and u.workspace_id = j.workspace_id
       """;
@@ -286,6 +290,7 @@ public class IndexingJobStore {
     List<Integer> attempts = jdbc.query("""
         update indexing_jobs
            set status = 'PROCESSING', stage = 'READING', attempt_count = attempt_count + 1,
+               progress_done = null, progress_total = null, stage_started_at = now(),
                next_attempt_at = null, updated_at = now(), error_message = null,
                lease_expires_at = now() + ?::interval
          where id = ? and status in ('QUEUED', 'RETRY_WAIT')
@@ -308,16 +313,39 @@ public class IndexingJobStore {
   }
 
   public void updateStage(Claim claim, Stage stage) {
+    requireActiveStage(stage);
+    writeStep(claim, stage, null, null);
+  }
+
+  /**
+   * Records how far the running step has got ({@code done} of {@code total} parts) under the same lease guard as
+   * {@link #updateStage}. The step's clock restarts only when the step changes.
+   */
+  public void updateProgress(Claim claim, Stage stage, int done, int total) {
+    requireActiveStage(stage);
+    if (total < 1 || done < 0 || done > total) {
+      throw new IllegalArgumentException("Progress " + done + " of " + total + " is not valid");
+    }
+    writeStep(claim, stage, done, total);
+  }
+
+  private static void requireActiveStage(Stage stage) {
     if (stage == Stage.QUEUED || stage == Stage.RETRY_WAIT || stage == Stage.REVIEW_PENDING
         || stage == Stage.REJECTED || stage == Stage.COMPLETED || stage == Stage.FAILED
         || stage == Stage.DEAD_LETTER || stage == Stage.CANCELLED) {
       throw new IllegalArgumentException("Stage is not an active processing stage: " + stage);
     }
+  }
+
+  private void writeStep(Claim claim, Stage stage, Integer done, Integer total) {
     int updated = jdbc.update("""
         update indexing_jobs
-           set stage = ?, updated_at = now()
+           set stage_started_at = case when stage is distinct from ? then now() else stage_started_at end,
+               progress_done = coalesce(?::integer, case when stage is distinct from ? then null else progress_done end),
+               progress_total = coalesce(?::integer, case when stage is distinct from ? then null else progress_total end),
+               stage = ?, updated_at = now()
          where id = ? and status = 'PROCESSING' and attempt_count = ?
-        """, stage.name(), claim.jobId(), claim.attempt());
+        """, stage.name(), done, stage.name(), total, stage.name(), stage.name(), claim.jobId(), claim.attempt());
     if (updated != 1) {
       throw new LeaseLostException(claim);
     }
@@ -526,7 +554,8 @@ public class IndexingJobStore {
         rs.getObject(10, UUID.class), rs.getString(11), instant(rs.getTimestamp(12)),
         rs.getString(13), rs.getString(14), instant(rs.getTimestamp(15)),
         rs.getString(16), instant(rs.getTimestamp(17)), rs.getString(18), instant(rs.getTimestamp(19)),
-        rs.getString(20), rs.getInt(21), instant(rs.getTimestamp(22)), rs.getString(23), rs.getString(24));
+        rs.getString(20), rs.getInt(21), instant(rs.getTimestamp(22)), rs.getString(23), rs.getString(24),
+        rs.getObject(25, Integer.class), rs.getObject(26, Integer.class), rs.getObject(27, Long.class));
   }
 
   private static Instant instant(Timestamp timestamp) {
@@ -548,7 +577,20 @@ public class IndexingJobStore {
       String errorMessage, String jobType, UUID workspaceId, String reviewFindings, Instant screenedAt,
       String submittedBy, String reviewedBy, Instant reviewedAt,
       String indexedDocumentId, Instant indexedAt, String uploadedBy, Instant uploadedAt, String traceparent,
-      int attemptCount, Instant nextAttemptAt, String contentRef, String chunksRef) {
+      int attemptCount, Instant nextAttemptAt, String contentRef, String chunksRef,
+      Integer progressDone, Integer progressTotal, Long stageElapsedMillis) {
+    public IndexingJob(
+        UUID id, String source, String objectKey, String content, String status, Stage stage, int chunks,
+        String errorMessage, String jobType, UUID workspaceId, String reviewFindings, Instant screenedAt,
+        String submittedBy, String reviewedBy, Instant reviewedAt,
+        String indexedDocumentId, Instant indexedAt, String uploadedBy, Instant uploadedAt, String traceparent,
+        int attemptCount, Instant nextAttemptAt, String contentRef, String chunksRef) {
+      this(id, source, objectKey, content, status, stage, chunks, errorMessage, jobType, workspaceId,
+          reviewFindings, screenedAt, submittedBy, reviewedBy, reviewedAt, indexedDocumentId, indexedAt,
+          uploadedBy, uploadedAt, traceparent, attemptCount, nextAttemptAt, contentRef, chunksRef,
+          null, null, null);
+    }
+
     public IndexingJob(
         UUID id, String source, String objectKey, String content, String status, Stage stage, int chunks,
         String errorMessage, String jobType, UUID workspaceId, String reviewFindings, Instant screenedAt,

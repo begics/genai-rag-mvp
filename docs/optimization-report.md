@@ -311,3 +311,21 @@ request goes to the same route, so concurrent streamed answers and uploads could
 pool is sized for it. It also handles the `Host` header differently. That is a production change with its own
 verification (the proxy-upload lane and a streaming test) for a flake seen once. If the failure comes back in CI or
 in the gateway's logs, start from the pool sizing above.
+
+### Live processing progress on the Files pages
+
+Each file being processed now shows its steps, the name of the running step and live progress, in both clients. The
+worker records `progress_done`, `progress_total` and `stage_started_at` on the job (migration V47) under the existing
+lease guard; the job list returns them only for a `PROCESSING` job, plus `stageElapsedMillis`. Screening reports its
+100,000-character windows and embedding its chunks, so those two steps show a percentage and an estimate of the time
+left (`elapsed × remaining ÷ done`); the other steps are single calls, so they show "running" and how long they have
+run, never an invented percentage. Design and plan: `docs/superpowers/specs/2026-12-18-live-processing-progress-design.md`
+and `docs/superpowers/plans/2026-12-18-live-processing-progress.md`.
+
+- Polling while a job runs is every second (was 3 s); the full refresh of storage and documents stays at about 30 s.
+- A poll used to rebuild the file table whenever the job list differed at all. With elapsed time in every job that would
+  be every second, so both clients now compare job lists without the three progress fields.
+- While a job runs the job list is answered with 200 instead of 304; an idle list is unchanged.
+- Not done: a percentage or estimate for the whole file (it needs a stored history of step durations), estimates for
+  single-call steps, push updates, and the Assistant page's job panels.
+

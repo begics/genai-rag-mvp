@@ -55,6 +55,112 @@ class FileWorkflowStoresIT {
   }
 
   @Test
+  void updateProgressRecordsCountsAndTheStepStartForTheClaimedJob() {
+    UUID workspace = createWorkspace("Progress");
+    var job = jobs.create(workspace, "progress.txt", null, "text");
+    var claim = jobs.claim(job.id()).orElseThrow();
+
+    jobs.updateProgress(claim, IndexingJobStore.Stage.SCREENING, 2, 8);
+
+    assertThat(jobs.get(job.id(), workspace).orElseThrow()).satisfies(running -> {
+      assertThat(running.stage()).isEqualTo(IndexingJobStore.Stage.SCREENING);
+      assertThat(running.progressDone()).isEqualTo(2);
+      assertThat(running.progressTotal()).isEqualTo(8);
+      assertThat(running.stageElapsedMillis()).isBetween(0L, 60_000L);
+    });
+  }
+
+  @Test
+  void repeatingTheSameStageKeepsTheStepClockButChangingItRestartsIt() {
+    UUID workspace = createWorkspace("Step clock");
+    var job = jobs.create(workspace, "clock.txt", null, "text");
+    var claim = jobs.claim(job.id()).orElseThrow();
+    jobs.updateProgress(claim, IndexingJobStore.Stage.EMBEDDING, 1, 4);
+    jdbc.update("update indexing_jobs set stage_started_at = now() - interval '1 hour' where id = ?", job.id());
+
+    jobs.updateProgress(claim, IndexingJobStore.Stage.EMBEDDING, 2, 4);
+    jobs.updateStage(claim, IndexingJobStore.Stage.EMBEDDING);
+    assertThat(jobs.get(job.id(), workspace).orElseThrow()).satisfies(same -> {
+      assertThat(same.stageElapsedMillis()).isGreaterThanOrEqualTo(3_600_000L);
+      assertThat(same.progressDone()).isEqualTo(2);
+    });
+
+    jobs.updateStage(claim, IndexingJobStore.Stage.SAVING);
+    assertThat(jobs.get(job.id(), workspace).orElseThrow()).satisfies(next -> {
+      assertThat(next.stageElapsedMillis()).isBetween(0L, 60_000L);
+      assertThat(next.progressDone()).isNull();
+      assertThat(next.progressTotal()).isNull();
+    });
+  }
+
+  @Test
+  void claimingAgainResetsProgress() {
+    UUID workspace = createWorkspace("Reclaim");
+    var job = jobs.create(workspace, "reclaim.txt", null, "text");
+    var first = jobs.claim(job.id()).orElseThrow();
+    jobs.updateProgress(first, IndexingJobStore.Stage.SCREENING, 3, 5);
+    jdbc.update("update indexing_jobs set status = 'QUEUED', stage = 'QUEUED' where id = ?", job.id());
+
+    var second = jobs.claim(job.id()).orElseThrow();
+
+    assertThat(second.attempt()).isEqualTo(first.attempt() + 1);
+    assertThat(jobs.get(job.id(), workspace).orElseThrow()).satisfies(again -> {
+      assertThat(again.progressDone()).isNull();
+      assertThat(again.progressTotal()).isNull();
+      assertThat(again.stageElapsedMillis()).isBetween(0L, 60_000L);
+    });
+  }
+
+  @Test
+  void progressIsHiddenUnlessTheJobIsProcessing() {
+    UUID workspace = createWorkspace("Masked");
+    var queued = jobs.create(workspace, "queued.txt", null, "text");
+    var queuedClaim = jobs.claim(queued.id()).orElseThrow();
+    jobs.updateProgress(queuedClaim, IndexingJobStore.Stage.EMBEDDING, 1, 2);
+    jdbc.update("update indexing_jobs set status = 'QUEUED', stage = 'QUEUED' where id = ?", queued.id());
+    var waiting = jobs.create(workspace, "waiting.txt", null, "text");
+    var waitingClaim = jobs.claim(waiting.id()).orElseThrow();
+    jobs.updateProgress(waitingClaim, IndexingJobStore.Stage.SCREENING, 1, 2);
+    jobs.awaitApproval(waitingClaim, "text", "[]");
+
+    for (UUID id : List.of(queued.id(), waiting.id())) {
+      assertThat(jobs.get(id, workspace).orElseThrow()).satisfies(hidden -> {
+        assertThat(hidden.progressDone()).isNull();
+        assertThat(hidden.progressTotal()).isNull();
+        assertThat(hidden.stageElapsedMillis()).isNull();
+      });
+    }
+  }
+
+  @Test
+  void aStaleAttemptCannotWriteProgress() {
+    UUID workspace = createWorkspace("Stale progress");
+    var job = jobs.create(workspace, "stale.txt", null, "text");
+    var claim = jobs.claim(job.id()).orElseThrow();
+    jdbc.update("update indexing_jobs set attempt_count = attempt_count + 1 where id = ?", job.id());
+
+    assertThatThrownBy(() -> jobs.updateProgress(claim, IndexingJobStore.Stage.SCREENING, 1, 2))
+        .isInstanceOf(IndexingJobStore.LeaseLostException.class);
+    assertThat(jobs.get(job.id(), workspace).orElseThrow().progressDone()).isNull();
+  }
+
+  @Test
+  void progressMustBeConsistentAndForAnActiveStage() {
+    UUID workspace = createWorkspace("Invalid progress");
+    var job = jobs.create(workspace, "invalid.txt", null, "text");
+    var claim = jobs.claim(job.id()).orElseThrow();
+
+    assertThatThrownBy(() -> jobs.updateProgress(claim, IndexingJobStore.Stage.EMBEDDING, 5, 4))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> jobs.updateProgress(claim, IndexingJobStore.Stage.EMBEDDING, 0, 0))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> jobs.updateProgress(claim, IndexingJobStore.Stage.EMBEDDING, -1, 4))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> jobs.updateProgress(claim, IndexingJobStore.Stage.COMPLETED, 1, 2))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
   void cancelsQueuedRetryingAndReviewPendingJobsButNotSavingOrCompletedJobs() {
     UUID workspace = createWorkspace("Cancel states");
     var queued = jobs.create(workspace, "queued.txt", null, "text");

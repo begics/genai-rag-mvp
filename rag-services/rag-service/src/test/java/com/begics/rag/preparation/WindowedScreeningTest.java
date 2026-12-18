@@ -23,6 +23,29 @@ class WindowedScreeningTest {
   }
 
   @Test
+  void reportsEachWindowWithTheTotalCountBeforeItsCall() {
+    List<String> events = new ArrayList<>();
+    var screening = new WindowedScreening(text -> {
+      events.add("evaluate");
+      return new DocumentRiskScreening.ScreeningResult(List.of());
+    });
+
+    screening.screen("x".repeat(WindowedScreening.MAX_WINDOW + 1_000),
+        (done, count) -> events.add(done + "/" + count));
+    assertThat(events).containsExactly("0/2", "evaluate", "1/2", "evaluate");
+
+    events.clear();
+    screening.screen("short", (done, count) -> events.add(done + "/" + count));
+    screening.screen("x".repeat(WindowedScreening.MAX_WINDOW), (done, count) -> events.add(done + "/" + count));
+    assertThat(events).containsExactly("0/1", "evaluate", "0/1", "evaluate");
+
+    events.clear();
+    int step = WindowedScreening.MAX_WINDOW - WindowedScreening.OVERLAP;
+    screening.screen("x".repeat(WindowedScreening.MAX_WINDOW + 2 * step), (done, count) -> events.add(done + "/" + count));
+    assertThat(events).filteredOn(event -> !event.equals("evaluate")).containsExactly("0/3", "1/3", "2/3");
+  }
+
+  @Test
   void splitsLongTextIntoOverlappingWindowsAndDeduplicatesFindingsInTheOverlap() {
     String evidence = "MARKER";
     int overlapStart = WindowedScreening.MAX_WINDOW - WindowedScreening.OVERLAP;

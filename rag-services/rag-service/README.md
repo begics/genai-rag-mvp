@@ -63,6 +63,20 @@ now, `200` when it was already in the workspace.
 | `rag.scholarly-import.arxiv-request-interval` | `3s` | Spacing between arXiv metadata requests, as arXiv asks; a request that would wait more than 15 s gets `503` |
 | `rag.scholarly-import.arxiv-oai-url`, `arxiv-pdf-url`, `unpaywall-url` | public endpoints | Source addresses; they pass the same download checks |
 
+## Live processing progress
+
+While a job is `PROCESSING`, `GET /api/indexing-jobs` (and the single-job read) returns three extra fields: `progressDone`
+and `progressTotal` (counts for the running step, null when the step cannot measure itself) and `stageElapsedMillis`
+(how long the step has run, by the database clock). Screening reports the 100,000-character windows already screened
+(only when there is more than one) and embedding the chunks already embedded; reading, virus scan, transcription and
+saving are single calls and report none. The fields are null for any job that is not `PROCESSING`, and they are stored
+in `indexing_jobs` (`progress_done`, `progress_total`, `stage_started_at`, migration V47), written under the same lease
+guard as the stage. Because the elapsed time changes on every read, the job list is answered with 200 rather than 304
+while a job runs; an idle list still gets 304.
+
+Both Files pages poll the list every second while a file is queued or processing and draw each file's steps, the active
+step's name and a `<progress>` bar from these fields (`frontend-service/public/progress-model.js`, shared by both clients).
+
 ## Verify
 
 Run commands from the repository root:
