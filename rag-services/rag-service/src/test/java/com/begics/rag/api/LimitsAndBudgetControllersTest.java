@@ -34,7 +34,12 @@ class LimitsAndBudgetControllersTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.fileBytes").value(DocumentLimits.defaults().fileBytes()))
         .andExpect(jsonPath("$.batchFiles").value(DocumentLimits.defaults().batchFiles()))
-        .andExpect(jsonPath("$.extractedCharacters").value(DocumentLimits.defaults().extractedCharacters()));
+        .andExpect(jsonPath("$.extractedCharacters").value(DocumentLimits.defaults().extractedCharacters()))
+        .andExpect(jsonPath("$.batchBytes").value(DocumentLimits.defaults().batchBytes()))
+        .andExpect(jsonPath("$.storageBytes").value(DocumentLimits.defaults().storageBytes()))
+        .andExpect(jsonPath("$.indexBytes").value(DocumentLimits.defaults().indexBytes()))
+        .andExpect(jsonPath("$.indexFileBytes").value(com.begics.rag.storage.S3DocumentReader.MAX_INDEX_DOCUMENT_BYTES))
+        .andExpect(jsonPath("$.maxAttempts").value(com.begics.rag.store.IndexingJobStore.MAX_PROCESSING_ATTEMPTS));
   }
 
   @Test

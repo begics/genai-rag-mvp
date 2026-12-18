@@ -19,6 +19,8 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public class IndexingJobStore {
+  /** Processing attempts a job gets before it is dead-lettered; the recovery SQL below uses the same number. */
+  public static final int MAX_PROCESSING_ATTEMPTS = 4;
   private static final tools.jackson.databind.ObjectMapper JSON = new tools.jackson.databind.ObjectMapper();
   private static final tools.jackson.core.type.TypeReference<List<DocumentLayout.PageSpan>> PAGE_SPANS =
       new tools.jackson.core.type.TypeReference<>() {};

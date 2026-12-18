@@ -43,7 +43,9 @@
     const modelDataRouteDescription = document.getElementById("model-data-route-description");
     // Indexing is capped by the extractor at 50 MiB whatever the configured upload limit is; the
     // upload limit comes from /api/limits and can be lower.
-    const maxIndexFileBytes = 50 * 1024 * 1024;
+    // Fallbacks until /api/limits answers; the server sends the real values (indexFileBytes, maxAttempts).
+    let maxIndexFileBytes = 50 * 1024 * 1024;
+    let maxProcessingAttempts = 4;
     let maxUploadFileBytes = maxIndexFileBytes;
     let maxUploadBatchFiles = 50;
     let maxUploadBatchBytes = 250 * 1024 * 1024;
@@ -322,6 +324,8 @@
       try {
         const account = await responseJson(await apiFetch("/api/me"));
         const limits = await responseJson(await apiFetch("/api/limits"));
+        if (Number.isFinite(limits.indexFileBytes) && limits.indexFileBytes > 0) maxIndexFileBytes = limits.indexFileBytes;
+        if (Number.isInteger(limits.maxAttempts) && limits.maxAttempts > 0) maxProcessingAttempts = limits.maxAttempts;
         maxUploadFileBytes = limits.fileBytes;
         maxUploadBatchFiles = limits.batchFiles;
         maxUploadBatchBytes = limits.batchBytes;

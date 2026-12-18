@@ -241,7 +241,7 @@ function renderActivity(file, job) {
   }
   if (job?.attemptCount > 0) {
     const attempts = document.createElement("p");
-    attempts.textContent = `Processing attempt ${job.attemptCount} of 4`;
+    attempts.textContent = `Processing attempt ${job.attemptCount} of ${maxProcessingAttempts}`;
     wrapper.append(attempts);
   }
   return wrapper;

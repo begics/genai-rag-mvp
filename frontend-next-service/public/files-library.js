@@ -93,7 +93,7 @@ function statusDetail(file, job) {
   const status = statusOf(file);
   switch (status) {
     case "UPLOADED":
-      if (file.sizeBytes > maxIndexFileBytes) return "Too large to process (50 MiB maximum)";
+      if (file.sizeBytes > maxIndexFileBytes) return `Too large to process (${Math.round(maxIndexFileBytes / 1048576)} MiB maximum)`;
       if (canSubmitForScreening(file)) return "Stored · ready for screening";
       if ((classifyFile(file) === "audio" || classifyFile(file) === "video") && !file.indexable) {
         return "Transcription unavailable with the current provider";
@@ -105,7 +105,7 @@ function statusDetail(file, job) {
       return stageLabels[file.stage] || "Processing";
     case "RETRY_WAIT": {
       const due = job?.nextAttemptAt ? new Date(job.nextAttemptAt).toLocaleTimeString() : "shortly";
-      return `Retry ${job?.attemptCount || ""}/4 scheduled for ${due}`;
+      return `Retry ${job?.attemptCount || ""}/${maxProcessingAttempts} scheduled for ${due}`;
     }
     case "AWAITING_APPROVAL":
       return "Screening complete · review findings before approving";

@@ -96,7 +96,7 @@
           detail.textContent = "Evidence review · inspect quoted indicators, source locations, and uncertainty before approval.";
         } else if (job.status === "RETRY_WAIT") {
           const due = job.nextAttemptAt ? new Date(job.nextAttemptAt).toLocaleTimeString() : "shortly";
-          detail.textContent = `Retry ${job.attemptCount}/4 scheduled for ${due} · ${job.errorMessage || "temporary processing error"}`;
+          detail.textContent = `Retry ${job.attemptCount}/${maxProcessingAttempts} scheduled for ${due} · ${job.errorMessage || "temporary processing error"}`;
         } else if (job.status === "FAILED" || job.status === "DEAD_LETTER") {
           detail.textContent = job.errorMessage || stageLabels[job.status];
         } else if (job.status === "REJECTED") {

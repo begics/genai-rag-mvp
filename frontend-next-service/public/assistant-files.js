@@ -87,10 +87,10 @@
           details.textContent = "Awaiting approval · review the quoted findings and uncertainty";
         } else if (file.indexed) {
           details.textContent = `Indexed · ${file.chunks} chunks · ${formatBytes(file.indexedBytes)} index data`
-            + (file.sizeBytes > maxIndexFileBytes ? " · re-indexing unavailable above 50 MiB" : "");
+            + (file.sizeBytes > maxIndexFileBytes ? ` · re-indexing unavailable above ${Math.round(maxIndexFileBytes / 1048576)} MiB` : "");
         } else if (file.indexable) {
           details.textContent = file.sizeBytes > maxIndexFileBytes
-            ? "Stored in S3 · too large to index (50 MiB maximum)"
+            ? `Stored in S3 · too large to index (${Math.round(maxIndexFileBytes / 1048576)} MiB maximum)`
             : "Stored in S3 · ready to index";
         } else if (isTranscribableName(file.filename)) {
           details.textContent = "Stored in S3 · audio/video transcription is not configured in this mode";
@@ -260,7 +260,7 @@
           const status = rows[index].status;
           status.textContent = `Stored in private storage · ${(uploaded.sizeBytes / 1024 / 1024).toFixed(2)} MiB`;
           if (uploaded.indexable && uploaded.sizeBytes > maxIndexFileBytes) {
-            status.textContent += " · Files over 50 MiB cannot be indexed.";
+            status.textContent += ` · Files over ${Math.round(maxIndexFileBytes / 1048576)} MiB cannot be indexed.`;
           } else if (!uploaded.indexable) {
             status.textContent += isTranscribableName(uploaded.filename)
               ? " · Audio/video transcription is not configured in this mode."

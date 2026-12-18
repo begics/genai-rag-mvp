@@ -223,7 +223,7 @@ public class IndexingJobWorker {
         return;
       }
       // A retryable failure implies failedJob != null.
-      if (approvedTextObjects != null && (!retryable || failedJob.attemptCount() >= 4)) {
+      if (approvedTextObjects != null && (!retryable || failedJob.attemptCount() >= IndexingJobStore.MAX_PROCESSING_ATTEMPTS)) {
         deleteArtifact(id, contentRef);
         deleteArtifact(id, chunksRef != null ? chunksRef : failedJob == null ? null : failedJob.chunksRef());
       }

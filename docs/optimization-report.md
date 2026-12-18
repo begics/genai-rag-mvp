@@ -128,7 +128,7 @@ What was done, in order, and what each result was.
   (G17), a second "Prepare a document" control (G19), the classic Q&A panel height (G20).
 - The approval-pending job list holds about 91 % of the Assistant page's DOM at 2,000 files (5,995 of 6,569 nodes in
   the Next client). Windowing it was dropped earlier by decision.
-- API: limits fields for the clients (F11), 401 and 403 bodies (F6), rate limits for paid
+- API: 401 and 403 bodies (F6), rate limits for paid
   endpoints (F9), who may call statistics, cancel and budget (F8), and `IllegalStateException` business refusals in the
   improvement store that still surface as 500.
 - The real-provider stage split (owner runs it, see `docs/rag-cost-profile.md`) and the integration VM redeploy.
@@ -152,3 +152,12 @@ The limit itself is unchanged.
   the click guard.
 - Both ops pages now read errors through the shared parser, so a refused request shows the server's reason and error
   reference (for example "Period must be between 1 and 90 days. Error reference: ...") instead of "Request failed (400)".
+
+### The clients take the index-size limit and the retry ceiling from the server (F11)
+
+`/api/limits` keeps every existing field and adds `indexFileBytes` (the largest file that can be indexed,
+`S3DocumentReader.MAX_INDEX_DOCUMENT_BYTES`) and `maxAttempts` (processing attempts before a job is dead-lettered,
+`IndexingJobStore.MAX_PROCESSING_ATTEMPTS`, now also used by the worker; the recovery SQL still writes the number and
+says so). Both clients use them for "Too large to process (N MiB maximum)", the retry and attempt counters and the
+Assistant's file notes, and fall back to 50 MiB and 4 until the limits load. Covered by a MockMvc test of the response
+and a browser test in both clients that serves other values; it fails on the old client code.

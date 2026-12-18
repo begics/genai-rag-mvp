@@ -14,7 +14,9 @@ const typeFilter = document.getElementById("type-filter");
 const bulkToolbar = document.getElementById("bulk-toolbar");
 const selectedKeys = new Set();
 const activeStatuses = new Set(["QUEUED", "PROCESSING", "RETRY_WAIT"]);
-const maxIndexFileBytes = 50 * 1024 * 1024;
+// Fallbacks until /api/limits answers; the server sends the real values (indexFileBytes, maxAttempts).
+let maxIndexFileBytes = 50 * 1024 * 1024;
+let maxProcessingAttempts = 4;
 let maxUploadFileBytes = maxIndexFileBytes;
 let maxUploadBatchFiles = 50;
 let maxUploadBatchBytes = 250 * 1024 * 1024;
@@ -323,6 +325,8 @@ async function loadWorkspaces() {
       apiRequest("/api/me"),
       apiRequest("/api/limits")
     ]);
+    if (Number.isFinite(limits.indexFileBytes) && limits.indexFileBytes > 0) maxIndexFileBytes = limits.indexFileBytes;
+    if (Number.isInteger(limits.maxAttempts) && limits.maxAttempts > 0) maxProcessingAttempts = limits.maxAttempts;
     maxUploadFileBytes = limits.fileBytes;
     maxUploadBatchFiles = limits.batchFiles;
     maxUploadBatchBytes = limits.batchBytes;

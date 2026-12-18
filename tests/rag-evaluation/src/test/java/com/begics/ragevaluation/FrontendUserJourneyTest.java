@@ -814,6 +814,34 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
     }
   }
 
+  /** The index-size limit and the retry ceiling come from the server, not from numbers written into the page. */
+  @Test
+  void theFilesPageUsesTheServersIndexLimitAndRetryCeilingInBothClients() {
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      page.route("**/api/limits", route -> json(route, 200, "{\"fileBytes\":52428800,\"batchFiles\":50,"
+          + "\"batchBytes\":262144000,\"storageBytes\":1000000000,\"indexBytes\":1000000000,"
+          + "\"extractedCharacters\":2500000,\"indexFileBytes\":10485760,\"maxAttempts\":6}"));
+      page.route("**/api/storage", route -> json(route, 200, "{\"s3UsedBytes\":0,\"s3LimitBytes\":1000000000,"
+          + "\"indexUsedBytes\":0,\"indexLimitBytes\":1000000000,\"files\":["
+          + "{\"key\":\"" + UPLOADS + "big.pdf\",\"filename\":\"big.pdf\",\"sizeBytes\":20971520,\"indexed\":false,"
+          + "\"indexable\":true,\"chunks\":0,\"indexedBytes\":0,\"status\":\"UPLOADED\",\"stage\":null,\"errorMessage\":null},"
+          + "{\"key\":\"" + KEY + "\",\"filename\":\"journey.txt\",\"sizeBytes\":42,\"indexed\":false,"
+          + "\"indexable\":true,\"chunks\":0,\"indexedBytes\":0,\"status\":\"RETRY_WAIT\",\"stage\":\"RETRY_WAIT\","
+          + "\"errorMessage\":null}]}"));
+      page.route("**/api/indexing-jobs", route -> json(route, 200, "[" + JOB.formatted(JOB_ID, KEY, "RETRY_WAIT",
+          "RETRY_WAIT", "\"[]\"", "\"2026-01-01T10:01:00Z\"").replace("\"attemptCount\":0", "\"attemptCount\":2") + "]"));
+      page.route("**/api/documents", route -> json(route, 200, "[]"));
+      page.navigate(origin + "/files");
+      page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+      showAllFiles();
+      assertThat(page.locator("#file-rows tr").filter(new com.microsoft.playwright.Locator.FilterOptions()
+          .setHasText("big.pdf"))).containsText("Too large to process (10 MiB maximum)");
+      assertThat(page.locator("#file-rows tr").filter(new com.microsoft.playwright.Locator.FilterOptions()
+          .setHasText("journey.txt"))).containsText("Retry 2/6 scheduled");
+      page.unrouteAll();
+    }
+  }
+
   private static final String WORKSPACE_ONE = "11111111-2222-3333-4444-555555555555";
   private static final String WORKSPACE_TWO = "99999999-2222-3333-4444-555555555555";
 
