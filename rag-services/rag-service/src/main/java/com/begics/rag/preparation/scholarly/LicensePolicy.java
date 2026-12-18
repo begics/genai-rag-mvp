@@ -36,7 +36,7 @@ public final class LicensePolicy {
   }
 
   /** The short code of a reported licence, or null when it is missing or not recognised. */
-  static String code(String reported) {
+  public static String code(String reported) {
     if (reported == null || reported.isBlank()) {
       return null;
     }

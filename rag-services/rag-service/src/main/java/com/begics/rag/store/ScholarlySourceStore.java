@@ -1,6 +1,7 @@
 package com.begics.rag.store;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -77,6 +78,22 @@ public class ScholarlySourceStore {
             rs.getLong("size_bytes")),
         workspaceId, sourceType, externalId).stream().findFirst();
   }
+
+  /** The papers imported into a workspace, keyed by the object they became; claims still in progress are left out. */
+  public List<Source> importedSources(UUID workspaceId) {
+    return jdbc.query("""
+        select object_key, source_type, external_id, title, authors, published_year, license, canonical_url
+          from scholarly_sources
+         where workspace_id = ? and object_key is not null
+         order by imported_at, external_id
+        """, (rs, row) -> new Source(rs.getString("object_key"), rs.getString("source_type"),
+            rs.getString("external_id"), rs.getString("title"), rs.getString("authors"),
+            (Integer) rs.getObject("published_year"), rs.getString("license"), rs.getString("canonical_url")),
+        workspaceId);
+  }
+
+  public record Source(String objectKey, String sourceType, String externalId, String title, String authors,
+                       Integer publishedYear, String license, String canonicalUrl) {}
 
   public sealed interface Claim {
     record Claimed(UUID token) implements Claim {}

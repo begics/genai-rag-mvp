@@ -33,6 +33,8 @@ function renderDetail(file) {
   type.textContent = `${fileTypeLabel(file)} · ${formatBytes(file.sizeBytes)} · ${formatBytes(file.indexedBytes)} indexed`;
   header.append(top, type);
   content.append(header);
+  const paperSource = paperSourceFor(file);
+  if (paperSource) content.append(renderPaperSource(paperSource));
 
   const actionsSection = detailSection("Available actions");
   const actions = document.createElement("div");
@@ -134,6 +136,58 @@ function renderDetail(file) {
   activitySection.append(renderActivity(file, job));
   content.append(activitySection);
 
+}
+
+// Where an imported paper came from. The text is reported by the source, so it is only ever set as text.
+const paperSourceTypes = { ARXIV: "arXiv", UNPAYWALL_OA: "DOI (open access, found through Unpaywall)" };
+
+function paperSourceFor(file) {
+  return currentStorage?.paperSources?.find(source => source.key === file.key);
+}
+
+function licenseLabel(code) {
+  if (!code) return "Not recorded";
+  if (code === "cc0") return "CC0 (public domain dedication)";
+  if (code === "public-domain") return "Public domain";
+  if (code === "arxiv-nonexclusive-distrib") return "arXiv non-exclusive licence";
+  return /^cc-[a-z-]+$/.test(code) ? `CC ${code.slice(3).toUpperCase()}` : code;
+}
+
+function renderPaperSource(source) {
+  const section = detailSection("Source");
+  const facts = document.createElement("dl");
+  facts.className = "detail-source";
+  const add = (name, value) => {
+    if (value == null || value === "") return;
+    const term = document.createElement("dt");
+    term.textContent = name;
+    const description = document.createElement("dd");
+    description.textContent = value;
+    facts.append(term, description);
+  };
+  add("Imported from", `${paperSourceTypes[source.type] ?? source.type} ${source.externalId}`);
+  add("Title", source.title);
+  add("Authors", source.authors);
+  add("Year", source.publishedYear);
+  add("Licence", licenseLabel(source.license));
+  section.append(facts);
+  let page;
+  try {
+    page = new URL(source.url);
+  } catch {
+    page = null;
+  }
+  if (page && (page.protocol === "https:" || page.protocol === "http:")) {
+    const paragraph = document.createElement("p");
+    const link = document.createElement("a");
+    link.href = page.href;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = `Open the paper's page at ${page.hostname}`;
+    paragraph.append(link);
+    section.append(paragraph);
+  }
+  return section;
 }
 
 function detailSection(title) {

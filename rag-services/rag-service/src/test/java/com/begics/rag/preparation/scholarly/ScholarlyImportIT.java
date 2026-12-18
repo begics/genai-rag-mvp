@@ -9,6 +9,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.begics.rag.MigratedDatabase;
 import com.begics.rag.contract.FileWorkflowDocumentAccess;
@@ -90,7 +91,7 @@ class ScholarlyImportIT {
   private ScholarlyImportService service(DocumentLimits limits) {
     var transactions = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
     quota = new StorageQuotaService(jdbc, objects, mock(FileWorkflowDocumentAccess.class),
-        mock(IndexingJobStore.class), mock(SpeechTranscription.class), limits);
+        mock(IndexingJobStore.class), mock(SpeechTranscription.class), limits, sources);
     var uploads = new DocumentUploadService(objects, new UploadedObjectStore(jdbc), quota,
         mock(SpeechTranscription.class), transactions, limits);
     var arxiv = new ArxivClient(fetcher, server.uri("/oai"), URI.create(server.uri("/pdf").toString()),
@@ -142,6 +143,35 @@ class ScholarlyImportIT {
         .containsEntry("size_bytes", (long) PDF.length);
     assertThat((String) row.get("authors")).startsWith("Ashish Vaswani; Noam Shazeer");
     assertThat(row.get("imported_at")).isNotNull();
+  }
+
+  @Test
+  void theStorageListingNamesTheSourceAndLicenceOfImportedPapersOnlyWhileTheFileExists() {
+    var imports = service();
+    var paper = imports.importArxiv("1706.03762", workspace, "alice");
+    UUID other = ownedWorkspace("bob");
+    imports.importArxiv("1706.03762", other, "bob");
+    assertThat(sources.importedSources(workspace)).extracting(ScholarlySourceStore.Source::objectKey)
+        .containsExactly(paper.upload().key());
+    var notes = new S3ObjectWriter.StoredObject("uploads/" + workspace + "/notes.txt", 5);
+    var stored = new S3ObjectWriter.StoredObject(paper.upload().key(), PDF.length);
+    when(objects.list("uploads/" + workspace + "/")).thenReturn(java.util.List.of(notes, stored));
+
+    var listing = quota.usage("alice", workspace);
+
+    assertThat(listing.files()).hasSize(2);
+    assertThat(listing.paperSources()).singleElement().satisfies(source -> {
+      assertThat(source.key()).isEqualTo(paper.upload().key());
+      assertThat(source.type()).isEqualTo("ARXIV");
+      assertThat(source.externalId()).isEqualTo("1706.03762");
+      assertThat(source.title()).isEqualTo("Attention Is All You Need");
+      assertThat(source.authors()).startsWith("Ashish Vaswani; Noam Shazeer");
+      assertThat(source.publishedYear()).isEqualTo(2017);
+      assertThat(source.license()).isEqualTo("arxiv-nonexclusive-distrib");
+      assertThat(source.url()).isEqualTo("https://arxiv.org/abs/1706.03762");
+    });
+    when(objects.list("uploads/" + workspace + "/")).thenReturn(java.util.List.of(notes));
+    assertThat(quota.usage("alice", workspace).paperSources()).isEmpty();
   }
 
   @Test

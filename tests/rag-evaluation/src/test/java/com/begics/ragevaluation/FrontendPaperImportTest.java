@@ -162,6 +162,79 @@ class FrontendPaperImportTest extends FrontendSmokeSupport {
     }
   }
 
+  private static String file(String name) {
+    return "{\"key\":\"" + UPLOADS + name + "\",\"filename\":\"" + name + "\",\"sizeBytes\":2048,"
+        + "\"indexed\":false,\"indexable\":true,\"chunks\":0,\"indexedBytes\":0,\"status\":\"UPLOADED\","
+        + "\"stage\":null,\"errorMessage\":null}";
+  }
+
+  private void storage(String paperSources) {
+    page.route("**/api/storage", route -> route.fulfill(new Route.FulfillOptions()
+        .setContentType("application/json")
+        .setBody("{\"s3UsedBytes\":2053,\"s3LimitBytes\":1000000000,\"indexUsedBytes\":0,"
+            + "\"indexLimitBytes\":1000000000,\"files\":[" + file("notes.txt") + "," + file("paper.pdf") + "]"
+            + paperSources + "}")));
+  }
+
+  private void select(String origin, String name) {
+    page.navigate(origin + "/files");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+    page.evaluate("key => selectFile(key)", UPLOADS + name);
+  }
+
+  @Test
+  void theFileDetailsNameTheSourceAndLicenceOfAnImportedPaperOnly() {
+    String paper = "{\"key\":\"" + UPLOADS + "paper.pdf\",\"type\":\"ARXIV\",\"externalId\":\"1706.03762\","
+        + "\"title\":\"Attention <img src=x onerror=window.pwned=1> Is All You Need\","
+        + "\"authors\":\"Ashish Vaswani; Noam Shazeer\",\"publishedYear\":2017,"
+        + "\"license\":\"arxiv-nonexclusive-distrib\",\"url\":\"https://arxiv.org/abs/1706.03762\"}";
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      storage(",\"paperSources\":[" + paper + "]");
+      select(origin, "paper.pdf");
+      var source = page.locator("#detail-content .detail-section:has(.detail-source)");
+      assertThat(page.locator("#detail-content h3").filter(new com.microsoft.playwright.Locator.FilterOptions()
+          .setHasText("Source"))).hasCount(1);
+      assertThat(source).containsText("Imported from");
+      assertThat(source).containsText("arXiv 1706.03762");
+      assertThat(source).containsText("Attention <img src=x onerror=window.pwned=1> Is All You Need");
+      assertThat(source).containsText("Ashish Vaswani; Noam Shazeer");
+      assertThat(source).containsText("2017");
+      assertThat(source).containsText("arXiv non-exclusive licence");
+      assertThat(source.locator("a")).hasAttribute("href", "https://arxiv.org/abs/1706.03762");
+      assertThat(source.locator("a")).hasAttribute("rel", "noopener noreferrer");
+      assertThat(source.locator("img")).hasCount(0);
+      assertEquals(null, page.evaluate("() => window.pwned ?? null"));
+
+      select(origin, "notes.txt");
+      assertThat(page.locator("#detail-content h3").filter(new com.microsoft.playwright.Locator.FilterOptions()
+          .setHasText("Source"))).hasCount(0);
+      page.unrouteAll();
+    }
+  }
+
+  @Test
+  void aSourceWithoutASafeLinkOrALicenceStillShowsAndAnOlderServerShowsNothing() {
+    String paper = "{\"key\":\"" + UPLOADS + "paper.pdf\",\"type\":\"UNPAYWALL_OA\","
+        + "\"externalId\":\"10.1371/journal.pone.0000308\",\"title\":null,\"authors\":null,"
+        + "\"publishedYear\":null,\"license\":\"cc-by-nc-sa\",\"url\":\"javascript:window.pwned=1\"}";
+    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      storage(",\"paperSources\":[" + paper + "]");
+      select(origin, "paper.pdf");
+      var detail = page.locator("#detail-content");
+      assertThat(detail).containsText("DOI (open access, found through Unpaywall) 10.1371/journal.pone.0000308");
+      assertThat(detail).containsText("CC BY-NC-SA");
+      assertThat(detail.locator(".detail-source dt")).hasText(new String[] {"Imported from", "Licence"});
+      assertThat(detail.locator(".detail-source + p a")).hasCount(0);
+      page.unrouteAll();
+
+      storage(""); // a server from before this field existed
+      select(origin, "paper.pdf");
+      assertThat(page.locator("#detail-content h2")).hasText("paper.pdf");
+      assertThat(page.locator("#detail-content .detail-source")).hasCount(0);
+      page.unrouteAll();
+    }
+  }
+
   @Test
   void theImportControlsAreLargeEnoughToTouchOnAPhone() {
     page.setViewportSize(390, 844);

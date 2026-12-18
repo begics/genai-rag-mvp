@@ -2,6 +2,7 @@ package com.begics.rag.preparation;
 
 import com.begics.rag.service.WorkspaceAccessService;
 
+import com.begics.rag.contract.ApiModels.PaperSourceResponse;
 import com.begics.rag.contract.ApiModels.StorageFileResponse;
 import com.begics.rag.contract.ApiModels.StorageUsageResponse;
 import com.begics.rag.contract.FileWorkflowDocumentAccess;
@@ -10,6 +11,7 @@ import com.begics.rag.failure.DocumentLimits;
 import com.begics.rag.domain.SpeechTranscription;
 import com.begics.rag.storage.S3ObjectWriter;
 import com.begics.rag.store.IndexingJobStore;
+import com.begics.rag.store.ScholarlySourceStore;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,17 +32,25 @@ public class StorageQuotaService {
   private final IndexingJobStore jobs;
   private final SpeechTranscription transcription;
   private final DocumentLimits limits;
+  private final ScholarlySourceStore paperSources;
 
   @org.springframework.beans.factory.annotation.Autowired
   public StorageQuotaService(
       JdbcTemplate jdbc, S3ObjectWriter objects, FileWorkflowDocumentAccess documents, IndexingJobStore jobs,
-      SpeechTranscription transcription, DocumentLimits limits) {
+      SpeechTranscription transcription, DocumentLimits limits, ScholarlySourceStore paperSources) {
     this.jdbc = jdbc;
     this.objects = objects;
     this.documents = documents;
     this.jobs = jobs;
     this.transcription = transcription;
     this.limits = limits;
+    this.paperSources = paperSources;
+  }
+
+  public StorageQuotaService(
+      JdbcTemplate jdbc, S3ObjectWriter objects, FileWorkflowDocumentAccess documents, IndexingJobStore jobs,
+      SpeechTranscription transcription, DocumentLimits limits) {
+    this(jdbc, objects, documents, jobs, transcription, limits, null);
   }
 
   public StorageQuotaService(
@@ -98,7 +108,26 @@ public class StorageQuotaService {
         .sorted(java.util.Comparator.comparing(StorageFileResponse::filename, String.CASE_INSENSITIVE_ORDER))
         .toList();
     return new StorageUsageResponse(s3Bytes, limits.storageBytes(),
-        indexBytes, limits.indexBytes(), files);
+        indexBytes, limits.indexBytes(), files, paperSourcesOf(workspaceId, listings.get(workspaceId)));
+  }
+
+  /** Only for objects that still exist, so a listing never describes a file that is gone. */
+  private List<PaperSourceResponse> paperSourcesOf(UUID workspaceId, List<S3ObjectWriter.StoredObject> stored) {
+    if (paperSources == null) return List.of();
+    java.util.Set<String> keys = new java.util.HashSet<>();
+    stored.forEach(object -> keys.add(object.key()));
+    return paperSources.importedSources(workspaceId).stream()
+        .filter(source -> keys.contains(source.objectKey()))
+        .map(source -> new PaperSourceResponse(source.objectKey(), source.sourceType(), source.externalId(),
+            source.title(), source.authors(), source.publishedYear(), licenseCode(source.license()),
+            source.canonicalUrl()))
+        .toList();
+  }
+
+  /** The short code the import accepted the paper under, such as {@code cc-by}; the reported text if it has none. */
+  private static String licenseCode(String reported) {
+    String code = com.begics.rag.preparation.scholarly.LicensePolicy.code(reported);
+    return code != null ? code : reported;
   }
 
   private boolean isIndexable(String filename) {

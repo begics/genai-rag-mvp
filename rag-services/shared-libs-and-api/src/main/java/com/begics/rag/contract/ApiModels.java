@@ -125,9 +125,19 @@ public final class ApiModels {
   public record StorageFileResponse(
       String key, String filename, long sizeBytes, boolean indexed, boolean indexable, int chunks,
       long indexedBytes, String status, String stage, String errorMessage) {}
+  /** Where an imported paper came from, as its source reported it; untrusted text, shown as text only. */
+  public record PaperSourceResponse(
+      String key, String type, String externalId, String title, String authors, Integer publishedYear,
+      String license, String url) {}
+  /** {@code paperSources} lists only the files that were imported from arXiv or Unpaywall, so ordinary files add nothing. */
   public record StorageUsageResponse(
       long s3UsedBytes, long s3LimitBytes, long indexUsedBytes, long indexLimitBytes,
-      List<StorageFileResponse> files) {}
+      List<StorageFileResponse> files, List<PaperSourceResponse> paperSources) {
+    public StorageUsageResponse(long s3UsedBytes, long s3LimitBytes, long indexUsedBytes, long indexLimitBytes,
+        List<StorageFileResponse> files) {
+      this(s3UsedBytes, s3LimitBytes, indexUsedBytes, indexLimitBytes, files, List.of());
+    }
+  }
 
   public record SelfImprovementCycleResponse(
       int classified, java.util.Map<String, Integer> failureModes, int gapsRecorded, UUID retrievalRecommendationId) {}

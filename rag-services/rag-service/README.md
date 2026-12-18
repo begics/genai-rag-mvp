@@ -38,6 +38,10 @@ now, `200` when it was already in the workspace.
   keyed by workspace, source and identifier. A repeat returns the first import without contacting the source; a
   request that arrives while the same paper is downloading gets `409`. Deleting the file deletes its provenance, so
   the paper can be imported again.
+- **Shown in the file details.** `GET /api/storage` adds `paperSources`: one entry per file that is still in the
+  workspace and was imported (`key`, `type`, `externalId`, `title`, `authors`, `publishedYear`, `license` as a short code
+  such as `cc-by`, `url`). Ordinary files add nothing, and older clients ignore the field. Both clients show it as a
+  "Source" section in the details panel, as plain text, with a link only for an `http` or `https` URL.
 - **Licence.** A paper is imported only if its source reports a licence on the allowed list; a missing or other
   licence is refused with `422` before anything is downloaded. arXiv's licence comes from its OAI-PMH record (the
   Atom API has none); Unpaywall's from the open-access location, and the first location with a PDF and an allowed
