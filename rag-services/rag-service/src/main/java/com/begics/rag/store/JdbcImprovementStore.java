@@ -172,7 +172,9 @@ public class JdbcImprovementStore implements ImprovementStore {
         where workspace_id = ? and id = ? and status = 'PENDING'
         """, status, actor, workspaceId, id);
     if (updated != 1) {
-      throw new IllegalStateException("Retrieval recommendation is no longer pending");
+      // A business refusal, not a fault: the client gets 409 with this reason instead of an anonymous 500.
+      throw new org.springframework.web.server.ResponseStatusException(
+          org.springframework.http.HttpStatus.CONFLICT, "Retrieval recommendation is no longer pending");
     }
     jdbc.update("""
         insert into improvement_events(workspace_id, event_type, detail)
@@ -265,7 +267,8 @@ public class JdbcImprovementStore implements ImprovementStore {
   public void promotePrompt(UUID workspaceId, String version) {
     lockWorkspace(workspaceId);
     if (promptVersion(workspaceId, version).isEmpty()) {
-      throw new IllegalArgumentException("Prompt version does not exist: " + version);
+      throw new org.springframework.web.server.ResponseStatusException(
+          org.springframework.http.HttpStatus.NOT_FOUND, "Prompt version does not exist: " + version);
     }
     List<String> active = jdbc.queryForList("""
         select version from prompt_versions where workspace_id = ? and status = 'ACTIVE'

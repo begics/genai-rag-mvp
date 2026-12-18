@@ -317,7 +317,9 @@ class JdbcImprovementStoreIT {
     var transactions = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
     org.assertj.core.api.Assertions.assertThatThrownBy(() ->
         transactions.executeWithoutResult(status -> store.promotePrompt(workspaceId, "missing")))
-        .isInstanceOf(IllegalArgumentException.class);
+        .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+        .hasMessageContaining("404")
+        .hasMessageContaining("Prompt version does not exist: missing");
     jdbc.execute("""
         alter table improvement_events add constraint reject_prompt_event
         check (event_type <> 'PROMPT_PROMOTED')
@@ -412,7 +414,8 @@ class JdbcImprovementStoreIT {
 
     org.assertj.core.api.Assertions.assertThatThrownBy(() -> transactions.executeWithoutResult(status ->
         store.decideRetrievalRecommendation(workspaceId, recommendationId, "REJECT", "reviewer")))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+        .hasMessageContaining("409")
         .hasMessageContaining("no longer pending");
   }
 }

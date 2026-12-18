@@ -40,6 +40,19 @@ class PromptRefusalContractTest {
   }
 
   @Test
+  void promotingAnUnknownVersionIsNotFoundWithTheReason() throws Exception {
+    when(workspaces.resolve(user, null)).thenReturn(WORKSPACE);
+    when(store.classifiedFeedbackCount(WORKSPACE)).thenReturn(5L);
+    org.mockito.Mockito.doThrow(new org.springframework.web.server.ResponseStatusException(
+            org.springframework.http.HttpStatus.NOT_FOUND, "Prompt version does not exist: v9"))
+        .when(store).promotePrompt(WORKSPACE, "v9");
+    mvc.perform(post("/api/self-improvement/prompts/promote").principal(user).param("version", "v9"))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.detail").value("Prompt version does not exist: v9"))
+        .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+  }
+
+  @Test
   void registeringASecondActivePromptIsAConflictWithTheReason() throws Exception {
     when(workspaces.resolve(user, null)).thenReturn(WORKSPACE);
     when(store.promptVersions(WORKSPACE)).thenReturn(List.of(

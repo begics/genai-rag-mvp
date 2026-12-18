@@ -129,8 +129,7 @@ What was done, in order, and what each result was.
 - The approval-pending job list holds about 91 % of the Assistant page's DOM at 2,000 files (5,995 of 6,569 nodes in
   the Next client). Windowing it was dropped earlier by decision.
 - API: 401 and 403 bodies (F6), rate limits for paid
-  endpoints (F9), who may call statistics, cancel and budget (F8), and `IllegalStateException` business refusals in the
-  improvement store that still surface as 500.
+  endpoints (F9), who may call statistics, cancel and budget (F8), (F10, F12 and F17 remain as safe but larger follow-ups).
 - The real-provider stage split (owner runs it, see `docs/rag-cost-profile.md`) and the integration VM redeploy.
 
 ### Bulk approve and bulk screening wait out the rate limit (F1)
@@ -161,3 +160,15 @@ The limit itself is unchanged.
 says so). Both clients use them for "Too large to process (N MiB maximum)", the retry and attempt counters and the
 Assistant's file notes, and fall back to 50 MiB and 4 until the limits load. Covered by a MockMvc test of the response
 and a browser test in both clients that serves other values; it fails on the old client code.
+
+### Business refusals in the improvement store are 409 and 404, not 500; F19 needs no change
+
+- Deciding a retrieval recommendation that is no longer pending now returns 409 with that reason from the store as well
+  (the service already did so under a row lock; the store's guard was the backstop and surfaced as an anonymous 500).
+- Promoting a prompt version that does not exist returns 404 "Prompt version does not exist: <version>" instead of 500.
+- Left as 500 on purpose: "Workspace has multiple active prompt versions" and "Decided retrieval recommendation
+  disappeared" are broken invariants, not refusals.
+- F19 (`@Valid` on the ops evaluation, ragas and budget request bodies): checked and not changed. The three records
+  carry no constraints, and each service already rejects bad input with a specific 400 reason ("Unknown evaluation
+  dataset", "Paid evaluation must be explicitly confirmed", "Enter a positive CHF amount with at most two decimals").
+  Adding constraints would duplicate those checks and replace the specific reason with the generic validation message.
