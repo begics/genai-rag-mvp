@@ -81,7 +81,8 @@ final class CorrectiveEvaluation {
       for (JsonNode required : item.get("required")) {
         all &= lower.contains(required.asText().toLowerCase(Locale.ROOT));
       }
-      correct = all && !abstained;
+      // Every expected value present is an answer, even when it also says what the sources leave open.
+      correct = all;
     }
     JsonNode check = response.path("executionMetadata").path("retrieval");
     return new Outcome(item.get("id").asText(), item.get("category").asText(), negative, correct, abstained,

@@ -29,6 +29,9 @@ only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- `dev_test_2` was then updated to `206a812` (corrective lower threshold 0.01) for the paid `corrective-live` runs, and the
+  VM to `f5c23eb` (provider rate limits answered as 503, paced evaluation) on 2026-12-19 after CI passed; the VM runs
+  `integration-20261219-f5c23eb` with `integration-20261219-459f452` kept for rollback. Usual checks passed.
 - Both were then updated in place to `459f452` (phases A, C and B: conversation, answer quality and scoping on Ask;
   the gateway relays through Apache HttpClient 5) on 2026-12-19 after CI passed; the VM runs
   `integration-20261219-459f452` with `integration-20261219-e5e06f7` kept for rollback. Health, initializers (exit 0),

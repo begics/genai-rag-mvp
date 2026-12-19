@@ -41,9 +41,20 @@ final class EvaluationAssertions {
     assertTrue(found, "Expected response to cite source " + expected + ".");
   }
 
+  /**
+   * True when the answer declines for lack of evidence, in English, German or French; model answers word this in many
+   * ways ("the sources do not provide information", "ne fournissent pas", "keine Angaben").
+   */
   static boolean isAbstention(String answer) {
-    return answer.toLowerCase().matches("(?s).*(does not contain information|could not find|not (available|provided|given)"
-        + "|not enough information|not provide enough information|don't know|cannot determine|could not verify).*");
+    return answer.toLowerCase(java.util.Locale.ROOT).matches("(?s).*("
+        + "does not contain information|could not find|not (available|provided|given|mentioned|specified|stated)"
+        + "|not enough information|not provide enough information|don't know|cannot determine|could not verify"
+        + "|(do|does|did) not (provide|state|mention|specify|include|contain|say|give)"
+        + "|no information|no mention|there is no (record|information|indication)"
+        + "|ne (fournissent|fournit|contiennent|contient|mentionnent|mentionne|précisent|précise|indiquent|indique) pas"
+        + "|n'(indiquent|indique|mentionnent|mentionne|existe) pas|pas assez d'informations|aucune information|n'est pas (indiqué|mentionné|précisé)e?"
+        + "|keine (angaben|informationen|angabe)|nicht (angegeben|erwähnt|genannt|enthalten)|enthalten keine"
+        + "|geben keine auskunft).*");
   }
 
   static void assertCompletedTool(JsonNode response, String expected) {

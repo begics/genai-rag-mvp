@@ -486,7 +486,13 @@ class RagEvaluationSupportTest {
       "There is not enough information to answer.",
       "I don't know based on the documents.",
       "I cannot determine that from the available sources.",
-      "I could not verify the requested detail."
+      "I could not verify the requested detail.",
+      "The provided indexed sources do not provide information regarding the cost of a consultation.",
+      "The provided text does not state how many drivers the fleet employs; it only lists 38 vans [1].",
+      "Les sources indexées ne fournissent pas assez d'informations pour répondre à cette question.",
+      "Le document n'indique pas l'adresse.",
+      "Die Dokumente enthalten keine Angaben zum Hersteller.",
+      "Der Hersteller ist in den Quellen nicht angegeben."
   })
   void recognizesCommonAbstentionPhrasings(String answer) {
     assertTrue(EvaluationAssertions.isAbstention(answer), answer);
@@ -496,7 +502,9 @@ class RagEvaluationSupportTest {
   @ValueSource(strings = {
       "The observatory opened in 1988.",
       "The report lists April as the project start month.",
-      "Calibration takes 17 days."
+      "Calibration takes 17 days.",
+      "Une consultation coûte 85 francs.",
+      "Die Wartung findet jeden ersten Montag statt."
   })
   void doesNotClassifyDirectAnswersAsAbstentions(String answer) {
     assertFalse(EvaluationAssertions.isAbstention(answer), answer);

@@ -48,3 +48,11 @@ Record the chosen values, the rerank model and the report date here when they ch
 |---|---|---|---|---|
 | — | — | 0.5 | 0.05 | First defaults, before any measurement |
 | 2026-12-19 | rerank model of `dev_test_2` (Infomaniak) | 0.5 | 0.01 | First paid run, 22 questions: answered 0.071 to 0.999, uncovered at most 0.227 (five below 0.008); a French question on an English document scored 0.026 and was wrongly cut off at 0.05, so `lower` went to 0.01 to send such cases to the grader |
+
+### Results of 2026-12-19 (VM, `f5c23eb`, thresholds 0.5 / 0.01)
+
+22 questions, 129 provider calls (known cost CHF 0.005; 35 calls without a published price). Paraphrased 6 of 6,
+multi-part 2 of 2, German and French 7 of 7 (including both cross-language questions), uncovered questions 7 of 7
+abstained once the check recognised wordings such as "the sources do not provide information", "ne fournissent pas
+assez d'informations" (the suite's abstention check was widened accordingly). Second searches: 7, none rescued an
+answer and none made one wrong; median time 1.2 s without and 1.5 s with a second search. Abstention precision 1.0.

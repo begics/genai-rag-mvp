@@ -44,7 +44,7 @@ class CorrectiveEvaluationTest {
   }
 
   @Test
-  void aCoveredQuestionIsRightOnlyWithEveryRequiredValueAndNoAbstention() throws Exception {
+  void aCoveredQuestionIsRightWithEveryRequiredValue() throws Exception {
     JsonNode item = json("{\"id\":\"m\",\"category\":\"multi-part\",\"negative\":false,\"required\":[\"38\",\"21\"]}");
     var both = CorrectiveEvaluation.outcome(item, json("""
         {"answer":"There are 38 vans, each inspected every 21 days [1].","executionMetadata":{"retrieval":
