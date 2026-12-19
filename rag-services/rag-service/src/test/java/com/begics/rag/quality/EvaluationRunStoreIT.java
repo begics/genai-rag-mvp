@@ -142,4 +142,33 @@ class EvaluationRunStoreIT {
     assertThat(jdbc.queryForObject("select count(*) from evaluation_runs", Long.class)).isZero();
     assertThat(jdbc.queryForObject("select count(*) from evaluation_run_records", Long.class)).isZero();
   }
+
+  @Test
+  void aTemporaryEvaluationWorkspaceIsDeletedWithItsJobsAndDocumentsButARealOneKeepsItsProtection() {
+    var run = store.create(workspace, "alice", "all", EvaluationDatasetCatalog.Mode.ALL);
+    var dataset = new EvaluationDatasetCatalog.LoadedDataset("a", EvaluationDatasetCatalog.Mode.GOLDEN,
+        java.util.List.of(), java.util.List.of(), java.util.List.of(), "a".repeat(64));
+    store.start(run.id(), 1, "abc", EvaluationDatasetCatalog.runFingerprint(java.util.List.of(dataset)));
+    UUID temp = UUID.randomUUID();
+    jdbc.update("insert into workspaces(id,name) values (?, 'temp')", temp);
+    store.createTemporaryWorkspace(run.id(), "alice", () -> temp);
+    for (UUID target : java.util.List.of(temp, workspace)) {
+      UUID document = UUID.randomUUID();
+      jdbc.update("insert into documents(id, source, workspace_id, document_type) values (?, ?, ?, 'txt')", document, "doc.txt", target);
+      jdbc.update("""
+          insert into indexing_jobs(id, source, status, stage, workspace_id, submitted_by, review_required)
+          values (?, 'doc.txt', 'COMPLETED', 'COMPLETED', ?, 'alice', false)
+          """, UUID.randomUUID(), target);
+    }
+
+    store.deleteWorkspace(temp);
+
+    assertThat(jdbc.queryForObject("select count(*) from workspaces where id=?", Long.class, temp)).isZero();
+    assertThat(jdbc.queryForObject("select count(*) from indexing_jobs where workspace_id=?", Long.class, temp)).isZero();
+    assertThat(jdbc.queryForObject("select count(*) from documents where workspace_id=?", Long.class, temp)).isZero();
+    assertThat(jdbc.queryForObject("select count(*) from evaluation_workspaces", Long.class)).isZero();
+    assertThatThrownBy(() -> store.deleteWorkspace(workspace))
+        .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    assertThat(jdbc.queryForObject("select count(*) from documents where workspace_id=?", Long.class, workspace)).isOne();
+  }
 }
