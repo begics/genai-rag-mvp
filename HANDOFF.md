@@ -29,6 +29,10 @@ only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- The VM was then updated in place to `e5e06f7` (corrective RAG and catalog search) on 2026-12-19 by re-running the
+  release's compose command once Docker Hub's pull limit had reset; release folder `integration-20261219-e5e06f7`,
+  `integration-20261219-2cae5fe` kept for rollback. Health, initializers (exit 0), structured 401, catalog assets,
+  `RAG_CATALOG_ENABLED=true`, no error logs, Flyway V47.
 - `dev_test_2` was then updated in place to `e5e06f7` (corrective RAG and catalog search) on 2026-12-19 after CI
   passed; health, initializer (exit 0), structured 401, catalog search refused without sign-in and CSRF (403), new
   assets, `RAG_CATALOG_ENABLED=true`, no error logs, Flyway V47. The VM deploy of `e5e06f7` failed twice on Docker Hub's
