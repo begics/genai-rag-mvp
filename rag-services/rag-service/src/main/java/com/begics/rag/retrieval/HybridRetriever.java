@@ -38,14 +38,16 @@ public class HybridRetriever implements Retriever {
   private final ImprovementStore improvementStore;
   private final TraceOperations tracing;
   private final QueryPreparation queryPreparation;
+  private final RetrievalOptions options;
 
   @Autowired
   public HybridRetriever(
       ChunkSearch search, EmbeddingModel embeddings, Reranker reranker,
       RagQueryCache queryCache, ImprovementStore improvementStore, OpenTelemetry openTelemetry,
-      ObjectProvider<QueryPreparation> queryPreparation) {
+      ObjectProvider<QueryPreparation> queryPreparation, ObjectProvider<RetrievalOptions> options) {
     this(search, embeddings, reranker, queryCache, improvementStore, openTelemetry,
-        queryPreparation.getIfAvailable(() -> QueryPreparation.IDENTITY));
+        queryPreparation.getIfAvailable(() -> QueryPreparation.IDENTITY),
+        options.getIfAvailable(() -> RetrievalOptions.NONE));
   }
 
   public HybridRetriever(
@@ -58,6 +60,15 @@ public class HybridRetriever implements Retriever {
       ChunkSearch search, EmbeddingModel embeddings, Reranker reranker,
       RagQueryCache queryCache, ImprovementStore improvementStore, OpenTelemetry openTelemetry,
       QueryPreparation queryPreparation) {
+    this(search, embeddings, reranker, queryCache, improvementStore, openTelemetry, queryPreparation,
+        RetrievalOptions.NONE);
+  }
+
+  public HybridRetriever(
+      ChunkSearch search, EmbeddingModel embeddings, Reranker reranker,
+      RagQueryCache queryCache, ImprovementStore improvementStore, OpenTelemetry openTelemetry,
+      QueryPreparation queryPreparation, RetrievalOptions options) {
+    this.options = options;
     this.search = search;
     this.embeddings = embeddings;
     this.reranker = reranker;
@@ -106,16 +117,84 @@ public class HybridRetriever implements Retriever {
     }
     long searchDurationMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - searchStarted);
     long rerankStarted = System.nanoTime();
-    List<RetrievedChunk> matches = QueryDiagnosticContext.stage("rerank", () -> tracing.span("rag.rerank", span -> {
+    // Broad questions (summaries, comparisons) get more passages; a per-document cap needs a deeper rerank to choose from.
+    boolean broad = options.broadQuestions() && BroadQuestions.isBroad(request.question());
+    int resultLimit = broad ? Math.min(RetrievalConfig.MAX_MAX_RESULTS, maxResults * 2) : maxResults;
+    int rerankLimit = options.maxPerDocument() > 0
+        ? Math.min(Math.max(uniqueCandidates.size(), resultLimit), resultLimit * 3) : resultLimit;
+    List<RetrievedChunk> reranked = QueryDiagnosticContext.stage("rerank", () -> tracing.span("rag.rerank", span -> {
       span.setAttribute("rag.rerank.candidate_count", uniqueCandidates.size());
-      span.setAttribute("rag.rerank.result_limit", maxResults);
-      List<RetrievedChunk> reranked =
-          reranker.rerank(request.question(), List.copyOf(uniqueCandidates.values()), maxResults);
-      span.setAttribute("rag.rerank.result_count", reranked.size());
-      return reranked;
+      span.setAttribute("rag.rerank.result_limit", rerankLimit);
+      span.setAttribute("rag.retrieval.broad_question", broad);
+      List<RetrievedChunk> ranked =
+          reranker.rerank(request.question(), List.copyOf(uniqueCandidates.values()), rerankLimit);
+      span.setAttribute("rag.rerank.result_count", ranked.size());
+      return ranked;
     }));
+    List<RetrievedChunk> matches = withNeighbours(request.workspaceId(),
+        diversify(reranked, options.maxPerDocument(), resultLimit), options.neighbours());
     long rerankDurationMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - rerankStarted);
     return new RetrievalResult(matches, uniqueCandidates.size(), searchDurationMs, rerankDurationMs);
+  }
+
+  /**
+   * Keeps the reranked order but takes at most {@code cap} passages from one document; when that leaves fewer than
+   * {@code limit}, the skipped passages fill up in order (a library with few documents still gets its passages).
+   */
+  static List<RetrievedChunk> diversify(List<RetrievedChunk> ranked, int cap, int limit) {
+    if (cap <= 0) return ranked.stream().limit(limit).toList();
+    List<RetrievedChunk> chosen = new ArrayList<>(limit);
+    List<RetrievedChunk> skipped = new ArrayList<>();
+    java.util.Map<String, Integer> perDocument = new java.util.HashMap<>();
+    for (RetrievedChunk passage : ranked) {
+      if (chosen.size() == limit) break;
+      int count = perDocument.merge(passage.documentId(), 1, Integer::sum);
+      if (count <= cap) chosen.add(passage);
+      else skipped.add(passage);
+    }
+    for (RetrievedChunk passage : skipped) {
+      if (chosen.size() == limit) break;
+      chosen.add(passage);
+    }
+    return chosen;
+  }
+
+  /**
+   * Adds each hit's neighbouring passages (same document, within {@code radius}) as its context; a neighbour that
+   * is itself a hit is left out, so no text appears twice. Each side is capped.
+   */
+  private List<RetrievedChunk> withNeighbours(java.util.UUID workspaceId, List<RetrievedChunk> hits, int radius) {
+    if (radius <= 0 || hits.isEmpty()) return hits;
+    java.util.Map<String, String> neighbours = tracing.span("rag.retrieval.neighbours", span -> {
+      java.util.Map<String, String> found = search.neighbours(workspaceId, hits, radius);
+      span.setAttribute("rag.retrieval.neighbour_count", found.size());
+      return found;
+    });
+    java.util.Set<String> hitKeys = new java.util.HashSet<>();
+    hits.forEach(hit -> hitKeys.add(hit.documentId() + ":" + hit.chunk()));
+    List<RetrievedChunk> result = new ArrayList<>(hits.size());
+    for (RetrievedChunk hit : hits) {
+      StringBuilder before = new StringBuilder();
+      StringBuilder after = new StringBuilder();
+      for (int offset = radius; offset >= 1; offset--) {
+        String key = hit.documentId() + ":" + (hit.chunk() - offset);
+        if (!hitKeys.contains(key) && neighbours.containsKey(key)) before.append(neighbours.get(key)).append('\n');
+      }
+      for (int offset = 1; offset <= radius; offset++) {
+        String key = hit.documentId() + ":" + (hit.chunk() + offset);
+        if (!hitKeys.contains(key) && neighbours.containsKey(key)) after.append(neighbours.get(key)).append('\n');
+      }
+      String beforeText = before.toString().strip();
+      String afterText = after.toString().strip();
+      if (beforeText.length() > RetrievalOptions.NEIGHBOUR_CHARS) {
+        beforeText = "…" + beforeText.substring(beforeText.length() - RetrievalOptions.NEIGHBOUR_CHARS);
+      }
+      if (afterText.length() > RetrievalOptions.NEIGHBOUR_CHARS) {
+        afterText = afterText.substring(0, RetrievalOptions.NEIGHBOUR_CHARS) + "…";
+      }
+      result.add(hit.withNeighbours(beforeText, afterText));
+    }
+    return result;
   }
 
   /**

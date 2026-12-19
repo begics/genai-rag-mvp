@@ -77,9 +77,7 @@ final class InfomaniakReranker implements Reranker {
                   throw new IllegalStateException("Infomaniak returned an invalid reranking result index");
                 }
                 RetrievedChunk candidate = candidates.get(item.index());
-                return new RetrievedChunk(candidate.documentId(), candidate.source(),
-                    candidate.chunk(), candidate.content(), item.relevanceScore(), candidate.pageNumber(),
-                    candidate.searchContent());
+                return candidate.withScore(item.relevanceScore());
               })
               .toList();
         }));

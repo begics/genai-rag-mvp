@@ -95,7 +95,7 @@ class RagStageProfileIT {
         },
         cache, new AssistantPrompt(new NoopImprovementStore()), OpenTelemetry.noop(),
         new DocumentStatisticsStore(jdbc), new QueryDiagnosticsStore(jdbc),
-        tools.jackson.databind.json.JsonMapper.builder().build(), meters);
+        tools.jackson.databind.json.JsonMapper.builder().build(), meters, false);
     var service = new RagService(retriever, generator, new RequestGuardrails(""), OpenTelemetry.noop(), meters);
 
     String label = documents * chunksPerDocument + " chunks";

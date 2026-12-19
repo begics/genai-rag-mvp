@@ -63,6 +63,18 @@ now, `200` when it was already in the workspace.
 | `rag.scholarly-import.arxiv-request-interval` | `3s` | Spacing between arXiv metadata requests, as arXiv asks; a request that would wait more than 15 s gets `503` |
 | `rag.scholarly-import.arxiv-oai-url`, `arxiv-pdf-url`, `unpaywall-url` | public endpoints | Source addresses; they pass the same download checks |
 
+## Answer context and retry
+
+After reranking, the passages for an answer are chosen with three settings: at most `rag.retrieval.max-per-document`
+(3) passages from one document unless fewer documents exist; twice the workspace's passage limit (bounded by 20) for
+summary and comparison questions in English, German or French (`rag.retrieval.broad-questions`); and each hit's
+neighbouring passages of the same document (`rag.retrieval.neighbours`, 1, at most 1,500 characters a side) added to
+the context the answer model reads. Citations, source cards and excerpts still show the hit itself. When the grounding
+check rejects an answer, one more answer is written with a stricter instruction and checked again
+(`rag.generation.grounding-retry`); only an accepted answer is cached. Metric: `rag.grounding.retries{outcome}`. The
+paid `corrective-live` suite now also asks the German and French set (`multilingual-grounding-v1.json`); keep each
+setting on only if it does not make the results worse.
+
 ## Catalog search
 
 Full-access accounts can search 18 public catalogs from the Library's "Add documents" area

@@ -182,9 +182,11 @@
             if (diagnostic.verification === "CACHE_HIT_NO_NEW_VERIFICATION") {
               observed.answer = "Cached answer";
             } else if (diagnostic.verification === "ACCEPTED_NOT_PROOF_OF_CORRECTNESS"
+                || diagnostic.verification === "ACCEPTED_AFTER_RETRY_NOT_PROOF_OF_CORRECTNESS"
                 || diagnostic.verification === "REJECTED") {
               observed.answer = "Draft recorded";
-              observed.check = diagnostic.verification === "REJECTED" ? "Withheld" : "Supported";
+              observed.check = diagnostic.verification === "REJECTED" ? "Withheld"
+                : diagnostic.verification === "ACCEPTED_NOT_PROOF_OF_CORRECTNESS" ? "Supported" : "Supported after a retry";
             } else if (diagnostic.verification === "ERROR") {
               if (diagnostic.groundingDurationMs != null) {
                 observed.answer = "Draft recorded";

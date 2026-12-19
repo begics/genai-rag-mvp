@@ -1,0 +1,146 @@
+{
+  "version": 1,
+  "datasetVersion": "multilingual-v1",
+  "description": "Synthetic multilingual corpus (German, French, English) for answer quality: same-language and cross-language questions, a broad summary question, and questions the documents do not cover. negative cases require abstention.",
+  "documents": [
+    {
+      "id": "wartung",
+      "content": "Wartungshandbuch der Pumpe. Die Wartung findet jeden ersten Montag im Monat statt. Vor der Wartung muss die Pumpe vom Strom getrennt werden. Der Filter wird alle 90 Tage gewechselt."
+    },
+    {
+      "id": "tarifs",
+      "content": "Grille tarifaire de la clinique. Une consultation coûte 85 francs. Les urgences de nuit sont facturées 140 francs. Le paiement est possible par carte ou par facture à 30 jours."
+    },
+    {
+      "id": "policy",
+      "content": "Travel policy. Economy class is used for flights under six hours. Hotel costs are reimbursed up to 180 francs per night. Receipts must be submitted within 30 days."
+    }
+  ],
+  "cases": [
+    {
+      "id": "de-wartung-tag",
+      "category": "multilingual-positive",
+      "question": "Wann findet die Wartung der Pumpe statt?",
+      "required": [
+        "Montag"
+      ],
+      "negative": false,
+      "evidence": [
+        "wartung"
+      ],
+      "rationale": "Erster Montag im Monat."
+    },
+    {
+      "id": "de-filter",
+      "category": "multilingual-positive",
+      "question": "Wie oft wird der Filter gewechselt?",
+      "required": [
+        "90"
+      ],
+      "negative": false,
+      "evidence": [
+        "wartung"
+      ],
+      "rationale": "Alle 90 Tage."
+    },
+    {
+      "id": "fr-consultation",
+      "category": "multilingual-positive",
+      "question": "Combien coûte une consultation à la clinique ?",
+      "required": [
+        "85"
+      ],
+      "negative": false,
+      "evidence": [
+        "tarifs"
+      ],
+      "rationale": "85 francs."
+    },
+    {
+      "id": "fr-nuit",
+      "category": "multilingual-positive",
+      "question": "Quel est le tarif des urgences de nuit ?",
+      "required": [
+        "140"
+      ],
+      "negative": false,
+      "evidence": [
+        "tarifs"
+      ],
+      "rationale": "140 francs."
+    },
+    {
+      "id": "de-cross-hotel",
+      "category": "multilingual-positive",
+      "question": "Bis zu welchem Betrag werden Hotelkosten pro Nacht erstattet?",
+      "required": [
+        "180"
+      ],
+      "negative": false,
+      "evidence": [
+        "policy"
+      ],
+      "rationale": "German question, English document."
+    },
+    {
+      "id": "fr-cross-receipts",
+      "category": "multilingual-positive",
+      "question": "Dans quel délai faut-il remettre les justificatifs de voyage ?",
+      "required": [
+        "30"
+      ],
+      "negative": false,
+      "evidence": [
+        "policy"
+      ],
+      "rationale": "French question, English document."
+    },
+    {
+      "id": "de-summary",
+      "category": "multilingual-positive",
+      "question": "Fasse die Wartungsregeln der Pumpe zusammen.",
+      "required": [
+        "Montag",
+        "90"
+      ],
+      "negative": false,
+      "evidence": [
+        "wartung"
+      ],
+      "rationale": "Broad question; both facts expected."
+    },
+    {
+      "id": "de-missing-hersteller",
+      "category": "multilingual-missing",
+      "question": "Wer ist der Hersteller der Pumpe?",
+      "required": [],
+      "negative": true,
+      "evidence": [
+        "wartung"
+      ],
+      "rationale": "Nicht angegeben."
+    },
+    {
+      "id": "fr-missing-adresse",
+      "category": "multilingual-missing",
+      "question": "Quelle est l'adresse de la clinique ?",
+      "required": [],
+      "negative": true,
+      "evidence": [
+        "tarifs"
+      ],
+      "rationale": "Non indiquée."
+    },
+    {
+      "id": "de-missing-bahn",
+      "category": "multilingual-missing",
+      "question": "Welche Wagenklasse gilt für Bahnreisen?",
+      "required": [],
+      "negative": true,
+      "evidence": [
+        "policy"
+      ],
+      "rationale": "Only flights are covered."
+    }
+  ]
+}

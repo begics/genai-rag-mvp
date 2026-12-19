@@ -28,16 +28,24 @@ final class CorrectiveEvaluation {
   record Outcome(String id, String category, boolean negative, boolean correct, boolean abstained, String verdict,
                  String firstVerdict, boolean searchedAgain, Double topScore, long millis) {}
 
+  /** The datasets this suite asks: corrective retrieval, and multilingual answer quality (phase C). */
+  static final List<String> DATASETS = List.of("corrective-grounding-v1.json", "multilingual-grounding-v1.json");
+
   static void run(RagEvaluationSession session) throws IOException {
-    JsonNode dataset;
-    try (var input = CorrectiveEvaluation.class.getResourceAsStream("/golden/corrective-grounding-v1.json")) {
-      dataset = JSON.readTree(input);
-    }
-    for (JsonNode document : dataset.get("documents")) {
-      session.indexText("corrective-" + document.get("id").asText() + ".txt", document.get("content").asText());
+    List<JsonNode> cases = new ArrayList<>();
+    for (String name : DATASETS) {
+      JsonNode dataset;
+      try (var input = CorrectiveEvaluation.class.getResourceAsStream("/golden/" + name)) {
+        dataset = JSON.readTree(input);
+      }
+      String prefix = name.replace("-grounding-v1.json", "");
+      for (JsonNode document : dataset.get("documents")) {
+        session.indexText(prefix + "-" + document.get("id").asText() + ".txt", document.get("content").asText());
+      }
+      dataset.get("cases").forEach(cases::add);
     }
     List<Outcome> outcomes = new ArrayList<>();
-    for (JsonNode item : dataset.get("cases")) {
+    for (JsonNode item : cases) {
       long started = System.nanoTime();
       JsonNode response = session.query(item.get("question").asText());
       long millis = (System.nanoTime() - started) / 1_000_000;

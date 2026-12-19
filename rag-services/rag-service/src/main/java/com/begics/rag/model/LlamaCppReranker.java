@@ -59,9 +59,7 @@ final class LlamaCppReranker implements Reranker {
         throw new IllegalStateException("Local llama.cpp returned an invalid reranking result");
       }
       RetrievedChunk candidate = candidates.get(result.index());
-      ranked.add(new RetrievedChunk(candidate.documentId(), candidate.source(),
-          candidate.chunk(), candidate.content(), result.relevanceScore(), candidate.pageNumber(),
-          candidate.searchContent()));
+      ranked.add(candidate.withScore(result.relevanceScore()));
     }
     return List.copyOf(ranked);
   }

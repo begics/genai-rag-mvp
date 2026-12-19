@@ -49,9 +49,12 @@ class InfomaniakRerankerTest {
     List<RetrievedChunk> candidates = List.of(
         new RetrievedChunk("d1", "one.txt", 0, "first", 0.8, null,
             "Q: Why is the first passage relevant?\nA: It contains the answer."),
-        new RetrievedChunk("d2", "two.txt", 1, "second", 0.7, 3));
+        new RetrievedChunk("d2", "two.txt", 1, "second", 0.7, 3).withNeighbours("before two", "after two"));
 
     List<RetrievedChunk> ranked = reranker.rerank("question", candidates, 2);
+    // Reranking keeps a passage's neighbours, which a second (corrective) rerank relies on.
+    assertThat(ranked.getFirst().before()).isEqualTo("before two");
+    assertThat(ranked.getFirst().after()).isEqualTo("after two");
 
     assertThat(ranked).extracting(RetrievedChunk::content)
         .containsExactly("second", "first");

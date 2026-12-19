@@ -126,6 +126,27 @@ class JdbcDocumentStoreIT {
   }
 
   @Test
+  void findsTheNeighbouringPassagesOfEachHitInItsOwnWorkspaceOnly() {
+    UUID other = UUID.randomUUID();
+    jdbc().update("insert into workspaces(id, name) values (?, ?)", other, "Other");
+    String id = writer.save(LEGACY, "five.txt", List.of("zero", "one", "two", "three", "four"),
+        List.of(vector(1, 0), vector(1, 0), vector(1, 0), vector(1, 0), vector(1, 0)), "test-model", null);
+    String foreign = writer.save(other, "foreign.txt", List.of("f0", "f1", "f2"),
+        List.of(vector(1, 0), vector(1, 0), vector(1, 0)), "test-model", null);
+
+    assertThat(store.neighbours(LEGACY, List.of(new RetrievedChunk(id, "five.txt", 2, "two", 1.0)), 1))
+        .containsExactlyInAnyOrderEntriesOf(java.util.Map.of(id + ":1", "one", id + ":3", "three"));
+    assertThat(store.neighbours(LEGACY, List.of(new RetrievedChunk(id, "five.txt", 2, "two", 1.0)), 2))
+        .containsOnlyKeys(id + ":0", id + ":1", id + ":3", id + ":4");
+    assertThat(store.neighbours(LEGACY, List.of(new RetrievedChunk(id, "five.txt", 0, "zero", 1.0),
+            new RetrievedChunk(id, "five.txt", 4, "four", 1.0)), 1))
+        .containsOnlyKeys(id + ":1", id + ":3");
+    assertThat(store.neighbours(LEGACY, List.of(new RetrievedChunk(foreign, "foreign.txt", 1, "f1", 1.0)), 1)).isEmpty();
+    assertThat(store.neighbours(LEGACY, List.of(), 1)).isEmpty();
+    assertThat(store.neighbours(LEGACY, List.of(new RetrievedChunk(id, "five.txt", 2, "two", 1.0)), 0)).isEmpty();
+  }
+
+  @Test
   void searchesEnrichmentButReturnsTheOriginalSourcePassage() {
     String id = writer.saveChunks(LEGACY, "guide.md",
         List.of(new IndexedChunkStore.StoredChunk(

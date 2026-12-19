@@ -17,7 +17,7 @@ reranker scores differ between models, so they must be set from a measurement wi
 RAG_LIVE_SUITES=corrective-live sh scripts/testing/live-gate.sh
 ```
 
-The suite indexes the synthetic corpus in `tests/rag-evaluation/src/test/resources/golden/corrective-grounding-v1.json`
+The suite indexes the synthetic corpora in `tests/rag-evaluation/src/test/resources/golden/corrective-grounding-v1.json` and `multilingual-grounding-v1.json` (German and French, also across languages)
 (paraphrased questions, questions the documents do not cover, multi-part questions), asks every question and writes
 `tests/rag-evaluation/target/corrective-evaluation-report.json`. It fails if an uncovered question is answered or fewer
 than 80 % of covered questions are answered correctly.

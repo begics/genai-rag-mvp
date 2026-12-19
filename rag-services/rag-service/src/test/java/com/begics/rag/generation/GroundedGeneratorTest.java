@@ -1,5 +1,7 @@
 package com.begics.rag.generation;
 
+import com.begics.rag.contract.ApiModels;
+
 import com.begics.rag.domain.RetrievedChunk;
 import com.begics.rag.cache.RagQueryCache;
 import com.begics.rag.store.NoopImprovementStore;
@@ -103,6 +105,75 @@ class GroundedGeneratorTest {
     assertThat(records.get(1).plannerDurationMs()).isEqualTo(42);
     assertThat(records.get(2).plannerDurationMs()).isNull();
     assertThat(records.get(2).plannerModelId()).isNull();
+  }
+
+  @Test
+  void aRejectedDraftIsAnsweredOnceMoreWithTheStricterInstructionAndAcceptedIfSupported() {
+    List<GroundedGenerator.Diagnostic> records = new ArrayList<>();
+    var meters = new SimpleMeterRegistry();
+    List<String> checked = new ArrayList<>();
+    ChatModel twoDrafts = (question, context) -> {
+      prompts.add(question);
+      return prompts.size() == 1 ? "It was invented in 1850." : "Reset the pump [1].";
+    };
+    var generator = new GroundedGenerator(twoDrafts, (q, a, c) -> {
+      checked.add(a);
+      return a.startsWith("Reset");
+    }, cache, prompt, OpenTelemetry.noop(), (workspace, chunks) -> Map.of(), records::add, meters, true);
+    List<String> streamed = new ArrayList<>();
+    var result = generator.generate(new GenerationRequest("How?", null, WORKSPACE, CHUNKS), streamed::add);
+    assertThat(result.outcome()).isEqualTo(GenerationResult.Outcome.ANSWERED);
+    assertThat(result.response().answer()).isEqualTo("Reset the pump [1].");
+    assertThat(result.response().executionMetadata().grounding()).isEqualTo("SUPPORTED");
+    assertThat(prompts.get(1)).startsWith(GroundedGenerator.STRICT_RETRY).endsWith(prompts.get(0));
+    assertThat(checked).containsExactly("It was invented in 1850.", "Reset the pump [1].");
+    assertThat(streamed).containsExactly("It was invented in 1850.");
+    assertThat(records.getFirst().verification()).isEqualTo("ACCEPTED_AFTER_RETRY_NOT_PROOF_OF_CORRECTNESS");
+    assertThat(records.getFirst().draft()).isEqualTo("Reset the pump [1].");
+    assertThat(meters.counter("rag.grounding.retries", "outcome", "accepted").count()).isEqualTo(1.0);
+    assertThat(generator.generate(new GenerationRequest("How?", null, WORKSPACE, CHUNKS)).outcome())
+        .isEqualTo(GenerationResult.Outcome.CACHED);
+  }
+
+  @Test
+  void aRetryThatIsAlsoRejectedAbstainsAndNothingIsCached() {
+    var meters = new SimpleMeterRegistry();
+    var generator = new GroundedGenerator(chat, (q, a, c) -> false, cache, prompt, OpenTelemetry.noop(),
+        (workspace, chunks) -> Map.of(), null, meters, true);
+    var request = new GenerationRequest("How?", null, WORKSPACE, CHUNKS);
+    var result = generator.generate(request);
+    assertThat(result.outcome()).isEqualTo(GenerationResult.Outcome.UNGROUNDED);
+    assertThat(prompts).hasSize(2);
+    assertThat(meters.counter("rag.grounding.retries", "outcome", "rejected").count()).isEqualTo(1.0);
+    assertThat(generator.generate(request).outcome()).isEqualTo(GenerationResult.Outcome.UNGROUNDED);
+    assertThat(prompts).hasSize(4);
+  }
+
+  @Test
+  void withoutTheRetrySettingARejectedDraftAbstainsAtOnce() {
+    var generator = new GroundedGenerator(chat, (q, a, c) -> false, cache, prompt, OpenTelemetry.noop(),
+        (workspace, chunks) -> Map.of(), null, new SimpleMeterRegistry(), false);
+    assertThat(generator.generate(new GenerationRequest("How?", null, WORKSPACE, CHUNKS)).outcome())
+        .isEqualTo(GenerationResult.Outcome.UNGROUNDED);
+    assertThat(prompts).hasSize(1);
+  }
+
+  @Test
+  void neighbouringPassagesAreGivenToTheModelButSourcesKeepTheHitAlone() {
+    var generator = new GroundedGenerator(chat, (q, a, c) -> true, cache, prompt, OpenTelemetry.noop());
+    var hit = new RetrievedChunk("doc-1", "manuals/pump.pdf", 3, "Reset the pump.", 0.9)
+        .withNeighbours("Unplug it first.", "Wait ten seconds.");
+    var result = generator.generate(new GenerationRequest("How?", null, WORKSPACE, List.of(hit)));
+    assertThat(contexts.getFirst()).startsWith("[1] Unplug it first.\nReset the pump.\nWait ten seconds.\n");
+    assertThat(result.response().sources().getFirst().excerpt()).isEqualTo("Reset the pump.");
+    assertThat(hit.withScore(0.1).before()).isEqualTo("Unplug it first.");
+    assertThat(hit.withScore(0.1).score()).isEqualTo(0.1);
+    assertThat(new RetrievedChunk("d", "s", 0, "only", 1).contextContent()).isEqualTo("only");
+
+    var withStatistics = new GroundedGenerator(chat, (q, a, c) -> true, cache, prompt, OpenTelemetry.noop(),
+        (workspace, chunks) -> Map.of("doc-1", new ApiModels.DocumentStatisticsEvidence(10L, 8L, 2L, 1, 0, 0, null)));
+    withStatistics.generate(new GenerationRequest("How else?", null, WORKSPACE, List.of(hit)));
+    assertThat(contexts.getLast()).startsWith("[1] Unplug it first.\nReset the pump.\nWait ten seconds.\nDocument ID: doc-1");
   }
 
   @Test

@@ -241,6 +241,69 @@ class HybridRetrieverTest {
     order.verify(search).search(eq(WORKSPACE), eq("q"), any(), anyString(), eq(100));
   }
 
+  private static RetrievedChunk hit(String document, int chunk) {
+    return new RetrievedChunk(document, document + ".txt", chunk, document + "-" + chunk, 1.0);
+  }
+
+  @Test
+  void atMostThePerDocumentCapComesFromOneDocumentUnlessFewerDocumentsExist() {
+    var ranked = List.of(hit("a", 0), hit("a", 1), hit("a", 2), hit("a", 3), hit("b", 0), hit("c", 0), hit("a", 4));
+    assertThat(HybridRetriever.diversify(ranked, 2, 4)).extracting(RetrievedChunk::content)
+        .containsExactly("a-0", "a-1", "b-0", "c-0");
+    assertThat(HybridRetriever.diversify(List.of(hit("a", 0), hit("a", 1), hit("a", 2)), 1, 3))
+        .extracting(RetrievedChunk::content).containsExactly("a-0", "a-1", "a-2");
+    assertThat(HybridRetriever.diversify(ranked, 0, 3)).extracting(RetrievedChunk::content)
+        .containsExactly("a-0", "a-1", "a-2");
+  }
+
+  @Test
+  void broadQuestionsGetTwiceThePassagesAndHitsGetTheirNeighbours() {
+    when(improvementStore.retrievalConfig(WORKSPACE)).thenReturn(new RetrievalConfig(2, 20));
+    List<RetrievedChunk> found = List.of(hit("00000000-0000-0000-0000-00000000000a", 1),
+        hit("00000000-0000-0000-0000-00000000000a", 2), hit("00000000-0000-0000-0000-00000000000b", 5),
+        hit("00000000-0000-0000-0000-00000000000c", 7), hit("00000000-0000-0000-0000-00000000000d", 9));
+    when(search.search(eq(WORKSPACE), anyString(), any(), anyString(), anyInt())).thenReturn(found);
+    String a = "00000000-0000-0000-0000-00000000000a";
+    when(search.neighbours(eq(WORKSPACE), any(), eq(1))).thenReturn(java.util.Map.of(
+        a + ":0", "a zero", a + ":1", "a one", a + ":2", "a two", a + ":3", "a three " + "x".repeat(2_000)));
+    HybridRetriever retriever = new HybridRetriever(search, embeddings, reranker,
+        new RagQueryCache(10, Duration.ofMinutes(1), new SimpleMeterRegistry()), improvementStore, OpenTelemetry.noop(),
+        QueryPreparation.IDENTITY, new RetrievalOptions(1, 3, true));
+
+    RetrievalResult broad = retriever.retrieve(new RetrievalRequest("Compare the two manuals", List.of("q"), WORKSPACE, null));
+    assertThat(broad.chunks()).hasSize(4);
+    RetrievalResult narrow = retriever.retrieve(new RetrievalRequest("When is maintenance?", List.of("q"), WORKSPACE, null));
+    assertThat(narrow.chunks()).hasSize(2);
+    // Adjacent hits do not repeat each other; the far side is capped.
+    assertThat(narrow.chunks().get(0).before()).isEqualTo("a zero");
+    assertThat(narrow.chunks().get(0).after()).isEmpty();
+    assertThat(narrow.chunks().get(1).before()).isEmpty();
+    assertThat(narrow.chunks().get(1).after()).hasSize(RetrievalOptions.NEIGHBOUR_CHARS + 1).endsWith("…");
+    // Five candidates: both runs rerank all five, then keep four (broad) or two.
+    assertThat(rerankLimits).containsExactly(5, 5);
+  }
+
+  @Test
+  void broadQuestionsAreRecognisedInEnglishGermanAndFrench() {
+    for (String broad : List.of("Summarize the report", "Give me an overview", "What are the differences?",
+        "Fasse die Dokumente zusammen", "Vergleiche beide Verträge", "Gib mir einen Überblick",
+        "Résumez le rapport", "Comparez les offres", "Quelles sont les différences ?")) {
+      assertThat(BroadQuestions.isBroad(broad)).as(broad).isTrue();
+    }
+    for (String narrow : List.of("When is maintenance?", "Wer hat das unterschrieben?", "Quel est le prix ?", "")) {
+      assertThat(BroadQuestions.isBroad(narrow)).as(narrow).isFalse();
+    }
+    assertThat(BroadQuestions.isBroad(null)).isFalse();
+  }
+
+  @Test
+  void optionsAreBounded() {
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> new RetrievalOptions(3, 0, false))
+        .isInstanceOf(IllegalArgumentException.class);
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> new RetrievalOptions(0, -1, false))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
   @Test
   void appliesQueryPreparationBeforeSearch() {
     QueryPreparation rewrite = (question, queries) -> List.of(question + " rewritten");

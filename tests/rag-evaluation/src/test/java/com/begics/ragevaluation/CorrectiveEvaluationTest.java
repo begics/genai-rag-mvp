@@ -31,6 +31,19 @@ class CorrectiveEvaluationTest {
   }
 
   @Test
+  void theMultilingualDatasetAsksInGermanAndFrenchIncludingAcrossLanguages() throws Exception {
+    assertTrue(CorrectiveEvaluation.DATASETS.contains("multilingual-grounding-v1.json"));
+    JsonNode dataset;
+    try (var input = getClass().getResourceAsStream("/golden/multilingual-grounding-v1.json")) {
+      dataset = JSON.readTree(input);
+    }
+    List<String> ids = new java.util.ArrayList<>();
+    dataset.get("cases").forEach(item -> ids.add(item.get("id").asText()));
+    assertTrue(ids.stream().anyMatch(id -> id.startsWith("de-")) && ids.stream().anyMatch(id -> id.startsWith("fr-")));
+    assertTrue(ids.containsAll(List.of("de-cross-hotel", "fr-cross-receipts", "de-summary")), ids.toString());
+  }
+
+  @Test
   void aCoveredQuestionIsRightOnlyWithEveryRequiredValueAndNoAbstention() throws Exception {
     JsonNode item = json("{\"id\":\"m\",\"category\":\"multi-part\",\"negative\":false,\"required\":[\"38\",\"21\"]}");
     var both = CorrectiveEvaluation.outcome(item, json("""

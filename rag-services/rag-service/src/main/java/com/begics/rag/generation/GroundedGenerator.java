@@ -45,6 +45,11 @@ public class GroundedGenerator implements Generator {
   private final BiFunction<UUID, List<RetrievedChunk>, Map<String, ApiModels.DocumentStatisticsEvidence>> metadata;
   private final Consumer<Diagnostic> diagnostics;
   private final MeterRegistry meters;
+  private final boolean groundingRetry;
+  /** Put before the instruction when a rejected draft is answered once more. */
+  static final String STRICT_RETRY = "Your previous answer contained statements the numbered passages do not support. "
+      + "Answer again using only facts the passages state, with their citations; leave out anything they do not say, "
+      + "and say plainly what they do not cover.\n";
 
   record Diagnostic(int schemaVersion, UUID id, String traceId, UUID workspaceId, String question,
             String effectiveQuestion, String context, List<RetrievedChunk> retrievedChunks,
@@ -68,11 +73,12 @@ public class GroundedGenerator implements Generator {
   public GroundedGenerator(
       ChatModel chat, GroundingVerifier groundingVerifier, RagQueryCache queryCache,
       AssistantPrompt assistantPrompt, OpenTelemetry openTelemetry, DocumentStatisticsStore statistics,
-      QueryDiagnosticsStore diagnostics, tools.jackson.databind.ObjectMapper mapper, MeterRegistry meters) {
+      QueryDiagnosticsStore diagnostics, tools.jackson.databind.ObjectMapper mapper, MeterRegistry meters,
+      @org.springframework.beans.factory.annotation.Value("${rag.generation.grounding-retry:true}") boolean groundingRetry) {
     this(chat, groundingVerifier, queryCache, assistantPrompt, openTelemetry,
         (workspace, chunks) -> loadStatistics(statistics, workspace, chunks),
         record -> diagnostics.save(record.id(), record.workspaceId(), record.traceId(),
-            mapper.writeValueAsString(record)), meters);
+            mapper.writeValueAsString(record)), meters, groundingRetry);
   }
 
   public GroundedGenerator(
@@ -112,6 +118,15 @@ public class GroundedGenerator implements Generator {
       AssistantPrompt assistantPrompt, OpenTelemetry openTelemetry,
       BiFunction<UUID, List<RetrievedChunk>, Map<String, ApiModels.DocumentStatisticsEvidence>> metadata,
       Consumer<Diagnostic> diagnostics, MeterRegistry meters) {
+    this(chat, groundingVerifier, queryCache, assistantPrompt, openTelemetry, metadata, diagnostics, meters, false);
+  }
+
+  GroundedGenerator(
+      ChatModel chat, GroundingVerifier groundingVerifier, RagQueryCache queryCache,
+      AssistantPrompt assistantPrompt, OpenTelemetry openTelemetry,
+      BiFunction<UUID, List<RetrievedChunk>, Map<String, ApiModels.DocumentStatisticsEvidence>> metadata,
+      Consumer<Diagnostic> diagnostics, MeterRegistry meters, boolean groundingRetry) {
+    this.groundingRetry = groundingRetry;
     this.meters = meters;
     this.chat = chat;
     this.assistantPrompt = assistantPrompt;
@@ -236,6 +251,20 @@ public class GroundedGenerator implements Generator {
       recordStage("grounding", groundingNanos);
       attempt.groundingDurationMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(groundingNanos);
     }
+    if (!grounded && groundingRetry) {
+      // One more answer with a stricter instruction; its draft is not streamed, the first one already was.
+      String retryAnswer = timedAnswer(STRICT_RETRY + effectiveQuestion, context, sources.size(), attempt);
+      boolean retryGrounded = timedGrounding(request.question(), retryAnswer, context, sources.size(), attempt);
+      meters.counter("rag.grounding.retries", "outcome", retryGrounded ? "accepted" : "rejected").increment();
+      if (retryGrounded) {
+        attempt.draft = retryAnswer;
+        ApiModels.QueryResponse response = new ApiModels.QueryResponse(retryAnswer, sources,
+            executionMetadata(chat, false, diagnosticId, traceId, "SUPPORTED"));
+        return new GenerationDecision(new GenerationResult(response, GenerationResult.Outcome.ANSWERED),
+            retryAnswer, "ACCEPTED_AFTER_RETRY_NOT_PROOF_OF_CORRECTNESS", attempt.answerDurationMs,
+            attempt.groundingDurationMs);
+      }
+    }
     if (!grounded) {
       ApiModels.QueryResponse response = new ApiModels.QueryResponse(
           UNGROUNDED_ANSWER, sources, executionMetadata(chat, false, diagnosticId, traceId, "NOT_SUPPORTED"));
@@ -246,6 +275,39 @@ public class GroundedGenerator implements Generator {
         new ApiModels.QueryResponse(answer, sources, executionMetadata(chat, false, diagnosticId, traceId, "SUPPORTED"));
     return new GenerationDecision(new GenerationResult(response, GenerationResult.Outcome.ANSWERED),
         answer, "ACCEPTED_NOT_PROOF_OF_CORRECTNESS", attempt.answerDurationMs, attempt.groundingDurationMs);
+  }
+
+  /** The retry's answer call; its time is added to the answer stage. */
+  private String timedAnswer(String question, String context, int sourceCount, GenerationAttempt attempt) {
+    long started = System.nanoTime();
+    try {
+      return tracing.span("rag.answer.retry", span -> {
+        span.setAttribute("rag.model_role", "answer");
+        span.setAttribute("rag.answer.source_count", sourceCount);
+        return chat.answer(question, context, ignored -> { });
+      });
+    } finally {
+      long nanos = System.nanoTime() - started;
+      recordStage("answer", nanos);
+      attempt.answerDurationMs += java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(nanos);
+    }
+  }
+
+  private boolean timedGrounding(String question, String answer, String context, int sourceCount,
+                                 GenerationAttempt attempt) {
+    long started = System.nanoTime();
+    try {
+      return tracing.span("rag.grounding.retry", span -> {
+        span.setAttribute("rag.grounding.source_count", sourceCount);
+        boolean verdict = groundingVerifier.isGrounded(question, answer, context);
+        span.setAttribute("rag.grounding.accepted", verdict);
+        return verdict;
+      });
+    } finally {
+      long nanos = System.nanoTime() - started;
+      recordStage("grounding", nanos);
+      attempt.groundingDurationMs += java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(nanos);
+    }
   }
 
   private void recordDecision(
@@ -306,7 +368,7 @@ public class GroundedGenerator implements Generator {
     if (statistics.isEmpty()) {
       StringBuilder plain = new StringBuilder();
       for (int i = 0; i < matches.size(); i++) {
-        plain.append('[').append(i + 1).append("] ").append(matches.get(i).content()).append('\n');
+        plain.append('[').append(i + 1).append("] ").append(matches.get(i).contextContent()).append('\n');
       }
       return plain.append(CITATION_RULE).toString();
     }
@@ -314,7 +376,7 @@ public class GroundedGenerator implements Generator {
     java.util.Set<String> described = new java.util.HashSet<>();
     int number = 0;
     for (RetrievedChunk chunk : matches) {
-      result.append('[').append(++number).append("] ").append(chunk.content()).append("\nDocument ID: ").append(chunk.documentId()).append("\nFilename: ")
+      result.append('[').append(++number).append("] ").append(chunk.contextContent()).append("\nDocument ID: ").append(chunk.documentId()).append("\nFilename: ")
           .append(displayFilename(chunk.source()).replaceAll("[\\p{Cntrl}]", " ")).append('\n');
       if (chunk.pageNumber() != null) {
         result.append("Passage PDF page reported by converter: ").append(chunk.pageNumber()).append('\n');

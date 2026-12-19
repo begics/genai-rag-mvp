@@ -241,6 +241,35 @@ public class JdbcDocumentStore implements DocumentStore {
     return String.join(" | ", tokens);
   }
 
+  @Override
+  @Transactional(readOnly = true)
+  public java.util.Map<String, String> neighbours(UUID workspaceId, List<RetrievedChunk> passages, int radius) {
+    if (passages.isEmpty() || radius <= 0) return java.util.Map.of();
+    UUID[] documents = passages.stream().map(passage -> UUID.fromString(passage.documentId())).toArray(UUID[]::new);
+    Integer[] chunks = passages.stream().map(RetrievedChunk::chunk).toArray(Integer[]::new);
+    java.util.Map<String, String> result = new java.util.LinkedHashMap<>();
+    jdbc.query(con -> {
+      var ps = con.prepareStatement("""
+          select c.document_id::text, c.chunk_no, c.content
+            from chunks c
+            join documents d on d.id = c.document_id
+            join unnest(?::uuid[], ?::int[]) as hit(document_id, chunk_no) on hit.document_id = c.document_id
+           where d.workspace_id = ?
+             and c.chunk_no between hit.chunk_no - ? and hit.chunk_no + ?
+             and c.chunk_no <> hit.chunk_no
+          """);
+      ps.setArray(1, con.createArrayOf("uuid", documents));
+      ps.setArray(2, con.createArrayOf("integer", chunks));
+      ps.setObject(3, workspaceId);
+      ps.setInt(4, radius);
+      ps.setInt(5, radius);
+      return ps;
+    }, rs -> {
+      result.putIfAbsent(rs.getString(1) + ":" + rs.getInt(2), rs.getString(3));
+    });
+    return result;
+  }
+
   private RetrievedChunk mapChunk(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
     return new RetrievedChunk(rs.getString(1), rs.getString(2),
         rs.getInt(3), rs.getString(4), rs.getDouble(5), rs.getObject(6, Integer.class),

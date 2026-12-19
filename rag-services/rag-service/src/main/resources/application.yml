@@ -107,6 +107,15 @@ rag:
     # size the container memory limit accordingly.
     worker-threads: ${RAG_INDEXING_WORKER_THREADS:2}
     queue-capacity: ${RAG_INDEXING_QUEUE_CAPACITY:100}
+  # Passage selection after reranking: neighbouring passages added to each hit's answer context (0 to 2), at most N
+  # hits per document (0 = no cap), and twice the passages for summary and comparison questions.
+  retrieval:
+    neighbours: ${RAG_RETRIEVAL_NEIGHBOURS:1}
+    max-per-document: ${RAG_RETRIEVAL_MAX_PER_DOCUMENT:3}
+    broad-questions: ${RAG_RETRIEVAL_BROAD_QUESTIONS:true}
+  generation:
+    # One more answer with a stricter instruction when the grounding check rejects the first.
+    grounding-retry: ${RAG_GENERATION_GROUNDING_RETRY:true}
   # Corrective retrieval: the evidence is checked before an answer is written and searched once more when it does
   # not fit. Reranker scores at or above score.upper are trusted as fitting, below score.lower as not fitting; in
   # between the grader decides. Calibrate the thresholds per rerank model (docs/corrective-rag-calibration.md).
