@@ -296,21 +296,18 @@ and `X-Error-ID`. Status codes are unchanged, and a page visit without a session
 - Tests go through the real chains: anonymous, session without the right, missing and stale CSRF token, valid token
   without full access, and an expired token, in both services. Dropping any handler or path in the gateway fails one.
 
-### The rare gateway test failure inside the JDK HTTP client (looked at, no change)
+### The gateway test failure inside the JDK HTTP client (fixed: Apache HttpClient 5)
 
-`SecurityConfigurationIntegrationTest` failed once in about 25 CI runs on `main` (run 50050788597, test
-`doesNotCallGithubMembershipForNonBrokerTokens`): the gateway's relay of a `GET /api/limits` to the local stub backend
-threw `ResourceAccessException ... NullPointerException: Cannot invoke "jdk.internal.net.http.Http1Exchange$Http1RequestBodySubscriber.request(long)"
-because "this.bodySubscriber" is null`. The exception is raised inside the JDK's `java.net.http.HttpClient`, which
-Spring Boot picks for the gateway because no other client is on the classpath. It did not reproduce in 15 local runs
-under CPU load, and a search found no JDK bug filed for that frame, so the cause is unconfirmed.
-
-Nothing was changed. The one alternative is Apache HttpClient 5 (`spring.http.clients.imperative.factory:
-http-components`), and it is not free: its pool defaults to 25 connections in total and 5 per route, and every gateway
-request goes to the same route, so concurrent streamed answers and uploads could queue behind each other unless the
-pool is sized for it. It also handles the `Host` header differently. That is a production change with its own
-verification (the proxy-upload lane and a streaming test) for a flake seen once. If the failure comes back in CI or
-in the gateway's logs, start from the pool sizing above.
+`SecurityConfigurationIntegrationTest` failed in CI with `ResourceAccessException ... NullPointerException: Cannot
+invoke "jdk.internal.net.http.Http1Exchange$Http1RequestBodySubscriber.request(long)" because "this.bodySubscriber" is
+null`, raised inside the JDK's `java.net.http.HttpClient` that Spring Boot had picked for the gateway's relay. After
+the first occurrence (run 50050788597) nothing was changed; it came back on 2026-12-19 in the runs for `36ea110` and
+`1c1c783`, so the gateway now relays with Apache HttpClient 5 (`spring.http.clients.imperative.factory:
+http-components`). Its pool defaults (25 in total, 5 per route) would make streamed answers and uploads queue, because
+every relayed request goes to the same route; `GatewayHttpClientConfiguration` sets 200 for both
+(`rag.gateway.max-connections`). Tests: twelve requests held open together all reach the backend (fails with a pool of
+5), a streamed answer and a 3 MiB upload body arrive unchanged, and the gateway's request factory is the Apache one
+(fails with the JDK client). The proxy-upload lane runs against a deployed stack and is checked after deployment.
 
 ### Live processing progress on the Files pages
 

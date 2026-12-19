@@ -55,6 +55,9 @@ class SecurityConfigurationIntegrationTest {
   private static HttpServer backend;
   private static final AtomicReference<String> authorization = new AtomicReference<>();
   private static final AtomicReference<String> workspaceHeader = new AtomicReference<>();
+  private static final java.util.concurrent.atomic.AtomicLong uploadedBytes = new java.util.concurrent.atomic.AtomicLong(-1);
+  private static final int CONCURRENT = 12;
+  private static final java.util.concurrent.CountDownLatch allArrived = new java.util.concurrent.CountDownLatch(CONCURRENT);
 
   @Autowired
   private MockMvc mvc;
@@ -111,6 +114,7 @@ class SecurityConfigurationIntegrationTest {
     backend.createContext("/api/uploads", exchange -> {
       authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
       workspaceHeader.set(exchange.getRequestHeaders().getFirst("X-Workspace-ID"));
+      uploadedBytes.set(exchange.getRequestBody().readAllBytes().length);
       exchange.sendResponseHeaders(HttpStatus.CREATED.value(), -1);
       exchange.close();
     });
@@ -120,6 +124,32 @@ class SecurityConfigurationIntegrationTest {
       exchange.sendResponseHeaders(HttpStatus.ACCEPTED.value(), -1);
       exchange.close();
     });
+    // Answers only once every concurrent request is in, so a pool smaller than CONCURRENT would time out.
+    backend.createContext("/api/feedback/summary", exchange -> {
+      allArrived.countDown();
+      boolean together;
+      try {
+        together = allArrived.await(10, java.util.concurrent.TimeUnit.SECONDS);
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+        together = false;
+      }
+      exchange.sendResponseHeaders(together ? HttpStatus.OK.value() : HttpStatus.SERVICE_UNAVAILABLE.value(), -1);
+      exchange.close();
+    });
+    backend.createContext("/api/query/stream", exchange -> {
+      exchange.getRequestBody().readAllBytes();
+      exchange.getResponseHeaders().set("Content-Type", "text/event-stream;charset=UTF-8");
+      exchange.sendResponseHeaders(HttpStatus.OK.value(), 0);
+      var out = exchange.getResponseBody();
+      for (String frame : List.of("event: draft\ndata: {\"text\":\"Reset \"}\n\n",
+          "event: draft\ndata: {\"text\":\"it.\"}\n\n", "event: result\ndata: {\"answer\":\"Reset it.\"}\n\n")) {
+        out.write(frame.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        out.flush();
+      }
+      exchange.close();
+    });
+    backend.setExecutor(java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor());
     backend.start();
   }
 
@@ -377,6 +407,46 @@ class SecurityConfigurationIntegrationTest {
       assertThat(workspaceHeader.get()).as(path).isEqualTo("workspace-1");
       assertThat(authorization.get()).startsWith("Bearer ");
     }
+  }
+
+  @Test
+  void relaysManyRequestsToTheBackendAtTheSameTime() throws Exception {
+    List<java.util.concurrent.Future<Integer>> results = new java.util.ArrayList<>();
+    try (var threads = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+      for (int i = 0; i < CONCURRENT; i++) {
+        results.add(threads.submit(() -> mvc.perform(get("/api/feedback/summary").with(oidcLogin()))
+            .andReturn().getResponse().getStatus()));
+      }
+      for (var result : results) {
+        assertThat(result.get(30, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(HttpStatus.OK.value());
+      }
+    }
+  }
+
+  @Test
+  void relaysAStreamedAnswerAndALargeUploadUnchanged() throws Exception {
+    var stream = mvc.perform(post("/api/query/stream").with(oidcLogin()).with(csrf())
+            .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content("{\"question\":\"How?\"}"))
+        .andExpect(status().isOk()).andReturn();
+    if (stream.getRequest().isAsyncStarted()) stream.getAsyncResult();
+    assertThat(stream.getResponse().getContentAsString())
+        .isEqualTo("event: draft\ndata: {\"text\":\"Reset \"}\n\nevent: draft\ndata: {\"text\":\"it.\"}\n\n"
+            + "event: result\ndata: {\"answer\":\"Reset it.\"}\n\n");
+
+    byte[] body = new byte[3 * 1024 * 1024];
+    new java.util.Random(7).nextBytes(body);
+    uploadedBytes.set(-1);
+    mvc.perform(post("/api/uploads/batch").with(oidcLogin()).with(csrf()).header("X-Workspace-ID", "workspace-1")
+            .contentType(org.springframework.http.MediaType.APPLICATION_OCTET_STREAM).content(body))
+        .andExpect(status().isCreated());
+    assertThat(uploadedBytes.get()).isEqualTo(body.length);
+  }
+
+  @Test
+  void theGatewayRelaysWithApacheHttpClient(
+      @Autowired org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder<?> builder) {
+    assertThat(builder).isInstanceOf(org.springframework.boot.http.client.HttpComponentsClientHttpRequestFactoryBuilder.class);
+    assertThat(builder.build()).isInstanceOf(org.springframework.http.client.HttpComponentsClientHttpRequestFactory.class);
   }
 
   @Test

@@ -1,5 +1,8 @@
 spring:
   application.name: rag-security-service
+  # The relay to rag-service uses Apache HttpClient 5 (see GatewayHttpClientConfiguration for the pool size); the
+  # JDK client failed intermittently inside its HTTP/1.1 body handling.
+  http.clients.imperative.factory: http-components
   cloud:
     gateway:
       server:
