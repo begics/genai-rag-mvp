@@ -29,6 +29,12 @@ only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- The VM was then updated in place to `2cae5fe` (code identical to `36ea110`: redesign phases 4 and 5 and the 9444
+  cleanup) on 2026-12-19 after CI passed; it runs `integration-20261219-2cae5fe` with `integration-20261219-eb9210a` kept
+  for rollback. The redesigned client is now the only frontend on its port 4443; port 9444 and the `frontend-next`
+  container are gone (the orphan was removed by hand). Health, initializers (exit 0), structured 401, new assets, the
+  404 for the removed `files-budget.js`, no error logs and Flyway V47 all checked. Still to set by the owner:
+  `RAG_SCHOLARLY_IMPORT_UNPAYWALL_EMAIL` on the VM.
 - `dev_test_2` only was then updated in place to `36ea110` (removes the retired 9444 redirect from Keycloak, Compose and
   the evaluation helpers) on 2026-12-19; the Keycloak init exited 0, `/api/limits` returned the structured 401 and the
   logs had no errors. It was deployed before CI finished; the first CI run failed on the known JDK HttpClient NPE in the
