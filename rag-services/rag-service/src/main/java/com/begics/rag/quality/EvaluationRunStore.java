@@ -152,8 +152,18 @@ public class EvaluationRunStore {
         """, (rs, row) -> parse(rs.getString(1)), runId);
   }
 
+  /**
+   * Deletes a workspace. For a temporary evaluation workspace (registered in {@code evaluation_workspaces}) its
+   * indexing jobs and documents are deleted in the same statement first: their foreign keys deliberately do not
+   * cascade, to protect real workspaces, and would otherwise block the cleanup for ever.
+   */
   public void deleteWorkspace(UUID workspaceId) {
-    jdbc.update("delete from workspaces where id=?", workspaceId);
+    jdbc.update("""
+        with evaluation as (select workspace_id from evaluation_workspaces where workspace_id = ?),
+             jobs as (delete from indexing_jobs where workspace_id in (select workspace_id from evaluation) returning 1),
+             docs as (delete from documents where workspace_id in (select workspace_id from evaluation) returning 1)
+        delete from workspaces where id = ?
+        """, workspaceId, workspaceId);
   }
 
   public List<RunSummary> list(UUID workspaceId) {
