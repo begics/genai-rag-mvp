@@ -31,3 +31,6 @@ target/
 
 # Generated frontend mockup bundle
 /frontend-service/public/mockups/views.generated.js
+
+# Visual-companion mockups from design sessions
+/.superpowers/

@@ -452,37 +452,6 @@ class RagEvaluationSupportTest {
     RagEvaluationSession.assertLoopbackUrl(url);
   }
 
-  @Test
-  void resolvesParallelFrontendOnConfiguredLocalPort() {
-    assertEquals("https://app.localhost:9444",
-        RagEvaluationSession.parallelFrontendUrl("https://app.localhost:4443", "", "9444"));
-    assertEquals("https://app.localhost:10444",
-        RagEvaluationSession.parallelFrontendUrl("https://app.localhost:4443", "", "10444"));
-    assertEquals("https://app.localhost:19444",
-        RagEvaluationSession.parallelFrontendUrl("https://app.localhost:4443", "https://app.localhost:19444/", "9444"));
-    assertThrows(IllegalArgumentException.class,
-        () -> RagEvaluationSession.parallelFrontendUrl("https://app.localhost", "https://example.com", "9444"));
-    assertThrows(IllegalArgumentException.class,
-        () -> RagEvaluationSession.parallelFrontendUrl("https://app.localhost", "", "70000"));
-    assertThrows(IllegalArgumentException.class,
-        () -> RagEvaluationSession.parallelFrontendUrl("https://app.localhost", "https://app.localhost:443", "9444"));
-    assertThrows(IllegalArgumentException.class,
-        () -> RagEvaluationSession.parallelFrontendUrl("https://app.localhost:9444", "", "9444"));
-  }
-
-  @Test
-  void browserSessionMustReportTheSameSubjectAcrossBothFrontends() {
-    Map<String, Object> primary = Map.of("subject", "same-user", "authorities", List.of("ROLE_USER"));
-    Map<String, Object> parallel = Map.of("subject", "same-user", "authorities", List.of("ROLE_USER"));
-    assertDoesNotThrow(() -> AccountEvaluation.assertSameBrowserSubject(primary, parallel));
-
-    Map<String, Object> differentSubject = Map.of("subject", "another-user", "authorities", List.of("ROLE_USER"));
-    assertThrows(AssertionError.class,
-        () -> AccountEvaluation.assertSameBrowserSubject(primary, differentSubject));
-    assertThrows(AssertionError.class,
-        () -> AccountEvaluation.assertSameBrowserSubject(Map.of("subject", " "), parallel));
-  }
-
   @ParameterizedTest(name = "accepts Infomaniak suite: {0}")
   @MethodSource("infomaniakSuites")
   void acceptsExpectedProviderRoutesForLiveSuites(String suite) {

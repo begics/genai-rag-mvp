@@ -502,49 +502,6 @@ final class RagEvaluationSession implements AutoCloseable {
     return setting("RAG_EVAL_BASE_URL", settings.getOrDefault("RAG_APP_URL", "https://app.localhost"));
   }
 
-  String parallelFrontendUrl() {
-    return parallelFrontendUrl(baseUrl(), setting("RAG_NEXT_APP_URL", ""),
-        setting("RAG_NEXT_HTTPS_PORT", "9444"));
-  }
-
-  static String parallelFrontendUrl(String baseUrl, String configured, String configuredPort) {
-    assertLoopbackUrl(baseUrl);
-    String parallelUrl;
-    if (!configured.isBlank()) {
-      assertLoopbackUrl(configured);
-      parallelUrl = configured.replaceFirst("/$", "");
-    } else {
-      java.net.URI primary = java.net.URI.create(baseUrl);
-      int port = Integer.parseInt(configuredPort);
-      if (port < 1 || port > 65535) throw new IllegalArgumentException("Invalid parallel frontend port.");
-      try {
-        parallelUrl = new java.net.URI(primary.getScheme(), primary.getUserInfo(), primary.getHost(), port,
-            null, null, null).toString();
-      } catch (java.net.URISyntaxException exception) {
-        throw new IllegalStateException("Could not construct the parallel frontend URL.", exception);
-      }
-    }
-    assertDistinctFrontendOrigins(baseUrl, parallelUrl);
-    return parallelUrl;
-  }
-
-  static void assertDistinctFrontendOrigins(String primaryUrl, String parallelUrl) {
-    assertLoopbackUrl(primaryUrl);
-    assertLoopbackUrl(parallelUrl);
-    java.net.URI primary = java.net.URI.create(primaryUrl);
-    java.net.URI parallel = java.net.URI.create(parallelUrl);
-    if (origin(primary).equals(origin(parallel))) {
-      throw new IllegalArgumentException("The frontend evaluation URLs must use distinct origins.");
-    }
-  }
-
-  private static String origin(java.net.URI uri) {
-    int port = uri.getPort();
-    if (port < 0) port = "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
-    return uri.getScheme().toLowerCase(java.util.Locale.ROOT) + "://"
-        + uri.getHost().toLowerCase(java.util.Locale.ROOT) + ":" + port;
-  }
-
   private static JsonNode json(Object value) {
     return JSON.valueToTree(value);
   }

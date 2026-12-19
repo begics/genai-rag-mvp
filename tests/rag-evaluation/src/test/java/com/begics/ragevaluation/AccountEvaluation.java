@@ -153,20 +153,6 @@ final class AccountEvaluation {
     }
   }
 
-  static void assertSameBrowserSubject(Map<String, Object> primary, Map<String, Object> parallel) {
-    String primarySubject = browserSubject(primary, "legacy frontend");
-    String parallelSubject = browserSubject(parallel, "parallel frontend");
-    assertEquals(primarySubject, parallelSubject,
-        "Both frontend origins must report the same signed-in subject.");
-  }
-
-  private static String browserSubject(Map<String, Object> account, String frontend) {
-    Object subject = account.get("subject");
-    assertTrue(subject instanceof String && !((String) subject).isBlank(),
-        "The " + frontend + " must report a nonblank browser subject.");
-    return (String) subject;
-  }
-
   private static void assertOrdinaryUser(RagEvaluationSession user, RagEvaluationSession admin) {
     JsonNode me = user.api("GET", "/api/me", null, null, null);
     String subject = me.path("subject").asText();
