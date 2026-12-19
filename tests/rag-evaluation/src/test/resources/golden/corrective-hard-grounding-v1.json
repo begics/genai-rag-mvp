@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "datasetVersion": "corrective-hard-v1",
+  "description": "Synthetic hard-retrieval cases for measuring whether a corrective second search rescues answers: multi-document, misspelled, synonym with a decoy, very short, two-step and cross-language questions. Reported separately; not part of the suite's pass mark.",
+  "documents": [
+    {
+      "id": "service-terms",
+      "content": "Service terms for pumps. Every pump carries a 24-month warranty counted from the delivery date. Wear parts such as seals are excluded."
+    },
+    {
+      "id": "customer-promise",
+      "content": "Our customer guarantee. We guarantee an answer to every email within two working days. The guarantee also covers friendly phone service. This guarantee applies to all customers. Guarantee questions go to the front desk."
+    },
+    {
+      "id": "kestrel",
+      "content": "Programme naming note. Kestrel is the internal code name of the Helios satellite programme and is used in all supplier contracts."
+    }
+  ],
+  "cases": [
+    {
+      "id": "hard-three-part",
+      "category": "hard-retrieval",
+      "question": "What is the van inspection interval, the hotel limit per night, and how often is the pump filter changed?",
+      "required": [
+        "21",
+        "180",
+        "90"
+      ],
+      "negative": false,
+      "evidence": [
+        "service-terms"
+      ],
+      "rationale": "Three facts from three documents in two languages."
+    },
+    {
+      "id": "hard-misspelled",
+      "category": "hard-retrieval",
+      "question": "Wher is the Helios misison contrl located?",
+      "required": [
+        "Lucerne"
+      ],
+      "negative": false,
+      "evidence": [
+        "kestrel"
+      ],
+      "rationale": "Misspelled wording; mission control is in Lucerne (corrective corpus)."
+    },
+    {
+      "id": "hard-synonym-trap",
+      "category": "hard-retrieval",
+      "question": "How long is the guarantee on the pumps?",
+      "required": [
+        "24"
+      ],
+      "negative": false,
+      "evidence": [
+        "service-terms",
+        "customer-promise"
+      ],
+      "rationale": "The document says warranty; a decoy repeats the word guarantee."
+    },
+    {
+      "id": "hard-very-short",
+      "category": "hard-retrieval",
+      "question": "Burn time?",
+      "required": [
+        "412"
+      ],
+      "negative": false,
+      "evidence": [
+        "kestrel"
+      ],
+      "rationale": "A two-word question about the Helios insertion burn."
+    },
+    {
+      "id": "hard-two-step",
+      "category": "hard-retrieval",
+      "question": "What is the code name of the satellite whose insertion burn lasts 412 seconds?",
+      "required": [
+        "Kestrel"
+      ],
+      "negative": false,
+      "evidence": [
+        "kestrel"
+      ],
+      "rationale": "Needs the burn document and the naming note."
+    },
+    {
+      "id": "hard-cross-language-synonym",
+      "category": "hard-retrieval",
+      "question": "Wie lange gilt die Garantie für die Pumpen?",
+      "required": [
+        "24"
+      ],
+      "negative": false,
+      "evidence": [
+        "service-terms"
+      ],
+      "rationale": "German question; the English document says warranty."
+    }
+  ]
+}

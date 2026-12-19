@@ -26,6 +26,10 @@ The suite pauses 1.5 s between questions (`RAG_EVAL_QUESTION_PAUSE_MS`) and asks
 then 60 s, when the service answers that the model provider is busy (429 or 503); several runs in a row can still hit
 Infomaniak's rate limit, so leave some minutes between runs. Each case in the report includes the start of its answer.
 
+The suite also asks six hard-retrieval questions (`corrective-hard-grounding-v1.json`: multi-document, misspelled,
+synonym with a decoy, very short, two-step, cross-language). They are reported as `hard.searchedAgain` and
+`hard.rescued` and are not part of the pass mark: they show whether the second search earns its cost.
+
 The report's `summary` gives:
 
 - `correct.<category>`: right answers or abstentions per kind of question;

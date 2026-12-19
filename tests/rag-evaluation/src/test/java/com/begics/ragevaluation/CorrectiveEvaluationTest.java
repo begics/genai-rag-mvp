@@ -72,18 +72,22 @@ class CorrectiveEvaluationTest {
         new CorrectiveEvaluation.Outcome("a", "paraphrased-retrieval", false, true, false, "CORRECT", "INCORRECT", true, 0.6, 3000, "a"),
         new CorrectiveEvaluation.Outcome("b", "paraphrased-retrieval", false, false, true, "INCORRECT", "INCORRECT", true, 0.04, 3200, "b"),
         new CorrectiveEvaluation.Outcome("c", "paraphrased-retrieval", false, true, false, "CORRECT", "CORRECT", false, 0.9, 1000, "c"),
-        new CorrectiveEvaluation.Outcome("d", "out-of-corpus", true, true, true, "INCORRECT", "INCORRECT", true, 0.01, 2500, "d")));
+        new CorrectiveEvaluation.Outcome("d", "out-of-corpus", true, true, true, "INCORRECT", "INCORRECT", true, 0.01, 2500, "d"),
+        new CorrectiveEvaluation.Outcome("e", "hard-retrieval", false, true, false, "CORRECT", "INCORRECT", true, 0.3, 2900, "e"),
+        new CorrectiveEvaluation.Outcome("f", "hard-retrieval", false, false, false, "CORRECT", "CORRECT", false, 0.8, 900, "f")));
     var summary = report.get("summary");
-    assertEquals(4, summary.get("questions").asInt());
+    assertEquals(6, summary.get("questions").asInt());
+    assertEquals("1 of 2", summary.get("hard.searchedAgain").asText());
+    assertEquals(1, summary.get("hard.rescued").asInt());
     assertEquals("2 of 3", summary.get("correct.paraphrased-retrieval").asText());
-    assertEquals(3, summary.get("searchedAgain").asInt());
-    assertEquals(1, summary.get("rescued").asInt());
+    assertEquals(4, summary.get("searchedAgain").asInt());
+    assertEquals(2, summary.get("rescued").asInt());
     assertEquals(1, summary.get("wrongCorrections").asInt());
     assertEquals(0.5, summary.get("abstentionPrecision").asDouble());
     assertEquals(1000, summary.get("medianMillis.firstSearch").asLong());
     assertEquals(3000, summary.get("medianMillis.searchedAgain").asLong());
-    assertEquals("0.6 to 0.9", summary.get("topScore.answered").asText());
+    assertEquals("0.3 to 0.9", summary.get("topScore.answered").asText());
     assertEquals("0.01 to 0.01", summary.get("topScore.uncovered").asText());
-    assertEquals(4, report.get("cases").size());
+    assertEquals(6, report.get("cases").size());
   }
 }

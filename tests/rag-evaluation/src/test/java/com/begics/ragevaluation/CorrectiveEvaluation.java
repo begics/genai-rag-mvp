@@ -29,7 +29,10 @@ final class CorrectiveEvaluation {
                  String firstVerdict, boolean searchedAgain, Double topScore, long millis, String answer) {}
 
   /** The datasets this suite asks: corrective retrieval, and multilingual answer quality (phase C). */
-  static final List<String> DATASETS = List.of("corrective-grounding-v1.json", "multilingual-grounding-v1.json");
+  static final List<String> DATASETS = List.of("corrective-grounding-v1.json", "multilingual-grounding-v1.json",
+      "corrective-hard-grounding-v1.json");
+  /** Measured but not part of the pass mark: they show whether a second search rescues hard questions. */
+  static final String HARD = "hard-retrieval";
 
   static void run(RagEvaluationSession session) throws IOException {
     List<JsonNode> cases = new ArrayList<>();
@@ -62,8 +65,8 @@ final class CorrectiveEvaluation {
     long negatives = outcomes.stream().filter(Outcome::negative).count();
     assertTrue(negativesAbstained == negatives, "Every uncovered question must end in an abstention: "
         + negativesAbstained + " of " + negatives);
-    long positives = outcomes.size() - negatives;
-    long answered = outcomes.stream().filter(o -> !o.negative() && o.correct()).count();
+    long positives = outcomes.stream().filter(o -> !o.negative() && !HARD.equals(o.category())).count();
+    long answered = outcomes.stream().filter(o -> !o.negative() && !HARD.equals(o.category()) && o.correct()).count();
     assertTrue(answered * 10 >= positives * 8, "At least 80 % of covered questions must be answered correctly: "
         + answered + " of " + positives);
   }
@@ -108,6 +111,9 @@ final class CorrectiveEvaluation {
     // Rescued: a covered question searched again and then answered correctly.
     summary.put("rescued", outcomes.stream().filter(o -> o.searchedAgain() && !o.negative() && o.correct()).count());
     summary.put("wrongCorrections", outcomes.stream().filter(o -> o.searchedAgain() && !o.negative() && !o.correct()).count());
+    List<Outcome> hard = outcomes.stream().filter(o -> HARD.equals(o.category())).toList();
+    summary.put("hard.searchedAgain", hard.stream().filter(Outcome::searchedAgain).count() + " of " + hard.size());
+    summary.put("hard.rescued", hard.stream().filter(o -> o.searchedAgain() && o.correct()).count());
     long abstentions = outcomes.stream().filter(Outcome::abstained).count();
     long rightAbstentions = outcomes.stream().filter(o -> o.abstained() && o.negative()).count();
     summary.put("abstentionPrecision", abstentions == 0 ? 1.0 : (double) rightAbstentions / abstentions);
