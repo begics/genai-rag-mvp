@@ -144,7 +144,9 @@ public class GroundedGenerator implements Generator {
     String answerCacheKey = queryCache.answerKey(request.workspaceId().toString(),
         chat.modelId() + "\n" + groundingVerifier.modelId() + "\n" + effectiveQuestion, sources, context);
     recordStage("prompt", System.nanoTime() - promptStarted);
-    var cachedAnswer = timed("answer_cache", () -> queryCache.answer(answerCacheKey));
+    // Regenerate asks for a new answer: the cache is skipped for the lookup, and the new answer replaces the old one.
+    var cachedAnswer = request.noCache() ? java.util.Optional.<ApiModels.QueryResponse>empty()
+        : timed("answer_cache", () -> queryCache.answer(answerCacheKey));
     if (cachedAnswer.isPresent()) {
       ApiModels.QueryResponse cached = cachedAnswer.get();
       ApiModels.ExecutionMetadata cachedMetadata = cached.executionMetadata();

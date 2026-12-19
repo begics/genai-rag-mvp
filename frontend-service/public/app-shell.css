@@ -103,17 +103,26 @@ body {
    that opens the same navigation below it. */
 .rail-menu { display: none; }
 .topbar .rail-body { align-items: stretch; }
-.rail-recent { display: grid; gap: 6px; }
+.rail-chats { display: grid; gap: 6px; }
 .rail-heading { margin: 0; color: #6f6a5f; font-size: .7rem; font-weight: 750; letter-spacing: .06em; text-transform: uppercase; }
 .rail-new { display: inline-flex; align-items: center; min-height: 36px; padding: 6px 10px; border: 1px solid #d1dfc8;
   border-radius: 999px; color: #304f32; background: #eaf0e3; font-size: .82rem; font-weight: 650; text-decoration: none; }
 .rail-new:hover { background: #dfe8d6; }
-.rail-questions { display: grid; gap: 2px; max-height: 40vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
-.rail-question { width: 100%; min-height: 36px; padding: 6px 8px; overflow: hidden; border: 0; border-radius: 8px;
+.rail-chat-list { display: grid; gap: 2px; max-height: 40vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.rail-chat { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 2px; }
+.rail-chat-action { min-height: 36px; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; color: #6f6a5f;
+  font: inherit; font-size: .7rem; cursor: pointer; opacity: .75; }
+.rail-chat-action:hover, .rail-chat-action:focus-visible, .rail-chat-action[data-confirm="true"] { opacity: 1; background: #f0f3e9; }
+.rail-chat-action[data-confirm="true"] { color: #9a2a1a; }
+.rail-chat-title, .rail-search { min-width: 0; min-height: 36px; padding: 6px 8px; border: 1px solid #d9d2c3; border-radius: 8px;
+  font: inherit; font-size: .82rem; }
+.rail-chat-title { grid-column: 1 / -1; }
+.rail-note { margin: 0; color: #6f6a5f; font-size: .7rem; }
+.rail-chat-open { width: 100%; min-height: 36px; padding: 6px 8px; overflow: hidden; border: 0; border-radius: 8px;
   color: #302f28; background: transparent; font: inherit; font-size: .82rem; text-align: left; text-overflow: ellipsis;
   white-space: nowrap; cursor: pointer; }
-.rail-question:hover { background: #f0f3e9; }
-.rail-question:focus-visible, .rail-new:focus-visible, .rail-clear:focus-visible, .rail-menu:focus-visible {
+.rail-chat-open:hover { background: #f0f3e9; }
+.rail-chat-open:focus-visible, .rail-new:focus-visible, .rail-clear:focus-visible, .rail-menu:focus-visible {
   outline: 2px solid #385836; outline-offset: 2px; }
 .rail-empty { margin: 0; color: #6f6a5f; font-size: .8rem; }
 .rail-clear { justify-self: start; min-height: 36px; padding: 4px 8px; border: 0; color: #6f6a5f; background: transparent;
@@ -139,7 +148,7 @@ body {
   .topbar .rail-body { display: none; }
   .topbar.is-open .rail-body { display: flex; flex-direction: column; gap: 14px; width: 100%; padding-top: 8px; }
   .topbar.is-open .app-nav { flex-direction: column; align-items: stretch; }
-  .rail-question, .rail-new, .rail-clear { min-height: 44px; }
+  .rail-chat-open, .rail-new, .rail-chat-action, .rail-search, .rail-chat-title { min-height: 44px; }
 }
 
 /* The navigation looks the same on every page, whatever the page's own stylesheet says about links. */
@@ -154,3 +163,5 @@ body {
 .rail-sections a { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #514c40;
   font-size: .85rem; text-decoration: none; }
 .rail-sections a:hover, .rail-sections a:focus-visible { color: #304f32; background: #f0f3e9; }
+
+.rail-chat-open[aria-current="true"] { background: #eaf0e3; color: #304f32; }

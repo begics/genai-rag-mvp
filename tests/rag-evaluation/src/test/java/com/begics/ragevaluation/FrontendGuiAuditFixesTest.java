@@ -167,10 +167,10 @@ class FrontendGuiAuditFixesTest extends FrontendSmokeSupport {
     for (String origin : List.of(baseUrl)) {
       page.navigate(origin + "/assistant");
       page.waitForFunction("() => isAuthenticated && !!currentStorage");
-      assertThat(page.locator("#clear-chat")).hasText("Clear history");
+      assertThat(page.locator("#clear-chat")).hasText("New chat");
       assertEquals(null, page.locator("#clear-chat").getAttribute("aria-label"), origin);
       assertThat(page.getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
-          new com.microsoft.playwright.Page.GetByRoleOptions().setName("Clear history"))).hasCount(1);
+          new com.microsoft.playwright.Page.GetByRoleOptions().setName("New chat").setExact(true))).hasCount(1);
     }
   }
 

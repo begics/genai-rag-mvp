@@ -5,7 +5,10 @@ import com.begics.rag.store.DocumentStore;
 import java.util.List;
 import java.util.UUID;
 
-/** A single retrieval-and-answer operation, optionally using planner-produced search queries. */
+/**
+ * A single retrieval-and-answer operation, optionally using planner-produced search queries. {@code history} holds
+ * earlier chat turns for resolving a follow-up question; {@code noCache} answers anew instead of reusing an answer.
+ */
 public record QueryCommand(
     String question,
     List<String> searchQueries,
@@ -14,16 +17,26 @@ public record QueryCommand(
     String assistantMode,
     AnswerProgress progress,
     String promptVersion,
-    boolean mayImportPapers) {
+    boolean mayImportPapers,
+    List<ApiModels.ConversationTurn> history,
+    boolean noCache) {
   public QueryCommand(
       String question, List<String> searchQueries, UUID workspaceId, DocumentStore.DocumentFilter filter,
       String assistantMode, AnswerProgress progress, String promptVersion) {
     this(question, searchQueries, workspaceId, filter, assistantMode, progress, promptVersion, false);
   }
 
+  public QueryCommand(
+      String question, List<String> searchQueries, UUID workspaceId, DocumentStore.DocumentFilter filter,
+      String assistantMode, AnswerProgress progress, String promptVersion, boolean mayImportPapers) {
+    this(question, searchQueries, workspaceId, filter, assistantMode, progress, promptVersion, mayImportPapers,
+        List.of(), false);
+  }
+
   public QueryCommand {
     searchQueries = List.copyOf(searchQueries);
     progress = progress == null ? AnswerProgress.NONE : progress;
+    history = history == null ? List.of() : List.copyOf(history);
   }
 
   public static QueryCommand direct(
@@ -36,6 +49,14 @@ public record QueryCommand(
       ApiModels.QueryRequest request, UUID workspaceId, AnswerProgress progress, boolean mayImportPapers) {
     return new QueryCommand(request.question(), List.of(request.question()), workspaceId,
         new DocumentStore.DocumentFilter(request.source(), request.documentType()),
-        request.assistantMode(), progress, request.promptVersion(), mayImportPapers);
+        request.assistantMode(), progress, request.promptVersion(), mayImportPapers,
+        request.history(), Boolean.TRUE.equals(request.noCache()));
+  }
+
+  /** The same operation for a standalone question: searched and answered as that question, without history. */
+  public QueryCommand standalone(String standaloneQuestion) {
+    List<String> queries = searchQueries.equals(List.of(question)) ? List.of(standaloneQuestion) : searchQueries;
+    return new QueryCommand(standaloneQuestion, queries, workspaceId, filter, assistantMode, progress, promptVersion,
+        mayImportPapers, List.of(), noCache);
   }
 }

@@ -19,12 +19,6 @@ class FrontendNavigationShellTest extends FrontendSmokeSupport {
     page.waitForLoadState(com.microsoft.playwright.options.LoadState.NETWORKIDLE);
   }
 
-  private void store(String... questions) {
-    page.evaluate("qs => qs.forEach(q => RecentQuestions.remember(sessionStorage.getItem('rag-workspace-id'), q))",
-        List.of(questions));
-    page.evaluate("() => window.dispatchEvent(new Event('rag-recent-questions'))");
-  }
-
   @Test
   void onAWideScreenTheNavigationIsALeftColumnWithTheThreeAreas() {
     page.setViewportSize(1280, 900);
@@ -51,60 +45,6 @@ class FrontendNavigationShellTest extends FrontendSmokeSupport {
         .setBody("{\"subject\":\"smoke-user\",\"authorities\":[\"ROLE_USER\"]}")));
     openAsk();
     assertEquals(List.of("Ask"), page.locator(".app-nav a:visible").allInnerTexts());
-  }
-
-  @Test
-  void recentQuestionsAreListedNewestFirstAsTextAndCanBeCleared() {
-    openAsk();
-    store("When is maintenance?", "<img src=x onerror=window.pwned=1>", "Who approves budgets?");
-    var questions = page.locator(".rail-recent .rail-question");
-    assertThat(questions).hasText(new String[] {"Who approves budgets?", "<img src=x onerror=window.pwned=1>", "When is maintenance?"});
-    assertThat(page.locator(".rail-recent img")).hasCount(0);
-    assertEquals(null, page.evaluate("() => window.pwned ?? null"));
-
-    page.locator(".rail-recent .rail-clear").click();
-    assertThat(questions).hasCount(0);
-    assertThat(page.locator(".rail-recent")).containsText("No questions yet");
-    assertEquals("[]", String.valueOf(page.evaluate(
-        "() => JSON.stringify(RecentQuestions.list(sessionStorage.getItem('rag-workspace-id')))")));
-  }
-
-  @Test
-  void askingRemembersTheQuestionAndChoosingItOnlyFillsTheBox() {
-    openAsk();
-    page.locator("#question").fill("When is maintenance scheduled?");
-    page.locator("#ask-button").click();
-    page.locator("#chat-log .message.assistant .answer-text").first().waitFor();
-    page.waitForLoadState(com.microsoft.playwright.options.LoadState.NETWORKIDLE);
-    assertThat(page.locator(".rail-recent .rail-question").first()).hasText("When is maintenance scheduled?");
-
-    page.locator("#question").fill("");
-    int calls = apiCalls.size();
-    page.locator(".rail-recent .rail-question").first().click();
-    assertEquals("When is maintenance scheduled?", page.locator("#question").inputValue());
-    assertEquals("question", page.evaluate("() => document.activeElement.id"));
-    page.waitForTimeout(300);
-    assertTrue(apiCalls.stream().skip(calls).noneMatch(call -> call.path().contains("/query")),
-        "Choosing a recent question must not send it: " + apiCalls.stream().skip(calls).map(c -> c.method() + " " + c.path()).toList());
-
-    page.locator(".rail-new").click();
-    assertEquals("", page.locator("#question").inputValue());
-    assertEquals("question", page.evaluate("() => document.activeElement.id"));
-  }
-
-  @Test
-  void choosingARecentQuestionOnAnotherPageOpensAskWithItFilledIn() {
-    openAsk();
-    store("Who approves budgets?");
-    page.navigate(nextBaseUrl + "/files");
-    page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
-    page.waitForLoadState(com.microsoft.playwright.options.LoadState.NETWORKIDLE);
-    page.locator(".rail-recent .rail-question").first().click();
-    page.waitForURL("**/assistant");
-    assertThat(page.locator("#account-name")).hasText("smoke-user");
-    page.waitForLoadState(com.microsoft.playwright.options.LoadState.NETWORKIDLE);
-    assertEquals("Who approves budgets?", page.locator("#question").inputValue());
-    assertTrue(apiCalls.stream().noneMatch(call -> call.path().contains("/query")));
   }
 
   @Test

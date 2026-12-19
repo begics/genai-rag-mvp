@@ -59,6 +59,30 @@ class RagControllerTest {
   }
 
   @Test
+  void passesEarlierTurnsAndTheNoCacheFlagAndRejectsTooMuchHistory() throws Exception {
+    when(workspaces.resolve(any(), any())).thenReturn(WORKSPACE);
+    when(coordinator.answer(any(QueryCommand.class))).thenReturn(new ApiModels.QueryResponse("ok", List.of()));
+    mvc.perform(post("/api/query").contentType(MediaType.APPLICATION_JSON).content(
+            "{\"question\":\"And its price?\",\"noCache\":true,\"history\":[{\"question\":\"What is Helios?\",\"answer\":\"A satellite.\"}]}"))
+        .andExpect(status().isOk());
+    var command = org.mockito.ArgumentCaptor.forClass(QueryCommand.class);
+    org.mockito.Mockito.verify(coordinator).answer(command.capture());
+    org.assertj.core.api.Assertions.assertThat(command.getValue().history())
+        .containsExactly(new ApiModels.ConversationTurn("What is Helios?", "A satellite."));
+    org.assertj.core.api.Assertions.assertThat(command.getValue().noCache()).isTrue();
+
+    String turn = "{\"question\":\"q\",\"answer\":\"a\"}";
+    for (String bad : List.of(
+        "{\"question\":\"x\",\"history\":[" + String.join(",", turn, turn, turn, turn) + "]}",
+        "{\"question\":\"x\",\"history\":[{\"question\":\" \",\"answer\":\"a\"}]}",
+        "{\"question\":\"x\",\"history\":[{\"question\":\"" + "q".repeat(2_001) + "\",\"answer\":\"a\"}]}",
+        "{\"question\":\"x\",\"history\":[{\"question\":\"q\",\"answer\":\"" + "a".repeat(2_001) + "\"}]}")) {
+      mvc.perform(post("/api/query").contentType(MediaType.APPLICATION_JSON).content(bad))
+          .andExpect(status().isBadRequest());
+    }
+  }
+
+  @Test
   void streamsTheDraftAndThenTheVerifiedResult() throws Exception {
     when(workspaces.resolve(any(), any())).thenReturn(WORKSPACE);
     when(coordinator.answer(any(QueryCommand.class)))

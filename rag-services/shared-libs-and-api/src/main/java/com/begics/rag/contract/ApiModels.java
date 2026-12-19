@@ -1,5 +1,6 @@
 package com.begics.rag.contract;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
@@ -49,11 +50,24 @@ public final class ApiModels {
                                boolean indexable) {}
   public record ArxivImportRequest(@NotBlank @Size(max = 200) String arxivId) {}
   public record DoiImportRequest(@NotBlank @Size(max = 400) String doi) {}
+  /** One earlier turn of the current chat, sent by the browser so a follow-up question can be understood. */
+  public record ConversationTurn(@NotBlank @Size(max = 2_000) String question, @Size(max = 2_000) String answer) {}
+
+  /**
+   * {@code history}: up to three earlier turns of the chat, oldest first; with them a follow-up question is rewritten
+   * into a standalone one before searching. {@code noCache}: answer anew instead of reusing an earlier answer.
+   */
   public record QueryRequest(@NotBlank @Size(max = 10_000) String question,
                              @Size(max = 500) String source,
                              @Size(max = 20) String documentType,
                              @Size(max = 20) String assistantMode,
-                             @Size(max = 200) String promptVersion) {
+                             @Size(max = 200) String promptVersion,
+                             @Size(max = 3) List<@Valid ConversationTurn> history,
+                             Boolean noCache) {
+    public QueryRequest(String question, String source, String documentType, String assistantMode,
+                        String promptVersion) {
+      this(question, source, documentType, assistantMode, promptVersion, null, null);
+    }
     public QueryRequest(String question, String source, String documentType, String assistantMode) {
       this(question, source, documentType, assistantMode, null);
     }
@@ -85,7 +99,14 @@ public final class ApiModels {
    */
   public record ExecutionMetadata(
       String answerModelId, String plannerModelId, String groundingModelId, Boolean answerCacheHit,
-      UUID diagnosticId, String traceId, String grounding, RetrievalCheck retrieval) {
+      UUID diagnosticId, String traceId, String grounding, RetrievalCheck retrieval, String standaloneQuestion) {
+    public ExecutionMetadata(
+        String answerModelId, String plannerModelId, String groundingModelId, Boolean answerCacheHit,
+        UUID diagnosticId, String traceId, String grounding, RetrievalCheck retrieval) {
+      this(answerModelId, plannerModelId, groundingModelId, answerCacheHit, diagnosticId, traceId, grounding,
+          retrieval, null);
+    }
+
     public ExecutionMetadata(
         String answerModelId, String plannerModelId, String groundingModelId, Boolean answerCacheHit,
         UUID diagnosticId, String traceId, String grounding) {
@@ -94,7 +115,13 @@ public final class ApiModels {
 
     public ExecutionMetadata withRetrieval(RetrievalCheck check) {
       return new ExecutionMetadata(answerModelId, plannerModelId, groundingModelId, answerCacheHit, diagnosticId,
-          traceId, grounding, check);
+          traceId, grounding, check, standaloneQuestion);
+    }
+
+    /** The question as it was searched and answered, when a follow-up was rewritten into a standalone question. */
+    public ExecutionMetadata withStandaloneQuestion(String question) {
+      return new ExecutionMetadata(answerModelId, plannerModelId, groundingModelId, answerCacheHit, diagnosticId,
+          traceId, grounding, retrieval, question);
     }
 
     public ExecutionMetadata(
@@ -143,7 +170,12 @@ public final class ApiModels {
       @NotBlank @Size(max = 10_000) String question,
       @Size(max = 500) String source,
       @Size(max = 20) String documentType,
-      @Size(max = 20) String assistantMode) {
+      @Size(max = 20) String assistantMode,
+      @Size(max = 3) List<@Valid ConversationTurn> history,
+      Boolean noCache) {
+    public AgentQueryRequest(String question, String source, String documentType, String assistantMode) {
+      this(question, source, documentType, assistantMode, null, null);
+    }
   }
   public record AgentStepResponse(
       String tool, String status, String title, String detail, long durationMillis) {}

@@ -10,7 +10,7 @@
       let pointer = emptyState.querySelector(".empty-link");
       if (indexedCount > 0) {
         title.textContent = "Ask about your documents";
-        description.textContent = "Each question is searched independently. Check the source passages to verify an answer.";
+        description.textContent = "Follow-up questions use the last turns of this chat. Check the source passages to verify an answer.";
         suggestions.hidden = false;
         pointer?.remove();
         return;

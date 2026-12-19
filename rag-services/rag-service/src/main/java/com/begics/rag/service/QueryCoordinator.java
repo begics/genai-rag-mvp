@@ -17,15 +17,39 @@ public class QueryCoordinator {
   private final RagService rag;
   private final AgentService agent;
   private final TraceOperations tracing;
+  private final FollowUpResolver followUps;
 
   public QueryCoordinator(RagService rag, AgentService agent, OpenTelemetry openTelemetry) {
+    this(rag, agent, openTelemetry, null);
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public QueryCoordinator(RagService rag, AgentService agent, OpenTelemetry openTelemetry, FollowUpResolver followUps) {
     this.rag = rag;
     this.agent = agent;
     this.tracing = new TraceOperations(openTelemetry);
+    this.followUps = followUps;
   }
 
+  /** Answers a question; a follow-up with earlier turns is first rewritten into a standalone question. */
   public ApiModels.QueryResponse answer(QueryCommand command) {
-    return rag.answer(command);
+    String standalone = standalone(command.question(), command.history());
+    ApiModels.QueryResponse response = rag.answer(command.standalone(standalone));
+    return withStandalone(response, command.question(), standalone);
+  }
+
+  private String standalone(String question, java.util.List<ApiModels.ConversationTurn> history) {
+    if (followUps == null || history == null || history.isEmpty()) return question;
+    rag.validateQuestion(question);
+    return followUps.resolve(question, history);
+  }
+
+  private static ApiModels.QueryResponse withStandalone(ApiModels.QueryResponse response, String asked, String standalone) {
+    if (standalone.equals(asked)) return response;
+    ApiModels.ExecutionMetadata metadata = response.executionMetadata() == null
+        ? new ApiModels.ExecutionMetadata(null, null, null, null, null, null, null, null, standalone)
+        : response.executionMetadata().withStandaloneQuestion(standalone);
+    return new ApiModels.QueryResponse(response.answer(), response.sources(), metadata);
   }
 
   public ApiModels.AgentQueryResponse agentQuery(
@@ -44,8 +68,9 @@ public class QueryCoordinator {
       ApiModels.AgentQueryRequest request, UUID workspaceId, AnswerProgress progress, boolean mayImportPapers,
       Span agentSpan) {
     rag.validateQuestion(request.question());
+    String question = standalone(request.question(), request.history());
     long planningStarted = System.nanoTime();
-    AgentService.PlanningResult plan = agent.plan(request.question(), workspaceId);
+    AgentService.PlanningResult plan = agent.plan(question, workspaceId);
     List<String> queries = plan.searchQueries();
     String plannerModelId = plan.plannerModelId();
     agentSpan.setAttribute("agent.planner_document_count", plan.documentCount());
@@ -56,9 +81,10 @@ public class QueryCoordinator {
             ? " workspace search query." : " workspace search queries."), planningStarted));
 
     long searchStarted = System.nanoTime();
-    QueryCommand command = new QueryCommand(request.question(), queries, workspaceId,
+    QueryCommand command = new QueryCommand(question, queries, workspaceId,
         new DocumentStore.DocumentFilter(request.source(), request.documentType()),
-        request.assistantMode(), progress, null, mayImportPapers);
+        request.assistantMode(), progress, null, mayImportPapers, java.util.List.of(),
+        Boolean.TRUE.equals(request.noCache()));
     QueryExecutionResult result = tracing.span("agent.evidence_and_answer", span -> {
       span.setAttribute("agent.search_query_count", queries.size());
       return rag.execute(command);
@@ -102,7 +128,8 @@ public class QueryCoordinator {
         answerMetadata == null ? null : answerMetadata.diagnosticId(),
         answerMetadata == null ? null : answerMetadata.traceId(),
         answerMetadata == null ? null : answerMetadata.grounding(),
-        answerMetadata == null ? null : answerMetadata.retrieval());
+        answerMetadata == null ? null : answerMetadata.retrieval(),
+        question.equals(request.question()) ? null : question);
     return new ApiModels.AgentQueryResponse(answer.answer(), answer.sources(), List.copyOf(steps),
         MAX_PLAN_STEPS, executionMetadata);
   }

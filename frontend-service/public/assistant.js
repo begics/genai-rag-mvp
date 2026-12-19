@@ -99,6 +99,12 @@
     });
 
     document.getElementById("clear-chat").addEventListener("click", () => {
+      startNewChat();
+      questionInput.value = "";
+      questionInput.focus();
+    });
+
+    function resetChatLog() {
       chatLog.replaceChildren();
       const emptyState = document.createElement("div");
       emptyState.className = "empty-state";
@@ -111,7 +117,7 @@
       title.textContent = "Ask about your documents";
       const description = document.createElement("p");
       description.id = "empty-description";
-      description.textContent = "Ask a standalone question about your indexed files. Earlier messages are not used as context; source passages help you verify the answer.";
+      description.textContent = "Follow-up questions use the last turns of this chat. Check the source passages to verify an answer.";
       const suggestions = document.createElement("div");
       suggestions.className = "suggestions";
       suggestions.id = "suggestions";
@@ -132,8 +138,7 @@
       chatLog.append(emptyState);
       chatStatus.textContent = "";
       chatStatus.classList.remove("error");
-      questionInput.value = "";
-    });
+    }
 
     workspaceSelect.addEventListener("change", () => {
       activeWorkspaceId = workspaceSelect.value;
@@ -142,8 +147,7 @@
       workspaceHasSearchableDocuments = false;
       loadStorage();
       loadFeedbackSummary();
-      chatLog.replaceChildren();
-      document.getElementById("clear-chat").click();
+      openChat(ChatStore.current(activeWorkspaceId));
       window.dispatchEvent(new CustomEvent("rag:workspace-ready", { detail: { workspaceId: activeWorkspaceId } }));
     });
 
@@ -201,6 +205,7 @@
       sessionStorage.setItem("rag-workspace-id", selected);
       workspaceSelect.disabled = false;
       document.getElementById("workspace-create").disabled = false;
+      openChat(ChatStore.current(selected));
       window.dispatchEvent(new CustomEvent("rag:workspace-ready", { detail: { workspaceId: selected } }));
       await Promise.all([
         loadStorage(),
@@ -258,18 +263,128 @@
       }
     });
 
-    document.getElementById("ask-form").addEventListener("submit", async event => {
+    // Saved chats (chat-store.js): the open chat, its turns as history for follow-up questions, and the actions on its
+    // last turn. A turn is saved only once its answer has arrived.
+    let currentChatId = null;
+    let activeAsk = null;
+    const stopButton = document.getElementById("stop-button");
+
+    function startNewChat() {
+      activeAsk?.abort();
+      currentChatId = null;
+      ChatStore.setCurrent(activeWorkspaceId, null);
+      resetChatLog();
+      window.dispatchEvent(new Event("rag-chats"));
+    }
+
+    function openChat(id) {
+      const chat = id ? ChatStore.get(activeWorkspaceId, id) : null;
+      if (!chat) {
+        startNewChat();
+        return;
+      }
+      activeAsk?.abort();
+      currentChatId = chat.id;
+      ChatStore.setCurrent(activeWorkspaceId, chat.id);
+      resetChatLog();
+      for (const turn of chat.turns) {
+        addMessage(turn.question, "user");
+        showTurn(turn, activeWorkspaceId);
+      }
+      updateTurnActions();
+      window.dispatchEvent(new Event("rag-chats"));
+    }
+
+    window.addEventListener("rag-open-chat", event => openChat(event.detail?.id));
+    window.addEventListener("rag-new-chat", () => {
+      startNewChat();
+      questionInput.value = "";
+      questionInput.focus();
+    });
+
+    function showTurn(turn, workspaceId) {
+      const message = addMessage(turn.answer, "assistant", turn.sources, turn.question,
+        turn.agentic ? { steps: turn.steps || [] } : null, turn.executionMetadata, turn.elapsedMs || 0, workspaceId);
+      message.dataset.turn = "answer";
+      return message;
+    }
+
+    // The last three answered turns, oldest first, as the server expects them.
+    function chatHistory(dropLast) {
+      const chat = currentChatId ? ChatStore.get(activeWorkspaceId, currentChatId) : null;
+      const turns = chat ? chat.turns.slice(0, dropLast ? -1 : undefined) : [];
+      return turns.slice(-3).map(turn => ({
+        question: String(turn.question).slice(0, 2000),
+        answer: String(turn.answer || "").slice(0, 2000)
+      }));
+    }
+
+    // Copy on every answer; Regenerate on the last answer and Edit on the last question of a saved turn.
+    function updateTurnActions() {
+      chatLog.querySelectorAll(".turn-action-latest").forEach(button => button.remove());
+      const answers = chatLog.querySelectorAll('.message.assistant[data-turn="answer"]');
+      const users = chatLog.querySelectorAll(".message.user");
+      const lastAnswer = answers[answers.length - 1];
+      const lastUser = users[users.length - 1];
+      if (!lastAnswer || !lastUser || lastAnswer.compareDocumentPosition(lastUser) & Node.DOCUMENT_POSITION_FOLLOWING) return;
+      const regenerate = document.createElement("button");
+      regenerate.type = "button";
+      regenerate.className = "message-action turn-action-latest";
+      regenerate.textContent = "Regenerate";
+      regenerate.addEventListener("click", () => {
+        const chat = ChatStore.get(activeWorkspaceId, currentChatId);
+        const last = chat?.turns[chat.turns.length - 1];
+        if (last) ask(last.question, { regenerate: true });
+      });
+      lastAnswer.querySelector(".message-actions")?.append(regenerate);
+      const edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "message-action turn-action-latest";
+      edit.textContent = "Edit";
+      edit.setAttribute("aria-label", "Edit and resend this question");
+      edit.addEventListener("click", () => {
+        const question = lastUser.querySelector(".message-body").textContent;
+        ChatStore.dropLastTurn(activeWorkspaceId, currentChatId);
+        if (!ChatStore.get(activeWorkspaceId, currentChatId)) {
+          currentChatId = null;
+          ChatStore.setCurrent(activeWorkspaceId, null);
+        }
+        lastAnswer.remove();
+        lastUser.remove();
+        if (!chatLog.querySelector(".message")) resetChatLog();
+        questionInput.value = question;
+        questionInput.focus();
+        updateTurnActions();
+      });
+      let userActions = lastUser.querySelector(".message-actions");
+      if (!userActions) {
+        userActions = document.createElement("div");
+        userActions.className = "message-actions";
+        lastUser.append(userActions);
+      }
+      userActions.append(edit);
+    }
+
+    stopButton.addEventListener("click", () => activeAsk?.abort());
+
+    document.getElementById("ask-form").addEventListener("submit", event => {
       event.preventDefault();
       const question = questionInput.value.trim();
       if (!question || askButton.disabled) return;
-      addMessage(question, "user");
-      // Kept in this browser only, for the side navigation's recent questions.
-      if (typeof RecentQuestions !== "undefined") {
-        RecentQuestions.remember(activeWorkspaceId, question);
-        window.dispatchEvent(new Event("rag-recent-questions"));
+      ask(question, { regenerate: false });
+    });
+
+    async function ask(question, { regenerate }) {
+      const history = chatHistory(regenerate);
+      const previousAnswer = regenerate
+        ? [...chatLog.querySelectorAll('.message.assistant[data-turn="answer"]')].pop() : null;
+      if (!regenerate) {
+        addMessage(question, "user");
+        questionInput.value = "";
       }
-      questionInput.value = "";
+      chatLog.querySelectorAll(".turn-action-latest").forEach(button => button.remove());
       askButton.disabled = true;
+      stopButton.hidden = false;
       chatStatus.classList.remove("error");
       chatStatus.textContent = "Searching your knowledge...";
       const agentic = document.getElementById("agentic-enabled").checked;
@@ -279,6 +394,8 @@
       const thinking = addThinkingIndicator();
       const started = performance.now();
       const answerWorkspaceId = activeWorkspaceId;
+      const controller = new AbortController();
+      activeAsk = controller;
       try {
         const sourceFilter = document.getElementById("source-filter").value.trim();
         const documentTypeFilter = document.getElementById("document-type-filter").value;
@@ -286,7 +403,9 @@
           question,
           source: sourceFilter || null,
           documentType: documentTypeFilter || null,
-          assistantMode: document.getElementById("assistant-mode").value
+          assistantMode: document.getElementById("assistant-mode").value,
+          history: history.length ? history : null,
+          noCache: regenerate || null
         }, {
           onStep: step => {
             if (step.tool === "planner") chatStatus.textContent = "Plan ready · searching your knowledge…";
@@ -295,14 +414,31 @@
             showDraft(thinking, text);
             chatStatus.textContent = "Writing a draft · it is checked against your sources before it is shown as the answer…";
           }
-        });
+        }, controller.signal);
         thinking.remove();
-        addMessage(result.answer, "assistant", result.sources, question, agentic ? result : null,
-          result.executionMetadata, performance.now() - started, answerWorkspaceId);
+        const turn = {
+          question, answer: result.answer, sources: result.sources || [], executionMetadata: result.executionMetadata || null,
+          agentic, steps: agentic ? result.steps || [] : [], elapsedMs: Math.round(performance.now() - started), at: Date.now()
+        };
+        if (answerWorkspaceId === activeWorkspaceId) {
+          previousAnswer?.remove();
+          showTurn(turn, answerWorkspaceId);
+        }
+        if (regenerate && currentChatId) {
+          ChatStore.replaceLastTurn(answerWorkspaceId, currentChatId, turn);
+        } else {
+          currentChatId = ChatStore.appendTurn(answerWorkspaceId, currentChatId, turn);
+          ChatStore.setCurrent(answerWorkspaceId, currentChatId);
+        }
+        updateTurnActions();
         chatStatus.textContent = agentic
           ? `Agent completed ${result.steps.length} trace steps. Review the plan, tools, and source passages below.`
           : "";
       } catch (error) {
+        if (controller.signal.aborted) {
+          stopAnswer(thinking, question, regenerate);
+          return;
+        }
         thinking.remove();
         const authenticationRequired = error.status === 401;
         const errorMessage = authenticationRequired
@@ -323,10 +459,30 @@
           ? "Your question is still in the box. Sign in to continue."
           : "Your question is back in the box so you can edit it or try again.";
         chatStatus.classList.add("error");
-        questionInput.value = question;
+        if (!regenerate) questionInput.value = question;
+        updateTurnActions();
       } finally {
+        if (activeAsk === controller) activeAsk = null;
+        stopButton.hidden = true;
         askButton.disabled = false;
         questionInput.focus();
       }
-    });
+    }
+
+    // A stopped answer keeps what was drafted, marked as stopped and unchecked; it is not saved to the chat.
+    function stopAnswer(thinking, question, regenerate) {
+      const draft = thinking.querySelector(".draft-text");
+      if (draft) {
+        thinking.removeAttribute("aria-label");
+        const note = thinking.querySelector(".draft-note");
+        if (note) note.textContent = "Stopped · this draft was not checked against your sources";
+        thinking.classList.add("stopped");
+        thinking.querySelector(".message-body").removeAttribute("aria-hidden");
+      } else {
+        thinking.remove();
+      }
+      chatStatus.textContent = regenerate ? "Stopped. The earlier answer is kept." : "Stopped. Your question is back in the box.";
+      if (!regenerate) questionInput.value = question;
+      updateTurnActions();
+    }
     loadAccount();

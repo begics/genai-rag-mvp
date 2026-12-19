@@ -457,7 +457,30 @@
 }
 
 /* Answer evidence: numbered citations, visible source cards, the check sentence and follow-ups (answer-evidence.js). */
-.answer-text { margin: 0; white-space: pre-wrap; }
+.answer-text { margin: 0; overflow-wrap: anywhere; }
+.answer-text > :first-child { margin-top: 0; }
+.answer-text > :last-child { margin-bottom: 0; }
+.answer-text p, .answer-text ul, .answer-text ol, .answer-text blockquote { margin: 0 0 10px; line-height: 1.55; }
+.answer-text ul, .answer-text ol { padding-left: 1.3rem; }
+.answer-text blockquote { padding-left: 12px; border-left: 3px solid #d1dfc8; color: #4b5563; }
+.answer-text .md-heading { margin: 14px 0 6px; font-weight: 750; }
+.answer-text .md-h1, .answer-text .md-h2 { font-size: 1.05rem; }
+.answer-text .md-h3 { font-size: .98rem; }
+.answer-text code { padding: 1px 5px; border-radius: 5px; background: #f1f3f6; font-size: .86em; }
+.answer-text .md-code { position: relative; margin: 0 0 10px; }
+.answer-text .md-code pre { margin: 0; padding: 12px; overflow-x: auto; border-radius: 8px; background: #1f2430; color: #f4f6fa; }
+.answer-text .md-code code { padding: 0; background: none; color: inherit; white-space: pre; }
+.answer-text .md-copy { position: absolute; top: 6px; right: 6px; min-height: 32px; padding: 4px 8px; border: 0; border-radius: 6px;
+  background: #ffffff26; color: #f4f6fa; font: inherit; font-size: .72rem; cursor: pointer; }
+.answer-text .md-table { margin: 0 0 10px; overflow-x: auto; }
+.answer-text table { border-collapse: collapse; font-size: .86rem; }
+.answer-text th, .answer-text td { padding: 6px 10px; border: 1px solid #e5ddce; text-align: left; vertical-align: top; }
+.answer-text hr { margin: 12px 0; border: 0; border-top: 1px solid #e5ddce; }
+.citation-wrap { position: relative; }
+.citation-preview { position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; display: grid; gap: 4px; width: min(20rem, 70vw);
+  padding: 8px 10px; border: 1px solid #e5ddce; border-radius: 8px; background: #fffdf8; box-shadow: 0 8px 24px #4e482b26;
+  color: #302f28; font-size: .78rem; font-weight: 400; line-height: 1.45; white-space: normal; }
+.citation-preview[hidden] { display: none; }
 .citation { display: inline; margin: 0 2px; padding: 1px 6px; border-radius: 999px; background: #e8eefc; color: #1f3f9e;
   font-size: .78em; font-weight: 700; text-decoration: none; vertical-align: super; line-height: 1; }
 .citation:hover { background: #d4defa; }
@@ -520,4 +543,17 @@
   .source-panel { top: auto; left: 0; width: auto; max-height: 55vh; border-top: 1px solid #dfe5ef; border-left: 0;
     border-radius: 16px 16px 0 0; box-shadow: 0 -8px 24px #1e35511a; }
   .source-panel button { min-height: 44px; }
+}
+
+/* Chat actions: Copy, Regenerate, Edit, Stop. */
+.message-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.message.user .message-actions { justify-content: flex-end; }
+.message-action { min-height: 32px; padding: 4px 10px; border: 1px solid #e5ddce; border-radius: 999px; background: #fffdf8;
+  color: #514c40; font: inherit; font-size: .75rem; cursor: pointer; }
+.message-action:hover, .message-action:focus-visible { border-color: #b9c9ad; background: #f0f3e9; }
+.stop-button { align-self: end; min-height: 40px; padding: 6px 14px; border: 1px solid #d9b3a8; border-radius: 999px;
+  background: #fff4f1; color: #8a2a17; font: inherit; font-weight: 650; cursor: pointer; }
+.message.stopped .draft-note { color: #8a2a17; }
+@media (max-width: 560px) {
+  .message-action, .stop-button { min-height: 44px; }
 }

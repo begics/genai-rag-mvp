@@ -195,7 +195,7 @@ public class RagService {
     GenerationResult generation = generator.generate(
         new GenerationRequest(question, command.assistantMode(), command.workspaceId(), retrieval.chunks(),
             command.promptVersion(),
-            retrieval.searchDurationMs(), retrieval.rerankDurationMs()),
+            retrieval.searchDurationMs(), retrieval.rerankDurationMs(), command.noCache()),
         command.progress()::draft);
     QueryExecutionResult.Outcome outcome = switch (generation.outcome()) {
       case UNGROUNDED -> QueryExecutionResult.Outcome.UNGROUNDED;

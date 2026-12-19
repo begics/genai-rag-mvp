@@ -8,7 +8,11 @@ import java.util.UUID;
 /** Input of the Generation stage: the user question, its assistant mode and the retrieved context. */
 public record GenerationRequest(String question, String assistantMode, UUID workspaceId,
                                 List<RetrievedChunk> chunks, String promptVersion,
-                                Long searchDurationMs, Long rerankDurationMs) {
+                                Long searchDurationMs, Long rerankDurationMs, boolean noCache) {
+  public GenerationRequest(String question, String assistantMode, UUID workspaceId,
+      List<RetrievedChunk> chunks, String promptVersion, Long searchDurationMs, Long rerankDurationMs) {
+    this(question, assistantMode, workspaceId, chunks, promptVersion, searchDurationMs, rerankDurationMs, false);
+  }
   public GenerationRequest(String question, String assistantMode, UUID workspaceId,
       List<RetrievedChunk> chunks, String promptVersion) {
     this(question, assistantMode, workspaceId, chunks, promptVersion, null, null);

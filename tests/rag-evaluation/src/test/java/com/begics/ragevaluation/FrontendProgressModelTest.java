@@ -13,7 +13,11 @@ class FrontendProgressModelTest extends FrontendSmokeSupport {
   private static final String STEP_LABELS = "job => ProgressModel.describe(job).steps.map(s => s.label + ':' + s.state).join(',')";
 
   private Object evaluate(String origin, String expression, Object argument) {
-    page.navigate(origin + "/files");
+    if (!page.url().startsWith(origin + "/files")) {
+      page.navigate(origin + "/files");
+      // Leaving the page while its first requests are in flight would be reported as failed requests.
+      page.waitForLoadState(com.microsoft.playwright.options.LoadState.NETWORKIDLE);
+    }
     page.waitForFunction("() => typeof ProgressModel !== 'undefined'");
     return page.evaluate(expression, argument);
   }
@@ -98,6 +102,7 @@ class FrontendProgressModelTest extends FrontendSmokeSupport {
   void elapsedAndRemainingTimesAreWorded() {
     for (String origin : List.of(baseUrl)) {
       page.navigate(origin + "/files");
+      page.waitForLoadState(com.microsoft.playwright.options.LoadState.NETWORKIDLE);
       page.waitForFunction("() => typeof ProgressModel !== 'undefined'");
       assertEquals("0 s|14 s|1 min 5 s|12 min 0 s", page.evaluate(
           "() => [0, 14000, 65000, 720000].map(ProgressModel.formatElapsed).join('|')"));

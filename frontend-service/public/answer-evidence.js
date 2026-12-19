@@ -129,38 +129,77 @@
     return `answer-${key}-source-${number}`;
   }
 
-  // Fills {@code container} with the answer text and a link per citation; returns the cited source numbers.
+  // Fills {@code container} with the answer (Markdown, see markdown-lite.js) and a link per citation; returns the cited
+  // source numbers. Citations are only recognised in text, never inside code.
   function fillAnswer(container, text, sources, key) {
     const cited = new Set();
+    const inline = (parent, run) => appendCitations(parent, run, sources, key, cited);
+    if (window.MarkdownLite) {
+      window.MarkdownLite.render(container, text, inline);
+    } else {
+      inline(container, String(text));
+    }
+    return cited;
+  }
+
+  function appendCitations(parent, text, sources, key, cited) {
     for (const part of segments(text, sources?.length ?? 0)) {
       if (part.text !== undefined) {
-        container.append(document.createTextNode(part.text));
+        parent.append(document.createTextNode(part.text));
         continue;
       }
       cited.add(part.cite);
-      const source = sources[part.cite - 1];
-      const link = document.createElement("a");
-      link.className = "citation";
-      link.href = `#${cardId(key, part.cite)}`;
-      link.textContent = String(part.cite);
-      link.setAttribute("aria-label", `Source ${part.cite}: ${source.source}`);
-      link.addEventListener("click", event => {
-        event.preventDefault();
-        const card = document.getElementById(cardId(key, part.cite));
-        if (card) {
-          card.classList.add("is-highlighted");
-          window.setTimeout(() => card.classList.remove("is-highlighted"), 2000);
-        }
-        if (answersByKey.has(key)) {
-          openSource(key, part.cite, link);
-        } else if (card) {
-          card.scrollIntoView({ block: "nearest" });
-          card.focus({ preventScroll: true });
-        }
-      });
-      container.append(link);
+      parent.append(citationLink(sources[part.cite - 1], part.cite, key));
     }
-    return cited;
+  }
+
+  let previews = 0;
+
+  // A citation link with a short preview of its passage, shown on hover and keyboard focus.
+  function citationLink(source, number, key) {
+    const wrap = document.createElement("span");
+    wrap.className = "citation-wrap";
+    const link = document.createElement("a");
+    link.className = "citation";
+    link.href = `#${cardId(key, number)}`;
+    link.textContent = String(number);
+    link.setAttribute("aria-label", `Source ${number}: ${source.source}`);
+    const preview = document.createElement("span");
+    preview.className = "citation-preview";
+    preview.id = `citation-preview-${++previews}`;
+    preview.setAttribute("role", "tooltip");
+    preview.hidden = true;
+    const title = document.createElement("strong");
+    title.textContent = `${number} ${source.source}`;
+    const excerpt = document.createElement("span");
+    const text = String(source.excerpt || "").replace(/\s+/g, " ").trim();
+    excerpt.textContent = text.length > 220 ? `${text.slice(0, 220)}…` : text;
+    preview.append(title, excerpt);
+    link.setAttribute("aria-describedby", preview.id);
+    const show = () => { preview.hidden = false; };
+    const hide = () => { preview.hidden = true; };
+    link.addEventListener("mouseenter", show);
+    link.addEventListener("focus", show);
+    link.addEventListener("mouseleave", hide);
+    link.addEventListener("blur", hide);
+    link.addEventListener("keydown", event => { if (event.key === "Escape") hide(); });
+    link.addEventListener("click", event => {
+      event.preventDefault();
+      hide();
+      const card = document.getElementById(cardId(key, number));
+      if (card) {
+        card.classList.add("is-highlighted");
+        window.setTimeout(() => card.classList.remove("is-highlighted"), 2000);
+      }
+      if (answersByKey.has(key)) {
+        openSource(key, number, link);
+      } else if (card) {
+        card.scrollIntoView({ block: "nearest" });
+        card.focus({ preventScroll: true });
+      }
+    });
+    wrap.append(link, preview);
+    return wrap;
   }
 
   function button(label, className, onClick) {

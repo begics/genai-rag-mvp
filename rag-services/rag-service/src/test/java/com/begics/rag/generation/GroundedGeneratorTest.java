@@ -214,6 +214,19 @@ class GroundedGeneratorTest {
   }
 
   @Test
+  void regenerateSkipsTheCachedAnswerAndReplacesIt() {
+    var generator = new GroundedGenerator(chat, (q, a, c) -> true, cache, prompt, OpenTelemetry.noop());
+    var request = new GenerationRequest("How do I reset?", "summary", WORKSPACE, CHUNKS);
+    generator.generate(request);
+    var fresh = new GenerationRequest("How do I reset?", "summary", WORKSPACE, CHUNKS, null, null, null, true);
+    GenerationResult regenerated = generator.generate(fresh);
+    assertThat(regenerated.outcome()).isEqualTo(GenerationResult.Outcome.ANSWERED);
+    assertThat(regenerated.response().executionMetadata().answerCacheHit()).isFalse();
+    assertThat(prompts).hasSize(2);
+    assertThat(generator.generate(request).outcome()).isEqualTo(GenerationResult.Outcome.CACHED);
+  }
+
+  @Test
   void answersFromContextAndCachesGroundedAnswer() {
     var generator = new GroundedGenerator(chat, (q, a, c) -> true, cache, prompt, OpenTelemetry.noop());
     var request = new GenerationRequest("How do I reset?", "summary", WORKSPACE, CHUNKS);

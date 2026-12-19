@@ -40,6 +40,8 @@ class FrontendAnswerEvidenceTest extends FrontendSmokeSupport {
   private void ask(String origin, String question) {
     page.navigate(origin + "/assistant");
     assertThat(page.locator("#account-name")).hasText("smoke-user");
+    // Ask reopens this tab's chat; each case starts a new one.
+    page.locator("#clear-chat").click();
     page.locator("#question").fill(question);
     page.locator("#ask-button").click();
     page.locator("#chat-log .message.assistant .answer-text").waitFor();

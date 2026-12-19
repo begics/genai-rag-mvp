@@ -129,6 +129,17 @@ public class InfomaniakAiModels {
     return new StructuredRetrievalGrader(infomaniakChatModel, objectMapper);
   }
 
+  /** Rewrites follow-up questions into standalone ones, with the planner model. */
+  @Bean
+  QuestionRewriter infomaniakQuestionRewriter(
+      InfomaniakAiProperties properties, ObjectMapper objectMapper, ProviderTextRedactor redactor,
+      ProviderCallLimiter limiter, ObjectProvider<TraceOperations> tracingProvider, ProviderUsageRecorder recorder,
+      InfomaniakSdkTransport sdkTransport) {
+    return new StructuredQuestionRewriter(
+        structuredChatModel(properties, properties.agentPlannerModel(), redactor, limiter,
+            tracingProvider.getIfAvailable(TraceOperations::noop), recorder, sdkTransport), objectMapper);
+  }
+
   /** Rewrites a search that found nothing fitting, with the planner model. */
   @Bean
   QueryRewriter infomaniakQueryRewriter(

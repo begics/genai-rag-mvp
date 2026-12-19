@@ -1,5 +1,5 @@
-// The Next client's side navigation: area labels, the current page, the phone menu, and the recent questions kept by
-// recent-questions.js. A recent question is only filled into the question box; it is never sent from here.
+// The side navigation: area labels, the current page, section links, the phone menu, and the saved chats kept by
+// chat-store.js in this browser.
 (() => {
   const labels = new Map([
     ["/assistant", "Ask"],
@@ -8,8 +8,6 @@
     ["/how-it-works", "How it works"]
   ]);
   const currentPath = window.location.pathname === "/" ? "/assistant" : window.location.pathname;
-  const onAsk = currentPath === "/assistant";
-  const pendingQuestionKey = "rag-pending-question";
 
   document.querySelectorAll(".app-nav a[href], .rail-foot a[href]").forEach((link) => {
     const path = new URL(link.href, window.location.href).pathname;
@@ -62,61 +60,6 @@
     currentLink.closest(".app-nav").after(nav);
   }
 
-  function questionBox() {
-    return document.getElementById("question");
-  }
-
-  function fillQuestion(text) {
-    const box = questionBox();
-    if (onAsk && box) {
-      box.value = text;
-      box.dispatchEvent(new Event("input", { bubbles: true }));
-      box.focus();
-      setOpen(false);
-      return;
-    }
-    try {
-      sessionStorage.setItem(pendingQuestionKey, text);
-    } catch {
-      // Without session storage the question cannot travel; Ask still opens.
-    }
-    window.location.assign("/assistant");
-  }
-
-  // Recent questions: built once, then refreshed when Ask remembers one, the workspace changes or another tab writes.
-  const recent = document.createElement("section");
-  recent.className = "rail-recent";
-  recent.setAttribute("aria-labelledby", "rail-recent-heading");
-  // Not a heading: the navigation comes before the page's h1, and a heading there would break the heading order.
-  const heading = document.createElement("p");
-  heading.id = "rail-recent-heading";
-  heading.className = "rail-heading";
-  heading.textContent = "Recent questions";
-  const newQuestion = document.createElement("a");
-  newQuestion.className = "rail-new";
-  newQuestion.href = "/assistant";
-  newQuestion.textContent = "New question";
-  newQuestion.addEventListener("click", (event) => {
-    const box = questionBox();
-    if (!onAsk || !box) return;
-    event.preventDefault();
-    box.value = "";
-    box.dispatchEvent(new Event("input", { bubbles: true }));
-    box.focus();
-    setOpen(false);
-  });
-  const list = document.createElement("ol");
-  list.className = "rail-questions";
-  const empty = document.createElement("p");
-  empty.className = "rail-empty";
-  empty.textContent = "No questions yet";
-  const clear = document.createElement("button");
-  clear.type = "button";
-  clear.className = "rail-clear";
-  clear.textContent = "Clear history";
-  recent.append(heading, newQuestion, list, empty, clear);
-  body.insertBefore(recent, body.querySelector(".rail-foot"));
-
   function workspaceId() {
     try {
       return sessionStorage.getItem("rag-workspace-id");
@@ -125,46 +68,145 @@
     }
   }
 
-  function render() {
-    if (typeof RecentQuestions === "undefined") return;
-    const questions = RecentQuestions.list(workspaceId());
-    list.replaceChildren(...questions.map((text) => {
-      const item = document.createElement("li");
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "rail-question";
-      button.textContent = text;
-      button.title = text;
-      button.addEventListener("click", () => fillQuestion(text));
-      item.append(button);
-      return item;
-    }));
-    empty.hidden = questions.length > 0;
-    clear.hidden = questions.length === 0;
+  const onAskPage = () => window.location.pathname === "/assistant" || window.location.pathname === "/";
+
+  // Opens a saved chat on Ask: directly when Ask is the page, otherwise by remembering it and going there.
+  function openChat(id) {
+    if (typeof ChatStore === "undefined") return;
+    if (onAskPage()) {
+      window.dispatchEvent(new CustomEvent("rag-open-chat", { detail: { id } }));
+      setOpen(false);
+      return;
+    }
+    ChatStore.setCurrent(workspaceId(), id);
+    window.location.assign("/assistant");
   }
 
-  clear.addEventListener("click", () => {
-    RecentQuestions.clear(workspaceId());
-    render();
-    newQuestion.focus();
+  // Saved chats (chat-store.js): kept in this browser only, per workspace.
+  const chats = document.createElement("section");
+  chats.className = "rail-chats";
+  chats.setAttribute("aria-labelledby", "rail-chats-heading");
+  // Not a heading: the navigation comes before the page's h1, and a heading there would break the heading order.
+  const heading = document.createElement("p");
+  heading.id = "rail-chats-heading";
+  heading.className = "rail-heading";
+  heading.textContent = "Chats";
+  const newChat = document.createElement("a");
+  newChat.className = "rail-new";
+  newChat.href = "/assistant";
+  newChat.textContent = "New chat";
+  newChat.addEventListener("click", event => {
+    if (typeof ChatStore === "undefined") return;
+    if (onAskPage()) {
+      event.preventDefault();
+      window.dispatchEvent(new Event("rag-new-chat"));
+      setOpen(false);
+    } else {
+      ChatStore.setCurrent(workspaceId(), null);
+    }
   });
+  const search = document.createElement("input");
+  search.type = "search";
+  search.className = "rail-search";
+  search.placeholder = "Search chats";
+  search.setAttribute("aria-label", "Search chats");
+  search.maxLength = 100;
+  const list = document.createElement("ul");
+  list.className = "rail-chat-list";
+  const empty = document.createElement("p");
+  empty.className = "rail-empty";
+  const note = document.createElement("p");
+  note.className = "rail-note";
+  note.textContent = "Saved in this browser only.";
+  chats.append(heading, newChat, search, list, empty, note);
+  body.insertBefore(chats, body.querySelector(".rail-foot"));
 
-  // Questions belong to the person signed in; signed out, the section is not shown.
+  function chatItem(chat, current) {
+    const item = document.createElement("li");
+    item.className = "rail-chat";
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "rail-chat-open";
+    open.textContent = chat.title;
+    open.title = chat.title;
+    if (chat.id === current) open.setAttribute("aria-current", "true");
+    open.addEventListener("click", () => openChat(chat.id));
+    const rename = document.createElement("button");
+    rename.type = "button";
+    rename.className = "rail-chat-action";
+    rename.textContent = "Rename";
+    rename.setAttribute("aria-label", `Rename ${chat.title}`);
+    rename.addEventListener("click", () => {
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className = "rail-chat-title";
+      input.value = chat.title;
+      input.maxLength = 80;
+      input.setAttribute("aria-label", "Chat name");
+      let done = false;
+      const finish = save => {
+        if (done) return;
+        done = true;
+        if (save) ChatStore.rename(workspaceId(), chat.id, input.value);
+        render();
+      };
+      input.addEventListener("keydown", event => {
+        if (event.key === "Enter") finish(true);
+        if (event.key === "Escape") finish(false);
+      });
+      input.addEventListener("blur", () => finish(true));
+      item.replaceChildren(input);
+      input.focus();
+      input.select();
+    });
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "rail-chat-action";
+    remove.textContent = "Delete";
+    remove.setAttribute("aria-label", `Delete ${chat.title}`);
+    remove.addEventListener("click", () => {
+      if (remove.dataset.confirm !== "true") {
+        remove.dataset.confirm = "true";
+        remove.textContent = "Confirm delete";
+        return;
+      }
+      ChatStore.remove(workspaceId(), chat.id);
+      if (chat.id === current && onAskPage()) window.dispatchEvent(new Event("rag-new-chat"));
+      search.focus();
+    });
+    item.append(open, rename, remove);
+    return item;
+  }
+
+  function render() {
+    if (typeof ChatStore === "undefined") return;
+    const all = ChatStore.list(workspaceId());
+    const shown = ChatStore.list(workspaceId(), search.value);
+    const current = ChatStore.current(workspaceId());
+    list.replaceChildren(...shown.map(chat => chatItem(chat, current)));
+    empty.hidden = shown.length > 0;
+    empty.textContent = all.length ? "No chats match." : "No chats yet";
+    search.hidden = all.length < 2;
+  }
+
+  search.addEventListener("input", render);
+
+  // Chats belong to the person signed in; signed out, the section is not shown.
   const logout = document.getElementById("logout-button");
   function showForSignedIn() {
-    recent.hidden = Boolean(logout?.hidden);
+    chats.hidden = Boolean(logout?.hidden);
   }
   if (logout) new MutationObserver(showForSignedIn).observe(logout, { attributes: true, attributeFilter: ["hidden"] });
   showForSignedIn();
 
-  window.addEventListener("rag-recent-questions", render);
+  window.addEventListener("rag-chats", render);
   window.addEventListener("rag:workspace-ready", render);
-  // Each workspace has its own history; the page stores the new choice first, so render after it.
+  // Each workspace has its own chats; the page stores the new choice first, so render after it.
   document.addEventListener("change", (event) => {
     if (event.target?.id === "workspace-select") window.setTimeout(render);
   });
   window.addEventListener("storage", (event) => {
-    if (!event.key || event.key.startsWith("rag-recent-questions:")) render();
+    if (!event.key || event.key.startsWith("rag-chats:")) render();
   });
   render();
 })();

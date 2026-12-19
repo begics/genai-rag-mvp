@@ -68,13 +68,13 @@
               <p>Search approved documents in this workspace.</p>
             </div>
           </div>
-          <button class="text-button" id="clear-chat" type="button">Clear history</button>
+          <button class="text-button" id="clear-chat" type="button">New chat</button>
         </div>
         <div class="chat-log" id="chat-log" role="log" aria-live="polite" aria-relevant="additions text">
           <div class="empty-state" id="empty-state">
             <div class="empty-icon" aria-hidden="true">✦</div>
             <h3>Ask about your documents</h3>
-            <p id="empty-description">Each question is searched independently. Check the source passages to verify an answer.</p>
+            <p id="empty-description">Follow-up questions use the last turns of this chat. Check the source passages to verify an answer.</p>
             <div class="suggestions" id="suggestions" role="group" aria-label="Suggested questions" hidden>
               <button class="suggestion" type="button">Summarize my documents</button>
               <button class="suggestion" type="button">What are the key takeaways?</button>
@@ -120,7 +120,8 @@
             </div>
           </details>
           <form class="ask" id="ask-form">
-            <textarea id="question" name="question" rows="2" maxlength="10000" placeholder="Ask a standalone question about your files..." aria-label="Your question" required></textarea>
+            <textarea id="question" name="question" rows="2" maxlength="10000" placeholder="Ask about your files…" aria-label="Your question" required></textarea>
+            <button class="stop-button" id="stop-button" type="button" hidden>Stop</button>
             <button class="send-button" id="ask-button" type="submit" aria-label="Send message" title="Send message">
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 19V5m0 0L6 11m6-6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
@@ -225,12 +226,13 @@
   <script src="/auth-status.js" defer></script>
   <script src="/how-map.js"></script>
   <script src="/api-client.js"></script>
+  <script src="/markdown-lite.js"></script>
   <script src="/answer-evidence.js"></script>
   <script src="/assistant-answers.js"></script>
   <script src="/assistant-files.js"></script>
   <script src="/assistant-pipeline.js"></script>
+  <script src="/chat-store.js"></script>
   <script src="/assistant.js"></script>
-  <script src="/recent-questions.js" defer></script>
   <script src="/app-shell.js" defer></script>
 </body>
 </html>

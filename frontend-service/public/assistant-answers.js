@@ -2,11 +2,12 @@
 
     // Reads a query as server-sent events. Steps and draft text are reported while it runs; the returned
     // result is the verified answer, which can differ from the draft.
-    async function streamAnswer(url, payload, { onStep, onDraft }) {
+    async function streamAnswer(url, payload, { onStep, onDraft }, signal) {
       const response = await apiFetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json", "Accept": "text/event-stream, application/json" },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
+        signal
       });
       if (!response.ok || !response.body
           || !(response.headers.get("Content-Type") || "").startsWith("text/event-stream")) {
@@ -62,7 +63,7 @@
       let cited = new Set();
       let technical;
       if (kind === "assistant") {
-        const answerText = document.createElement("p");
+        const answerText = document.createElement("div");
         answerText.className = "answer-text";
         cited = AnswerEvidence.fillAnswer(answerText, text, sources || [], evidenceKey);
         body.append(answerText);
@@ -72,6 +73,13 @@
           line.className = "answer-reliability";
           line.dataset.tone = check.tone;
           line.textContent = check.text;
+          body.append(line);
+        }
+        if (executionMetadata?.standaloneQuestion) {
+          const line = document.createElement("p");
+          line.className = "answer-reliability answer-standalone";
+          line.dataset.tone = "corrected";
+          line.textContent = `Searched for: ${executionMetadata.standaloneQuestion}`;
           body.append(line);
         }
         const note = AnswerEvidence.retrievalNote(executionMetadata);
@@ -311,6 +319,26 @@
             }
           });
         }
+      }
+      if (kind === "assistant") {
+        const actions = document.createElement("div");
+        actions.className = "message-actions";
+        const copy = document.createElement("button");
+        copy.type = "button";
+        copy.className = "message-action";
+        copy.textContent = "Copy";
+        copy.addEventListener("click", async () => {
+          const list = (sources || []).map((source, index) => `[${index + 1}] ${source.source}, passage ${source.chunk + 1}`);
+          try {
+            await navigator.clipboard.writeText(list.length ? `${text}\n\nSources:\n${list.join("\n")}` : text);
+            copy.textContent = "Copied";
+          } catch {
+            copy.textContent = "Copy not available";
+          }
+          window.setTimeout(() => { copy.textContent = "Copy"; }, 2000);
+        });
+        actions.append(copy);
+        message.append(actions);
       }
       chatLog.append(message);
       message.scrollIntoView({ behavior: "smooth", block: "nearest" });
