@@ -70,7 +70,9 @@ public class HybridRetriever implements Retriever {
   @Override
   public RetrievalResult retrieve(RetrievalRequest request) {
     RetrievalConfig config = improvementStore.retrievalConfig(request.workspaceId());
-    int candidateResults = config.candidateResults();
+    int candidateResults = request.candidateResults() == null
+        ? config.candidateResults()
+        : Math.min(RetrievalConfig.MAX_CANDIDATE_RESULTS, Math.max(config.candidateResults(), request.candidateResults()));
     int maxResults = config.maxResults();
     long searchStarted = System.nanoTime();
     List<String> searchQueries = queryPreparation.prepare(request.question(), request.searchQueries());

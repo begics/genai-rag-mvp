@@ -74,6 +74,14 @@
           line.textContent = check.text;
           body.append(line);
         }
+        const note = AnswerEvidence.retrievalNote(executionMetadata);
+        if (note) {
+          const line = document.createElement("p");
+          line.className = "answer-reliability answer-retrieval";
+          line.dataset.tone = note.tone;
+          line.textContent = note.text;
+          body.append(line);
+        }
       } else {
         body.textContent = text;
       }
@@ -94,6 +102,8 @@
         notice.className = "source-empty";
         notice.textContent = "No supporting passages were returned. Try rephrasing or check that the relevant files have been indexed.";
         body.append(notice);
+        const papers = AnswerEvidence.suggestionSection(executionMetadata?.retrieval?.suggestions, answerWorkspaceId);
+        if (papers) body.append(papers);
       }
       if (kind === "assistant") {
         const sourceCount = sources?.length ?? 0;
@@ -103,6 +113,10 @@
         if (executionMetadata.answerModelId) details.push(`Answer model: ${executionMetadata.answerModelId}`);
         if (executionMetadata.plannerModelId) details.push(`Planner model: ${executionMetadata.plannerModelId}`);
         if (executionMetadata.groundingModelId) details.push(`Grounding model: ${executionMetadata.groundingModelId}`);
+        if (executionMetadata.retrieval?.verdict) {
+          details.push(`Evidence check: ${executionMetadata.retrieval.verdict.toLowerCase()}`
+            + (executionMetadata.retrieval.searchedAgain ? " after a second search" : ""));
+        }
         if (executionMetadata.traceId) details.push(`Trace: ${executionMetadata.traceId}`);
         if (executionMetadata.diagnosticId) {
           details.push(`Diagnostics: ${executionMetadata.diagnosticId}`);

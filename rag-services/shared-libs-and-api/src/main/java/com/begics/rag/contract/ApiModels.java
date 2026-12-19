@@ -85,7 +85,18 @@ public final class ApiModels {
    */
   public record ExecutionMetadata(
       String answerModelId, String plannerModelId, String groundingModelId, Boolean answerCacheHit,
-      UUID diagnosticId, String traceId, String grounding) {
+      UUID diagnosticId, String traceId, String grounding, RetrievalCheck retrieval) {
+    public ExecutionMetadata(
+        String answerModelId, String plannerModelId, String groundingModelId, Boolean answerCacheHit,
+        UUID diagnosticId, String traceId, String grounding) {
+      this(answerModelId, plannerModelId, groundingModelId, answerCacheHit, diagnosticId, traceId, grounding, null);
+    }
+
+    public ExecutionMetadata withRetrieval(RetrievalCheck check) {
+      return new ExecutionMetadata(answerModelId, plannerModelId, groundingModelId, answerCacheHit, diagnosticId,
+          traceId, grounding, check);
+    }
+
     public ExecutionMetadata(
         String answerModelId, String plannerModelId, String groundingModelId, Boolean answerCacheHit,
         UUID diagnosticId, String traceId) {
@@ -95,6 +106,31 @@ public final class ApiModels {
     public ExecutionMetadata(
         String answerModelId, String plannerModelId, String groundingModelId, Boolean answerCacheHit) {
       this(answerModelId, plannerModelId, groundingModelId, answerCacheHit, null, null);
+    }
+  }
+  /**
+   * The check of the retrieved evidence before an answer was written (corrective retrieval). {@code verdict}:
+   * {@code CORRECT}, {@code AMBIGUOUS}, {@code INCORRECT}, or {@code UNCHECKED} when no check could run;
+   * {@code firstVerdict} is the verdict before a second search. {@code missing} is model-written text (show as
+   * text only). {@code suggestions} lists papers outside the workspace that may cover the question; nothing is
+   * answered from them.
+   */
+  public record RetrievalCheck(String verdict, String firstVerdict, boolean searchedAgain,
+                               List<String> rewrittenQueries, String missing, Double topScore,
+                               List<PaperSuggestion> suggestions) {
+    public RetrievalCheck {
+      rewrittenQueries = rewrittenQueries == null ? List.of() : List.copyOf(rewrittenQueries);
+      suggestions = suggestions == null ? List.of() : List.copyOf(suggestions);
+    }
+
+    public RetrievalCheck withSuggestions(List<PaperSuggestion> papers) {
+      return new RetrievalCheck(verdict, firstVerdict, searchedAgain, rewrittenQueries, missing, topScore, papers);
+    }
+  }
+  /** An arXiv paper that may cover a question the workspace does not; importing it goes through the paper import. */
+  public record PaperSuggestion(String arxivId, String title, List<String> authors, Integer year) {
+    public PaperSuggestion {
+      authors = authors == null ? List.of() : List.copyOf(authors);
     }
   }
   public record QueryResponse(

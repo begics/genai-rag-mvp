@@ -466,6 +466,15 @@
 .answer-reliability[data-tone="checked"] { background: #eef7f2; color: #14573c; }
 .answer-reliability[data-tone="reused"] { background: #f1f4f9; color: #3c4a5e; }
 .answer-reliability[data-tone="warning"] { background: #fff4e5; color: #6b4300; }
+.answer-reliability[data-tone="corrected"] { background: #f1f4f9; color: #3c4a5e; }
+.paper-suggestions { margin: 12px 0 0; padding: 12px 14px; border: 1px solid #e5ddce; border-radius: 12px; background: #fffdf8; }
+.paper-suggestions h3 { margin: 0 0 4px; font-size: .92rem; }
+.paper-suggestions-note { margin: 0 0 8px; color: #6f6a5f; font-size: .8rem; }
+.paper-suggestions ul { display: grid; gap: 10px; margin: 0 0 8px; padding: 0; list-style: none; }
+.paper-suggestions li { display: grid; gap: 4px; }
+.paper-title { font-weight: 650; overflow-wrap: anywhere; }
+.paper-details, .paper-status { color: #6f6a5f; font-size: .8rem; overflow-wrap: anywhere; }
+.paper-import { justify-self: start; min-height: 44px; }
 .answer-sources { margin-top: 12px; }
 .answer-sources .sources { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .source-reference { padding: 10px 12px; border: 1px solid #e1e7f0; border-radius: 12px; background: #fff; }

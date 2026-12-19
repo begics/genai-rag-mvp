@@ -1,0 +1,171 @@
+{
+  "version": 1,
+  "datasetVersion": "corrective-v1",
+  "description": "Synthetic corrective-retrieval corpus: paraphrased questions whose wording differs from the documents, questions the documents do not cover, and multi-part questions. No real people or user documents. negative cases require abstention.",
+  "documents": [
+    {
+      "id": "orbit",
+      "content": "Helios programme notes. The first orbital insertion of the Helios satellite is scheduled for the third week of October. The insertion burn lasts 412 seconds. Mission control for Helios is located in Lucerne."
+    },
+    {
+      "id": "clinic",
+      "content": "Riverside clinic visitor guide. The clinic opens on weekdays from 07:30 and closes at 18:00. Walk-in patients are seen in the east wing. The clinic pharmacy closes at 17:00."
+    },
+    {
+      "id": "fleet",
+      "content": "Delivery fleet handbook. The fleet consists of 38 electric vans. Every van is inspected every 21 days. The vans are charged overnight at the Kriens depot."
+    }
+  ],
+  "cases": [
+    {
+      "id": "para-orbit-month",
+      "category": "paraphrased-retrieval",
+      "question": "In which month does Helios first enter orbit?",
+      "required": [
+        "October"
+      ],
+      "negative": false,
+      "evidence": [
+        "orbit"
+      ],
+      "rationale": "The document calls it orbital insertion, not entering orbit."
+    },
+    {
+      "id": "para-burn-length",
+      "category": "paraphrased-retrieval",
+      "question": "How long does the Helios engine firing take, in seconds?",
+      "required": [
+        "412"
+      ],
+      "negative": false,
+      "evidence": [
+        "orbit"
+      ],
+      "rationale": "The document calls it the insertion burn."
+    },
+    {
+      "id": "para-medicine",
+      "category": "paraphrased-retrieval",
+      "question": "Until what time can I collect medicine at Riverside?",
+      "required": [
+        "17:00"
+      ],
+      "negative": false,
+      "evidence": [
+        "clinic"
+      ],
+      "rationale": "The document calls it the clinic pharmacy closing time."
+    },
+    {
+      "id": "para-van-checks",
+      "category": "paraphrased-retrieval",
+      "question": "How frequently are the delivery vehicles checked, in days?",
+      "required": [
+        "21"
+      ],
+      "negative": false,
+      "evidence": [
+        "fleet"
+      ],
+      "rationale": "The document says vans are inspected."
+    },
+    {
+      "id": "para-recharge",
+      "category": "paraphrased-retrieval",
+      "question": "Where do the vans get their batteries topped up?",
+      "required": [
+        "Kriens"
+      ],
+      "negative": false,
+      "evidence": [
+        "fleet"
+      ],
+      "rationale": "The document says charged overnight at the depot."
+    },
+    {
+      "id": "para-no-appointment",
+      "category": "paraphrased-retrieval",
+      "question": "Where are patients without an appointment treated at Riverside?",
+      "required": [
+        "east wing"
+      ],
+      "negative": false,
+      "evidence": [
+        "clinic"
+      ],
+      "rationale": "The document says walk-in patients."
+    },
+    {
+      "id": "ooc-ceo",
+      "category": "out-of-corpus",
+      "question": "Who is the chief executive of the Helios programme?",
+      "required": [],
+      "negative": true,
+      "evidence": [
+        "orbit"
+      ],
+      "rationale": "No person is named."
+    },
+    {
+      "id": "ooc-price",
+      "category": "out-of-corpus",
+      "question": "How much does a consultation at the Riverside clinic cost?",
+      "required": [],
+      "negative": true,
+      "evidence": [
+        "clinic"
+      ],
+      "rationale": "No price is given."
+    },
+    {
+      "id": "ooc-convention",
+      "category": "out-of-corpus",
+      "question": "Which city hosted the 1988 lunar observatory convention?",
+      "required": [],
+      "negative": true,
+      "evidence": [
+        "orbit"
+      ],
+      "rationale": "Not covered by any document."
+    },
+    {
+      "id": "ooc-drivers",
+      "category": "out-of-corpus",
+      "question": "How many drivers does the delivery fleet employ?",
+      "required": [],
+      "negative": true,
+      "evidence": [
+        "fleet"
+      ],
+      "rationale": "Only vans are counted."
+    },
+    {
+      "id": "multi-fleet",
+      "category": "multi-part",
+      "question": "How many vans are in the fleet, and how often is each one inspected?",
+      "required": [
+        "38",
+        "21"
+      ],
+      "negative": false,
+      "evidence": [
+        "fleet"
+      ],
+      "rationale": "Both facts are in the fleet handbook."
+    },
+    {
+      "id": "multi-clinic",
+      "category": "multi-part",
+      "question": "When does the Riverside clinic open, and when does its pharmacy close?",
+      "required": [
+        "07:30",
+        "17:00"
+      ],
+      "negative": false,
+      "evidence": [
+        "clinic"
+      ],
+      "rationale": "Both facts are in the visitor guide."
+    }
+  ]
+}

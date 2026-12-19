@@ -1,0 +1,125 @@
+package com.begics.ragevaluation;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Paid evaluation of corrective retrieval: paraphrased, uncovered and multi-part questions from
+ * {@code golden/corrective-grounding-v1.json}. Records per question whether the answer was right, the evidence
+ * verdicts, whether it searched again, the best reranker score and the time taken, and writes a report with the
+ * rescue rate, wrong corrections, abstention precision and score ranges for calibrating the thresholds.
+ */
+final class CorrectiveEvaluation {
+  private static final ObjectMapper JSON = new ObjectMapper();
+  static final Path REPORT = Path.of("target", "corrective-evaluation-report.json");
+
+  private CorrectiveEvaluation() {}
+
+  record Outcome(String id, String category, boolean negative, boolean correct, boolean abstained, String verdict,
+                 String firstVerdict, boolean searchedAgain, Double topScore, long millis) {}
+
+  static void run(RagEvaluationSession session) throws IOException {
+    JsonNode dataset;
+    try (var input = CorrectiveEvaluation.class.getResourceAsStream("/golden/corrective-grounding-v1.json")) {
+      dataset = JSON.readTree(input);
+    }
+    for (JsonNode document : dataset.get("documents")) {
+      session.indexText("corrective-" + document.get("id").asText() + ".txt", document.get("content").asText());
+    }
+    List<Outcome> outcomes = new ArrayList<>();
+    for (JsonNode item : dataset.get("cases")) {
+      long started = System.nanoTime();
+      JsonNode response = session.query(item.get("question").asText());
+      long millis = (System.nanoTime() - started) / 1_000_000;
+      outcomes.add(outcome(item, response, millis));
+    }
+    ObjectNode report = report(outcomes);
+    Files.createDirectories(REPORT.getParent());
+    Files.writeString(REPORT, JSON.writerWithDefaultPrettyPrinter().writeValueAsString(report));
+    System.out.println("Corrective evaluation report: " + REPORT.toAbsolutePath());
+    System.out.println(report.get("summary").toPrettyString());
+
+    long negativesAbstained = outcomes.stream().filter(o -> o.negative() && o.abstained()).count();
+    long negatives = outcomes.stream().filter(Outcome::negative).count();
+    assertTrue(negativesAbstained == negatives, "Every uncovered question must end in an abstention: "
+        + negativesAbstained + " of " + negatives);
+    long positives = outcomes.size() - negatives;
+    long answered = outcomes.stream().filter(o -> !o.negative() && o.correct()).count();
+    assertTrue(answered * 10 >= positives * 8, "At least 80 % of covered questions must be answered correctly: "
+        + answered + " of " + positives);
+  }
+
+  static Outcome outcome(JsonNode item, JsonNode response, long millis) {
+    String answer = response.path("answer").asText();
+    boolean abstained = EvaluationAssertions.isAbstention(answer);
+    boolean negative = item.get("negative").asBoolean();
+    boolean correct;
+    if (negative) {
+      correct = abstained;
+    } else {
+      String lower = answer.toLowerCase(Locale.ROOT);
+      boolean all = true;
+      for (JsonNode required : item.get("required")) {
+        all &= lower.contains(required.asText().toLowerCase(Locale.ROOT));
+      }
+      correct = all && !abstained;
+    }
+    JsonNode check = response.path("executionMetadata").path("retrieval");
+    return new Outcome(item.get("id").asText(), item.get("category").asText(), negative, correct, abstained,
+        check.path("verdict").asText(null), check.path("firstVerdict").asText(null),
+        check.path("searchedAgain").asBoolean(false),
+        check.path("topScore").isNumber() ? check.path("topScore").asDouble() : null, millis);
+  }
+
+  static ObjectNode report(List<Outcome> outcomes) {
+    ObjectNode report = JSON.createObjectNode();
+    ArrayNode cases = report.putArray("cases");
+    outcomes.forEach(outcome -> cases.add(JSON.valueToTree(outcome)));
+    ObjectNode summary = report.putObject("summary");
+    summary.put("questions", outcomes.size());
+    for (String category : outcomes.stream().map(Outcome::category).distinct().toList()) {
+      long total = outcomes.stream().filter(o -> o.category().equals(category)).count();
+      long right = outcomes.stream().filter(o -> o.category().equals(category) && o.correct()).count();
+      summary.put("correct." + category, right + " of " + total);
+    }
+    long corrected = outcomes.stream().filter(Outcome::searchedAgain).count();
+    summary.put("searchedAgain", corrected);
+    // Rescued: a covered question searched again and then answered correctly.
+    summary.put("rescued", outcomes.stream().filter(o -> o.searchedAgain() && !o.negative() && o.correct()).count());
+    summary.put("wrongCorrections", outcomes.stream().filter(o -> o.searchedAgain() && !o.negative() && !o.correct()).count());
+    long abstentions = outcomes.stream().filter(Outcome::abstained).count();
+    long rightAbstentions = outcomes.stream().filter(o -> o.abstained() && o.negative()).count();
+    summary.put("abstentionPrecision", abstentions == 0 ? 1.0 : (double) rightAbstentions / abstentions);
+    summary.put("medianMillis.firstSearch", median(outcomes.stream().filter(o -> !o.searchedAgain()).map(Outcome::millis).toList()));
+    summary.put("medianMillis.searchedAgain", median(outcomes.stream().filter(Outcome::searchedAgain).map(Outcome::millis).toList()));
+    // Calibration: the best reranker score of correctly answered covered questions and of uncovered ones.
+    range(summary, "topScore.answered", outcomes.stream().filter(o -> !o.negative() && o.correct()).map(Outcome::topScore).toList());
+    range(summary, "topScore.uncovered", outcomes.stream().filter(Outcome::negative).map(Outcome::topScore).toList());
+    return report;
+  }
+
+  private static long median(List<Long> values) {
+    if (values.isEmpty()) return 0;
+    List<Long> sorted = values.stream().sorted().toList();
+    return sorted.get(sorted.size() / 2);
+  }
+
+  private static void range(ObjectNode summary, String name, List<Double> scores) {
+    List<Double> known = scores.stream().filter(java.util.Objects::nonNull).sorted().toList();
+    if (known.isEmpty()) {
+      summary.putNull(name);
+      return;
+    }
+    summary.put(name, known.getFirst() + " to " + known.getLast());
+  }
+}

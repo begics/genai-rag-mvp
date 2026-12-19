@@ -84,6 +84,82 @@ class RagServiceTest {
     assertThat(meters.get("rag.query.stage.duration").tag("stage", "rerank").timer().count()).isEqualTo(1);
   }
 
+  private static com.begics.rag.retrieval.RetrievalCorrection correction(
+      com.begics.rag.retrieval.RetrievalAssessment.Verdict verdict, List<String> rewritten) {
+    return new com.begics.rag.retrieval.RetrievalCorrection(verdict,
+        com.begics.rag.retrieval.RetrievalAssessment.Verdict.INCORRECT, !rewritten.isEmpty(), rewritten,
+        "the 1988 convention city", 0.02);
+  }
+
+  @Test
+  void theEvidenceCheckTravelsWithAnAnswerAndANoEvidenceAbstention() {
+    RetrievedChunk chunk = new RetrievedChunk("doc", "a.txt", 0, "evidence", 1.0);
+    AtomicInteger calls = new AtomicInteger();
+    RagService service = new RagService(
+        request -> calls.getAndIncrement() == 0
+            ? new RetrievalResult(List.of(chunk), 1, null, null,
+                correction(com.begics.rag.retrieval.RetrievalAssessment.Verdict.CORRECT, List.of("launch schedule")))
+            : new RetrievalResult(List.of(), 1, null, null,
+                correction(com.begics.rag.retrieval.RetrievalAssessment.Verdict.INCORRECT, List.of("convention 1988"))),
+        (request, onDraft) -> new GenerationResult(new ApiModels.QueryResponse("April [1]", List.of(),
+            new ApiModels.ExecutionMetadata("answer", null, "ground", false, null, null, "SUPPORTED")),
+            GenerationResult.Outcome.ANSWERED),
+        new RequestGuardrails(""), OpenTelemetry.noop(), new SimpleMeterRegistry(),
+        query -> { throw new AssertionError("no suggestions without import rights"); });
+
+    var answered = service.execute(QueryCommand.direct(new ApiModels.QueryRequest("When?"), WORKSPACE,
+        AnswerProgress.NONE)).response();
+    assertThat(answered.executionMetadata().grounding()).isEqualTo("SUPPORTED");
+    assertThat(answered.executionMetadata().retrieval().verdict()).isEqualTo("CORRECT");
+    assertThat(answered.executionMetadata().retrieval().firstVerdict()).isEqualTo("INCORRECT");
+    assertThat(answered.executionMetadata().retrieval().searchedAgain()).isTrue();
+    assertThat(answered.executionMetadata().retrieval().rewrittenQueries()).containsExactly("launch schedule");
+
+    var abstained = service.execute(QueryCommand.direct(new ApiModels.QueryRequest("Which city?"), WORKSPACE,
+        AnswerProgress.NONE)).response();
+    assertThat(abstained.answer()).isEqualTo(RagService.NO_EVIDENCE_ANSWER);
+    assertThat(abstained.executionMetadata().retrieval().verdict()).isEqualTo("INCORRECT");
+    assertThat(abstained.executionMetadata().retrieval().missing()).isEqualTo("the 1988 convention city");
+    assertThat(abstained.executionMetadata().retrieval().suggestions()).isEmpty();
+  }
+
+  @Test
+  void papersAreSuggestedOnlyForUncoveredQuestionsOfAccountsThatMayImportAndOnlyFromTheRewrittenSearch() {
+    List<String> suggestedFor = new java.util.ArrayList<>();
+    var paper = new ApiModels.PaperSuggestion("1706.03762", "Attention Is All You Need", List.of("A. Vaswani"), 2017);
+    AtomicInteger calls = new AtomicInteger();
+    RagService service = new RagService(
+        request -> switch (calls.getAndIncrement()) {
+          case 0, 1 -> new RetrievalResult(List.of(), 1, null, null,
+              correction(com.begics.rag.retrieval.RetrievalAssessment.Verdict.INCORRECT, List.of("attention transformer")));
+          default -> new RetrievalResult(List.of(), 1, null, null,
+              correction(com.begics.rag.retrieval.RetrievalAssessment.Verdict.INCORRECT, List.of()));
+        },
+        (request, onDraft) -> { throw new AssertionError("must not generate"); },
+        new RequestGuardrails(""), OpenTelemetry.noop(), new SimpleMeterRegistry(),
+        query -> { suggestedFor.add(query); return List.of(paper); });
+    var request = new ApiModels.QueryRequest("Who wrote the transformer paper?");
+
+    var importer = service.execute(QueryCommand.direct(request, WORKSPACE, AnswerProgress.NONE, true)).response();
+    assertThat(importer.executionMetadata().retrieval().suggestions()).containsExactly(paper);
+    assertThat(suggestedFor).containsExactly("attention transformer");
+
+    var reader = service.execute(QueryCommand.direct(request, WORKSPACE, AnswerProgress.NONE, false)).response();
+    assertThat(reader.executionMetadata().retrieval().suggestions()).isEmpty();
+
+    var notRewritten = service.execute(QueryCommand.direct(request, WORKSPACE, AnswerProgress.NONE, true)).response();
+    assertThat(notRewritten.executionMetadata().retrieval().suggestions()).isEmpty();
+    assertThat(suggestedFor).hasSize(1);
+  }
+
+  @Test
+  void withoutAnEvidenceCheckTheResponseIsUnchanged() {
+    RagService service = new RagService(request -> new RetrievalResult(List.of(), 1),
+        (request, onDraft) -> { throw new AssertionError("must not generate"); },
+        new RequestGuardrails(""), OpenTelemetry.noop(), new SimpleMeterRegistry());
+    assertThat(service.query(new ApiModels.QueryRequest("q"), WORKSPACE).executionMetadata()).isNull();
+  }
+
   @Test
   void countsCompletedQueriesByOutcome() {
     SimpleMeterRegistry meters = new SimpleMeterRegistry();

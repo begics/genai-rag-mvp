@@ -1,0 +1,45 @@
+# Corrective retrieval: measuring and calibrating
+
+Corrective retrieval checks the retrieved passages before an answer is written (design:
+`docs/superpowers/specs/2026-12-19-corrective-rag-design.md`). Two settings decide how often a model is asked:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `RAG_CORRECTIVE_SCORE_UPPER` | `0.5` | Best reranker score at or above this: the evidence fits, no model call |
+| `RAG_CORRECTIVE_SCORE_LOWER` | `0.05` | Best score below this: the evidence does not fit, no model call; passages below it are dropped |
+
+Between the two, the answer model grades the passages. The defaults are a starting point, **not yet calibrated**:
+reranker scores differ between models, so they must be set from a measurement with the rerank model in use.
+
+## Run the measurement (paid)
+
+```sh
+RAG_LIVE_SUITES=corrective-live sh scripts/testing/live-gate.sh
+```
+
+The suite indexes the synthetic corpus in `tests/rag-evaluation/src/test/resources/golden/corrective-grounding-v1.json`
+(paraphrased questions, questions the documents do not cover, multi-part questions), asks every question and writes
+`tests/rag-evaluation/target/corrective-evaluation-report.json`. It fails if an uncovered question is answered or fewer
+than 80 % of covered questions are answered correctly.
+
+The report's `summary` gives:
+
+- `correct.<category>`: right answers or abstentions per kind of question;
+- `searchedAgain`, `rescued` (searched again, then answered correctly) and `wrongCorrections` (searched again, still
+  wrong);
+- `abstentionPrecision`: the share of abstentions that were for uncovered questions;
+- `medianMillis.firstSearch` and `medianMillis.searchedAgain`: the cost of the second search in time;
+- `topScore.answered` and `topScore.uncovered`: the best reranker score ranges of correctly answered and of uncovered
+  questions.
+
+## Choose the thresholds
+
+- Set `upper` just above the highest `topScore.uncovered`, so no uncovered question skips the model check.
+- Set `lower` just below the lowest `topScore.answered`, so no answerable question is discarded without a model check.
+- If the two ranges overlap, keep the defaults wider apart; the model grading decides the overlap.
+
+Record the chosen values, the rerank model and the report date here when they change.
+
+| Date | Rerank model | upper | lower | Notes |
+|---|---|---|---|---|
+| — | — | 0.5 | 0.05 | Defaults, not yet measured |

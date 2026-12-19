@@ -229,6 +229,19 @@ class HybridRetrieverTest {
   }
 
   @Test
+  void aRequestedCandidatePoolWidensButNeverNarrowsOrExceedsTheMaximum() {
+    HybridRetriever retriever = retriever(QueryPreparation.IDENTITY);
+    when(search.search(eq(WORKSPACE), eq("q"), any(), anyString(), anyInt())).thenReturn(List.of());
+    retriever.retrieve(new RetrievalRequest("q", List.of("q"), WORKSPACE, null, 40));
+    retriever.retrieve(new RetrievalRequest("q", List.of("q"), WORKSPACE, null, 5));
+    retriever.retrieve(new RetrievalRequest("q", List.of("q"), WORKSPACE, null, 500));
+    var order = Mockito.inOrder(search);
+    order.verify(search).search(eq(WORKSPACE), eq("q"), any(), anyString(), eq(40));
+    order.verify(search).search(eq(WORKSPACE), eq("q"), any(), anyString(), eq(20));
+    order.verify(search).search(eq(WORKSPACE), eq("q"), any(), anyString(), eq(100));
+  }
+
+  @Test
   void appliesQueryPreparationBeforeSearch() {
     QueryPreparation rewrite = (question, queries) -> List.of(question + " rewritten");
 

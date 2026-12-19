@@ -70,6 +70,7 @@ final class EvaluationSuites {
   enum Handler {
     RAG,
     AGENT,
+    CORRECTIVE,
     RAGAS,
     EXTRACTION,
     BROWSER,

@@ -527,6 +527,8 @@ temporary workspaces and uploads. `extraction-live` indexes a generated one-page
 PDF through extractor-service; `browser-live` checks the browser workflow.
 Set `-Drag.evaluation.agentic=false` on `browser-live` for direct queries. The
 `agent-live` guardrail check needs `RAG_GUARDRAILS_DENIED_TOPICS="synthetic blocked marker"`.
+`corrective-live` measures corrective retrieval and writes `tests/rag-evaluation/target/corrective-evaluation-report.json`
+(see `docs/corrective-rag-calibration.md`).
 The old `*-local`, `ollama-context`, and `local-model-browser` suites are retired;
 the offline provider cannot measure real answer quality.
 

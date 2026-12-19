@@ -312,7 +312,8 @@ class WorkspaceScopedControllersTest {
 
   @Test
   void answersAgentQueriesAndRejectsBlankQuestions() throws Exception {
-    when(coordinator.agentQuery(any(AgentQueryRequest.class), org.mockito.ArgumentMatchers.eq(WORKSPACE_ID), any()))
+    when(coordinator.agentQuery(any(AgentQueryRequest.class), org.mockito.ArgumentMatchers.eq(WORKSPACE_ID), any(),
+        org.mockito.ArgumentMatchers.anyBoolean()))
         .thenReturn(new AgentQueryResponse("agent answer", List.of(), List.of(), 4));
 
     mvc.perform(json(post("/api/agent/query"), "{\"question\":\"Compare the contracts\"}"))

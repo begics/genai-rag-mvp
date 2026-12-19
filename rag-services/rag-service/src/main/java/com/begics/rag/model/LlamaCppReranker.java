@@ -20,6 +20,11 @@ final class LlamaCppReranker implements Reranker {
   }
 
   @Override
+  public boolean scoresRelevance() {
+    return true;
+  }
+
+  @Override
   public List<RetrievedChunk> rerank(String query, List<RetrievedChunk> candidates, int limit) {
     if (candidates.isEmpty() || limit <= 0) {
       return List.of();

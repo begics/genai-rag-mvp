@@ -51,4 +51,19 @@ public class ScholarlyImportConfiguration {
     return new ScholarlyImportService(enabled, arxiv, unpaywall, scholarlyHttpFetcher, scholarlyLicensePolicy,
         sources, uploads, transactions, limits);
   }
+
+  /**
+   * Paper suggestions for questions the workspace does not cover. Present only when the paper import is enabled and
+   * {@code rag.corrective.suggestions-enabled} is true; the request layer limits them to accounts that may import.
+   */
+  @Bean
+  @org.springframework.boot.autoconfigure.condition.ConditionalOnExpression(
+      "${rag.scholarly-import.enabled:false} and ${rag.corrective.suggestions-enabled:true}")
+  ArxivSearchClient arxivSearchClient(
+      SafeHttpFetcher scholarlyHttpFetcher,
+      @Value("${rag.scholarly-import.arxiv-search-url:https://export.arxiv.org/api/query}") URI searchUrl,
+      @Value("${rag.corrective.suggestions-budget:5s}") Duration budget,
+      @Value("${rag.scholarly-import.arxiv-request-interval:3s}") Duration interval) {
+    return new ArxivSearchClient(scholarlyHttpFetcher, searchUrl, budget, interval);
+  }
 }

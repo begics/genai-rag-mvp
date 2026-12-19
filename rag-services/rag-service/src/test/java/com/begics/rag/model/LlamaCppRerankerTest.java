@@ -46,6 +46,7 @@ class LlamaCppRerankerTest {
 
     assertThat(reranker.rerank("question", candidates, 1))
         .containsExactly(new RetrievedChunk("doc-2", "second.txt", 0, "second passage", 0.95, 3));
+    assertThat(reranker.scoresRelevance()).isTrue();
     server.verify();
   }
 

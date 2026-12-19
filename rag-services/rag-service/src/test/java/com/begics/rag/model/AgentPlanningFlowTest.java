@@ -141,6 +141,62 @@ class AgentPlanningFlowTest {
   }
 
   @Test
+  void theAgentShowsTheEvidenceCheckAndTheSecondSearchAsStepsAndPassesImportRights() {
+    when(plannerChat.answerWithSchema(anyString(), anyString(), anyString()))
+        .thenReturn(plan("""
+            "searchQueries":["setup overview"]
+            """));
+    var commands = new java.util.ArrayList<com.begics.rag.retrieval.RetrievalRequest>();
+    when(retriever.retrieve(any())).thenAnswer(call -> {
+      commands.add(call.getArgument(0));
+      return new RetrievalResult(EVIDENCE, EVIDENCE.size(), null, null,
+          new com.begics.rag.retrieval.RetrievalCorrection(com.begics.rag.retrieval.RetrievalAssessment.Verdict.CORRECT,
+              com.begics.rag.retrieval.RetrievalAssessment.Verdict.INCORRECT, true,
+              List.of("installation guide", "setup steps"), null, null));
+    });
+    when(generator.generate(any(), any())).thenReturn(new GenerationResult(
+        new ApiModels.QueryResponse("Install it [1].",
+            List.of(new ApiModels.SourceReference("manual-1", "manual.md", 1, "Install the package.")),
+            new ApiModels.ExecutionMetadata("answer-model", null, "grounding-model", false, null, null, "SUPPORTED")),
+        GenerationResult.Outcome.ANSWERED));
+    var coordinator = new QueryCoordinator(
+        new RagService(retriever, generator, new RequestGuardrails(""), OpenTelemetry.noop()),
+        new AgentService(planner, documents), OpenTelemetry.noop());
+
+    var response = coordinator.agentQuery(new ApiModels.AgentQueryRequest("How do I set this up?", null, null, null),
+        WORKSPACE_ID, com.begics.rag.service.AnswerProgress.NONE, true);
+
+    var steps = response.steps();
+    org.assertj.core.api.Assertions.assertThat(steps).extracting(ApiModels.AgentStepResponse::title)
+        .containsExactly("Plan the task", "Search workspace knowledge", "Check evidence", "Search again",
+            "Retrieve, rank evidence, and answer");
+    org.assertj.core.api.Assertions.assertThat(steps.get(2).detail()).isEqualTo("The passages found do not answer the question.");
+    org.assertj.core.api.Assertions.assertThat(steps.get(3).detail())
+        .isEqualTo("Search again with: installation guide; setup steps. The passages found fit the question.");
+    org.assertj.core.api.Assertions.assertThat(response.executionMetadata().retrieval().verdict()).isEqualTo("CORRECT");
+  }
+
+  @Test
+  void anUncheckedOrAbsentEvidenceCheckAddsNoSteps() {
+    when(plannerChat.answerWithSchema(anyString(), anyString(), anyString()))
+        .thenReturn(plan("""
+            "searchQueries":["setup overview"]
+            """));
+    when(retriever.retrieve(any())).thenReturn(new RetrievalResult(EVIDENCE, EVIDENCE.size(), null, null,
+        new com.begics.rag.retrieval.RetrievalCorrection(com.begics.rag.retrieval.RetrievalAssessment.Verdict.UNCHECKED,
+            com.begics.rag.retrieval.RetrievalAssessment.Verdict.UNCHECKED, false, List.of(), null, null)));
+    when(generator.generate(any(), any())).thenReturn(new GenerationResult(
+        new ApiModels.QueryResponse("Install it [1].", List.of()), GenerationResult.Outcome.ANSWERED));
+    var coordinator = new QueryCoordinator(
+        new RagService(retriever, generator, new RequestGuardrails(""), OpenTelemetry.noop()),
+        new AgentService(planner, documents), OpenTelemetry.noop());
+    var response = coordinator.agentQuery(new ApiModels.AgentQueryRequest("How do I set this up?", null, null, null),
+        WORKSPACE_ID, com.begics.rag.service.AnswerProgress.NONE);
+    org.assertj.core.api.Assertions.assertThat(response.steps()).extracting(ApiModels.AgentStepResponse::title)
+        .doesNotContain("Check evidence", "Search again");
+  }
+
+  @Test
   void plansSearchesAndReturnsAnswerSourcesAndVisibleToolTrace() throws Exception {
     when(plannerChat.answerWithSchema(anyString(), anyString(), anyString()))
         .thenReturn(plan("""

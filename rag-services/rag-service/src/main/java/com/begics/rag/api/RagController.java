@@ -39,7 +39,8 @@ public class RagController {
       @Valid @RequestBody ApiModels.QueryRequest request) {
     UUID workspaceId = workspaces.resolve(authentication, workspace);
     return recorder.measure(workspaceId,
-        () -> coordinator.answer(QueryCommand.direct(request, workspaceId, AnswerProgress.NONE)));
+        () -> coordinator.answer(QueryCommand.direct(request, workspaceId, AnswerProgress.NONE,
+            PaperImportAccess.allowed(authentication))));
   }
 
   /** Same query as server-sent events: draft text while it is generated, then the verified result. */
@@ -50,6 +51,7 @@ public class RagController {
     UUID workspaceId = workspaces.resolve(authentication, workspace);
     AnswerEventStream events = new AnswerEventStream(response, objectMapper);
     events.run(() -> recorder.measure(workspaceId,
-        () -> coordinator.answer(QueryCommand.direct(request, workspaceId, events))));
+        () -> coordinator.answer(QueryCommand.direct(request, workspaceId, events,
+            PaperImportAccess.allowed(authentication)))));
   }
 }

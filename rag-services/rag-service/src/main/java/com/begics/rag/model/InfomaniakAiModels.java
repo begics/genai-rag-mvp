@@ -122,6 +122,24 @@ public class InfomaniakAiModels {
             tracingProvider.getIfAvailable(TraceOperations::noop), recorder, sdkTransport), objectMapper);
   }
 
+  /** Grades retrieved passages with the answer model, which also checks grounding. */
+  @Bean
+  RetrievalGrader infomaniakRetrievalGrader(
+      StructuredChatModel infomaniakChatModel, ObjectMapper objectMapper) {
+    return new StructuredRetrievalGrader(infomaniakChatModel, objectMapper);
+  }
+
+  /** Rewrites a search that found nothing fitting, with the planner model. */
+  @Bean
+  QueryRewriter infomaniakQueryRewriter(
+      InfomaniakAiProperties properties, ObjectMapper objectMapper, ProviderTextRedactor redactor,
+      ProviderCallLimiter limiter, ObjectProvider<TraceOperations> tracingProvider, ProviderUsageRecorder recorder,
+      InfomaniakSdkTransport sdkTransport) {
+    return new StructuredQueryRewriter(
+        structuredChatModel(properties, properties.agentPlannerModel(), redactor, limiter,
+            tracingProvider.getIfAvailable(TraceOperations::noop), recorder, sdkTransport), objectMapper);
+  }
+
   @Bean
   DocumentRiskScreening infomaniakDocumentRiskScreening(
       InfomaniakAiProperties properties, ObjectMapper objectMapper, ProviderTextRedactor redactor,

@@ -9,7 +9,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)  # not git: VM release folders have no
 cd "$root"
 
 env_file=${RAG_LIVE_ENV_FILE:-.env.dev_test_2}
-suites=${RAG_LIVE_SUITES:-test-users rag-live agent-live extraction-live browser-live}
+suites=${RAG_LIVE_SUITES:-test-users rag-live agent-live corrective-live extraction-live browser-live}
 requires_paid_consent=0
 for suite in $suites; do
   if ! dry_run=$(sh scripts/testing/test.sh eval --dry-run "$suite"); then

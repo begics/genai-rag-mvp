@@ -39,6 +39,7 @@ class RagEvaluationTest {
       switch (suite.handler()) {
         case RAG -> GroundedAnswerEvaluation.runRagEvaluation(session);
         case AGENT -> GroundedAnswerEvaluation.runAgentEvaluation(session);
+        case CORRECTIVE -> CorrectiveEvaluation.run(session);
         case EXTRACTION -> GroundedAnswerEvaluation.runExtractionEvaluation(session);
         case RAGAS -> GroundedAnswerEvaluation.runHsluEvaluation(session, true);
         default -> throw new IllegalStateException("Suite handler requires no workspace: " + suite.handler());

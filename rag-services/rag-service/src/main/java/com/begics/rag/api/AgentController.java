@@ -36,7 +36,8 @@ public class AgentController {
       @RequestHeader(name = "X-Workspace-ID", required = false) String workspace,
       @Valid @RequestBody ApiModels.AgentQueryRequest request) {
     UUID workspaceId = workspaces.resolve(authentication, workspace);
-    return recorder.measure(workspaceId, () -> coordinator.agentQuery(request, workspaceId, null));
+    return recorder.measure(workspaceId, () -> coordinator.agentQuery(request, workspaceId, null,
+        PaperImportAccess.allowed(authentication)));
   }
 
   /** Same query as server-sent events: completed steps, draft text, then the verified result. */
@@ -46,6 +47,7 @@ public class AgentController {
       @Valid @RequestBody ApiModels.AgentQueryRequest request, HttpServletResponse response) {
     UUID workspaceId = workspaces.resolve(authentication, workspace);
     AnswerEventStream events = new AnswerEventStream(response, objectMapper);
-    events.run(() -> recorder.measure(workspaceId, () -> coordinator.agentQuery(request, workspaceId, events)));
+    events.run(() -> recorder.measure(workspaceId, () -> coordinator.agentQuery(request, workspaceId, events,
+        PaperImportAccess.allowed(authentication))));
   }
 }

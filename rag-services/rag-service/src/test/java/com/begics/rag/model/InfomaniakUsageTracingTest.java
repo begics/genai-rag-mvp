@@ -85,6 +85,8 @@ class InfomaniakUsageTracingTest {
         List.of(new RetrievedChunk("d", "source", 0, "private text", 0.1)), 1);
 
     server.verify();
+    assertThat(reranker.scoresRelevance()).isTrue();
+    assertThat(((com.begics.rag.model.Reranker) (query, candidates, limit) -> candidates).scoresRelevance()).isFalse();
     var span = exporter.getFinishedSpanItems().getFirst();
     assertThat(span.getAttributes().get(STATUS)).isEqualTo("reported");
     assertThat(span.getAttributes().get(INPUT)).isEqualTo(123L);

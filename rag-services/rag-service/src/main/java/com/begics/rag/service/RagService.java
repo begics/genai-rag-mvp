@@ -11,6 +11,9 @@ import com.begics.rag.retrieval.HybridRetriever;
 import com.begics.rag.retrieval.RetrievalRequest;
 import com.begics.rag.retrieval.RetrievalResult;
 import com.begics.rag.retrieval.Retriever;
+import com.begics.rag.retrieval.RetrievalAssessment;
+import com.begics.rag.retrieval.RetrievalCorrection;
+import org.springframework.beans.factory.ObjectProvider;
 import com.begics.rag.store.DocumentStore;
 import com.begics.rag.store.ImprovementStore;
 import com.begics.rag.store.NoopImprovementStore;
@@ -35,6 +38,7 @@ public class RagService {
 
   private final Retriever retriever;
   private final Generator generator;
+  private final PaperSuggester paperSuggester;
   private final RequestGuardrails requestGuardrails;
   private final TraceOperations tracing;
   private final MeterRegistry meters;
@@ -46,9 +50,23 @@ public class RagService {
   @Autowired
   public RagService(
       Retriever retriever, Generator generator, RequestGuardrails requestGuardrails,
+      OpenTelemetry openTelemetry, MeterRegistry meters, ObjectProvider<PaperSuggester> paperSuggester) {
+    this(retriever, generator, requestGuardrails, openTelemetry, meters, paperSuggester.getIfAvailable());
+  }
+
+  public RagService(
+      Retriever retriever, Generator generator, RequestGuardrails requestGuardrails,
       OpenTelemetry openTelemetry, MeterRegistry meters) {
+    this(retriever, generator, requestGuardrails, openTelemetry, meters, (PaperSuggester) null);
+  }
+
+  /** {@code paperSuggester} may be null: no paper suggestions are offered then. */
+  public RagService(
+      Retriever retriever, Generator generator, RequestGuardrails requestGuardrails,
+      OpenTelemetry openTelemetry, MeterRegistry meters, PaperSuggester paperSuggester) {
     this.retriever = retriever;
     this.generator = generator;
+    this.paperSuggester = paperSuggester;
     this.requestGuardrails = requestGuardrails;
     this.tracing = new TraceOperations(openTelemetry);
     this.meters = meters;
@@ -167,8 +185,11 @@ public class RagService {
     recordRetrievalStage("search", retrieval.searchDurationMs());
     recordRetrievalStage("rerank", retrieval.rerankDurationMs());
     returnedChunks.record(retrieval.chunks().size());
+    ApiModels.RetrievalCheck check = check(retrieval.correction(), command, querySpan);
     if (retrieval.chunks().isEmpty()) {
-      return new QueryExecutionResult(new ApiModels.QueryResponse(NO_EVIDENCE_ANSWER, List.of()),
+      ApiModels.ExecutionMetadata metadata = check == null ? null
+          : new ApiModels.ExecutionMetadata(null, null, null, null, null, null, null, check);
+      return new QueryExecutionResult(new ApiModels.QueryResponse(NO_EVIDENCE_ANSWER, List.of(), metadata),
           QueryExecutionResult.Outcome.NO_EVIDENCE);
     }
     GenerationResult generation = generator.generate(
@@ -185,7 +206,34 @@ public class RagService {
     if (outcome == QueryExecutionResult.Outcome.ANSWERED) {
       querySpan.setAttribute("rag.answer.source_count", generation.response().sources().size());
     }
-    return new QueryExecutionResult(generation.response(), outcome);
+    return new QueryExecutionResult(withCheck(generation.response(), check), outcome);
+  }
+
+  /** The evidence check for the response, with paper suggestions when the workspace had nothing fitting. */
+  private ApiModels.RetrievalCheck check(RetrievalCorrection correction, QueryCommand command, Span querySpan) {
+    if (correction == null) return null;
+    querySpan.setAttribute("rag.crag.verdict", correction.verdict().name());
+    querySpan.setAttribute("rag.crag.searched_again", correction.searchedAgain());
+    ApiModels.RetrievalCheck check = new ApiModels.RetrievalCheck(correction.verdict().name(),
+        correction.firstVerdict().name(), correction.searchedAgain(), correction.rewrittenQueries(),
+        correction.missing(), correction.topScore(), List.of());
+    // Only a rewritten keyword search leaves the system, never the question, and only for accounts that may import.
+    if (paperSuggester != null && command.mayImportPapers()
+        && correction.verdict() == RetrievalAssessment.Verdict.INCORRECT && !correction.rewrittenQueries().isEmpty()) {
+      List<ApiModels.PaperSuggestion> papers = tracing.span("rag.crag.suggest",
+          span -> paperSuggester.suggest(correction.rewrittenQueries().getFirst()));
+      querySpan.setAttribute("rag.crag.suggestion_count", papers.size());
+      check = check.withSuggestions(papers);
+    }
+    return check;
+  }
+
+  private static ApiModels.QueryResponse withCheck(ApiModels.QueryResponse response, ApiModels.RetrievalCheck check) {
+    if (check == null) return response;
+    ApiModels.ExecutionMetadata metadata = response.executionMetadata() == null
+        ? new ApiModels.ExecutionMetadata(null, null, null, null, null, null, null, check)
+        : response.executionMetadata().withRetrieval(check);
+    return new ApiModels.QueryResponse(response.answer(), response.sources(), metadata);
   }
 
   private void recordRetrievalStage(String stage, Long millis) {

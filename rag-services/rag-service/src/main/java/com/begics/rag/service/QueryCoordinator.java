@@ -30,12 +30,19 @@ public class QueryCoordinator {
 
   public ApiModels.AgentQueryResponse agentQuery(
       ApiModels.AgentQueryRequest request, UUID workspaceId, AnswerProgress progress) {
+    return agentQuery(request, workspaceId, progress, false);
+  }
+
+  /** {@code mayImportPapers}: the caller may import papers, so paper suggestions may be offered. */
+  public ApiModels.AgentQueryResponse agentQuery(
+      ApiModels.AgentQueryRequest request, UUID workspaceId, AnswerProgress progress, boolean mayImportPapers) {
     AnswerProgress updates = progress == null ? AnswerProgress.NONE : progress;
-    return tracing.span("agent.query", span -> executeAgent(request, workspaceId, updates, span));
+    return tracing.span("agent.query", span -> executeAgent(request, workspaceId, updates, mayImportPapers, span));
   }
 
   private ApiModels.AgentQueryResponse executeAgent(
-      ApiModels.AgentQueryRequest request, UUID workspaceId, AnswerProgress progress, Span agentSpan) {
+      ApiModels.AgentQueryRequest request, UUID workspaceId, AnswerProgress progress, boolean mayImportPapers,
+      Span agentSpan) {
     rag.validateQuestion(request.question());
     long planningStarted = System.nanoTime();
     AgentService.PlanningResult plan = agent.plan(request.question(), workspaceId);
@@ -51,7 +58,7 @@ public class QueryCoordinator {
     long searchStarted = System.nanoTime();
     QueryCommand command = new QueryCommand(request.question(), queries, workspaceId,
         new DocumentStore.DocumentFilter(request.source(), request.documentType()),
-        request.assistantMode(), progress, null);
+        request.assistantMode(), progress, null, mayImportPapers);
     QueryExecutionResult result = tracing.span("agent.evidence_and_answer", span -> {
       span.setAttribute("agent.search_query_count", queries.size());
       return rag.execute(command);
@@ -60,6 +67,17 @@ public class QueryCoordinator {
       addStep(steps, progress, new ApiModels.AgentStepResponse(
           "workspace-search", "completed", "Search workspace knowledge",
           "Planned query: " + query + ". Executed in the bounded combined search run.", 0));
+    }
+    ApiModels.RetrievalCheck check = result.response().executionMetadata() == null
+        ? null : result.response().executionMetadata().retrieval();
+    if (check != null && !"UNCHECKED".equals(check.verdict())) {
+      addStep(steps, progress, new ApiModels.AgentStepResponse("evidence-check", "completed", "Check evidence",
+          evidenceDetail(check.firstVerdict()), 0));
+      if (check.searchedAgain()) {
+        addStep(steps, progress, new ApiModels.AgentStepResponse("workspace-search", "completed", "Search again",
+            "Search again with: " + String.join("; ", check.rewrittenQueries()) + ". "
+                + evidenceDetail(check.verdict()), 0));
+      }
     }
     String detail = switch (result.outcome()) {
       case NO_EVIDENCE ->
@@ -83,9 +101,19 @@ public class QueryCoordinator {
         answerMetadata == null ? null : answerMetadata.answerCacheHit(),
         answerMetadata == null ? null : answerMetadata.diagnosticId(),
         answerMetadata == null ? null : answerMetadata.traceId(),
-        answerMetadata == null ? null : answerMetadata.grounding());
+        answerMetadata == null ? null : answerMetadata.grounding(),
+        answerMetadata == null ? null : answerMetadata.retrieval());
     return new ApiModels.AgentQueryResponse(answer.answer(), answer.sources(), List.copyOf(steps),
         MAX_PLAN_STEPS, executionMetadata);
+  }
+
+  private static String evidenceDetail(String verdict) {
+    return switch (verdict == null ? "" : verdict) {
+      case "CORRECT" -> "The passages found fit the question.";
+      case "AMBIGUOUS" -> "The passages found are on the topic but only partly answer the question.";
+      case "INCORRECT" -> "The passages found do not answer the question.";
+      default -> "The passages could not be checked.";
+    };
   }
 
   private static void addStep(

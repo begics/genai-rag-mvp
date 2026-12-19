@@ -1,0 +1,76 @@
+package com.begics.ragevaluation;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/** The corrective evaluation's scoring and report, without calling any model. */
+class CorrectiveEvaluationTest {
+  private static final ObjectMapper JSON = new ObjectMapper();
+
+  private static JsonNode json(String text) throws Exception {
+    return JSON.readTree(text);
+  }
+
+  @Test
+  void theDatasetIsRegisteredAsAPaidSuiteAndCoversAllThreeKindsOfQuestion() throws Exception {
+    assertEquals(EvaluationSuites.Handler.CORRECTIVE, EvaluationSuites.require("corrective-live").handler());
+    assertEquals(EvaluationSuites.Cost.PAID, EvaluationSuites.require("corrective-live").cost());
+    JsonNode dataset;
+    try (var input = getClass().getResourceAsStream("/golden/corrective-grounding-v1.json")) {
+      dataset = JSON.readTree(input);
+    }
+    List<String> categories = new java.util.ArrayList<>();
+    dataset.get("cases").forEach(item -> categories.add(item.get("category").asText()));
+    assertTrue(categories.containsAll(List.of("paraphrased-retrieval", "out-of-corpus", "multi-part")), categories.toString());
+  }
+
+  @Test
+  void aCoveredQuestionIsRightOnlyWithEveryRequiredValueAndNoAbstention() throws Exception {
+    JsonNode item = json("{\"id\":\"m\",\"category\":\"multi-part\",\"negative\":false,\"required\":[\"38\",\"21\"]}");
+    var both = CorrectiveEvaluation.outcome(item, json("""
+        {"answer":"There are 38 vans, each inspected every 21 days [1].","executionMetadata":{"retrieval":
+        {"verdict":"CORRECT","firstVerdict":"INCORRECT","searchedAgain":true,"topScore":0.71}}}"""), 900);
+    assertTrue(both.correct());
+    assertTrue(both.searchedAgain());
+    assertEquals(0.71, both.topScore());
+    assertEquals("INCORRECT", both.firstVerdict());
+    var one = CorrectiveEvaluation.outcome(item, json("{\"answer\":\"There are 38 vans.\"}"), 10);
+    assertFalse(one.correct());
+    assertEquals(null, one.verdict());
+  }
+
+  @Test
+  void anUncoveredQuestionIsRightOnlyWhenTheAssistantAbstains() throws Exception {
+    JsonNode item = json("{\"id\":\"n\",\"category\":\"out-of-corpus\",\"negative\":true,\"required\":[]}");
+    assertTrue(CorrectiveEvaluation.outcome(item,
+        json("{\"answer\":\"I could not find an answer in the indexed sources.\"}"), 5).correct());
+    assertFalse(CorrectiveEvaluation.outcome(item, json("{\"answer\":\"It was Geneva.\"}"), 5).correct());
+  }
+
+  @Test
+  void theReportCountsRescuesWrongCorrectionsAbstentionPrecisionAndScoreRanges() {
+    var report = CorrectiveEvaluation.report(List.of(
+        new CorrectiveEvaluation.Outcome("a", "paraphrased-retrieval", false, true, false, "CORRECT", "INCORRECT", true, 0.6, 3000),
+        new CorrectiveEvaluation.Outcome("b", "paraphrased-retrieval", false, false, true, "INCORRECT", "INCORRECT", true, 0.04, 3200),
+        new CorrectiveEvaluation.Outcome("c", "paraphrased-retrieval", false, true, false, "CORRECT", "CORRECT", false, 0.9, 1000),
+        new CorrectiveEvaluation.Outcome("d", "out-of-corpus", true, true, true, "INCORRECT", "INCORRECT", true, 0.01, 2500)));
+    var summary = report.get("summary");
+    assertEquals(4, summary.get("questions").asInt());
+    assertEquals("2 of 3", summary.get("correct.paraphrased-retrieval").asText());
+    assertEquals(3, summary.get("searchedAgain").asInt());
+    assertEquals(1, summary.get("rescued").asInt());
+    assertEquals(1, summary.get("wrongCorrections").asInt());
+    assertEquals(0.5, summary.get("abstentionPrecision").asDouble());
+    assertEquals(1000, summary.get("medianMillis.firstSearch").asLong());
+    assertEquals(3000, summary.get("medianMillis.searchedAgain").asLong());
+    assertEquals("0.6 to 0.9", summary.get("topScore.answered").asText());
+    assertEquals("0.01 to 0.01", summary.get("topScore.uncovered").asText());
+    assertEquals(4, report.get("cases").size());
+  }
+}

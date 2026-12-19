@@ -42,6 +42,78 @@
     }
   }
 
+  // One plain sentence about the evidence check before the answer was written; null when there is nothing to say.
+  function retrievalNote(metadata) {
+    const check = metadata?.retrieval;
+    if (!check) return null;
+    const queries = (check.rewrittenQueries || []).join("; ");
+    const again = check.searchedAgain && queries ? ` It searched again with: ${queries}.` : "";
+    switch (check.verdict) {
+      case "INCORRECT":
+        return { tone: "warning", text: "Your documents do not seem to cover this"
+          + (check.missing ? `: ${check.missing}` : "") + "." + again };
+      case "AMBIGUOUS":
+        return { tone: "warning", text: "The passages found only partly answer the question." + again };
+      case "CORRECT":
+        return check.searchedAgain
+          ? { tone: "corrected", text: `The first search did not match the question, so it searched again with: ${queries}.` }
+          : null;
+      default:
+        return null;
+    }
+  }
+
+  // Papers outside the workspace that may cover the question; importing one adds it to the Library for screening.
+  function suggestionSection(suggestions, workspaceId) {
+    if (!suggestions?.length) return null;
+    const section = document.createElement("section");
+    section.className = "paper-suggestions";
+    const heading = document.createElement("h3");
+    heading.textContent = "Not in your documents. Papers that may cover it";
+    const note = document.createElement("p");
+    note.className = "paper-suggestions-note";
+    note.textContent = "Found on arXiv. Nothing here was used for the answer; import a paper to screen it in the Library.";
+    const list = document.createElement("ul");
+    for (const paper of suggestions) {
+      const item = document.createElement("li");
+      const title = document.createElement("span");
+      title.className = "paper-title";
+      title.textContent = paper.title;
+      const details = document.createElement("span");
+      details.className = "paper-details";
+      const authors = (paper.authors || []).slice(0, 3).join(", ") + ((paper.authors || []).length > 3 ? " et al." : "");
+      details.textContent = [authors, paper.year, `arXiv ${paper.arxivId}`].filter(Boolean).join(" · ");
+      const status = document.createElement("span");
+      status.className = "paper-status";
+      status.setAttribute("role", "status");
+      const importButton = button("Import to Library", "paper-import", async () => {
+        importButton.disabled = true;
+        status.textContent = "Importing…";
+        try {
+          const response = await RagApi.request("/api/uploads/arxiv", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ arxivId: paper.arxivId })
+          }, workspaceId);
+          await RagApi.responseJson(response);
+          status.textContent = response.status === 201
+            ? "Imported. Screen it in the Library to make it searchable."
+            : "Already in this workspace.";
+        } catch (error) {
+          importButton.disabled = false;
+          status.textContent = `Not imported. ${error.message || "Try again."}`;
+        }
+      });
+      item.append(title, details, importButton, status);
+      list.append(item);
+    }
+    const library = document.createElement("a");
+    library.href = "/files";
+    library.textContent = "Open the Library";
+    section.append(heading, note, list, library);
+    return section;
+  }
+
   // Up to two "ask only in this file" suggestions (cited files first) and one "explain in more detail".
   function followUps(question, sources, cited) {
     const files = [];
@@ -342,6 +414,7 @@
   }
 
   window.AnswerEvidence = Object.freeze({
-    segments, reliability, followUps, fillAnswer, sourceSection, followUpGroup, nextKey, openSource
+    segments, reliability, retrievalNote, suggestionSection, followUps, fillAnswer, sourceSection, followUpGroup,
+    nextKey, openSource
   });
 })();

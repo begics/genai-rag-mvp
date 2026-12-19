@@ -74,6 +74,22 @@ links to visible source cards, one sentence about the check, follow-ups, visible
 source" report (sent as not-helpful feedback naming the source), and folded technical details. The effect of the
 citation rule on real answers is unmeasured until a real-provider evaluation.
 
+## Corrective retrieval
+
+Before an answer is written, the retrieved passages are checked against the question
+(`CorrectiveRetriever`, on by default with `rag.corrective.enabled`). Reranker relevance scores decide the clear cases
+without a model call (`rag.corrective.score.upper` / `.lower`); in between, the answer model grades all passages in one
+structured call. Irrelevant passages are dropped. When the evidence does not fit, the planner model rewrites the search
+and the workspace is searched once more with twice the candidate pool (at most 100); evidence that still does not fit
+ends as "no evidence" with a note of what was missing. Any failure of the check or the rewrite keeps the first result.
+`executionMetadata.retrieval` reports `verdict`, `firstVerdict`, `searchedAgain`, `rewrittenQueries`, `missing`,
+`topScore` and `suggestions`; Agent mode adds "Check evidence" and "Search again" steps. For full-access callers with
+the paper import enabled (`rag.scholarly-import.enabled`, `rag.corrective.suggestions-enabled`), an uncovered question
+gets up to five arXiv papers found with the rewritten keyword search (never the question itself, 5 s budget); nothing
+is answered from them, and the Ask page offers "Import to Library". Metrics: `rag.crag.assessment{verdict}`,
+`rag.crag.corrections`, `rag.crag.rescued`. Calibration and the paid `corrective-live` suite:
+[`docs/corrective-rag-calibration.md`](../../docs/corrective-rag-calibration.md).
+
 ## Live processing progress
 
 While a job is `PROCESSING`, `GET /api/indexing-jobs` (and the single-job read) returns three extra fields: `progressDone`

@@ -1,6 +1,7 @@
 package com.begics.rag.security;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
@@ -348,7 +349,7 @@ class SecurityConfigurationTest {
     @Test
     void runsAgentQueriesAndFeedbackSummaryWithinTheAuthenticatedWorkspace() throws Exception {
         when(workspaces.resolve(any(), any())).thenReturn(WORKSPACE_ID);
-        when(queryCoordinator.agentQuery(any(), eq(WORKSPACE_ID), any())).thenReturn(new AgentQueryResponse(
+        when(queryCoordinator.agentQuery(any(), eq(WORKSPACE_ID), any(), anyBoolean())).thenReturn(new AgentQueryResponse(
                 "Grounded answer", List.of(), List.of(
                 new AgentStepResponse("planner", "completed", "Plan the task", "Selected one search query.", 2)),
                 5));

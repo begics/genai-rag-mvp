@@ -107,6 +107,19 @@ rag:
     # size the container memory limit accordingly.
     worker-threads: ${RAG_INDEXING_WORKER_THREADS:2}
     queue-capacity: ${RAG_INDEXING_QUEUE_CAPACITY:100}
+  # Corrective retrieval: the evidence is checked before an answer is written and searched once more when it does
+  # not fit. Reranker scores at or above score.upper are trusted as fitting, below score.lower as not fitting; in
+  # between the grader decides. Calibrate the thresholds per rerank model (docs/corrective-rag-calibration.md).
+  corrective:
+    enabled: ${RAG_CORRECTIVE_ENABLED:true}
+    grader-enabled: ${RAG_CORRECTIVE_GRADER_ENABLED:true}
+    max-rounds: ${RAG_CORRECTIVE_MAX_ROUNDS:1}
+    score:
+      upper: ${RAG_CORRECTIVE_SCORE_UPPER:0.5}
+      lower: ${RAG_CORRECTIVE_SCORE_LOWER:0.05}
+    # arXiv suggestions for uncovered questions; also needs rag.scholarly-import.enabled and a full-access caller.
+    suggestions-enabled: ${RAG_CORRECTIVE_SUGGESTIONS_ENABLED:true}
+    suggestions-budget: ${RAG_CORRECTIVE_SUGGESTIONS_BUDGET:5s}
   provider-limits:
     max-concurrent-calls: ${RAG_PROVIDER_MAX_CONCURRENT_CALLS:20}
   rate-limits:
