@@ -47,7 +47,7 @@ public class AssistantPrompt {
       return "general";
     }
     return switch (mode.toLowerCase(Locale.ROOT)) {
-      case "support", "procedure", "summary" -> mode.toLowerCase(Locale.ROOT);
+      case "support", "procedure", "summary", "memo", "bullets", "table" -> mode.toLowerCase(Locale.ROOT);
       default -> "invalid";
     };
   }
@@ -63,6 +63,12 @@ public class AssistantPrompt {
           + "and do not invent missing steps. Question: ";
       case "summary" -> "Summarize only the retrieved source passages as concise key points and mention important "
           + "qualifications. Question: ";
+      case "memo" -> "Answer as a short memo in Markdown: a one-sentence bottom line, then the supporting findings with "
+          + "their citations, then what the sources leave open. Question: ";
+      case "bullets" -> "Answer as Markdown bullet points grouped by topic, each bullet at most two sentences and "
+          + "ending with its citation. Question: ";
+      case "table" -> "Answer with a Markdown comparison table (one row per item compared, one column per aspect, "
+          + "citations in the cells), followed by one sentence on what the sources do not cover. Question: ";
       default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported assistant mode");
     };
   }

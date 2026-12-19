@@ -63,7 +63,13 @@ public final class ApiModels {
                              @Size(max = 20) String assistantMode,
                              @Size(max = 200) String promptVersion,
                              @Size(max = 3) List<@Valid ConversationTurn> history,
-                             Boolean noCache) {
+                             Boolean noCache,
+                             @Size(max = 10) List<@Size(max = 500) String> sources,
+                             @Size(max = 10) String preset) {
+    public QueryRequest(String question, String source, String documentType, String assistantMode,
+                        String promptVersion, List<ConversationTurn> history, Boolean noCache) {
+      this(question, source, documentType, assistantMode, promptVersion, history, noCache, null, null);
+    }
     public QueryRequest(String question, String source, String documentType, String assistantMode,
                         String promptVersion) {
       this(question, source, documentType, assistantMode, promptVersion, null, null);
@@ -172,7 +178,13 @@ public final class ApiModels {
       @Size(max = 20) String documentType,
       @Size(max = 20) String assistantMode,
       @Size(max = 3) List<@Valid ConversationTurn> history,
-      Boolean noCache) {
+      Boolean noCache,
+      @Size(max = 10) List<@Size(max = 500) String> sources,
+      @Size(max = 10) String preset) {
+    public AgentQueryRequest(String question, String source, String documentType, String assistantMode,
+                             List<ConversationTurn> history, Boolean noCache) {
+      this(question, source, documentType, assistantMode, history, noCache, null, null);
+    }
     public AgentQueryRequest(String question, String source, String documentType, String assistantMode) {
       this(question, source, documentType, assistantMode, null, null);
     }

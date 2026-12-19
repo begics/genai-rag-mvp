@@ -68,6 +68,7 @@ public class QueryCoordinator {
       ApiModels.AgentQueryRequest request, UUID workspaceId, AnswerProgress progress, boolean mayImportPapers,
       Span agentSpan) {
     rag.validateQuestion(request.question());
+    com.begics.rag.retrieval.AnswerPreset preset = QueryCommand.preset(request.preset());
     String question = standalone(request.question(), request.history());
     long planningStarted = System.nanoTime();
     AgentService.PlanningResult plan = agent.plan(question, workspaceId);
@@ -82,9 +83,9 @@ public class QueryCoordinator {
 
     long searchStarted = System.nanoTime();
     QueryCommand command = new QueryCommand(question, queries, workspaceId,
-        new DocumentStore.DocumentFilter(request.source(), request.documentType()),
+        new DocumentStore.DocumentFilter(request.source(), request.documentType(), request.sources()),
         request.assistantMode(), progress, null, mayImportPapers, java.util.List.of(),
-        Boolean.TRUE.equals(request.noCache()));
+        Boolean.TRUE.equals(request.noCache()), preset);
     QueryExecutionResult result = tracing.span("agent.evidence_and_answer", span -> {
       span.setAttribute("agent.search_query_count", queries.size());
       return rag.execute(command);

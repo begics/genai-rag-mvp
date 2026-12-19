@@ -145,6 +145,18 @@ class CorrectiveRetrieverTest {
   }
 
   @Test
+  void aFastAnswerDoesNotSearchAgain() {
+    searchResults.add(List.of(passage(1)));
+    gradings.add(new RetrievalGrader.Grading(List.of(EvidenceGrade.IRRELEVANT), "the date"));
+    RetrievalResult result = retriever(rewriter(List.of("launch schedule")), 1).retrieve(
+        new RetrievalRequest("When is the launch?", List.of("When is the launch?"), WORKSPACE, null, null, AnswerPreset.FAST));
+    assertThat(result.correction().searchedAgain()).isFalse();
+    assertThat(result.chunks()).isEmpty();
+    assertThat(rewriteCalls).isEmpty();
+    assertThat(searches).hasSize(1);
+  }
+
+  @Test
   void uncheckedEvidenceIsPassedThroughUnchanged() {
     searchResults.add(List.of(passage(1), passage(2)));
     gradings.add(new RetrievalGrader.Grading(List.of(RELEVANT), null)); // wrong count: unchecked

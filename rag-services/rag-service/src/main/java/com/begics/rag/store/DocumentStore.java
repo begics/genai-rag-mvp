@@ -19,5 +19,18 @@ public interface DocumentStore extends ChunkSearch {
   void deleteBySource(UUID workspaceId, String source);
   record IndexedDocument(String id, String source, int chunks, long indexedBytes) {}
   record SourceChunk(String source, String content) {}
-  record DocumentFilter(String source, String documentType) {}
+  /**
+   * Narrows a search. {@code source} (one exact key or filename) and {@code sources} (up to ten, from @mentions) are
+   * combined: a passage must come from one of the named documents.
+   */
+  record DocumentFilter(String source, String documentType, List<String> sources) {
+    public DocumentFilter {
+      sources = sources == null ? List.of()
+          : sources.stream().filter(value -> value != null && !value.isBlank()).map(String::strip).distinct().toList();
+    }
+
+    public DocumentFilter(String source, String documentType) {
+      this(source, documentType, List.of());
+    }
+  }
 }

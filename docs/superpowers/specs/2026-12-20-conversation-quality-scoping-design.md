@@ -56,8 +56,8 @@ similarity answer cache (only if evaluation later shows a need).
 - **Presets** Fast / Balanced / Deep per question: Fast = 3 passages, no Agent, no corrective second search;
   Balanced = today's defaults; Deep = Agent mode, 8 passages, neighbours 2. Sent as `preset`; the server maps it to
   bounded values.
-- **Answer formats** as assistant modes: memo, bullet points, comparison table, step-by-step (next to support,
-  procedure, summary).
+- **Answer formats** as assistant modes: memo, bullet points, comparison table (next to support, procedure, summary;
+  the existing procedure mode already gives step-by-step answers).
 
 ## Rules for all phases
 

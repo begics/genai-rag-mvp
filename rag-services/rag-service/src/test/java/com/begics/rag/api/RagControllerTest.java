@@ -83,6 +83,27 @@ class RagControllerTest {
   }
 
   @Test
+  void passesMentionedDocumentsAndThePresetAndRejectsTooManyOrUnknownOnes() throws Exception {
+    when(workspaces.resolve(any(), any())).thenReturn(WORKSPACE);
+    when(coordinator.answer(any(QueryCommand.class))).thenReturn(new ApiModels.QueryResponse("ok", List.of()));
+    mvc.perform(post("/api/query").contentType(MediaType.APPLICATION_JSON).content(
+            "{\"question\":\"q\",\"sources\":[\"a.txt\",\"uploads/w/b.txt\"],\"preset\":\"deep\"}"))
+        .andExpect(status().isOk());
+    var command = org.mockito.ArgumentCaptor.forClass(QueryCommand.class);
+    org.mockito.Mockito.verify(coordinator).answer(command.capture());
+    org.assertj.core.api.Assertions.assertThat(command.getValue().filter().sources()).containsExactly("a.txt", "uploads/w/b.txt");
+    org.assertj.core.api.Assertions.assertThat(command.getValue().preset()).isEqualTo(com.begics.rag.retrieval.AnswerPreset.DEEP);
+
+    String eleven = String.join(",", java.util.Collections.nCopies(11, "\"x\""));
+    for (String bad : List.of("{\"question\":\"q\",\"sources\":[" + eleven + "]}",
+        "{\"question\":\"q\",\"sources\":[\"" + "x".repeat(501) + "\"]}",
+        "{\"question\":\"q\",\"preset\":\"turbo\"}")) {
+      mvc.perform(post("/api/query").contentType(MediaType.APPLICATION_JSON).content(bad))
+          .andExpect(status().isBadRequest());
+    }
+  }
+
+  @Test
   void streamsTheDraftAndThenTheVerifiedResult() throws Exception {
     when(workspaces.resolve(any(), any())).thenReturn(WORKSPACE);
     when(coordinator.answer(any(QueryCommand.class)))

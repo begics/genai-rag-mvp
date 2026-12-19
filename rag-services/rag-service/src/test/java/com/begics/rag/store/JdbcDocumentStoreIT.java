@@ -352,6 +352,20 @@ class JdbcDocumentStoreIT {
         .extracting(RetrievedChunk::source).containsExactly(first);
     assertThat(store.search(firstWorkspace, "report", vector(1, 0), "test-model", 5,
         new DocumentStore.DocumentFilter("report", null))).isEmpty();
+
+    // @mentions: several documents by key or filename; only those, and never another workspace's.
+    String notes = "uploads/first/notes.txt";
+    writer.save(firstWorkspace, notes, List.of("report notes"), List.of(vector(1, 0)), "test-model", null);
+    assertThat(store.search(firstWorkspace, "report", vector(1, 0), "test-model", 5,
+        new DocumentStore.DocumentFilter(null, null, List.of(first, "notes.txt"))))
+        .extracting(RetrievedChunk::source).containsExactlyInAnyOrder(first, notes);
+    assertThat(store.search(secondWorkspace, "report", vector(1, 0), "test-model", 5,
+        new DocumentStore.DocumentFilter(null, null, List.of(first, "notes.txt")))).isEmpty();
+    assertThat(store.search(firstWorkspace, "report", vector(1, 0), "test-model", 5,
+        new DocumentStore.DocumentFilter("report.pdf", null, List.of(first))))
+        .extracting(RetrievedChunk::source).containsExactly(first);
+    assertThat(new DocumentStore.DocumentFilter(null, null, java.util.Arrays.asList(" a ", "a", "", null)).sources())
+        .containsExactly("a");
   }
 
   @Test

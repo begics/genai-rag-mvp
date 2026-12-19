@@ -84,7 +84,7 @@ public class HybridRetriever implements Retriever {
     int candidateResults = request.candidateResults() == null
         ? config.candidateResults()
         : Math.min(RetrievalConfig.MAX_CANDIDATE_RESULTS, Math.max(config.candidateResults(), request.candidateResults()));
-    int maxResults = config.maxResults();
+    int maxResults = request.preset().passages() == null ? config.maxResults() : request.preset().passages();
     long searchStarted = System.nanoTime();
     List<String> searchQueries = queryPreparation.prepare(request.question(), request.searchQueries());
     DocumentStore.DocumentFilter filter = request.filter();
@@ -132,7 +132,8 @@ public class HybridRetriever implements Retriever {
       return ranked;
     }));
     List<RetrievedChunk> matches = withNeighbours(request.workspaceId(),
-        diversify(reranked, options.maxPerDocument(), resultLimit), options.neighbours());
+        diversify(reranked, options.maxPerDocument(), resultLimit),
+        request.preset().neighbours() == null ? options.neighbours() : request.preset().neighbours());
     long rerankDurationMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - rerankStarted);
     return new RetrievalResult(matches, uniqueCandidates.size(), searchDurationMs, rerankDurationMs);
   }
@@ -246,6 +247,6 @@ public class HybridRetriever implements Retriever {
 
   private static boolean isFiltered(DocumentStore.DocumentFilter filter) {
     return filter != null && ((filter.source() != null && !filter.source().isBlank())
-        || (filter.documentType() != null && !filter.documentType().isBlank()));
+        || (filter.documentType() != null && !filter.documentType().isBlank()) || !filter.sources().isEmpty());
   }
 }

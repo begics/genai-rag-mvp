@@ -145,6 +145,7 @@
       sessionStorage.setItem("rag-workspace-id", activeWorkspaceId);
       currentStorage = undefined;
       workspaceHasSearchableDocuments = false;
+      AskScope.reset();
       loadStorage();
       loadFeedbackSummary();
       openChat(ChatStore.current(activeWorkspaceId));
@@ -295,6 +296,8 @@
       window.dispatchEvent(new Event("rag-chats"));
     }
 
+    AskScope.init(questionInput, () => currentStorage?.files || []);
+
     window.addEventListener("rag-open-chat", event => openChat(event.detail?.id));
     window.addEventListener("rag-new-chat", () => {
       startNewChat();
@@ -387,7 +390,7 @@
       stopButton.hidden = false;
       chatStatus.classList.remove("error");
       chatStatus.textContent = "Searching your knowledge...";
-      const agentic = document.getElementById("agentic-enabled").checked;
+      const agentic = AskScope.agentic(document.getElementById("agentic-enabled").checked);
       if (agentic) {
         chatStatus.textContent = "Agent is planning workspace tools, searching evidence, and preparing an answer…";
       }
@@ -405,7 +408,9 @@
           documentType: documentTypeFilter || null,
           assistantMode: document.getElementById("assistant-mode").value,
           history: history.length ? history : null,
-          noCache: regenerate || null
+          noCache: regenerate || null,
+          sources: AskScope.sources().length ? AskScope.sources() : null,
+          preset: AskScope.preset()
         }, {
           onStep: step => {
             if (step.tool === "planner") chatStatus.textContent = "Plan ready · searching your knowledge…";

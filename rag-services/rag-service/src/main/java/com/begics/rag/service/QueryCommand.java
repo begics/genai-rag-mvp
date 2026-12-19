@@ -19,7 +19,16 @@ public record QueryCommand(
     String promptVersion,
     boolean mayImportPapers,
     List<ApiModels.ConversationTurn> history,
-    boolean noCache) {
+    boolean noCache,
+    com.begics.rag.retrieval.AnswerPreset preset) {
+  public QueryCommand(
+      String question, List<String> searchQueries, UUID workspaceId, DocumentStore.DocumentFilter filter,
+      String assistantMode, AnswerProgress progress, String promptVersion, boolean mayImportPapers,
+      List<ApiModels.ConversationTurn> history, boolean noCache) {
+    this(question, searchQueries, workspaceId, filter, assistantMode, progress, promptVersion, mayImportPapers,
+        history, noCache, com.begics.rag.retrieval.AnswerPreset.BALANCED);
+  }
+
   public QueryCommand(
       String question, List<String> searchQueries, UUID workspaceId, DocumentStore.DocumentFilter filter,
       String assistantMode, AnswerProgress progress, String promptVersion) {
@@ -37,6 +46,7 @@ public record QueryCommand(
     searchQueries = List.copyOf(searchQueries);
     progress = progress == null ? AnswerProgress.NONE : progress;
     history = history == null ? List.of() : List.copyOf(history);
+    preset = preset == null ? com.begics.rag.retrieval.AnswerPreset.BALANCED : preset;
   }
 
   public static QueryCommand direct(
@@ -48,15 +58,25 @@ public record QueryCommand(
   public static QueryCommand direct(
       ApiModels.QueryRequest request, UUID workspaceId, AnswerProgress progress, boolean mayImportPapers) {
     return new QueryCommand(request.question(), List.of(request.question()), workspaceId,
-        new DocumentStore.DocumentFilter(request.source(), request.documentType()),
+        new DocumentStore.DocumentFilter(request.source(), request.documentType(), request.sources()),
         request.assistantMode(), progress, request.promptVersion(), mayImportPapers,
-        request.history(), Boolean.TRUE.equals(request.noCache()));
+        request.history(), Boolean.TRUE.equals(request.noCache()), preset(request.preset()));
+  }
+
+  /** The named preset, or a 400 answer for an unknown name. */
+  public static com.begics.rag.retrieval.AnswerPreset preset(String name) {
+    try {
+      return com.begics.rag.retrieval.AnswerPreset.parse(name);
+    } catch (IllegalArgumentException unknown) {
+      throw new org.springframework.web.server.ResponseStatusException(
+          org.springframework.http.HttpStatus.BAD_REQUEST, unknown.getMessage());
+    }
   }
 
   /** The same operation for a standalone question: searched and answered as that question, without history. */
   public QueryCommand standalone(String standaloneQuestion) {
     List<String> queries = searchQueries.equals(List.of(question)) ? List.of(standaloneQuestion) : searchQueries;
     return new QueryCommand(standaloneQuestion, queries, workspaceId, filter, assistantMode, progress, promptVersion,
-        mayImportPapers, List.of(), noCache);
+        mayImportPapers, List.of(), noCache, preset);
   }
 }

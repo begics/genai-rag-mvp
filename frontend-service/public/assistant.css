@@ -557,3 +557,24 @@
 @media (max-width: 560px) {
   .message-action, .stop-button { min-height: 44px; }
 }
+
+/* Answer depth presets and documents named with @. */
+.composer-scope { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 8px; }
+.presets { display: inline-flex; padding: 2px; border: 1px solid #e5ddce; border-radius: 999px; background: #fffdf8; }
+.preset { min-height: 32px; padding: 4px 12px; border: 0; border-radius: 999px; background: transparent; color: #514c40;
+  font: inherit; font-size: .78rem; cursor: pointer; }
+.preset[aria-pressed="true"] { background: #eaf0e3; color: #304f32; font-weight: 650; }
+.mention-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mention-label { color: #6f6a5f; font-size: .75rem; }
+.mention-chip { min-height: 32px; padding: 2px 10px; border: 1px solid #c9d8e8; border-radius: 999px; background: #eef4fb;
+  color: #1f3f6e; font: inherit; font-size: .75rem; cursor: pointer; overflow-wrap: anywhere; }
+.mention-menu { display: grid; gap: 2px; max-height: 240px; margin: 0 0 6px; padding: 4px; overflow-y: auto; list-style: none;
+  border: 1px solid #e5ddce; border-radius: 10px; background: #fffdf8; box-shadow: 0 8px 24px #4e482b1f; }
+.mention-menu[hidden] { display: none; }
+.mention-option { padding: 8px 10px; border-radius: 8px; cursor: pointer; font-size: .85rem; overflow-wrap: anywhere; }
+.mention-option[aria-selected="true"], .mention-option:hover { background: #eaf0e3; color: #304f32; }
+.mention-empty { padding: 8px 10px; color: #6f6a5f; font-size: .8rem; }
+@media (max-width: 560px) {
+  .preset, .mention-chip { min-height: 44px; }
+  .mention-option { min-height: 44px; display: flex; align-items: center; }
+}

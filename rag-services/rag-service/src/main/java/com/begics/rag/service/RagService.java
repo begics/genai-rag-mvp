@@ -180,7 +180,8 @@ public class RagService {
     validateQuestion(question);
     AssistantPrompt.requireSupportedMode(command.assistantMode());
     RetrievalResult retrieval = QueryDiagnosticContext.stage("search", () -> retriever.retrieve(
-        new RetrievalRequest(question, command.searchQueries(), command.workspaceId(), command.filter())));
+        new RetrievalRequest(question, command.searchQueries(), command.workspaceId(), command.filter(), null,
+            command.preset())));
     querySpan.setAttribute("rag.retrieval.unique_candidate_count", retrieval.uniqueCandidateCount());
     recordRetrievalStage("search", retrieval.searchDurationMs());
     recordRetrievalStage("rerank", retrieval.rerankDurationMs());

@@ -81,7 +81,9 @@ public final class CorrectiveRetriever implements Retriever {
     if (firstVerdict == RetrievalAssessment.Verdict.UNCHECKED || firstVerdict == RetrievalAssessment.Verdict.CORRECT) {
       return finish(first, first.chunks(), firstAssessment, firstVerdict, List.of(), false);
     }
-    List<String> rewritten = maxRounds == 0 ? List.of() : rewrite(request, firstAssessment.missing());
+    // Fast answers skip the second search; weak evidence then ends as it would without one.
+    List<String> rewritten = maxRounds == 0 || !request.preset().secondSearch()
+        ? List.of() : rewrite(request, firstAssessment.missing());
     if (rewritten.isEmpty()) {
       return finish(first, first.chunks(), firstAssessment, firstVerdict, List.of(), false);
     }
@@ -89,8 +91,9 @@ public final class CorrectiveRetriever implements Retriever {
     int candidatePool = Math.min(com.begics.rag.domain.RetrievalConfig.MAX_CANDIDATE_RESULTS,
         improvementStore.retrievalConfig(request.workspaceId()).candidateResults() * 2);
     RetrievalResult second = delegate.retrieve(new RetrievalRequest(
-        request.question(), rewritten, request.workspaceId(), request.filter(), candidatePool));
-    int maxResults = improvementStore.retrievalConfig(request.workspaceId()).maxResults();
+        request.question(), rewritten, request.workspaceId(), request.filter(), candidatePool, request.preset()));
+    int maxResults = request.preset().passages() == null
+        ? improvementStore.retrievalConfig(request.workspaceId()).maxResults() : request.preset().passages();
     List<RetrievedChunk> merged = merge(request.question(), first.chunks(), second.chunks(), maxResults);
     RetrievalAssessment finalAssessment = tracing.span("rag.crag.assess", span -> {
       RetrievalAssessment assessment = evaluator.assess(request.question(), merged, scored);

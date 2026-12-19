@@ -297,6 +297,36 @@ class HybridRetrieverTest {
   }
 
   @Test
+  void presetsSetThePassagesAndNeighboursForOneQuestionAndMentionsFilterTheSearch() {
+    when(improvementStore.retrievalConfig(WORKSPACE)).thenReturn(new RetrievalConfig(5, 20));
+    List<RetrievedChunk> found = new java.util.ArrayList<>();
+    for (int i = 0; i < 10; i++) found.add(hit("00000000-0000-0000-0000-0000000000" + (10 + i), 1));
+    when(search.search(eq(WORKSPACE), anyString(), any(), anyString(), anyInt())).thenReturn(found);
+    when(search.search(eq(WORKSPACE), anyString(), any(), anyString(), anyInt(), any())).thenReturn(found);
+    when(search.neighbours(eq(WORKSPACE), any(), anyInt())).thenReturn(java.util.Map.of());
+    HybridRetriever retriever = new HybridRetriever(search, embeddings, reranker,
+        new RagQueryCache(10, Duration.ofMinutes(1), new SimpleMeterRegistry()), improvementStore, OpenTelemetry.noop(),
+        QueryPreparation.IDENTITY, new RetrievalOptions(1, 0, false));
+    assertThat(retriever.retrieve(new RetrievalRequest("q", List.of("q"), WORKSPACE, null, null, AnswerPreset.FAST))
+        .chunks()).hasSize(3);
+    assertThat(retriever.retrieve(new RetrievalRequest("q", List.of("q"), WORKSPACE, null, null, AnswerPreset.BALANCED))
+        .chunks()).hasSize(5);
+    assertThat(retriever.retrieve(new RetrievalRequest("q", List.of("q"), WORKSPACE, null, null, AnswerPreset.DEEP))
+        .chunks()).hasSize(8);
+    verify(search).neighbours(eq(WORKSPACE), any(), eq(2));
+    verify(search).neighbours(eq(WORKSPACE), any(), eq(1));
+    verify(search, never()).neighbours(eq(WORKSPACE), any(), eq(0));
+
+    var mentions = new DocumentStore.DocumentFilter(null, null, List.of("a.txt", "b.txt"));
+    retriever.retrieve(new RetrievalRequest("q", List.of("q"), WORKSPACE, mentions));
+    verify(search).search(eq(WORKSPACE), eq("q"), any(), anyString(), anyInt(), eq(mentions));
+    assertThat(AnswerPreset.parse(null)).isEqualTo(AnswerPreset.BALANCED);
+    assertThat(AnswerPreset.parse(" Deep ")).isEqualTo(AnswerPreset.DEEP);
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> AnswerPreset.parse("turbo"))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
   void optionsAreBounded() {
     org.assertj.core.api.Assertions.assertThatThrownBy(() -> new RetrievalOptions(3, 0, false))
         .isInstanceOf(IllegalArgumentException.class);

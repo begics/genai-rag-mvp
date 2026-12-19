@@ -66,4 +66,14 @@ class AssistantPromptTest {
     assertThat(AssistantPrompt.modeLabel("poetry")).isEqualTo("invalid");
     assertThat(AssistantPrompt.modeLabel("SUMMARY")).isEqualTo("summary");
   }
+
+  @Test
+  void answerFormatsAskForMarkdownMemosBulletsAndTables() {
+    assertThat(prompt.instruction("memo", WORKSPACE)).contains("memo").contains("bottom line").endsWith("Question: ");
+    assertThat(prompt.instruction("bullets", WORKSPACE)).contains("bullet points").contains("citation");
+    assertThat(prompt.instruction("table", WORKSPACE)).contains("comparison table").contains("do not cover");
+    assertThat(AssistantPrompt.modeLabel("MEMO")).isEqualTo("memo");
+    assertThat(AssistantPrompt.modeLabel("table")).isEqualTo("table");
+    assertThatThrownBy(() -> prompt.instruction("steps", WORKSPACE)).isInstanceOf(ResponseStatusException.class);
+  }
 }

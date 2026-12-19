@@ -75,6 +75,16 @@ check rejects an answer, one more answer is written with a stricter instruction 
 paid `corrective-live` suite now also asks the German and French set (`multilingual-grounding-v1.json`); keep each
 setting on only if it does not make the results worse.
 
+## Conversation and scoping on Ask
+
+A question can carry up to three earlier turns of its chat (`history`); the planner model then rewrites a follow-up
+into a standalone question that is searched, answered and checked (`executionMetadata.standaloneQuestion`); a failed
+rewrite uses the question as asked. `noCache` (Regenerate) skips the answer cache. `sources` (up to ten document keys
+or filenames, from `@mentions`) limits the search to those documents. `preset` sets the effort per question:
+`fast` (3 passages, no neighbours, no corrective second search), `balanced` (the workspace's settings) or `deep`
+(8 passages, two neighbours; the browser also uses Agent mode). Answer formats `memo`, `bullets` and `table` join
+`support`, `procedure` and `summary`. Chats themselves are kept in the browser only.
+
 ## Catalog search
 
 Full-access accounts can search 18 public catalogs from the Library's "Add documents" area

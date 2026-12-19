@@ -104,6 +104,11 @@ public class JdbcDocumentStore implements DocumentStore {
       filterArgs.add(filter.source());
       filterArgs.add(filter.source());
     }
+    if (filter != null && !filter.sources().isEmpty()) {
+      filterClause.append(" and (d.source = any(?) or regexp_replace(d.source, '^.*/', '') = any(?))");
+      filterArgs.add(filter.sources().toArray(String[]::new));
+      filterArgs.add(filter.sources().toArray(String[]::new));
+    }
 
     String sql = """
         with params as (
