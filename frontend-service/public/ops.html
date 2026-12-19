@@ -4,14 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light">
-  <meta name="theme-color" content="#f5f7fb">
-  <title>Operations · RAG assistant - begic.ai</title>
+  <meta name="theme-color" content="#f6f2e8">
+  <title>Admin · RAG assistant - begic.ai</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/data-display.css">
   <link rel="stylesheet" href="/files.css">
   <link rel="stylesheet" href="/ops-metrics.css">
   <link rel="stylesheet" href="/how-map.css">
+  <link rel="stylesheet" href="/app-shell.css">
   <script src="/pwa.js" defer></script>
   <script src="/auth-status.js" defer></script>
   <script src="/how-map.js" defer></script>
@@ -20,28 +21,38 @@
   <script src="/ops-incidents.js" defer></script>
   <script src="/ops-ragas.js" defer></script>
   <script src="/ops.js" defer></script>
+  <script src="/admin-budget.js" defer></script>
+  <script src="/recent-questions.js" defer></script>
+  <script src="/app-shell.js" defer></script>
 </head>
-<body>
-  <a class="skip-link" href="#main-content">Skip to main content</a>
+<body class="ops-page">
+  <a class="skip-link" href="#ops-main">Skip to main content</a>
   <header class="topbar">
-    <a class="brand" href="/" aria-label="RAG assistant - begic.ai home">
-      <span class="brand-mark" aria-hidden="true">R</span>
-      <span><span class="brand-name">RAG assistant - begic.ai</span><span class="brand-caption">Your private knowledge workspace</span></span>
-    </a>
-    <div class="account-actions">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">R</div>
+      <div>
+        <div class="brand-name">begic.ai</div>
+        <div class="brand-caption">Your private knowledge workspace</div>
+      </div>
+    </div>
+    <button class="rail-menu" id="rail-menu" type="button" aria-expanded="false" aria-controls="app-rail-body">Menu</button>
+    <div class="account-actions rail-body" id="app-rail-body">
       <nav class="app-nav" aria-label="Primary navigation">
-        <a href="/assistant">Ask</a>
-        <a href="/how-it-works">How it works</a>
-        <a href="/files">Files</a><a href="/ops" aria-current="page">Ops</a>
+        <a class="account-link" href="/assistant">Ask</a>
+        <a class="account-link" href="/files" data-full-access hidden>Library</a>
+        <a class="account-link" href="/ops" data-full-access hidden>Admin</a>
       </nav>
-      <span class="account-name" id="account-name"></span>
-      <a class="account-link" id="login-link" href="/sign-in?returnTo=ops">Sign in</a>
-      <button class="account-button" id="logout-button" type="button" hidden>Sign out</button>
+      <div class="rail-foot">
+        <a class="account-link" href="/how-it-works">How it works</a>
+        <span class="account-name" id="account-name"></span>
+        <a class="account-link" id="login-link" href="/sign-in?returnTo=ops">Sign in</a>
+        <button class="account-button" id="logout-button" type="button" hidden>Sign out</button>
+      </div>
     </div>
   </header>
-  <main id="main-content" tabindex="-1">
+  <main id="ops-main" tabindex="-1">
     <div class="page-heading">
-      <div><div class="eyebrow">Workspace operations</div><h1>Operations</h1>
+      <div><div class="eyebrow">Workspace administration</div><h1>Admin</h1>
         <p>Feedback is a signal, not a correctness score. These figures are not service health.</p></div>
     </div>
     <div class="ops-controls">
@@ -52,24 +63,55 @@
     </div>
     <p id="ops-status" role="status" aria-live="polite">Loading workspace metrics…</p>
     <a id="ops-login" href="/sign-in?returnTo=ops" hidden>Sign in</a>
+    <div class="admin-section" id="health" data-section-label="Health">
+    <section class="panel ops-overview" id="ops-overview" aria-labelledby="ops-overview-heading">
+      <div>
+        <div class="eyebrow">A compact guide</div>
+        <h2 id="ops-overview-heading">How RAG works</h2>
+        <p>Files are scanned, read, screened, and approved by a person before their passages are indexed. A question searches approved passages; the answer is returned with its supporting sources.</p>
+      </div>
+      <ol class="ops-flow" aria-label="RAG workflow">
+        <li><strong>Prepare</strong><span>Upload · screen · approve</span></li>
+        <li><strong>Index</strong><span>Split · embed · store</span></li>
+        <li><strong>Retrieve</strong><span>Search · rank passages</span></li>
+        <li><strong>Answer</strong><span>Respond · show sources</span></li>
+      </ol>
+      <details class="ops-stage-details">
+        <summary>Explore the stages</summary>
+        <div id="ops-guide-map"></div>
+      </details>
+    </section>
+    <section class="panel ops-readiness" id="ops-readiness" aria-labelledby="ops-readiness-heading">
+      <div class="readiness-heading">
+        <div>
+          <div class="eyebrow">Application signal</div>
+          <h2 id="ops-readiness-heading">Overall readiness</h2>
+        </div>
+        <span id="ops-readiness-state" class="readiness-state unknown" role="status" aria-live="polite">Unknown</span>
+      </div>
+      <p id="ops-readiness-copy">The readiness check has not completed yet.</p>
+      <p id="ops-readiness-checked-at">Last checked: not available</p>
+    </section>
+    </div>
+    <div class="admin-section" id="quality" data-section-label="Quality">
+      <h2 id="quality-heading">Quality and cost</h2>
     <div class="ops-metrics-grid" id="ops-tiles" hidden>
-      <article class="ops-metric"><h2>Helpful feedback</h2><p class="ops-metric-value not-measured" id="ops-feedback">Not measured</p><p class="ops-metric-note" id="ops-feedback-note"></p><span class="ops-metric-status">Not a correctness test</span></article>
-      <article class="ops-metric"><h2>Cost per query</h2><p class="ops-metric-value not-measured" id="ops-cost">Not measured</p><p class="ops-metric-note" id="ops-cost-note"></p><span class="ops-metric-status">Estimate only</span></article>
-      <article class="ops-metric"><h2>Speed</h2><p class="ops-metric-value not-measured" id="ops-speed">Not measured</p><p class="ops-metric-note" id="ops-speed-note"></p></article>
-      <article class="ops-metric"><h2>Completed</h2><p class="ops-metric-value not-measured" id="ops-answered">Not measured</p><p class="ops-metric-note" id="ops-answered-note"></p></article>
-      <article class="ops-metric"><h2>AI-judged quality</h2><p class="ops-metric-value not-measured" id="ops-quality">Not measured</p><p class="ops-metric-note" id="ops-quality-note"></p><span class="ops-metric-status">Heuristic, not ground truth</span></article>
+      <article class="ops-metric"><h3>Helpful feedback</h3><p class="ops-metric-value not-measured" id="ops-feedback">Not measured</p><p class="ops-metric-note" id="ops-feedback-note"></p><span class="ops-metric-status">Not a correctness test</span></article>
+      <article class="ops-metric"><h3>Cost per query</h3><p class="ops-metric-value not-measured" id="ops-cost">Not measured</p><p class="ops-metric-note" id="ops-cost-note"></p><span class="ops-metric-status">Estimate only</span></article>
+      <article class="ops-metric"><h3>Speed</h3><p class="ops-metric-value not-measured" id="ops-speed">Not measured</p><p class="ops-metric-note" id="ops-speed-note"></p></article>
+      <article class="ops-metric"><h3>Completed</h3><p class="ops-metric-value not-measured" id="ops-answered">Not measured</p><p class="ops-metric-note" id="ops-answered-note"></p></article>
+      <article class="ops-metric"><h3>AI-judged quality</h3><p class="ops-metric-value not-measured" id="ops-quality">Not measured</p><p class="ops-metric-note" id="ops-quality-note"></p><span class="ops-metric-status">Heuristic, not ground truth</span></article>
     </div>
     <section class="ops-chart" id="ops-quality-chart" aria-label="AI-judged quality scores" hidden></section>
     <p class="ops-metrics-intro">Query figures cover recorded execution attempts since this feature was enabled.
       They include refusals and cached responses as completed, exclude requests rejected before execution,
       and can be incomplete if recording fails. They are not uptime. AI-judged scores are heuristic;
       sampled content is sent to Infomaniak only for explicitly allowlisted workspaces.</p>
-    <section class="ops-records" aria-labelledby="ragas-title">
+    </div>
+    <section class="panel ops-records admin-section" id="evaluations" data-section-label="Evaluations" aria-labelledby="ragas-title">
       <h2 id="ragas-title">RAGAS evaluation jobs</h2>
-      <p>Run a registered corpus end to end, or submit a prepared evaluation dataset to the
-        private Infomaniak-backed RAGAS service.
-        The browser receives only job status, sanitized events, and aggregate reports; provider credentials
-        remain inside the integration stack. Runs may incur Infomaniak charges.</p>
+      <p>Submit a prepared dataset to the private Infomaniak-backed RAGAS service. Credentials stay
+        inside the integration stack; Ops shows only job events and aggregate scores.</p>
       <form id="evaluation-catalog-form">
         <label>Registered dataset
           <select id="evaluation-dataset" disabled><option>Loading datasets…</option></select>
@@ -96,7 +138,7 @@
       <button class="button secondary" id="ragas-refresh" type="button">Refresh jobs</button>
       <ol id="ragas-jobs"></ol>
     </section>
-    <section class="ops-records" aria-labelledby="incident-title">
+    <section class="ops-records admin-section" id="incidents" data-section-label="Incidents" aria-labelledby="incident-title">
       <h2 id="incident-title">Incident workflow</h2>
       <p>Notice → diagnose → fix → verify → write down. Fixes are deliberate administrator actions, not automated here.</p>
       <p>Notes and feedback are visible to workspace members. Avoid credentials and sensitive personal information.
@@ -148,7 +190,28 @@
         <ol id="incident-debrief" aria-label="Debrief items"></ol>
       </div>
     </section>
-    <section class="ops-records" aria-labelledby="ops-changes-title">
+    <section class="panel ops-budget admin-section" id="budget" data-section-label="Budget" aria-labelledby="budget-heading">
+      <div class="section-heading">
+        <div>
+          <h2 id="budget-heading">API usage budget</h2>
+          <p>Monthly advisory budget per account, across workspaces (UTC).</p>
+        </div>
+        <strong id="budget-amount">Loading…</strong>
+      </div>
+      <p id="budget-status" role="status" aria-live="polite">Loading estimated usage…</p>
+      <p class="privacy-note">Estimates are incomplete: older calls, unknown prices or tokens, retries, and some provider operations may not be included. This is not a spending cap; requests continue when the budget is reached.</p>
+      <form id="budget-request-form">
+        <label for="budget-request-amount">Requested total monthly budget (CHF)</label>
+        <input id="budget-request-amount" type="number" min="0.01" max="99999999999999.99" step="0.01" required>
+        <button class="button secondary" type="submit">Request administrator approval</button>
+      </form>
+      <p id="budget-request-status" role="status" aria-live="polite"></p>
+      <div id="budget-admin" hidden>
+        <h3>Budget requests awaiting administrator decision</h3>
+        <div id="budget-admin-requests"></div>
+      </div>
+    </section>
+    <section class="ops-records admin-section" id="settings" data-section-label="Settings" aria-labelledby="ops-changes-title">
       <h2 id="ops-changes-title">Changes and current settings</h2>
       <p>Read-only workspace records. History is limited to recorded improvement events; prompt and retrieval settings show their current state, not a complete change history.</p>
       <p id="ops-changes-status" role="status" aria-live="polite">Loading workspace records…</p>
@@ -158,6 +221,7 @@
         <h3>Recent improvement events</h3><ul id="ops-events"></ul>
       </div>
     </section>
+
     <p class="author-credit">Author: Slaven Begic · <a href="mailto:slaven@begic.ai">slaven@begic.ai</a></p>
   </main>
 </body>

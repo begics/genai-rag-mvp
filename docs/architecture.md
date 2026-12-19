@@ -145,10 +145,8 @@ secrets.
   with PKCE, the browser session, CSRF, logout, coarse API/page route checks,
   and access-token relay. External bearer requests are validated separately.
   It forwards no trusted identity headers and has no application data access.
-- `frontend-service` and the parallel `frontend-next-service` serve their
-  respective interfaces. The next image layers its redesigned assets over
-  shared frontend assets; both proxy to the same backend. Nginx checks
-  Assistant HTML via `/api/me` and restricted pages via `/api/page-access`,
+- `frontend-service` serves the interface (Ask, Library, Admin, How it works) and proxies to the backend. Nginx checks
+  Ask and Library HTML via `/api/me` and restricted pages via `/api/page-access`,
   and fails closed
   if the backend is unavailable.
   They reverse-proxy same-origin API and OIDC routes to `security-service`,

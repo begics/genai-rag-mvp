@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light">
-  <meta name="theme-color" content="#f5f7fb">
+  <meta name="theme-color" content="#f6f2e8">
   <meta name="description" content="Manage files, review screening findings, and control what is searchable in your private RAG workspace.">
-  <title>Files · RAG assistant - begic.ai</title>
+  <title>Library · RAG assistant - begic.ai</title>
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="RAG assistant - begic.ai">
@@ -17,6 +17,7 @@
   <script src="/auth-status.js" defer></script>
   <link rel="stylesheet" href="/data-display.css">
   <link rel="stylesheet" href="/files.css">
+  <link rel="stylesheet" href="/app-shell.css">
   <script src="/api-client.js" defer></script>
   <script src="/progress-model.js" defer></script>
   <script src="/charts.js" defer></script>
@@ -24,39 +25,41 @@
   <script src="/files-detail.js" defer></script>
   <script src="/files-bulk.js" defer></script>
   <script src="/files-upload.js" defer></script>
-  <script src="/files-budget.js" defer></script>
   <script src="/files-progress.js" defer></script>
   <script src="/files.js" defer></script>
 </head>
 <body>
-  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <a class="skip-link" href="#files-main">Skip to main content</a>
   <header class="topbar">
-    <a class="brand" href="/" aria-label="RAG assistant - begic.ai home">
-      <span class="brand-mark" aria-hidden="true">R</span>
-      <span>
-        <span class="brand-name">RAG assistant - begic.ai</span>
-        <span class="brand-caption">Your private knowledge workspace</span>
-      </span>
-    </a>
-    <div class="account-actions">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">R</div>
+      <div>
+        <div class="brand-name">begic.ai</div>
+        <div class="brand-caption">Your private knowledge workspace</div>
+      </div>
+    </div>
+    <button class="rail-menu" id="rail-menu" type="button" aria-expanded="false" aria-controls="app-rail-body">Menu</button>
+    <div class="account-actions rail-body" id="app-rail-body">
       <nav class="app-nav" aria-label="Primary navigation">
-        <a href="/assistant">Ask</a>
-        <a href="/how-it-works">How it works</a>
-        <a href="/files" aria-current="page">Files</a>
-        <a href="/ops">Ops</a>
+        <a class="account-link" href="/assistant">Ask</a>
+        <a class="account-link" href="/files" data-full-access hidden>Library</a>
+        <a class="account-link" href="/ops" data-full-access hidden>Admin</a>
       </nav>
-      <span class="account-name" id="account-name"></span>
-      <a class="account-link" id="login-link" href="/sign-in?returnTo=files">Sign in</a>
-      <button class="account-button" id="logout-button" type="button" hidden>Sign out</button>
+      <div class="rail-foot">
+        <a class="account-link" href="/how-it-works">How it works</a>
+        <span class="account-name" id="account-name"></span>
+        <a class="account-link" id="login-link" href="/sign-in?returnTo=files">Sign in</a>
+        <button class="account-button" id="logout-button" type="button" hidden>Sign out</button>
+      </div>
     </div>
   </header>
 
-  <main id="main-content" tabindex="-1">
+  <main id="files-main" tabindex="-1">
     <div class="page-heading">
       <div>
         <div class="eyebrow">Knowledge workspace</div>
-        <h1>Files</h1>
-        <p>Manage sources, review screening evidence, and choose what becomes searchable.</p>
+        <h1>Library</h1>
+        <p>Review pending approvals first, then manage the rest of your workspace files.</p>
       </div>
       <a class="primary-link" href="#upload-panel">Add files</a>
     </div>
@@ -101,27 +104,6 @@
       </article>
     </section>
 
-    <section class="panel upload-panel" aria-labelledby="budget-heading">
-      <div class="section-heading">
-        <div>
-          <h2 id="budget-heading">API usage budget</h2>
-          <p>Monthly advisory budget per account, across workspaces (UTC).</p>
-        </div>
-        <strong id="budget-amount">Loading…</strong>
-      </div>
-      <p id="budget-status" role="status" aria-live="polite">Loading estimated usage…</p>
-      <p class="privacy-note">Estimates are incomplete: older calls, unknown prices or tokens, retries, and some provider operations may not be included. This is not a spending cap; requests continue when the budget is reached.</p>
-      <form id="budget-request-form">
-        <label for="budget-request-amount">Requested total monthly budget (CHF)</label>
-        <input id="budget-request-amount" type="number" min="0.01" max="99999999999999.99" step="0.01" required>
-        <button class="button secondary" type="submit">Request administrator approval</button>
-      </form>
-      <p id="budget-request-status" role="status" aria-live="polite"></p>
-      <div id="budget-admin" hidden>
-        <h3>Budget requests awaiting administrator decision</h3>
-        <div id="budget-admin-requests"></div>
-      </div>
-    </section>
 
     <section class="summary-grid" aria-label="Library overview">
       <article class="summary-card"><span>All files</span><strong id="total-count">—</strong></article>
@@ -131,11 +113,6 @@
     </section>
 
     <section class="panel status-chart" id="status-chart" aria-label="Files by status" hidden></section>
-
-    <section class="panel live-panel" id="live-progress" aria-labelledby="live-progress-heading" hidden>
-      <h2 id="live-progress-heading">Live processing</h2>
-      <ul id="live-progress-list" class="live-list"></ul>
-    </section>
 
     <section class="panel upload-panel" id="upload-panel" aria-labelledby="upload-heading">
       <div class="section-heading">
@@ -170,7 +147,6 @@
           <strong id="queue-count">0 files selected</strong>
           <button id="clear-queue-button" class="button text-button" type="button">Clear</button>
         </div>
-        <p class="queue-size-summary" id="queue-size-summary" role="status" aria-live="polite"></p>
         <ul id="upload-list" class="upload-list"></ul>
         <button id="upload-button" class="button primary" type="button" disabled>Upload selected files</button>
       </div>
@@ -192,16 +168,17 @@
       <section class="panel files-panel" aria-labelledby="files-heading">
         <div class="files-heading">
           <div>
-            <h2 id="files-heading">Your library</h2>
+    <h2 id="files-heading" tabindex="-1">Needs you</h2>
             <p id="visible-count">Loading…</p>
           </div>
           <button type="button" class="button secondary" id="export-csv" disabled>Export CSV</button>
         </div>
-        <nav class="library-tabs" aria-label="Filter files by workflow">
-          <button type="button" class="library-tab is-active" data-library-view="all" aria-pressed="true">All files</button>
-          <button type="button" class="library-tab" data-library-view="review" aria-pressed="false">Needs review <span class="tab-count" id="review-tab-count">—</span></button>
-          <button type="button" class="library-tab" data-library-view="active" aria-pressed="false">In progress <span class="tab-count" id="active-tab-count">—</span></button>
+        <nav class="library-tabs" aria-label="Filter files by stage">
+          <button type="button" class="library-tab" data-library-view="all" aria-pressed="false">All <span class="tab-count" id="all-tab-count">—</span></button>
+          <button type="button" class="library-tab is-active" data-library-view="needs-you" aria-pressed="true">Needs you <span class="tab-count" id="needs-you-tab-count">—</span></button>
+          <button type="button" class="library-tab" data-library-view="active" aria-pressed="false">Running <span class="tab-count" id="active-tab-count">—</span></button>
           <button type="button" class="library-tab" data-library-view="indexed" aria-pressed="false">Searchable <span class="tab-count" id="indexed-tab-count">—</span></button>
+          <button type="button" class="library-tab" data-library-view="failed" aria-pressed="false">Failed <span class="tab-count" id="failed-tab-count">—</span></button>
         </nav>
         <div class="filter-toolbar">
           <label class="search-field">
@@ -260,7 +237,7 @@
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th scope="col"><span class="visually-hidden">Select</span></th><th scope="col" aria-sort="none" data-sort-column="name"><button type="button" class="sort-button" data-sort-toggle="name">File</button></th><th scope="col" aria-sort="none" data-sort-column="status"><button type="button" class="sort-button" data-sort-toggle="status">Status</button></th><th scope="col" aria-sort="none" data-sort-column="size"><button type="button" class="sort-button" data-sort-toggle="size">Size</button></th><th scope="col">Details</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+              <tr><th scope="col"><span class="visually-hidden">Select</span></th><th scope="col" aria-sort="none" data-sort-column="name"><button type="button" class="sort-button" data-sort-toggle="name">File</button></th><th scope="col" aria-sort="none" data-sort-column="status"><button type="button" class="sort-button" data-sort-toggle="status">Status</button></th><th scope="col" aria-sort="none" data-sort-column="size"><button type="button" class="sort-button" data-sort-toggle="size">Size</button></th><th scope="col">Details</th><th scope="col">Next</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
             </thead>
             <tbody id="file-rows"><tr><td class="empty-row" colspan="6">Loading files…</td></tr></tbody>
           </table>
@@ -281,9 +258,10 @@
         </div>
       </dialog>
       <aside class="panel detail-panel" id="detail-panel" aria-labelledby="detail-heading">
+        <button id="return-to-approvals" class="button secondary return-to-approvals" type="button" hidden>← Back to approvals</button>
         <div class="detail-empty" id="detail-empty">
           <span class="detail-empty-icon" aria-hidden="true">▤</span>
-          <h2 id="detail-heading">File details</h2>
+          <h2 id="detail-heading" tabindex="-1">File details</h2>
           <p>Select a file to inspect its processing activity, screening evidence, and available actions.</p>
         </div>
         <div id="detail-content" hidden></div>
@@ -293,5 +271,7 @@
     <p class="privacy-note bottom-note">All file actions and status are scoped to the active workspace. Screening findings are review cues, not a safety verdict; inspect important files and verify claims independently.</p>
     <p class="author-credit">Author: Slaven Begic · <a href="mailto:slaven@begic.ai">slaven@begic.ai</a></p>
   </main>
+  <script src="/recent-questions.js" defer></script>
+  <script src="/app-shell.js" defer></script>
 </body>
 </html>

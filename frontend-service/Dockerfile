@@ -1,11 +1,22 @@
+FROM node:24-alpine AS mockup-views
+WORKDIR /generator
+COPY frontend-service/public/index.html ./index.html
+COPY frontend-service/public/files.html ./files.html
+COPY frontend-service/public/ops.html ./ops.html
+COPY frontend-service/public/mockups/generate-views.mjs ./generate-views.mjs
+RUN mkdir -p /generated && node ./generate-views.mjs /generator /generated/views.generated.js
+
 FROM nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e AS shell
 USER root
 COPY frontend-service/public/ /build/
-# A content hash of public/ versions the service-worker cache, so every shell change reaches installed clients.
-RUN set -eu; chmod -R a+rX /build; cd /build; \
+COPY --from=mockup-views /generated/views.generated.js /build/mockups/views.generated.js
+RUN rm -f /build/mockups/generate-views.mjs
+RUN set -eu; \
+    chmod -R a+rX /build; \
+    cd /build; \
     build_id="$(find . -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-12)"; \
     grep -q "'__BUILD_ID__'" sw.js; \
-    sed -i "s/__BUILD_ID__/${build_id}/" sw.js; \
+    sed -i "s/'__BUILD_ID__'/'${build_id}'/" sw.js; \
     grep -q "'${build_id}'" sw.js; \
     find . -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.svg' -o -name '*.webmanifest' \) \
       -exec gzip -9 -k {} +

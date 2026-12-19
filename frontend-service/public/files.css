@@ -121,6 +121,7 @@ progress::-webkit-progress-value { border-radius: 999px; background: linear-grad
 .usage-card:nth-child(2) progress::-webkit-progress-value { background: linear-gradient(90deg, #52b788, #21845b); }
 progress::-moz-progress-bar { border-radius: 999px; background: #315ee8; }
 .upload-panel { padding: 19px 20px 14px; margin-bottom: 16px; }
+.ops-budget { padding: 19px 20px 14px; margin: 16px 0; }
 .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
 .section-heading h2, .files-heading h2 { margin: 0; font-size: .98rem; letter-spacing: -.015em; }
 .section-heading p, .files-heading p { margin: 4px 0 0; color: var(--muted); font-size: .75rem; line-height: 1.5; }
@@ -154,8 +155,6 @@ progress::-moz-progress-bar { border-radius: 999px; background: #315ee8; }
 @keyframes upload-progress { to { background-position: -220% 0; } }
 .queue-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .queue-heading strong { color: #354359; font-size: .78rem; }
-.queue-size-summary { margin: 8px 0; color: var(--muted); font-size: .72rem; }
-.queue-size-summary.over-limit, .upload-list li span.file-size-over-limit { color: #a12622; font-weight: 650; }
 .upload-list { display: grid; gap: 6px; max-height: 190px; overflow: auto; margin: 8px 0 12px; padding: 0; list-style: none; }
 .upload-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; border-radius: 8px; background: #f5f7fa; color: #526174; font-size: .72rem; }
 .upload-list li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -272,9 +271,11 @@ tbody tr.is-selected { background: #f3f6ff; box-shadow: inset 3px 0 #5278f4; }
   .page-heading { align-items: flex-start; }
   .usage-grid { gap: 8px; }
   .library-layout { grid-template-columns: 1fr; }
-  .detail-panel { position: static; grid-row: 1; min-height: 0; }
+  .library-layout:not(.is-focused-review) .detail-panel { display: none; }
+  .library-layout.is-focused-review .files-panel { display: none; }
+  .library-layout.is-focused-review .detail-panel { display: block; position: static; grid-row: auto; min-height: 0; }
   .detail-empty { min-height: 160px; }
-  .detail-panel:has(#detail-content:not([hidden])) { grid-row: 1; }
+  main.is-mobile-file-review > :not(.library-layout):not(#page-status) { display: none; }
   .filter-toolbar { padding-right: 12px; padding-left: 12px; }
   .files-heading { padding-right: 13px; padding-left: 13px; }
 }
@@ -331,19 +332,22 @@ tbody tr.is-selected { background: #f3f6ff; box-shadow: inset 3px 0 #5278f4; }
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
 
+.live-list, .live-steps { list-style: none; margin: 0; padding: 0; }
+.live-job { display: grid; gap: .4rem; padding: .6rem 0; border-top: 1px solid var(--border, #ddd); }
+.live-file { overflow-wrap: anywhere; }
+.live-active { display: grid; grid-template-columns: minmax(8rem, max-content) minmax(8rem, 1fr); gap: .25rem .75rem; align-items: center; }
+.live-active-name { font-weight: 700; }
+.live-bar { width: 100%; height: .75rem; accent-color: var(--green); }
+.live-active-text { grid-column: 1 / -1; color: var(--muted); font-size: .875rem; }
+@media (max-width: 480px) { .live-active { grid-template-columns: 1fr; } }
+.live-steps { display: flex; flex-wrap: wrap; gap: .4rem; }
+.live-steps li { padding: .2rem .6rem; border-radius: 999px; border: 1px solid var(--border, #ccc); font-size: .8125rem; }
+.live-steps li[data-state="done"] { opacity: .65; }
+.live-steps li[data-state="current"] { font-weight: 700; border-color: currentColor; }
+
 .skip-link { position: absolute; top: -64px; left: 8px; z-index: 100; padding: 10px 14px; border: 1px solid #dfe5ef; border-radius: 8px; color: #394a61; background: #fff; font-size: .85rem; font-weight: 650; text-decoration: none; }
 .skip-link:focus { top: 8px; }
 main[tabindex="-1"]:focus { outline: none; }
-
-/* Account name and sign-out button, as on the assistant page. */
-.account-actions { display: flex; align-items: center; gap: 12px; }
-.account-name { max-width: 190px; overflow: hidden; color: #526174; font-size: .78rem; text-overflow: ellipsis; white-space: nowrap; }
-.account-button { padding: 8px 11px; border: 1px solid #dfe5ef; border-radius: 8px; color: #394a61; background: white; font-size: .78rem; font-weight: 650; text-decoration: none; cursor: pointer; }
-.account-button:hover { border-color: #b6c6ff; color: var(--blue-dark); background: #f7f8ff; }
-@media (max-width: 580px) {
-  .account-name { display: none; }
-  .account-actions { flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-left: auto; }
-}
 
 /* Files: status chart, sortable column headers. */
 .status-chart { margin-bottom: 16px; padding: 16px 18px; }
@@ -392,17 +396,9 @@ th[aria-sort=descending] .sort-button::after { content: " ↓"; opacity: 1; }
   label:has(> input[type=checkbox]) { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 }
 
-/* Live processing: one row per file being processed, drawn by progress-model.js. */
-.live-list, .live-steps { list-style: none; margin: 0; padding: 0; }
-.live-list { margin-top: 10px; }
-.live-job { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
-.live-steps { display: flex; flex-wrap: wrap; gap: 6px; }
-.live-steps li { padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); font-size: .72rem; }
-.live-steps li[data-state="done"] { background: #eef7f2; color: var(--green); }
-.live-steps li[data-state="current"] { border-color: var(--blue); color: var(--blue-dark); font-weight: 700; }
-.live-file { overflow-wrap: anywhere; }
-.live-active { display: grid; grid-template-columns: minmax(8rem, max-content) minmax(8rem, 1fr); gap: .25rem .75rem; align-items: center; }
-.live-active-name { font-weight: 700; }
-.live-bar { width: 100%; height: .75rem; accent-color: var(--blue); }
-.live-active-text { grid-column: 1 / -1; color: var(--muted); font-size: .875rem; }
-@media (max-width: 480px) { .live-active { grid-template-columns: 1fr; } }
+/* Library: the Next column and progress inside a running row. */
+.next-action { white-space: nowrap; }
+.row-progress { display: grid; gap: 4px; margin-top: 6px; min-width: 150px; }
+.row-progress .live-active { grid-template-columns: 1fr; }
+.row-progress .live-active-name { font-size: .78rem; }
+.row-progress .live-active-text { font-size: .74rem; }

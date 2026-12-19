@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
   @Test
   void bothAssistantsOmitInvoiceExtractionActions() {
-    for (String origin : java.util.List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : java.util.List.of(baseUrl)) {
       page.navigate(origin + "/assistant");
       page.waitForFunction("() => isAuthenticated && !!currentStorage");
       assertThat(page.locator("body")).not().containsText("Extract invoice data");
@@ -57,41 +57,6 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
   }
 
   @Test
-  void aLargeWorkspaceListsAWindowOfStoredFilesAndGrowsOnRequestInTheClassicClient() {
-    StringBuilder files = new StringBuilder();
-    for (int i = 0; i < 120; i++) {
-      if (i > 0) files.append(',');
-      String name = "file-" + String.format("%04d", i) + ".txt";
-      files.append("{\"key\":\"" + UPLOADS + name + "\",\"filename\":\"" + name + "\",\"sizeBytes\":100,"
-          + "\"indexed\":true,\"indexable\":true,\"chunks\":1,\"indexedBytes\":100,"
-          + "\"status\":\"COMPLETED\",\"stage\":\"COMPLETED\",\"errorMessage\":null}");
-    }
-    String storage = "{\"s3UsedBytes\":12000,\"s3LimitBytes\":1000000000,\"indexUsedBytes\":12000,"
-        + "\"indexLimitBytes\":1000000000,\"files\":[" + files + "]}";
-    for (String origin : java.util.List.of(baseUrl)) {
-      page.route("**/api/storage", route -> route.fulfill(
-          new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json").setBody(storage)));
-      page.navigate(origin + "/assistant");
-      page.waitForFunction("() => isAuthenticated && !!currentStorage");
-      if (page.locator("#prepare-document").count() > 0) page.locator("#prepare-document").click();
-      page.evaluate("() => document.querySelectorAll('details').forEach(panel => { panel.open = true; })");
-      assertThat(page.locator("#indexed-file-list li.file-row")).hasCount(50);
-      assertThat(page.locator("#file-count")).hasText("120");
-      assertThat(page.locator("#indexed-file-list .indexed-more button"))
-          .hasText("Show 50 more (70 not shown)");
-      page.locator("#indexed-file-list .indexed-more button").click();
-      assertThat(page.locator("#indexed-file-list li.file-row")).hasCount(100);
-      assertEquals("file-0050.txt", page.evaluate(
-          "() => document.activeElement.closest('li').querySelector('.file-name').textContent"),
-          origin + " focus moves to the first added row");
-      page.locator("#indexed-file-list .indexed-more button").click();
-      assertThat(page.locator("#indexed-file-list li.file-row")).hasCount(120);
-      assertThat(page.locator("#indexed-file-list .indexed-more")).hasCount(0);
-      page.unrouteAll();
-    }
-  }
-
-  @Test
   void assistantExplainsTheRagWorkflowInThreePhases() {
     page.navigate(nextBaseUrl + "/assistant");
     assertThat(page.locator(".rag-overview summary")).hasText("How this works: from documents to cited answers");
@@ -112,43 +77,6 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
     return JOB.formatted("aaaaaaaa-0000-0000-0000-000000000010", source, status, stage,
         "\"[]\"", "\"2026-01-01T10:01:00Z\"");
   }
-  @Test
-  void enforcesUploadBoundaries() {
-    page.navigate(baseUrl + "/assistant");
-    page.waitForFunction("() => isAuthenticated && !!currentStorage");
-    for (String[] scenario : new String[][] {
-        {"50", "1", "Upload 50 selected files"},
-        {"51", "1", "Select at most 50 files"},
-        {"1", "52428800", "Upload 1 selected file"},
-        {"1", "52428801", "A file exceeds 52.4 MB"},
-        {"5", "52428800", "Upload 5 selected files"},
-        {"6", "52428800", "Batch exceeds 262.1 MB"}
-    }) {
-      page.evaluate("""
-          ([count, size]) => {
-            selectedFiles = Array.from({length: Number(count)}, (_, i) =>
-              ({name: `file-${i}.txt`, size: Number(count) === 6 && i === 5 ? 1 : Number(size)}));
-            updateFileSelection();
-          }
-
-          """, java.util.List.of(scenario[0], scenario[1]));
-      assertThat(page.locator("#upload-button")).hasText(scenario[2]);
-    }
-  }
-
-  @Test
-  void displaysAndEnforcesConfiguredUploadLimits() {
-    page.route("**/api/limits", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
-            .setBody("{\"fileBytes\":4,\"batchFiles\":2,\"batchBytes\":6,"
-                + "\"storageBytes\":100,\"indexBytes\":100,\"extractedCharacters\":5}")));
-    page.navigate(baseUrl + "/assistant");
-    page.waitForFunction("() => isAuthenticated && !!currentStorage");
-    assertThat(page.locator("#upload-limit")).containsText("2 files per batch, 4 bytes per file");
-    page.evaluate("() => { selectedFiles = [{name: 'big.txt', size: 5}]; updateFileSelection(); }");
-    assertThat(page.locator("#upload-button")).hasText("A file exceeds 4 bytes");
-  }
-
   @Test
   void profiledRequestMeasuresFinalResponseAndHonorsExplicitTimeout() throws IOException {
     page.navigate(baseUrl + "/assistant");

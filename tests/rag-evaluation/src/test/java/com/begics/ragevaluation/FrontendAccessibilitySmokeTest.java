@@ -45,7 +45,7 @@ class FrontendAccessibilitySmokeTest extends FrontendSmokeSupport {
 
   @Test
   void mainPagesOfBothFrontendsMeetStructuralAccessibilityRules() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       for (String path : List.of("/assistant", "/files", "/ops", "/how-it-works")) {
         for (int width : new int[] {375, 1280}) {
           page.setViewportSize(width, 812);

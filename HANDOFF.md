@@ -15,9 +15,7 @@ owns Keycloak OIDC callbacks, browser sessions, CSRF, logout and coarse route
 authorization and relays access tokens; `rag-service` independently validates
 tokens and enforces API roles and workspace access.
 The former public demo, walkthroughs and document-comparison feature are
-removed from the source. The redesigned `frontend-next` remains available in
-parallel with the original frontend; both use the same backend and identity
-boundary.
+removed from the source. The redesigned frontend (formerly `frontend-next`) is the only frontend since 2026-12-19; the classic one was retired.
 
 GitHub sign-in and brokered bearer-token API requests are admitted only while the user is an active member of the
 GitHub organization `begic-ai` (`RAG_GITHUB_ORG`; the check is on unless `RAG_GITHUB_ORG_CHECK_ENABLED=false`).

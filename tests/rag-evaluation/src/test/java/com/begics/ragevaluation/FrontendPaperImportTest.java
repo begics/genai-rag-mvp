@@ -56,7 +56,7 @@ class FrontendPaperImportTest extends FrontendSmokeSupport {
 
   @Test
   void theImportFormStaysHiddenUnlessTheServerOffersArxivImport() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       openFiles(origin); // the default limits say nothing about paper import, as older servers do
       assertThat(page.locator("#paper-import-form")).isHidden();
 
@@ -75,7 +75,7 @@ class FrontendPaperImportTest extends FrontendSmokeSupport {
 
   @Test
   void importsAnArxivPaperShowsTheResultAfterTheRefreshAndClearsTheField() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       imports.clear();
       offer(true, false);
       answerImports(201, UPLOAD.formatted("arxiv-2401.01234.pdf"));
@@ -104,7 +104,7 @@ class FrontendPaperImportTest extends FrontendSmokeSupport {
 
   @Test
   void withoutDoiSupportOnlyArxivDoisAreSent() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       imports.clear();
       offer(true, false);
       answerImports(201, UPLOAD.formatted("arxiv-1706.03762.pdf"));
@@ -128,7 +128,7 @@ class FrontendPaperImportTest extends FrontendSmokeSupport {
 
   @Test
   void importsByDoiAndReportsKnownPapersRefusalsAndLostAnswers() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       imports.clear();
       offer(true, true);
       answerImports(200, UPLOAD.formatted("unpaywall-10.1371-journal.pone.0000308.pdf"));
@@ -188,7 +188,7 @@ class FrontendPaperImportTest extends FrontendSmokeSupport {
         + "\"title\":\"Attention <img src=x onerror=window.pwned=1> Is All You Need\","
         + "\"authors\":\"Ashish Vaswani; Noam Shazeer\",\"publishedYear\":2017,"
         + "\"license\":\"arxiv-nonexclusive-distrib\",\"url\":\"https://arxiv.org/abs/1706.03762\"}";
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       storage(",\"paperSources\":[" + paper + "]");
       select(origin, "paper.pdf");
       var source = page.locator("#detail-content .detail-section:has(.detail-source)");
@@ -217,7 +217,7 @@ class FrontendPaperImportTest extends FrontendSmokeSupport {
     String paper = "{\"key\":\"" + UPLOADS + "paper.pdf\",\"type\":\"UNPAYWALL_OA\","
         + "\"externalId\":\"10.1371/journal.pone.0000308\",\"title\":null,\"authors\":null,"
         + "\"publishedYear\":null,\"license\":\"cc-by-nc-sa\",\"url\":\"javascript:window.pwned=1\"}";
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       storage(",\"paperSources\":[" + paper + "]");
       select(origin, "paper.pdf");
       var detail = page.locator("#detail-content");
@@ -238,7 +238,7 @@ class FrontendPaperImportTest extends FrontendSmokeSupport {
   @Test
   void theImportControlsAreLargeEnoughToTouchOnAPhone() {
     page.setViewportSize(390, 844);
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       offer(true, true);
       openFiles(origin);
       assertThat(page.locator("#paper-import-form")).isVisible();

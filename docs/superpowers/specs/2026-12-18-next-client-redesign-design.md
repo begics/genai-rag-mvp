@@ -89,7 +89,7 @@ generated outputs, a design-token build step, dark mode.
 3. Library table with chips, Next column and in-row progress; Add flow; budget moved out; the Library opens to
    signed-in users and the preparation wizard leaves Ask (large). **Done 2026-12-19.**
 4. Admin long page with sections and budget (medium). **Done 2026-12-19.**
-5. Parity checklist, then the switch and the classic retirement (medium, separate go-ahead).
+5. Parity checklist, then the switch and the classic retirement (medium, separate go-ahead). **Built 2026-12-19, deployed to dev_test_2 only (VM later).**
 
 Each phase ends with its browser tests, a mutation check, the full verify, the frontend and load lanes, screenshots at
 375/768/1280 px and a merge; deployment follows the usual go-ahead.

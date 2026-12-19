@@ -189,7 +189,7 @@ jobs:
         run: >-
           sh scripts/testing/retry-on-rate-limit.sh
           docker compose --profile docling --profile ragas build rag-service rag-quality-agent ragas-service
-          security-service frontend frontend-next extractor-service keycloak
+          security-service frontend extractor-service keycloak
 
       - name: Test frontend image with restrictive source permissions
         if: steps.changes.outputs.build == 'true'
@@ -198,10 +198,6 @@ jobs:
       - name: Test frontend authentication routing
         if: steps.changes.outputs.build == 'true'
         run: sh scripts/testing/test-frontend-auth.sh
-
-      - name: Test frontend authentication routing (Next client)
-        if: steps.changes.outputs.build == 'true'
-        run: FRONTEND_DOCKERFILE=frontend-next-service/Dockerfile LIBRARY_FOR_SIGNED_IN=200 sh scripts/testing/test-frontend-auth.sh
 
   # Aggregates the parallel jobs into one status check for an optional branch rule.
   verify:

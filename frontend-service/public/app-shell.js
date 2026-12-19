@@ -87,7 +87,8 @@
   const recent = document.createElement("section");
   recent.className = "rail-recent";
   recent.setAttribute("aria-labelledby", "rail-recent-heading");
-  const heading = document.createElement("h2");
+  // Not a heading: the navigation comes before the page's h1, and a heading there would break the heading order.
+  const heading = document.createElement("p");
   heading.id = "rail-recent-heading";
   heading.className = "rail-heading";
   heading.textContent = "Recent questions";

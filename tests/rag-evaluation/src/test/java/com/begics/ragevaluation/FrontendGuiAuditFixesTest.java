@@ -25,7 +25,7 @@ class FrontendGuiAuditFixesTest extends FrontendSmokeSupport {
 
   @Test
   void g03VisuallyHiddenLabelsOnTheAssistantAreNotRenderedAsVisibleText() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       page.navigate(origin + "/assistant");
       page.waitForFunction("() => isAuthenticated && !!currentStorage");
       int visibleLabels = (Integer) page.evaluate("() => [...document.querySelectorAll('.sr-only')]"
@@ -58,7 +58,7 @@ class FrontendGuiAuditFixesTest extends FrontendSmokeSupport {
 
   @Test
   void g05HiddenFolderInputsAreNotTabStopsButTheVisibleChooseFilesPathRemains() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       // The Next client no longer has file inputs on its Ask page; adding documents is in its Library.
       for (String path : origin.equals(nextBaseUrl) ? List.of("/files") : List.of("/assistant", "/files")) {
         page.navigate(origin + path);
@@ -68,7 +68,7 @@ class FrontendGuiAuditFixesTest extends FrontendSmokeSupport {
       }
     }
     // On Files the hidden file input is the keyboard path behind the "Choose files" label: it stays reachable.
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       page.navigate(origin + "/files");
       page.waitForFunction("() => !!document.getElementById('file-input')");
       assertEquals(null, page.locator("#file-input").getAttribute("tabindex"));
@@ -95,15 +95,11 @@ class FrontendGuiAuditFixesTest extends FrontendSmokeSupport {
 
   @Test
   void g08AFailedLibraryLoadReplacesTheLoadingPlaceholdersInBothClients() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       page.route("**/api/storage", route -> route.fulfill(new Route.FulfillOptions().setStatus(500)
           .setContentType("application/problem+json").setBody("{\"detail\":\"boom\"}")));
       page.navigate(origin + "/files");
       assertThat(page.locator("#page-status")).containsText("Could not load your library");
-      if (origin.equals(baseUrl)) { // the Next client's budget moved to Admin
-        assertThat(page.locator("#budget-status")).hasText("Estimated usage not loaded.");
-        assertThat(page.locator("#budget-amount")).hasText("Not loaded");
-      }
       assertThat(page.locator("#visible-count")).hasText("Not loaded");
       assertThat(page.locator("#file-rows")).not().containsText("Loading");
       assertThat(page.locator("#file-rows")).containsText("Files not loaded.");
@@ -117,7 +113,7 @@ class FrontendGuiAuditFixesTest extends FrontendSmokeSupport {
 
   @Test
   void g14EveryPageStartsWithASkipLinkThatIsVisibleOnlyOnFocus() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       for (String path : List.of("/assistant", "/files", "/ops", "/how-it-works")) {
         page.navigate(origin + path);
         // Let the page finish its first requests: leaving while one is in flight is reported as a failed request.
@@ -146,12 +142,6 @@ class FrontendGuiAuditFixesTest extends FrontendSmokeSupport {
   @Test
   void g17EveryPageUsesTheSameNavigationLabelsInBothClients() {
     for (String path : List.of("/assistant", "/files", "/ops", "/how-it-works")) {
-      page.navigate(baseUrl + path);
-      assertThat(page.locator("#account-name")).hasText("smoke-user");
-      assertEquals(List.of("Ask", "How it works", "Files", "Ops"),
-          page.locator(".app-nav a:visible").allInnerTexts(), baseUrl + path);
-    }
-    for (String path : List.of("/assistant", "/files", "/ops", "/how-it-works")) {
       page.navigate(nextBaseUrl + path);
       assertThat(page.locator("#account-name")).hasText("smoke-user");
       assertEquals(List.of("Ask", "Library", "Admin"),
@@ -162,7 +152,7 @@ class FrontendGuiAuditFixesTest extends FrontendSmokeSupport {
   /** G07: Files and Ops show who is signed in and offer Sign out in both clients (classic had neither). */
   @Test
   void g07FilesAndOpsShowTheAccountAndSignOutInBothClients() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       for (String path : List.of("/files", "/ops")) {
         page.navigate(origin + path);
         assertThat(page.locator("#account-name")).hasText("smoke-user");
@@ -172,36 +162,9 @@ class FrontendGuiAuditFixesTest extends FrontendSmokeSupport {
     }
   }
 
-  /** G05: the classic assistant has one visible file control; the native input is a hidden helper. */
-  @Test
-  void g05ClassicAssistantShowsOneChooseFilesButtonThatOpensThePicker() {
-    page.navigate(baseUrl + "/assistant");
-    page.waitForFunction("() => isAuthenticated && !!currentStorage");
-    assertTrue((Boolean) page.evaluate("() => { const box = document.getElementById('file-input')"
-        + ".getBoundingClientRect(); return box.width <= 1 && box.height <= 1; }"), "the native input is hidden");
-    assertThat(page.locator("#upload-button")).hasText("Choose files");
-    assertThat(page.locator("#upload-button")).isEnabled();
-    com.microsoft.playwright.FileChooser chooser = page.waitForFileChooser(() -> page.locator("#upload-button").click());
-    assertTrue(chooser.isMultiple());
-    chooser.setFiles(new com.microsoft.playwright.options.FilePayload(
-        "notes.txt", "text/plain", "Some notes.".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-    assertThat(page.locator("#upload-button")).hasText("Upload 1 selected file");
-  }
-
-  /** G20: on a wide screen the classic Q&A panel keeps its own height instead of stretching to the side panel. */
-  @Test
-  void g20ClassicQuestionPanelDoesNotStretchToTheSidePanel() {
-    page.setViewportSize(1280, 900);
-    page.navigate(baseUrl + "/assistant");
-    page.waitForFunction("() => isAuthenticated && !!currentStorage");
-    assertTrue((Boolean) page.evaluate("() => document.querySelector('.chat-panel').getBoundingClientRect().height"
-        + " < document.querySelector('.side-panel').getBoundingClientRect().height - 100"),
-        "the question panel must be shorter than the long side panel");
-  }
-
   @Test
   void g15ClearHistoryButtonNameContainsItsVisibleText() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       page.navigate(origin + "/assistant");
       page.waitForFunction("() => isAuthenticated && !!currentStorage");
       assertThat(page.locator("#clear-chat")).hasText("Clear history");
@@ -215,7 +178,7 @@ class FrontendGuiAuditFixesTest extends FrontendSmokeSupport {
   void g16NoGenericSpanOrDivCarriesAnAriaLabelWithoutARole() {
     String script = "() => [...document.querySelectorAll('span[aria-label], div[aria-label], p[aria-label]')]"
         + ".filter(element => !element.getAttribute('role')).map(element => element.id || element.className)";
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       for (String path : List.of("/assistant", "/files", "/ops", "/how-it-works")) {
         page.navigate(origin + path);
         page.waitForFunction("() => !!document.querySelector('main')");

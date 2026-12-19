@@ -7,14 +7,19 @@ const actionPanel = document.getElementById("action-panel");
 const actionHeading = document.getElementById("action-heading");
 const actionDescription = document.getElementById("action-description");
 const signInLink = document.getElementById("sign-in-link");
-const accountName = document.getElementById("account-name");
-const loginLink = document.getElementById("login-link");
-const logoutButton = document.getElementById("logout-button");
 const retryButton = document.getElementById("retry-button");
 const searchInput = document.getElementById("search-input");
 const statusFilter = document.getElementById("status-filter");
 const typeFilter = document.getElementById("type-filter");
+const accountName = document.getElementById("account-name");
+const loginLink = document.getElementById("login-link");
+const logoutButton = document.getElementById("logout-button");
 const bulkToolbar = document.getElementById("bulk-toolbar");
+const libraryLayout = document.querySelector(".library-layout");
+const mainContent = document.querySelector("main");
+const returnToApprovals = document.getElementById("return-to-approvals");
+const filesHeading = document.getElementById("files-heading");
+const mobileReviewMedia = window.matchMedia("(max-width: 760px)");
 const selectedKeys = new Set();
 const activeStatuses = new Set(["QUEUED", "PROCESSING", "RETRY_WAIT"]);
 // Fallbacks until /api/limits answers; the server sends the real values (indexFileBytes, maxAttempts).
@@ -66,36 +71,54 @@ let isUploading = false;
 let selectedFileKey;
 let selectedChunk = 0;
 let previewText;
-let activeLibraryView = "all";
+let activeLibraryView = "needs-you";
+let defaultLibraryView = true;
 let bulkInProgress = false;
 let pendingBulkApproval;
 let bulkController;
 let bulkStopping = false;
 let bulkJobs = new Map();
 let bulkAttempted = new Set();
-let budgetAdmin = false;
-
-document.getElementById("budget-request-form").addEventListener("submit", async event => {
-  event.preventDefault();
-  const button = event.currentTarget.querySelector("button");
-  const status = document.getElementById("budget-request-status");
-  button.disabled = true;
-  try {
-    await apiRequest("/api/budget/requests", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ requestedChf: document.getElementById("budget-request-amount").value })
-    });
-      refreshBudget().catch(error => console.error("Could not load budget", error));
-  } catch (error) {
-    status.textContent = `Request not confirmed: ${error.message}`;
-  } finally {
-    button.disabled = false;
-  }
-});
 
 function showNotice(message, isError = false) {
   pageStatus.textContent = message;
   pageStatus.classList.toggle("error", isError);
+}
+
+function arrangeFilesLanding() {
+  const library = document.querySelector(".library-layout");
+  const upload = document.getElementById("upload-panel");
+  const summary = document.querySelector(".summary-grid");
+  const usage = document.querySelector(".usage-grid");
+  actionPanel.after(library, upload, summary, usage);
+}
+
+function updateMobileReviewView() {
+  const focused = mobileReviewMedia.matches && Boolean(selectedFileKey);
+  libraryLayout.classList.toggle("is-focused-review", focused);
+  mainContent.classList.toggle("is-mobile-file-review", focused);
+  returnToApprovals.hidden = !focused;
+}
+
+function updateDefaultLibraryView() {
+  if (!defaultLibraryView || !currentStorage) return;
+  activeLibraryView = currentStorage.files.some(needsYou) ? "needs-you" : "all";
+  document.querySelectorAll("[data-library-view]").forEach(tab => {
+    const selected = tab.dataset.libraryView === activeLibraryView;
+    tab.classList.toggle("is-active", selected);
+    tab.setAttribute("aria-pressed", String(selected));
+  });
+  updateLibraryHeading(activeLibraryView);
+}
+
+function updateLibraryHeading(view) {
+  document.getElementById("files-heading").textContent = ({
+    all: "All files",
+    "needs-you": "Needs you",
+    active: "Running",
+    indexed: "Searchable",
+    failed: "Failed"
+  })[view] || "Filtered files";
 }
 
 async function apiRequest(path, options = {}) {
@@ -116,15 +139,10 @@ function showAuthenticationRequired() {
   configurePaperImport(null);
   stopPolling();
   isAuthenticated = false;
-  budgetAdmin = false;
   accountName.textContent = "";
   loginLink.hidden = false;
   logoutButton.hidden = true;
-  document.getElementById("budget-admin").hidden = true;
-  document.getElementById("budget-admin-requests").replaceChildren();
-  document.getElementById("budget-amount").textContent = "Sign in";
-  document.getElementById("budget-status").textContent = "Sign in to view your budget.";
-  document.getElementById("budget-request-status").textContent = "";
+  document.querySelectorAll("[data-full-access]").forEach(link => { link.hidden = true; });
   currentStorage = undefined;
   currentJobs = [];
   renderLiveProgress([]);
@@ -148,6 +166,7 @@ function showAuthenticationRequired() {
   fileRows.replaceChildren(emptyRow("Sign in to view workspace files."));
   renderStats(null);
   renderDetail(null);
+  updateMobileReviewView();
 }
 
 // After a failed first load nothing is loading any more: replace the placeholders that would otherwise say
@@ -155,8 +174,6 @@ function showAuthenticationRequired() {
 function markNotLoaded() {
   const placeholders = {
     "visible-count": "Not loaded",
-    "budget-amount": "Not loaded",
-    "budget-status": "Estimated usage not loaded.",
     "upload-limits": "Upload limits not loaded"
   };
   for (const [id, text] of Object.entries(placeholders)) {
@@ -295,12 +312,13 @@ async function refreshData() {
     currentStorage = storage;
     currentJobs = jobs;
     currentDocuments = documents;
+    updateDefaultLibraryView();
     if (!unchanged) {
       renderStats(storage);
       renderFiles();
     }
     renderLiveProgress(jobs);
-    await refreshBudget();
+    updateMobileReviewView();
     document.getElementById("folder-button").disabled = !isAuthenticated;
     lastUpdated.textContent = `Updated ${new Date().toLocaleTimeString()}`;
     actionPanel.hidden = true;
@@ -342,9 +360,8 @@ async function loadWorkspaces() {
     maxUploadFileBytes = limits.fileBytes;
     maxUploadBatchFiles = limits.batchFiles;
     maxUploadBatchBytes = limits.batchBytes;
-    configurePaperImport(limits.paperImport);
     document.getElementById("upload-limits").textContent =
-      `Max ${formatUploadBytes(maxUploadFileBytes)}/file · ${formatUploadBytes(maxUploadBatchBytes)}/batch · ${maxUploadBatchFiles} files`;
+      `${formatBytes(maxUploadFileBytes)}/file · ${formatBytes(maxUploadBatchBytes)}/batch · ${maxUploadBatchFiles} files`;
     if (!workspaces.length) throw new Error("No workspace is assigned to this account.");
     workspaceSelect.replaceChildren();
     for (const workspace of workspaces) {
@@ -360,8 +377,10 @@ async function loadWorkspaces() {
     accountName.title = accountName.textContent;
     loginLink.hidden = true;
     logoutButton.hidden = false;
-    budgetAdmin = user.authorities.includes("ROLE_ADMIN");
-    document.getElementById("budget-admin").hidden = !budgetAdmin;
+    const fullAccess = Array.isArray(user.authorities) && user.authorities.includes("ROLE_FULL_ACCESS");
+    document.querySelectorAll("[data-full-access]").forEach(link => { link.hidden = !fullAccess; });
+    // The Library is for every signed-in user; paper import stays with full access (the server enforces it too).
+    configurePaperImport(fullAccess ? limits.paperImport : null);
     workspaceSelect.disabled = false;
     refreshButton.disabled = false;
     document.getElementById("file-input").disabled = false;
@@ -388,12 +407,15 @@ workspaceSelect.addEventListener("change", () => {
   currentJobs = [];
   renderLiveProgress([]);
   currentDocuments = [];
+  defaultLibraryView = true;
+  activeLibraryView = "needs-you";
   selectedKeys.clear();
   selectedFileKey = undefined;
   previewText = undefined;
   stopPolling();
   renderStats(null);
   renderDetail(null);
+  updateMobileReviewView();
   fileRows.replaceChildren(emptyRow("Loading files…"));
   refreshData();
 });
@@ -403,6 +425,8 @@ searchInput.addEventListener("input", () => { resetShownFiles(); renderFiles(); 
 statusFilter.addEventListener("change", () => {
   resetShownFiles();
   activeLibraryView = "all";
+  defaultLibraryView = false;
+  updateLibraryHeading(activeLibraryView);
   document.querySelectorAll("[data-library-view]").forEach(tab => {
     const selected = tab.dataset.libraryView === activeLibraryView;
     tab.classList.toggle("is-active", selected);
@@ -421,6 +445,8 @@ document.querySelectorAll("[data-library-view]").forEach(button => {
   button.addEventListener("click", () => {
     activeLibraryView = button.dataset.libraryView;
     resetShownFiles();
+    defaultLibraryView = false;
+    updateLibraryHeading(activeLibraryView);
     statusFilter.value = "all";
     document.querySelectorAll("[data-library-view]").forEach(tab => {
       const selected = tab === button;
@@ -496,5 +522,18 @@ logoutButton.addEventListener("click", async () => {
   }
 });
 
+returnToApprovals.addEventListener("click", () => {
+  selectedFileKey = undefined;
+  selectedChunk = 0;
+  previewText = undefined;
+  renderFiles();
+  renderDetail(null);
+  updateMobileReviewView();
+  filesHeading.focus();
+});
+
+mobileReviewMedia.addEventListener("change", updateMobileReviewView);
+arrangeFilesLanding();
+updateMobileReviewView();
 renderUploadQueue();
 loadWorkspaces();

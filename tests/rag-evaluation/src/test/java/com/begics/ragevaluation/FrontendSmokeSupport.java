@@ -89,7 +89,6 @@ abstract class FrontendSmokeSupport {
 
   static HttpServer server;
 
-  static HttpServer nextServer;
 
   static String baseUrl;
 
@@ -130,16 +129,13 @@ abstract class FrontendSmokeSupport {
     Path repository = RagEvaluationSession.findRepositoryRoot(Path.of(System.getProperty("user.dir")));
     Path frontend = repository.resolve("frontend-service");
     publicDirectory = frontend.resolve("public").toRealPath();
-    nextPublicDirectory = repository.resolve("frontend-next-service/public").toRealPath();
+    nextPublicDirectory = publicDirectory;
     securityHeaders = readSecurityHeaders(frontend.resolve("nginx/security-headers.conf"));
     server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
     server.createContext("/", exchange -> handle(exchange, publicDirectory));
     server.start();
     baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
-    nextServer = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
-    nextServer.createContext("/", exchange -> handle(exchange, nextPublicDirectory));
-    nextServer.start();
-    nextBaseUrl = "http://127.0.0.1:" + nextServer.getAddress().getPort();
+    nextBaseUrl = baseUrl;
     playwright = Playwright.create();
     browser = playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(true));
   }
@@ -150,7 +146,6 @@ abstract class FrontendSmokeSupport {
     if (browser != null) browser.close();
     if (playwright != null) playwright.close();
     if (server != null) server.stop(0);
-    if (nextServer != null) nextServer.stop(0);
   }
 
   @BeforeEach
@@ -314,7 +309,7 @@ abstract class FrontendSmokeSupport {
 
   static String scriptKey(String url) {
     URI uri = URI.create(url);
-    return (url.startsWith(nextBaseUrl) ? "next" : "legacy") + uri.getPath();
+    return "next" + uri.getPath();
   }
 
   static ApiCall singleCall(String method, String path) {
@@ -366,10 +361,6 @@ abstract class FrontendSmokeSupport {
       };
       Path assetRoot = frontendDirectory;
       Path file = assetRoot.resolve(resource).normalize();
-      if (!Files.isRegularFile(file) && assetRoot.equals(nextPublicDirectory)) {
-        assetRoot = publicDirectory;
-        file = assetRoot.resolve(resource).normalize();
-      }
       if (!file.startsWith(assetRoot) || !Files.isRegularFile(file)) {
         respond(exchange, 404, "text/plain; charset=utf-8", "Not found");
         return;

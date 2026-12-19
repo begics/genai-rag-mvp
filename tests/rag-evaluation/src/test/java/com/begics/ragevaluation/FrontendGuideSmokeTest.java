@@ -18,7 +18,7 @@ class FrontendGuideSmokeTest extends FrontendSmokeSupport {
     try (BrowserContext staticContext = browser.newContext(
         new Browser.NewContextOptions().setJavaScriptEnabled(false))) {
       Page staticPage = staticContext.newPage();
-      for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      for (String origin : List.of(baseUrl)) {
         staticPage.navigate(origin + "/assistant");
         assertThat(staticPage.locator("#ops-guide, #system-details")).hasCount(0);
         assertThat(staticPage.locator("body")).not().containsText("DevOps, MLOps & LLMOps in this app");
@@ -31,7 +31,7 @@ class FrontendGuideSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void bothFrontendsPublishTheRagUserGuide() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       page.navigate(origin + "/how-it-works");
       assertThat(page.locator("h1")).hasText("How your documents become answers");
       assertThat(page.locator("#workflow")).containsText("Review and approve");
@@ -44,7 +44,7 @@ class FrontendGuideSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void guideHeaderShowsTheSignedInAccountOnBothFrontends() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       page.navigate(origin + "/how-it-works");
       assertThat(page.locator("#account-name")).hasText("smoke-user");
       assertThat(page.locator("#login-link")).isHidden();

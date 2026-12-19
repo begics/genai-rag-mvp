@@ -275,7 +275,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
   @Test
   void tryAgainNeverCreatesTwoJobsInBothClients() {
     page.onDialog(dialog -> dialog.accept());
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       Backend backend = install();
       backend.failNextApproval = true;
       page.navigate(origin + "/files");
@@ -333,7 +333,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
   void creatingAWorkspaceAgainAfterALostAnswerReusesTheKeyInBothClients() {
     java.util.concurrent.atomic.AtomicReference<String> name = new java.util.concurrent.atomic.AtomicReference<>();
     page.onDialog(dialog -> dialog.accept(name.get())); // registered once: the page outlives the loop
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       currentOrigin = origin;
       java.util.concurrent.atomic.AtomicBoolean answerLost = new java.util.concurrent.atomic.AtomicBoolean(true);
       List<String> keys = new CopyOnWriteArrayList<>();
@@ -378,7 +378,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
    */
   @Test
   void savingAnIncidentNoteAgainAfterALostAnswerReusesTheKeyInBothClients() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       currentOrigin = origin;
       java.util.concurrent.atomic.AtomicBoolean answerLost = new java.util.concurrent.atomic.AtomicBoolean(true);
       List<String> keys = new CopyOnWriteArrayList<>();
@@ -421,7 +421,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
    */
   @Test
   void pollingTheListsUsesEtagsAndStillShowsChangesInBothClients() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       Backend backend = new Backend();
       backend.stored = true;
       backend.status = "COMPLETED";
@@ -878,7 +878,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
   @Test
   void aBulkApproveWaitsOutARateLimitAndFinishesEveryFileInBothClients() {
     page.onDialog(dialog -> dialog.accept());
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       BatchBackend backend = installBatch();
       backend.rateLimitedApprovals.add(11); // the eleventh approval is refused once
       bulkApproveMany(origin, backend, 12);
@@ -910,7 +910,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
   @Test
   void aBulkDeleteWaitsOutARateLimitAndDeletesEveryFileInBothClients() {
     page.onDialog(dialog -> dialog.accept());
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       BatchBackend backend = installBatch();
       backend.rateLimitedDeletes.add(2);
       uploadAndSelectAll(origin, backend, 3);
@@ -927,7 +927,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
   @Test
   void aBulkStopWaitsOutARateLimitAndCancelsEveryJobInBothClients() {
     page.onDialog(dialog -> dialog.accept());
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       BatchBackend backend = installBatch();
       backend.rateLimitedCancels.add(2);
       uploadAndSelectAll(origin, backend, 3);
@@ -949,7 +949,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
   @Test
   void aRateLimitThatDoesNotClearIsReportedForThatFileInBothClients() {
     page.onDialog(dialog -> dialog.accept());
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       BatchBackend backend = installBatch();
       backend.rateLimitedApprovals.addAll(List.of(2, 3)); // the second file is refused, and so is its retry
       bulkApproveMany(origin, backend, 3);
@@ -965,7 +965,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
   /** The index-size limit and the retry ceiling come from the server, not from numbers written into the page. */
   @Test
   void theFilesPageUsesTheServersIndexLimitAndRetryCeilingInBothClients() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       page.route("**/api/limits", route -> json(route, 200, "{\"fileBytes\":52428800,\"batchFiles\":50,"
           + "\"batchBytes\":262144000,\"storageBytes\":1000000000,\"indexBytes\":1000000000,"
           + "\"extractedCharacters\":2500000,\"indexFileBytes\":10485760,\"maxAttempts\":6}"));
@@ -1054,7 +1054,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
 
   @Test
   void switchingWorkspacesShowsOnlyThatWorkspacesFilesInBothClients() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       installWorkspaces(false);
       page.navigate(origin + "/files");
       page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
@@ -1097,7 +1097,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
    */
   @Test
   void aSelectionNeverFollowsTheUserToAnotherWorkspaceEvenForTheSameKeyInBothClients() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       installWorkspaces(false);
       page.route("**/api/storage", route -> json(route, 200,
           "{\"s3UsedBytes\":0,\"s3LimitBytes\":1000000000,\"indexUsedBytes\":0,\"indexLimitBytes\":1000000000,"
@@ -1121,7 +1121,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
 
   @Test
   void aSlowAnswerFromTheWorkspaceJustLeftNeverReplacesTheCurrentLibraryInBothClients() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       WorkspaceBackend backend = installWorkspaces(true);
       page.navigate(origin + "/files");
       page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
@@ -1145,7 +1145,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
 
   @Test
   void theChosenWorkspaceCarriesToTheAssistantAndItsQuestionsInBothClients() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       installWorkspaces(false);
       apiCalls.clear();
       page.navigate(origin + "/files");

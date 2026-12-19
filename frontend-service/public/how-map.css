@@ -4,7 +4,7 @@
 .how-page .page-heading { margin-bottom: 12px; }
 .how-page .page-heading h1 { margin: 4px 0 3px; font-size: 1.5rem; letter-spacing: -.03em; }
 .how-note { margin: 10px 0 0; color: #5d6b80; font-size: .76rem; line-height: 1.5; }
-.how-note a, .how-status a { color: #244bc2; text-underline-offset: 3px; }
+.how-note a, .how-status a { color: #4d7048; text-underline-offset: 3px; }
 .how-status { margin: 0; color: #43536b; font-size: .8rem; }
 
 .how-map-rows { display: grid; gap: 12px; }
@@ -14,15 +14,15 @@
 .how-map-steps { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 16px; margin: 0; padding: 0; list-style: none; }
 .how-map-step { position: relative; min-width: 0; }
 .how-map-step:not(:last-child)::after {
-  content: "→"; position: absolute; top: 50%; right: -14px; color: #5f78b8; font-weight: 700; transform: translateY(-50%);
+  content: "→"; position: absolute; top: 50%; right: -14px; color: #78916d; font-weight: 700; transform: translateY(-50%);
 }
 .how-map-button {
   position: relative; display: block; width: 100%; height: 100%; min-height: 74px; padding: 9px 9px 8px;
-  border: 1px solid #d5deec; border-radius: 9px; color: #172033; background: #f8faff; text-align: left; cursor: pointer;
+  border: 1px solid #e5ddce; border-radius: 9px; color: #302f28; background: #fbf9f3; text-align: left; cursor: pointer;
 }
-.how-map-button:hover { border-color: #9db5ff; }
+.how-map-button:hover { border-color: #b9c9ae; }
 .how-map-step.is-optional .how-map-button { border-style: dashed; background: #fff; }
-.how-map-step.is-selected .how-map-button { border-color: #315ee8; background: #eef3ff; box-shadow: inset 0 0 0 1px #315ee8; }
+.how-map-step.is-selected .how-map-button { border-color: #4d7048; background: #eaf0e3; box-shadow: inset 0 0 0 1px #4d7048; }
 .how-map-name { display: block; font-size: .78rem; font-weight: 700; line-height: 1.3; }
 .how-map-component { display: block; margin-top: 4px; color: #4d5b70; font-size: .68rem; line-height: 1.35; overflow-wrap: anywhere; }
 .how-map-inline { display: none; }
@@ -38,7 +38,7 @@
 }
 .how-map-marker.is-empty { min-width: 16px; height: 16px; padding: 0; border: 2px solid #66748a; background: #fff; }
 
-.how-map-panel { margin-top: 12px; padding: 14px 16px; border: 1px solid #dce4ef; border-left: 3px solid #315ee8; border-radius: 10px; background: #fff; }
+.how-map-panel { margin-top: 12px; padding: 14px 16px; border: 1px solid #e5ddce; border-left: 3px solid #4d7048; border-radius: 10px; background: #fffdf8; }
 .how-map-panel-title { margin: 0; color: #172033; font-size: .95rem; }
 .how-map-panel-component { margin: 3px 0 8px; color: #4d5b70; font-size: .78rem; overflow-wrap: anywhere; }
 .how-map-detail { margin: 5px 0 0; color: #2c3a4f; font-size: .82rem; line-height: 1.5; }

@@ -2,10 +2,9 @@
 set -eu
 
 cd "$(git rev-parse --show-toplevel)"
-# FRONTEND_DOCKERFILE picks the image; LIBRARY_FOR_SIGNED_IN is what a signed-in user without full access gets for
-# /files: the classic client keeps it administrator-only (403), the Next client opens its Library to them (200).
-dockerfile=${FRONTEND_DOCKERFILE:-frontend-service/Dockerfile}
-library=${LIBRARY_FOR_SIGNED_IN:-403}
+# A signed-in user without full access gets the Library (/files) but not Admin.
+dockerfile=frontend-service/Dockerfile
+library=200
 network="rag-frontend-auth-$$"
 backend="rag-frontend-auth-backend-$$"
 frontend="rag-frontend-auth-proxy-$$"

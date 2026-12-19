@@ -22,6 +22,7 @@ function renderDetail(file) {
   top.className = "detail-header-top";
   const title = document.createElement("h2");
   title.id = "detail-heading";
+  title.tabIndex = -1;
   title.textContent = file.filename;
   const badge = document.createElement("span");
   badge.className = `status-badge status-${status.toLowerCase().replaceAll("_", "-")}`;
@@ -322,6 +323,8 @@ function selectFile(key) {
   selectedChunk = 0;
   previewText = undefined;
   renderFiles();
+  updateMobileReviewView();
+  if (mobileReviewMedia.matches) document.getElementById("detail-heading").focus();
   document.getElementById("detail-panel").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 

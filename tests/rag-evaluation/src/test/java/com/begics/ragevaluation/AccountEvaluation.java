@@ -132,33 +132,21 @@ final class AccountEvaluation {
         page.reload();
         page.locator("#workspace-select:not([disabled])").waitFor();
       } else {
-        for (String path : List.of("/files", "/ops", "/files.html", "/ops.html")) {
+        // The Library is open to every signed-in user; Admin needs full access.
+        for (String path : List.of("/ops", "/ops.html")) {
           assertEquals(403, context.request().get(settings.baseUrl() + path).status(),
               "Limited accounts must not access " + path);
         }
-      }
-      String parallelUrl = settings.parallelFrontendUrl();
-      page.navigate(parallelUrl + "/");
-      page.locator("#workspace-select:not([disabled])").waitFor();
-      @SuppressWarnings("unchecked")
-      Map<String, Object> parallelMe = (Map<String, Object>) page.evaluate(
-          "async () => (await fetch('/api/me')).json()");
-      assertSameBrowserSubject(me, parallelMe);
-      assertTrue(((List<?>) parallelMe.get("authorities")).contains(administrator ? "ROLE_ADMIN" : "ROLE_USER"),
-          "The parallel frontend must reuse the signed-in account.");
-      if (!administrator) {
-        for (String path : List.of("/files", "/ops", "/files.html", "/ops.html")) {
-          assertEquals(403, context.request().get(parallelUrl + path).status(),
-              "Limited accounts must not access the parallel frontend " + path);
+        for (String path : List.of("/files", "/files.html")) {
+          assertEquals(200, context.request().get(settings.baseUrl() + path).status(),
+              "Limited accounts may open the Library " + path);
         }
       }
       page.locator("#logout-button").waitFor();
       page.locator("#logout-button").click();
       page.locator("input[name='username']").waitFor();
       assertEquals(401, context.request().get(settings.baseUrl() + "/api/me").status(),
-          "Logout from the parallel frontend must invalidate the legacy frontend session");
-      assertEquals(401, context.request().get(parallelUrl + "/api/me").status(),
-          "Logout must invalidate the parallel frontend session");
+          "Logout must invalidate the session");
       page.navigate(settings.baseUrl() + "/");
       page.locator("input[name='username']").waitFor(
           new Locator.WaitForOptions().setTimeout(15_000));

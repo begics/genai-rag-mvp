@@ -20,7 +20,7 @@ class FrontendProgressModelTest extends FrontendSmokeSupport {
 
   @Test
   void screeningAndIndexingJobsListTheStepsThatApplyToThemWithTheCurrentOneMarked() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       assertEquals("Queued:done,Virus scan:current,Reading the file:todo,Screening:todo",
           evaluate(origin, STEP_LABELS, java.util.Map.of("stage", "SCANNING", "status", "PROCESSING")));
       assertEquals("Queued:done,Virus scan:done,Reading the file:done,Screening:current",
@@ -41,7 +41,7 @@ class FrontendProgressModelTest extends FrontendSmokeSupport {
   @Test
   void theReadingStepIsNamedByWhatIsReallyRunning() {
     String label = "job => ProgressModel.describe(job).active.label";
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       for (String[] pair : new String[][] {
           {"READING", "Docling text extraction"}, {"TRANSCRIBING", "Transcription"},
           {"OCR", "Image text recognition"}, {"VISUAL_ANALYSIS", "Visual analysis"},
@@ -58,7 +58,7 @@ class FrontendProgressModelTest extends FrontendSmokeSupport {
   void aStepWithCountsGivesAPercentageAUnitAndATimeLeftFromThePaceSoFar() {
     String describe = "job => { const a = ProgressModel.describe(job).active; "
         + "return [a.determinate, a.done, a.total, a.unit, a.percent, a.elapsedMillis, a.remainingMillis].join('|'); }";
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       assertEquals("true|120|480|chunk|25|30000|90000", evaluate(origin, describe, java.util.Map.of(
           "stage", "EMBEDDING", "status", "PROCESSING", "reviewedAt", "2026-01-01T00:00:00Z",
           "progressDone", 120, "progressTotal", 480, "stageElapsedMillis", 30000)));
@@ -71,7 +71,7 @@ class FrontendProgressModelTest extends FrontendSmokeSupport {
   @Test
   void noTimeLeftIsGivenWithoutEnoughToGoOnAndItIsNeverNegativeOrInfinite() {
     String remaining = "job => ProgressModel.describe(job).active.remainingMillis";
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       for (int[] counts : new int[][] {{0, 8}, {1, 1}, {8, 8}, {9, 8}, {-1, 8}, {3, 0}}) {
         assertNull(evaluate(origin, remaining, java.util.Map.of(
             "stage", "SCREENING", "status", "PROCESSING", "progressDone", counts[0], "progressTotal", counts[1],
@@ -89,14 +89,14 @@ class FrontendProgressModelTest extends FrontendSmokeSupport {
   void aJobFromAnOlderServerIsRunningWithoutCounts() {
     String describe = "job => { const a = ProgressModel.describe(job).active; "
         + "return [a.determinate, a.percent, a.unit, a.elapsedMillis, a.remainingMillis].join('|'); }";
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       assertEquals("false||||", evaluate(origin, describe, java.util.Map.of("stage", "READING", "status", "PROCESSING")));
     }
   }
 
   @Test
   void elapsedAndRemainingTimesAreWorded() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       page.navigate(origin + "/files");
       page.waitForFunction("() => typeof ProgressModel !== 'undefined'");
       assertEquals("0 s|14 s|1 min 5 s|12 min 0 s", page.evaluate(

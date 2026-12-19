@@ -27,7 +27,7 @@ class FrontendChartsTest extends FrontendSmokeSupport {
 
   @Test
   void filesShowAStatusChartWithItsNumbersAndADataTableInBothClients() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       openFiles(origin);
       assertThat(page.locator("#status-chart")).isVisible();
       assertThat(page.locator("#status-chart .chart-legend")).containsText("Searchable 1");
@@ -57,7 +57,7 @@ class FrontendChartsTest extends FrontendSmokeSupport {
 
   @Test
   void filesCanBeSortedByTheSelectAndByTheColumnButtonsInBothClients() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       openFiles(origin);
       assertEquals(List.of("handbook.pdf", "contract.docx", "notes.txt"), fileNames(), origin + " server order");
 
@@ -95,7 +95,7 @@ class FrontendChartsTest extends FrontendSmokeSupport {
 
   @Test
   void theLibraryExportsAsCsvWithTheCurrentFilterAndSortInBothClients() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       openFiles(origin);
       page.locator("#sort-select").selectOption("size-asc");
       String all = exportCsv();
@@ -126,7 +126,7 @@ class FrontendChartsTest extends FrontendSmokeSupport {
     page.route("**/api/storage", route -> route.fulfill(new com.microsoft.playwright.Route.FulfillOptions()
         .setContentType("application/json").setBody("{\"s3UsedBytes\":0,\"s3LimitBytes\":1000000000,"
             + "\"indexUsedBytes\":0,\"indexLimitBytes\":1000000000,\"files\":[" + files + "]}")));
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       openFiles(origin);
       assertEquals(100, page.locator("#file-rows tr").count(), origin + " the page draws one window");
       page.locator("#sort-select").selectOption("size-desc");
@@ -144,7 +144,7 @@ class FrontendChartsTest extends FrontendSmokeSupport {
             + "x.txt\",\"filename\":\"=HYPERLINK(\\\"http://x\\\").txt\",\"sizeBytes\":5,\"indexed\":false,"
             + "\"indexable\":true,\"chunks\":0,\"indexedBytes\":0,\"status\":\"FAILED\",\"stage\":\"FAILED\","
             + "\"errorMessage\":\"+cmd, \\\"quoted\\\"\"}]}")));
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       openFiles(origin);
       List<String> lines = exportCsv().replace("﻿", "").lines().toList();
       assertTrue(lines.get(1).startsWith("\"'=HYPERLINK(\"\"http://x\"\").txt\",\"Failed\""), origin + " " + lines.get(1));
@@ -154,7 +154,7 @@ class FrontendChartsTest extends FrontendSmokeSupport {
 
   @Test
   void operationsShowTheJudgedScoresAsBarsWithADataTableInBothClients() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       page.navigate(origin + "/ops");
       assertThat(page.locator("#ops-quality-chart")).isVisible();
       assertThat(page.locator("#ops-quality-chart .chart-title")).hasText("AI-judged quality by criterion");
@@ -179,7 +179,7 @@ class FrontendChartsTest extends FrontendSmokeSupport {
             + note("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1", "search", "Slow search")
             + "," + note("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa2", "check", "Odd grounding")
             + "," + note("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa3", "check", "Another grounding note") + "]")));
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       page.navigate(origin + "/ops");
       assertThat(page.locator("#incident-stage-chart")).isVisible();
       assertThat(page.locator("#incident-stage-chart .chart-bar")).hasCount(2);

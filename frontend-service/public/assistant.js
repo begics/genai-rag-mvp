@@ -1,19 +1,9 @@
-    const fileInput = document.getElementById("file-input");
-    const folderInput = document.getElementById("folder-input");
-    const folderButton = document.getElementById("folder-button");
-    const uploadButton = document.getElementById("upload-button");
-    const fileList = document.getElementById("file-list");
-    const indexedFileList = document.getElementById("indexed-file-list");
-    const storageMessage = document.getElementById("storage-message");
-    const s3UsageLabel = document.getElementById("s3-usage-label");
-    const s3UsageBar = document.getElementById("s3-usage-bar");
-    const indexUsageLabel = document.getElementById("index-usage-label");
-    const indexUsageBar = document.getElementById("index-usage-bar");
-    const indexingJobList = document.getElementById("indexing-job-list");
     const currentModels = document.getElementById("current-models");
     const currentModelStatus = document.getElementById("current-model-status");
     const currentModelGroups = document.getElementById("current-model-groups");
     const currentModelRetry = document.getElementById("current-model-retry");
+    const workspace = document.getElementById("workspace");
+    const chatPanel = document.getElementById("chat-panel");
     const pipelineModels = {
       documentScreeningSummary: document.querySelector('[data-pipeline-model="document-screening-summary"]'),
       transcriptionSummary: document.querySelector('[data-pipeline-model="transcription-summary"]'),
@@ -23,7 +13,6 @@
       groundingSummary: document.querySelector('[data-pipeline-model="grounding-summary"]'),
       plannerSummary: document.querySelector('[data-pipeline-model="planner-summary"]'),
     };
-    const dropZone = document.getElementById("drop-zone");
     const chatLog = document.getElementById("chat-log");
     const questionInput = document.getElementById("question");
     const askButton = document.getElementById("ask-button");
@@ -34,7 +23,6 @@
       questionInput.value = pendingQuestion;
       sessionStorage.removeItem(pendingQuestionKey);
     }
-    const fileCount = document.getElementById("file-count");
     const workspaceSelect = document.getElementById("workspace-select");
     const loginLink = document.getElementById("login-link");
     const accountName = document.getElementById("account-name");
@@ -44,41 +32,10 @@
     // Indexing is capped by the extractor at 50 MiB whatever the configured upload limit is; the
     // upload limit comes from /api/limits and can be lower.
     // Fallbacks until /api/limits answers; the server sends the real values (indexFileBytes, maxAttempts).
-    let maxIndexFileBytes = 50 * 1024 * 1024;
-    let maxProcessingAttempts = 4;
-    let maxUploadFileBytes = maxIndexFileBytes;
-    let maxUploadBatchFiles = 50;
-    let maxUploadBatchBytes = 250 * 1024 * 1024;
     let activeWorkspaceId = sessionStorage.getItem("rag-workspace-id");
     let isAuthenticated = false;
-    let indexingRefreshTimer;
     let currentStorage;
-    let selectedFiles = [];
-    let currentJobs = [];
-
-    const stageLabels = {
-      QUEUED: "Waiting in the database queue",
-      SCANNING: "Scanning for malware with ClamAV",
-      READING: "ClamAV scan passed; extracting text with Docling or UTF-8",
-      TRANSCRIBING: "ClamAV scan passed; transcribing audio/video with configured service",
-      OCR: "Extracting scanned document text with Docling",
-      VISUAL_ANALYSIS: "Extracting document text with Docling",
-      ORIGINAL_REVIEW: "Extracting document text with Docling",
-      SCREENING: "Checking extracted content for evidence-based indicators with AI",
-      REVIEW_PENDING: "Waiting for your approval before indexing",
-      CHUNKING: "Splitting extracted text into chunks",
-      EMBEDDING: "Creating search embeddings with the AI service",
-      SAVING: "Saving chunks and embeddings to PostgreSQL pgvector",
-      REINDEXING: "Refreshing embeddings",
-      RETRY_WAIT: "Waiting for an automatic retry",
-      REJECTED: "Rejected; content was not indexed",
-      CANCELLED: "Stopped by user",
-      COMPLETED: "Indexing complete",
-      FAILED: "Indexing failed",
-      DEAD_LETTER: "Automatic retries exhausted"
-    };
-    const activeJobStatuses = new Set(["QUEUED", "PROCESSING", "RETRY_WAIT"]);
-    const isJobActive = job => Boolean(job && activeJobStatuses.has(job.status));
+    let workspaceHasSearchableDocuments = false;
 
     function setAuthenticated(authenticated) {
       isAuthenticated = authenticated;
@@ -89,7 +46,6 @@
       if (authenticated) {
         setCurrentModelsState("loading");
         workspaceSelect.disabled = true;
-        updateFileSelection();
       } else {
         setCurrentModelsState("unauthenticated");
       }
@@ -134,58 +90,6 @@
     function responseJson(response) {
       return RagApi.responseJson(response);
     }
-
-    fileInput.addEventListener("change", () => {
-      selectedFiles = Array.from(fileInput.files || []);
-      folderInput.value = "";
-      updateFileSelection();
-    });
-    folderInput.addEventListener("change", () => {
-      selectedFiles = Array.from(folderInput.files || []);
-      fileInput.value = "";
-      updateFileSelection();
-    });
-    folderButton.addEventListener("click", () => folderInput.click());
-    uploadButton.addEventListener("click", async () => {
-      const files = selectedFiles;
-      if (!files.length) {
-        fileInput.click();
-        return;
-      }
-      if (files.length > maxUploadBatchFiles
-          || files.some(file => file.size > maxUploadFileBytes)
-          || files.reduce((total, file) => total + file.size, 0) > maxUploadBatchBytes) return;
-      uploadButton.disabled = true;
-      uploadButton.textContent = `Uploading ${files.length} files...`;
-      const uploaded = await uploadFiles(files);
-      if (uploaded) {
-        fileInput.value = "";
-        folderInput.value = "";
-        selectedFiles = [];
-      }
-      updateFileSelection();
-    });
-
-    for (const eventName of ["dragenter", "dragover"]) {
-      dropZone.addEventListener(eventName, event => {
-        event.preventDefault();
-        dropZone.classList.add("dragging");
-      });
-    }
-    for (const eventName of ["dragleave", "drop"]) {
-      dropZone.addEventListener(eventName, event => {
-        event.preventDefault();
-        dropZone.classList.remove("dragging");
-      });
-    }
-    dropZone.addEventListener("drop", event => {
-      if (!isAuthenticated) return;
-      if (event.dataTransfer.files.length) {
-        fileInput.files = event.dataTransfer.files;
-        selectedFiles = Array.from(event.dataTransfer.files);
-        updateFileSelection();
-      }
-    });
 
     document.querySelectorAll(".suggestion").forEach(button => {
       button.addEventListener("click", () => {
@@ -234,12 +138,13 @@
     workspaceSelect.addEventListener("change", () => {
       activeWorkspaceId = workspaceSelect.value;
       sessionStorage.setItem("rag-workspace-id", activeWorkspaceId);
-      fileList.replaceChildren();
-      refreshIndexingJobs();
+      currentStorage = undefined;
+      workspaceHasSearchableDocuments = false;
       loadStorage();
       loadFeedbackSummary();
       chatLog.replaceChildren();
       document.getElementById("clear-chat").click();
+      window.dispatchEvent(new CustomEvent("rag:workspace-ready", { detail: { workspaceId: activeWorkspaceId } }));
     });
 
     let pendingWorkspace = null;
@@ -296,27 +201,12 @@
       sessionStorage.setItem("rag-workspace-id", selected);
       workspaceSelect.disabled = false;
       document.getElementById("workspace-create").disabled = false;
+      window.dispatchEvent(new CustomEvent("rag:workspace-ready", { detail: { workspaceId: selected } }));
       await Promise.all([
         loadStorage(),
-        refreshIndexingJobs(),
         loadPipelineInfo(),
         loadFeedbackSummary()
       ]);
-    }
-
-    async function loadStorage() {
-      try {
-        renderStorage(await responseJson(await apiFetch("/api/storage")));
-      } catch (error) {
-        console.error("Could not load storage usage", error);
-        const failure = document.createElement("li");
-        failure.className = "indexed-empty file-status error";
-        failure.textContent = `Could not load storage usage: ${error.message}`;
-        indexedFileList.replaceChildren();
-        indexedFileList.append(failure);
-        storageMessage.textContent = error.message;
-        storageMessage.classList.add("error");
-      }
     }
 
     async function loadFeedbackSummary() {
@@ -332,14 +222,6 @@
     async function loadAccount() {
       try {
         const account = await responseJson(await apiFetch("/api/me"));
-        const limits = await responseJson(await apiFetch("/api/limits"));
-        if (Number.isFinite(limits.indexFileBytes) && limits.indexFileBytes > 0) maxIndexFileBytes = limits.indexFileBytes;
-        if (Number.isInteger(limits.maxAttempts) && limits.maxAttempts > 0) maxProcessingAttempts = limits.maxAttempts;
-        maxUploadFileBytes = limits.fileBytes;
-        maxUploadBatchFiles = limits.batchFiles;
-        maxUploadBatchBytes = limits.batchBytes;
-        document.getElementById("upload-limit").textContent =
-          `Upload up to ${limits.batchFiles} files per batch, ${formatBytes(limits.fileBytes)} per file, and ${formatBytes(limits.batchBytes)} per batch. Extracted text is limited to ${limits.extractedCharacters.toLocaleString()} characters. Supported formats: text, Markdown, CSV, PDF, Office, PNG/JPEG and supported audio/video.`;
         const fullAccess = Array.isArray(account.authorities) && account.authorities.includes("ROLE_FULL_ACCESS");
         accountName.textContent = account.displayName || account.subject;
         accountName.title = accountName.textContent;
@@ -381,6 +263,11 @@
       const question = questionInput.value.trim();
       if (!question || askButton.disabled) return;
       addMessage(question, "user");
+      // Kept in this browser only, for the side navigation's recent questions.
+      if (typeof RecentQuestions !== "undefined") {
+        RecentQuestions.remember(activeWorkspaceId, question);
+        window.dispatchEvent(new Event("rag-recent-questions"));
+      }
       questionInput.value = "";
       askButton.disabled = true;
       chatStatus.classList.remove("error");

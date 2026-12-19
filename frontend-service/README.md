@@ -1,6 +1,6 @@
 # Frontend service
 
-The Nginx frontend serves the landing page, Assistant and Files library from
+The Nginx frontend serves the side-navigation shell: Ask, Library, Admin and How it works from
 `public/`. It proxies same-origin `/api/`, OIDC login/callback, logout, and
 the Files sign-in shortcut to the private Spring `security-service`. Keeping the
 browser and API on one origin preserves the existing session and CSRF-cookie
@@ -9,8 +9,8 @@ model without enabling cross-origin requests.
 The frontend is a separate Compose service and Docker image; it does not own
 authentication, workspace authorization, or application data. Authentication
 and browser policy belong to `security-service`; workspace and data
-authorization remain in `rag-service`. Nginx checks Assistant HTML via `/api/me`; Files and Operations
-HTML require full access through `/api/page-access`. Anonymous requests go to the allowlisted
+authorization remain in `rag-service`. Nginx checks Ask and Library HTML via `/api/me` (every signed-in user); Admin
+HTML requires full access through `/api/page-access`. Anonymous requests go to the allowlisted
 sign-in route; backend errors fail closed. Static assets and the offline and
 sign-in failure notices remain public. Traefik routes local browser traffic to this frontend. Any
 public ingress is deployment-specific and is not included in the Compose
@@ -18,9 +18,8 @@ stack. The Nginx proxy passes the original host and forwarded scheme to Spring
 so OIDC callbacks retain the HTTPS origin. Large uploads are streamed to
 Spring with a 275 MiB proxy request limit, above the API's 250 MiB batch limit.
 
-Document Knowledge Search is the Assistant landing page at `/` and `/assistant`. GitHub and other
-non-admin users can ask questions and manage their own workspace documents
-there, but cannot open Files or Operations. The former public demo is removed.
+Ask is the landing page at `/` and `/assistant`; the Library (`/files`) is where every signed-in user adds and
+manages their own workspace documents; Admin (`/ops`) is for full-access accounts.
 
 ## Frontend coding-agent sessions
 
@@ -44,7 +43,7 @@ prevent it.
 
 ## Progressive Web App
 
-The Assistant and Files pages are installable as a Progressive Web App
+The pages are installable as a Progressive Web App
 (`public/manifest.webmanifest`, icons in `public/icons/`). `public/pwa.js`
 registers `public/sw.js`, which precaches only static assets and the public
 `offline.html`, bypassing the browser HTTP cache
@@ -76,7 +75,7 @@ Build and run it with the root Compose stack:
 docker compose up -d --build frontend rag-service
 ```
 
-The `Frontend*SmokeTest` classes load these pages in headless Chromium with the headers
+The `Frontend*Test` classes load these pages in headless Chromium with the headers
 from `nginx/security-headers.conf` and a stubbed backend, and run a basic
 accessibility audit (language, landmarks, heading order, unique ids, image
 `alt` text, accessible names). The Assistant loads its styles and scripts from
@@ -87,3 +86,6 @@ repository root after changing `public/` or the Content-Security-Policy:
 sh scripts/testing/test.sh frontend
 sh scripts/testing/test-frontend-auth.sh
 ```
+
+The build also generates `public/mockups/views.generated.js` (not checked in) from the Ask, Library and Admin pages;
+run `node frontend-service/public/mockups/generate-views.mjs frontend-service/public` to create it locally.

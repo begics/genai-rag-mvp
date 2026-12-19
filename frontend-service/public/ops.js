@@ -4,11 +4,14 @@
   const status = document.getElementById("ops-status");
   const tiles = document.getElementById("ops-tiles");
   const login = document.getElementById("ops-login");
-  const changes = document.getElementById("ops-changes");
-  const changesStatus = document.getElementById("ops-changes-status");
   const accountName = document.getElementById("account-name");
   const loginLink = document.getElementById("login-link");
   const logoutButton = document.getElementById("logout-button");
+  const readinessState = document.getElementById("ops-readiness-state");
+  const readinessCopy = document.getElementById("ops-readiness-copy");
+  const readinessCheckedAt = document.getElementById("ops-readiness-checked-at");
+  const changes = document.getElementById("ops-changes");
+  const changesStatus = document.getElementById("ops-changes-status");
   let requestNumber = 0;
   let changesRequestNumber = 0;
 
@@ -18,6 +21,51 @@
     return RagApi.responseJson(response);
   }
 
+  function renderReadiness(state, checkedAt) {
+    const labels = {
+      HEALTHY: "Healthy",
+      DEGRADED: "Degraded",
+      UNAVAILABLE: "Unavailable",
+      UNKNOWN: "Unknown"
+    };
+    const explanations = {
+      HEALTHY: "The application readiness signal is healthy. This does not test every provider or the end-to-end answer path.",
+      DEGRADED: "The application readiness signal reports degraded readiness.",
+      UNAVAILABLE: "The application readiness signal reports that the application is unavailable.",
+      UNKNOWN: "The application readiness signal could not establish a known state."
+    };
+    readinessState.className = `readiness-state ${state.toLowerCase()}`;
+    readinessState.dataset.state = state;
+    readinessState.textContent = labels[state];
+    readinessCopy.textContent = explanations[state];
+    readinessCheckedAt.textContent = checkedAt
+      ? `Last checked: ${checkedAt.toLocaleString()}` : "Last checked: not available";
+  }
+
+  function showUnknownReadiness() {
+    renderReadiness("UNKNOWN", null);
+    readinessCopy.textContent = "The readiness status could not be read.";
+  }
+
+  async function loadReadiness() {
+    try {
+      const result = await getJson("/api/ops/readiness");
+      if (!result || !["HEALTHY", "DEGRADED", "UNAVAILABLE", "UNKNOWN"].includes(result.state)
+          || typeof result.checkedAt !== "string") {
+        showUnknownReadiness();
+        return;
+      }
+      const checkedAt = new Date(result.checkedAt);
+      if (Number.isNaN(checkedAt.getTime())) {
+        showUnknownReadiness();
+        return;
+      }
+      renderReadiness(result.state, checkedAt);
+    } catch {
+      showUnknownReadiness();
+    }
+  }
+
   async function loadAccount() {
     try {
       const user = await getJson("/api/me");
@@ -25,29 +73,15 @@
       accountName.title = accountName.textContent;
       loginLink.hidden = true;
       logoutButton.hidden = false;
+      const fullAccess = Array.isArray(user.authorities) && user.authorities.includes("ROLE_FULL_ACCESS");
+      document.querySelectorAll("[data-full-access]").forEach(link => { link.hidden = !fullAccess; });
     } catch (error) {
       accountName.textContent = "";
       loginLink.hidden = error.status !== 401;
       logoutButton.hidden = true;
+      document.querySelectorAll("[data-full-access]").forEach(link => { link.hidden = true; });
     }
   }
-
-  logoutButton.addEventListener("click", async () => {
-    try {
-      const response = await RagApi.request("/logout", { method: "POST", headers: { Accept: "application/json" } });
-      if (!response.ok) await RagApi.responseJson(response);
-      const location = response.headers.get("X-Logout-Location");
-      if (!location) {
-        status.textContent = "Logout failed: response did not include the identity-provider destination.";
-        return;
-      }
-      window.location.assign(location);
-    } catch (error) {
-      status.textContent = `Logout failed: ${error.message}`;
-    }
-  });
-
-  loadAccount();
 
   function showError(error) {
     tiles.hidden = true;
@@ -81,8 +115,10 @@
     if (event.eventType === "RETRIEVAL_RECOMMENDED") {
       try {
         const detail = JSON.parse(event.detail);
+        const valid = config => config && Number.isInteger(config.maxResults)
+          && Number.isInteger(config.candidateResults);
         const format = config => `maximum results ${config.maxResults}, candidates ${config.candidateResults}`;
-        if (typeof detail.recommendationId === "string" && detail.from && detail.to) {
+        if (typeof detail.recommendationId === "string" && valid(detail.from) && valid(detail.to)) {
           return `Pending human review (${detail.recommendationId}). Current: ${format(detail.from)}. Proposed: ${format(detail.to)}.`;
         }
       } catch (error) {
@@ -210,6 +246,28 @@
       changesStatus.textContent = `Workspace records could not be loaded: ${error.message}`;
     }
   }
+
+  window.HowMap.mount(document.getElementById("ops-guide-map"), {});
+  loadReadiness();
+  window.setInterval(loadReadiness, 15_000);
+  loadAccount();
+
+  logoutButton.addEventListener("click", async () => {
+    try {
+      const response = await RagApi.request("/logout", {
+        method: "POST", headers: { Accept: "application/json" }
+      });
+      if (!response.ok) await RagApi.responseJson(response);
+      const location = response.headers.get("X-Logout-Location");
+      if (!location) {
+        status.textContent = "Logout failed: response did not include the identity-provider destination.";
+        return;
+      }
+      window.location.assign(location);
+    } catch (error) {
+      status.textContent = `Logout failed: ${error.message}`;
+    }
+  });
 
   workspace.addEventListener("change", () => {
     sessionStorage.setItem("rag-workspace-id", workspace.value);

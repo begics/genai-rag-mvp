@@ -47,7 +47,7 @@ class FrontendAnswerEvidenceTest extends FrontendSmokeSupport {
 
   @Test
   void citationsAreNumberedLinksToVisibleSourceCardsAndOtherMarkersStayText() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       answerWith(result("Maintenance is on Sunday [1]. Backups run nightly [1, 2]. Unknown [7] and [0] stay text.", "SUPPORTED"));
       ask(origin, "When is maintenance?");
       var answer = page.locator("#chat-log .message.assistant .answer-text");
@@ -76,7 +76,7 @@ class FrontendAnswerEvidenceTest extends FrontendSmokeSupport {
 
   @Test
   void answerTextIsNeverInterpretedAsMarkup() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       answerWith(result("<img src=x onerror=window.pwned=1> Sunday [1]", "SUPPORTED"));
       ask(origin, "When?");
       var answer = page.locator("#chat-log .message.assistant .answer-text");
@@ -89,7 +89,7 @@ class FrontendAnswerEvidenceTest extends FrontendSmokeSupport {
 
   @Test
   void eachAnswerSaysInPlainWordsHowItWasChecked() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       String[][] cases = {
           {"SUPPORTED", "checked", "Checked against 2 passages from 2 documents before it was shown."},
           {"REUSED", "reused", "Reused from an earlier answer to the same question"},
@@ -111,7 +111,7 @@ class FrontendAnswerEvidenceTest extends FrontendSmokeSupport {
 
   @Test
   void followUpsScopeTheNextQuestionOrAskForMoreDetailWithoutSendingAnything() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       answerWith(result("Backups run nightly [2].", "SUPPORTED"));
       ask(origin, "When do backups run?");
       var followUps = page.locator("#chat-log .message.assistant .follow-ups button");
@@ -130,7 +130,7 @@ class FrontendAnswerEvidenceTest extends FrontendSmokeSupport {
 
   @Test
   void feedbackIsVisibleAndASourceCanBeReportedAsWrong() throws Exception {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       answerWith(result("Backups run nightly [2].", "SUPPORTED"));
       page.route("**/api/feedback", route -> route.fulfill(new Route.FulfillOptions()
           .setStatus(200).setContentType("application/json").setBody("{}")));
@@ -153,7 +153,7 @@ class FrontendAnswerEvidenceTest extends FrontendSmokeSupport {
   @Test
   void theNewControlsAreTouchSizedOnAPhone() {
     page.setViewportSize(375, 812);
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       answerWith(result("Maintenance is on Sunday [1].", "SUPPORTED"));
       ask(origin, "When?");
       String small = String.valueOf(page.evaluate(SMALL_TARGETS));

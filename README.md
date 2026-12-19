@@ -46,8 +46,7 @@ platform-core/                 Shared infrastructure configuration and assets
   auth/ proxy/ data/ storage/  Keycloak, Traefik, PostgreSQL, Redis, RustFS
   processing/ security/        Docling and ClamAV
   models/                       Optional local model infrastructure (not wired as an application provider)
-frontend-service/              Nginx image, installable Assistant/Files PWA, and same-origin API/OIDC proxy
-frontend-next-service/         Parallel redesigned frontend; overlays shared frontend assets in its image
+frontend-service/              Nginx image, installable Ask/Library/Admin PWA with side navigation, and same-origin API/OIDC proxy
 rag-services/
   shared-libs-and-api/         Shared API DTOs, service ports, and domain types
   shared-spring-common/        Shared Spring HTTP, security, tracing, and workspace components
@@ -278,7 +277,7 @@ The `CI` workflow runs on pull requests and pushes to `main`. Three jobs run in
 parallel: `maven` validates the base, `dev_test_2`, and optional tracing Compose
 configurations and runs the Maven suite (including integration and load test
 tags), `frontend smoke` runs the Playwright smoke test, and `build images` builds
-the `rag-service`, `rag-quality-agent`, `frontend`, `frontend-next`,
+the `rag-service`, `rag-quality-agent`, `frontend`,
 `extractor-service`, and custom `keycloak` images.
 The `verify` job passes only when all three succeed, so it remains the
 single required check. CI does not publish images or deploy to
@@ -544,7 +543,7 @@ The same RAGAS command also indexes four synthetic error-case documents from `te
 Six additional observatory QA cases were generated with Meta's [Synthetic Data Kit](https://github.com/meta-llama/synthetic-data-kit) from `tests/evaluation-cases/synthetic-planner-seed.txt`, manually checked against that fictional source, and included in the JUnit agent evaluation. See `tests/evaluation-cases/synthetic-planner-qa.json` for the expected facts. These cases are held-out quality checks, not training data.
 
 GitHub Actions runs the Maven test suite, validates the base, `dev_test_2`, and
-optional tracing Compose files, and builds the `rag-service`, `frontend`, `frontend-next`, `extractor-service`, and custom `keycloak` images on pull requests
+optional tracing Compose files, and builds the `rag-service`, `frontend`, `extractor-service`, and custom `keycloak` images on pull requests
 and pushes to `main`. The Maven suite includes a deterministic
 document-ingestion pipeline test for UTF-8 text, PDFs, Office files, images,
 and synthetic audio. It controls the Docling, scanner, transcription,

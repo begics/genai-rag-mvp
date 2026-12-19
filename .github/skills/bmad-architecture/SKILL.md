@@ -56,8 +56,7 @@ The pipeline follows three stages: Data Preparation (load → heading-aware chun
   page numbers. Retrieval and source disclosures
   preserve optional PDF page numbers. Converter detections are not guaranteed
   comprehensive graphics counts or independently verified page references.
-- `frontend-service` and the parallel `frontend-next-service`, which overlays
-  its redesigned assets on shared frontend assets; `platform-core` (Keycloak, Traefik, ClamAV, Docling,
+- `frontend-service`; `platform-core` (Keycloak, Traefik, ClamAV, Docling,
   reranker, storage), PostgreSQL/pgvector, RustFS, and Redis via Compose.
   The frontend checks Assistant HTML via `/api/me` and restricted pages via
   `/api/page-access` through `security-service`; coarse authorization is

@@ -46,7 +46,7 @@ class FrontendShellSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void rotatedCsrfTokenIsRefreshedAndTheStateChangingRequestReplayed() {
-    for (String base : List.of(baseUrl, nextBaseUrl)) {
+    for (String base : List.of(baseUrl)) {
       apiCalls.clear();
       page.navigate(base + "/assistant",
           new Page.NavigateOptions().setWaitUntil(com.microsoft.playwright.options.WaitUntilState.NETWORKIDLE));
@@ -135,7 +135,7 @@ class FrontendShellSmokeTest extends FrontendSmokeSupport {
         }""");
     assertTrue(cached.containsAll(List.of("/offline.html", "/files.js", "/ops-metrics.css",
         "/how-map.js", "/how-map.css", "/how-it-works.css", "/api-client.js",
-        "/files-library.js", "/files-budget.js", "/assistant-answers.js", "/assistant-pipeline.js")), cached.toString());
+        "/files-library.js", "/assistant-answers.js", "/assistant-pipeline.js")), cached.toString());
     assertTrue(!cached.contains("/ops-guide.css"), cached.toString());
     assertTrue(cached.stream().noneMatch(path -> path.startsWith("/api/") || path.equals("/")
         || path.equals("/files") || path.equals("/index.html")), cached.toString());

@@ -29,7 +29,7 @@ class FrontendBaselineTest extends FrontendSmokeSupport {
   void pageLoadsOfBothFrontends() {
     for (String path : List.of("/assistant", "/files", "/ops", "/how-it-works")) {
       for (int width : new int[] {1280, 375}) {
-        for (String origin : List.of(baseUrl, nextBaseUrl)) {
+        for (String origin : List.of(baseUrl)) {
           print(origin, path, width, "default stub library (3 files)", median(origin, path, width, 3, false));
         }
       }
@@ -40,7 +40,7 @@ class FrontendBaselineTest extends FrontendSmokeSupport {
   void filesAndAssistantWithLargerLibraries() {
     for (int files : new int[] {0, 200, 2000}) {
       for (String path : List.of("/files", "/assistant")) {
-        for (String origin : List.of(baseUrl, nextBaseUrl)) {
+        for (String origin : List.of(baseUrl)) {
           print(origin, path, 1280, files + " files", median(origin, path, 1280, files, false));
         }
       }
@@ -50,7 +50,7 @@ class FrontendBaselineTest extends FrontendSmokeSupport {
   @Test
   void renderCostAndPollingRequestsOnTheFilesPage() {
     for (int files : new int[] {200, 2000}) {
-      for (String origin : List.of(baseUrl, nextBaseUrl)) {
+      for (String origin : List.of(baseUrl)) {
         List<Double> renders = new ArrayList<>();
         Page current = open(origin, "/files", 1280, files, false, new CopyOnWriteArrayList<>());
         for (int i = 0; i < RUNS; i++) {

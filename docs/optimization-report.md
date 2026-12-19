@@ -372,3 +372,15 @@ Evaluations, Incidents, Budget, Settings), each reachable by a link under Admin 
 menu below 1024 px). The workspace and period selectors stay at the top because they scope Quality, Incidents and
 Settings. Metric tiles sit below a "Quality and cost" heading. No API or access change. The classic client is unchanged
 until it is retired.
+
+### Next client redesign, phase 5: the switch
+
+The redesigned client is now the only frontend. The directory is `frontend-service` again (it held the classic client
+before), the Compose service is `frontend`, and Traefik's main entry point (4443 locally) serves it; the second entry
+point 9444 and the `frontend-next` service are gone. The assets the Next client had borrowed moved into
+`frontend-service/public` and the `shared-assets.txt` mechanism is removed. Parity: every classic browser test either
+has a counterpart for the new client or covered a flow that left on purpose (the Ask preparation wizard, the Files
+page's budget panel, the separate Live processing panel, the classic navigation labels), and those were removed. Tests
+that mixed both clients now run once. A limited account may open the Library (200) and still gets 403 for Admin. The
+Keycloak client still lists the old 9444 redirect URI; it is harmless and can be removed from the realm later. The
+integration VM keeps the previous version until it is deployed.

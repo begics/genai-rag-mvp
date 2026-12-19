@@ -49,7 +49,7 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void aLargeLibraryRendersAWindowOfRowsAndGrowsOnRequestInBothClients() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       page.route("**/api/storage", route -> route.fulfill(
           new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
               .setBody(library(250))));
@@ -89,7 +89,7 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void aRefreshRebuildsOnlyTheRowsThatChangedInBothClients() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       AtomicReference<String> storage = new AtomicReference<>(STORAGE);
       page.route("**/api/storage", route -> route.fulfill(
           new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
@@ -122,7 +122,7 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void aTimerPollReadsOnlyTheJobListUnlessAJobChangesStatusInBothClients() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       AtomicReference<String> jobs = new AtomicReference<>("[" + QUEUED_JOB + "]");
       page.route("**/api/indexing-jobs", route -> route.fulfill(
           new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
@@ -253,25 +253,15 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
     assertEquals(50.0, ((Number) page.locator("#index-usage-bar").evaluate("bar => bar.value")).doubleValue());
   }
 
-  @Test
-  void theClassicFilesPageShowsLiveProcessingForTheVirusScanStage() {
-    String scanning = JOB.formatted("aaaaaaaa-0000-0000-0000-000000000003", UPLOADS + "scan.pdf",
-        "PROCESSING", "SCANNING", "null", "null");
-    page.route("**/api/indexing-jobs", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
-            .setBody("[" + scanning + "]")));
-    for (String origin : List.of(baseUrl)) {
-      page.navigate(origin + "/files");
-      assertThat(page.locator("#live-progress")).isVisible();
-      assertThat(page.locator("#live-progress-list")).containsText("scan.pdf");
-      assertThat(page.locator("#live-progress-list li[aria-current='step']")).hasText("Virus scan");
-      assertThat(page.locator("#live-progress-list .live-active-name")).hasText("Virus scan");
-    }
+  private void openLibraryShowingAll() {
+    page.navigate(baseUrl + "/files");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+    page.locator("[data-library-view='all']").click();
   }
 
   @Test
   void filesShowsAdvisoryBudgetAndSubmitsAnApprovalRequest() {
-    page.navigate(baseUrl + "/files");
+    page.navigate(baseUrl + "/ops");
     assertThat(page.locator("#budget-amount")).hasText("CHF 1.00");
     assertThat(page.locator("#budget-status")).containsText("Budget reached or exceeded");
     assertThat(page.locator("#budget-status")).containsText("CHF 1.250000000001");
@@ -301,7 +291,7 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
       assertEquals(CSRF_TOKEN, route.request().headers().get("x-xsrf-token"));
       route.fulfill(new com.microsoft.playwright.Route.FulfillOptions().setStatus(204));
     });
-    page.navigate(baseUrl + "/files");
+    page.navigate(baseUrl + "/ops");
     assertThat(page.locator("#budget-admin")).isVisible();
     assertThat(page.locator("#budget-admin-requests")).containsText("alice · CHF 5.00");
     page.waitForResponse(response -> response.url().endsWith("/approve"),
@@ -321,7 +311,7 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
       route.fulfill(new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
           .setBody(QUEUED_JOB.replace("\"QUEUED\"", "\"CANCELLED\"")));
     });
-    page.navigate(baseUrl + "/files");
+    openLibraryShowingAll();
     page.locator("#search-input").fill("notes");
     page.locator("#select-all").check();
     // The first enqueue is still awaiting a response, but the server has created its job.
@@ -359,7 +349,7 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
           .setBody(REVIEW_JOB.replace("\"AWAITING_APPROVAL\"", "\"CANCELLED\"")
               .replace("\"REVIEW_PENDING\"", "\"CANCELLED\"")));
     });
-    page.navigate(baseUrl + "/files");
+    openLibraryShowingAll();
     page.locator("#select-all").check();
     page.locator("#bulk-approve-button").click();
     page.locator("#bulk-review-confirmation").check();
@@ -415,7 +405,7 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
       route.fulfill(new com.microsoft.playwright.Route.FulfillOptions().setStatus(fail ? 409 : 200)
           .setContentType("application/json").setBody(fail ? "{\"detail\":\"Already reviewed\"}" : "{}"));
     });
-    page.navigate(baseUrl + "/files");
+    openLibraryShowingAll();
     page.locator("#select-all").check();
     page.locator("#bulk-approve-button").click();
     assertThat(page.locator("#bulk-review-results")).containsText("2 ready for approval; 1 selected files skipped");
@@ -462,7 +452,7 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void filesLibraryListsWorkspaceFilesFiltersThemAndSubmitsOneForScreening() {
-    page.navigate(baseUrl + "/files");
+    openLibraryShowingAll();
 
     assertThat(page.locator("#page-status")).hasText("3 files in this workspace.");
     assertThat(page.locator("#workspace-select")).hasValue(WORKSPACE_ID);
@@ -499,7 +489,7 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void filesLibraryShowsDocumentStatisticsAndUnknownDetections() {
-    page.navigate(baseUrl + "/files");
+    openLibraryShowingAll();
     page.locator("#file-rows tr").first()
         .getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
             new com.microsoft.playwright.Locator.GetByRoleOptions().setName("Details").setExact(true))
@@ -522,7 +512,7 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
         {"available":false,"characters":null,"letters":null,"words":null,
          "physicalPages":null,"detectedPictures":null,"detectedTables":null,"slideCount":2}
         """;
-    page.navigate(baseUrl + "/files");
+    openLibraryShowingAll();
     page.locator("#file-rows tr").first()
         .getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
             new com.microsoft.playwright.Locator.GetByRoleOptions().setName("Details").setExact(true))

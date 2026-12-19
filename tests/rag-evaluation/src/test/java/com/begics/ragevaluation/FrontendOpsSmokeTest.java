@@ -312,7 +312,7 @@ class FrontendOpsSmokeTest extends FrontendSmokeSupport {
     page.route("**/api/ops/incidents", route -> route.fulfill(new com.microsoft.playwright.Route.FulfillOptions()
         .setStatus(400).setContentType("application/problem+json")
         .setBody(problem.formatted("Incident notes are not available for this workspace"))));
-    for (String origin : java.util.List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : java.util.List.of(baseUrl)) {
       page.navigate(origin + "/ops");
       assertThat(page.locator("#ops-status")).containsText("Period must be between 1 and 90 days");
       assertThat(page.locator("#ops-status")).containsText("Error reference: ref-123");

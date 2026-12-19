@@ -69,7 +69,7 @@ The answer context numbers each retrieved passage (`[1]`, `[2]`, … in the orde
 rule asking the model to cite those numbers, so a client can link each marker to its source. Grounding still decides
 whether an answer is shown. `executionMetadata.grounding` reports the verdict: `SUPPORTED` (checked now and accepted),
 `NOT_SUPPORTED` (withheld; the fixed refusal text is returned) or `REUSED` (an earlier checked answer from the cache); it is
-null from older servers. Both Assistant pages render this with `frontend-service/public/answer-evidence.js`: citation
+null from older servers. The Ask page renders this with `frontend-service/public/answer-evidence.js`: citation
 links to visible source cards, one sentence about the check, follow-ups, visible feedback with a per-source "Wrong
 source" report (sent as not-helpful feedback naming the source), and folded technical details. The effect of the
 citation rule on real answers is unmeasured until a real-provider evaluation.
@@ -86,7 +86,7 @@ guard as the stage. Because the elapsed time changes on every read, the job list
 while a job runs; an idle list still gets 304.
 
 Both Files pages poll the list every second while a file is queued or processing and draw each file's steps, the active
-step's name and a `<progress>` bar from these fields (`frontend-service/public/progress-model.js`, shared by both clients).
+step's name and a `<progress>` bar from these fields (`frontend-service/public/progress-model.js`, ).
 
 ## Verify
 

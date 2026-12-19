@@ -85,17 +85,11 @@ class FrontendAccessibilityDepthTest extends FrontendSmokeSupport {
   private String uploadButtonFor(String origin, String files) {
     page.route("**/api/limits", route -> route.fulfill(
         new Route.FulfillOptions().setContentType("application/json").setBody(LIMITS)));
-    // Classic adds documents on its Ask page; the Next client's Library is its Files page.
-    page.navigate(origin + (origin.equals(baseUrl) ? "/assistant" : "/files"));
+    page.navigate(origin + "/files");
     page.waitForFunction("() => isAuthenticated && !!currentStorage");
-    if (page.locator("#prepare-document").count() > 0 && origin.equals(baseUrl)) page.locator("#prepare-document").click();
-    if (origin.equals(baseUrl)) {
-      page.evaluate("() => { selectedFiles = " + files + "; updateFileSelection(); }");
-    } else {
-      // The Library reads the selection from its file input.
-      page.evaluate("() => { Object.defineProperty(document.getElementById('file-input'), 'files',"
-          + " { configurable: true, value: " + files + " }); renderUploadQueue(); }");
-    }
+    // The Library reads the selection from its file input.
+    page.evaluate("() => { Object.defineProperty(document.getElementById('file-input'), 'files',"
+        + " { configurable: true, value: " + files + " }); renderUploadQueue(); }");
     return page.locator("#upload-button").textContent().trim()
         + "|" + page.locator("#upload-button").isDisabled();
   }
@@ -109,31 +103,18 @@ class FrontendAccessibilityDepthTest extends FrontendSmokeSupport {
 
   @Test
   void uploadFileLimitIsEnforcedBelowAtAndAboveTheBoundaryInBothClients() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       expectUpload(origin, "[{name:'a.txt',size:9}]", null, false, "below the file limit");
       expectUpload(origin, "[{name:'a.txt',size:10}]", null, false, "at the file limit");
       expectUpload(origin, "[{name:'a.txt',size:11}]",
-          origin.equals(baseUrl) ? "A file exceeds 10 bytes" : "1 file(s) exceed 10 B", true,
+          "1 file(s) exceed 10 B", true,
           "above the file limit");
     }
   }
 
-  /** The Next client prepares exactly one document per run, so batch limits apply to the classic client. */
-  @Test
-  void uploadBatchLimitsAreEnforcedBelowAtAndAboveTheBoundaryInTheClassicClient() {
-    expectUpload(baseUrl, "[{name:'a',size:5},{name:'b',size:5},{name:'c',size:5}]", null, false,
-        "at the batch file count");
-    expectUpload(baseUrl, "[{name:'a',size:1},{name:'b',size:1},{name:'c',size:1},{name:'d',size:1}]",
-        "Select at most 3 files", true, "above the batch file count");
-    expectUpload(baseUrl, "[{name:'a',size:10},{name:'b',size:10}]", null, false,
-        "at the batch byte limit");
-    expectUpload(baseUrl, "[{name:'a',size:10},{name:'b',size:10},{name:'c',size:1}]",
-        "Batch exceeds 20 bytes", true, "above the batch byte limit");
-  }
-
   @Test
   void liveRegionsAreNotRewrittenWhileTheLibraryIsUnchanged() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       page.navigate(origin + "/files");
       page.waitForLoadState();
       page.waitForTimeout(800);
@@ -155,7 +136,7 @@ class FrontendAccessibilityDepthTest extends FrontendSmokeSupport {
 
   @Test
   void anExpiredSessionOnTheFilesPageAsksTheUserToSignInInBothClients() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       page.route("**/api/storage", route -> route.fulfill(
           new Route.FulfillOptions().setStatus(401).setContentType("application/json").setBody("{}")));
       page.route("**/api/me", route -> route.fulfill(
@@ -172,7 +153,7 @@ class FrontendAccessibilityDepthTest extends FrontendSmokeSupport {
 
   @Test
   void keyboardOrderHasNoPositiveTabindexAndEveryStopIsVisible() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       for (String path : List.of("/assistant", "/files", "/ops", "/how-it-works")) {
         page.setViewportSize(1280, 812);
         page.navigate(origin + path);
@@ -209,7 +190,7 @@ class FrontendAccessibilityDepthTest extends FrontendSmokeSupport {
 
   @Test
   void theQuestionAndSearchBoxesShowAVisibleChangeWhenFocusedInBothClients() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       for (String[] target : new String[][] {{"/assistant", "#question"}, {"/files", "#search-input"}}) {
         page.setViewportSize(1280, 812);
         page.navigate(origin + target[0]);
@@ -229,7 +210,7 @@ class FrontendAccessibilityDepthTest extends FrontendSmokeSupport {
 
   @Test
   void theBulkReviewDialogTakesFocusAndReturnsItToTheButtonThatOpenedItInBothClients() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       page.navigate(origin + "/files");
       page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
       page.evaluate("() => { if (typeof defaultLibraryView !== 'undefined') defaultLibraryView = false;"
@@ -252,7 +233,7 @@ class FrontendAccessibilityDepthTest extends FrontendSmokeSupport {
   @Test
   void controlsOnEveryPageAreAtLeast44PixelsOnAPhoneInBothClients() {
     StringBuilder report = new StringBuilder();
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       for (String path : List.of("/assistant", "/files", "/ops", "/how-it-works")) {
         page.setViewportSize(375, 812);
         page.navigate(origin + path);
@@ -268,7 +249,7 @@ class FrontendAccessibilityDepthTest extends FrontendSmokeSupport {
   /** Text on the four pages in both clients meets WCAG AA (4.5:1, or 3:1 for large text). */
   @Test
   void textOnEveryPageMeetsAaContrastInBothClients() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       for (String path : List.of("/assistant", "/files", "/ops", "/how-it-works")) {
         page.setViewportSize(1280, 812);
         page.navigate(origin + path);
@@ -281,7 +262,7 @@ class FrontendAccessibilityDepthTest extends FrontendSmokeSupport {
   @Test
   @EnabledIfEnvironmentVariable(named = "RAG_A11Y_AUDIT", matches = "1")
   void printContrastFindings() {
-    for (String origin : List.of(baseUrl, nextBaseUrl)) {
+    for (String origin : List.of(baseUrl)) {
       for (String path : List.of("/assistant", "/files", "/ops", "/how-it-works")) {
         page.setViewportSize(1280, 812);
         page.navigate(origin + path);
