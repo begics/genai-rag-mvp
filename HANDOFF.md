@@ -29,6 +29,11 @@ only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- `dev_test_2` was then updated in place to `e5e06f7` (corrective RAG and catalog search) on 2026-12-19 after CI
+  passed; health, initializer (exit 0), structured 401, catalog search refused without sign-in and CSRF (403), new
+  assets, `RAG_CATALOG_ENABLED=true`, no error logs, Flyway V47. The VM deploy of `e5e06f7` failed twice on Docker Hub's
+  unauthenticated pull limit (429 for `eclipse-temurin:27-jre`); nothing was recreated and the VM still runs
+  `integration-20261219-2cae5fe`. Retry after the limit resets, or after `docker login` on the VM.
 - The VM was then updated in place to `2cae5fe` (code identical to `36ea110`: redesign phases 4 and 5 and the 9444
   cleanup) on 2026-12-19 after CI passed; it runs `integration-20261219-2cae5fe` with `integration-20261219-eb9210a` kept
   for rollback. The redesigned client is now the only frontend on its port 4443; port 9444 and the `frontend-next`
