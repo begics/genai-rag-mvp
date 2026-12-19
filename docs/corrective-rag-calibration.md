@@ -60,3 +60,13 @@ multi-part 2 of 2, German and French 7 of 7 (including both cross-language quest
 abstained once the check recognised wordings such as "the sources do not provide information", "ne fournissent pas
 assez d'informations" (the suite's abstention check was widened accordingly). Second searches: 7, none rescued an
 answer and none made one wrong; median time 1.2 s without and 1.5 s with a second search. Abstention precision 1.0.
+
+### Results of 2026-12-20 (VM, `91b8e15`, thresholds 0.5 / 0.01): passed
+
+28 questions, 161 provider calls (known cost CHF 0.007; 44 calls without a published price). All 28 right: paraphrased
+6/6, multi-part 2/2, uncovered 4/4 and 3/3 (abstained), German and French 7/7, hard-retrieval 6/6. The second search
+ran 7 times, all on uncovered questions, and rescued nothing; on the six hard questions the first search (hybrid
+search, reranking and the grader) already found the answer, so no second search was needed. In a corpus this small
+the second search mostly confirms that a question is not covered, at about 0.4 s and two to three extra calls each
+time; whether it rescues answers in a real library is best read from `rag.crag.rescued` against
+`rag.crag.corrections` over time.

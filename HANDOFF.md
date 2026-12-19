@@ -29,6 +29,9 @@ only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- The VM was then updated to `91b8e15` (hard-retrieval questions in the paid evaluation; application unchanged) on
+  2026-12-20 after CI passed; `integration-20261219-91b8e15` runs with `integration-20261219-f5c23eb` kept for rollback.
+  The paid `corrective-live` suite passed there (28 of 28).
 - `dev_test_2` was then updated to `206a812` (corrective lower threshold 0.01) for the paid `corrective-live` runs, and the
   VM to `f5c23eb` (provider rate limits answered as 503, paced evaluation) on 2026-12-19 after CI passed; the VM runs
   `integration-20261219-f5c23eb` with `integration-20261219-459f452` kept for rollback. Usual checks passed.
