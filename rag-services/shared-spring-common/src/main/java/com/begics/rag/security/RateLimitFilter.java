@@ -137,6 +137,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
         // Paper imports also make outbound requests and download up to the upload limit.
         || "/api/uploads/arxiv".equals(path)
         || "/api/uploads/doi".equals(path)
+        // Each catalog search asks up to 18 outside catalogs.
+        || "/api/catalog/search/stream".equals(path)
         || path.equals("/api/indexing-jobs")
         || path.equals("/api/indexing-jobs/s3"))) {
       return 10;

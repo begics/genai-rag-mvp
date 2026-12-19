@@ -63,6 +63,20 @@ now, `200` when it was already in the workspace.
 | `rag.scholarly-import.arxiv-request-interval` | `3s` | Spacing between arXiv metadata requests, as arXiv asks; a request that would wait more than 15 s gets `503` |
 | `rag.scholarly-import.arxiv-oai-url`, `arxiv-pdf-url`, `unpaywall-url` | public endpoints | Source addresses; they pass the same download checks |
 
+## Catalog search
+
+Full-access accounts can search 18 public catalogs from the Library's "Add documents" area
+(`POST /api/catalog/search/stream`, off unless `rag.catalog.enabled`; Compose turns it on). Scientific papers: arXiv,
+OpenAlex (open access), Crossref, DOAJ, Europe PMC, Semantic Scholar, Hugging Face Papers; theses: OpenAlex
+dissertations, HAL; books and reference: Project Gutenberg, Internet Archive, Open Library, LibriVox, Wikipedia,
+Wikisource; code: GitHub, Stack Overflow; and the https links on one page the user names. The catalogs are asked at
+once through the hardened scholarly fetcher, each within `rag.catalog.budget` (12 s); every answer or failure is sent
+as a server-sent event (`results`, `failed`), then `done` carries the list merged by DOI, arXiv id or title and year
+and ordered by reciprocal rank fusion. Results with an arXiv id or a DOI import through the paper import (licence
+check, screening, approval); all others link to their source. Each search sends the topic, author and years to the
+chosen catalogs. Rate limit: 10 searches per minute. Semantic Scholar often refuses requests without an API key and
+then shows as not answered.
+
 ## Answer evidence
 
 The answer context numbers each retrieved passage (`[1]`, `[2]`, … in the order of the returned `sources`) and ends with a

@@ -137,6 +137,7 @@ function handleActionError(error) {
 
 function showAuthenticationRequired() {
   configurePaperImport(null);
+  configureCatalogSearch(false);
   stopPolling();
   isAuthenticated = false;
   accountName.textContent = "";
@@ -381,6 +382,7 @@ async function loadWorkspaces() {
     document.querySelectorAll("[data-full-access]").forEach(link => { link.hidden = !fullAccess; });
     // The Library is for every signed-in user; paper import stays with full access (the server enforces it too).
     configurePaperImport(fullAccess ? limits.paperImport : null);
+    configureCatalogSearch(fullAccess && limits.catalogSearch === true);
     workspaceSelect.disabled = false;
     refreshButton.disabled = false;
     document.getElementById("file-input").disabled = false;

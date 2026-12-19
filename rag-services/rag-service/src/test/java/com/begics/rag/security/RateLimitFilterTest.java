@@ -225,6 +225,7 @@ class RateLimitFilterTest {
   void limitsPaperImportsLikeUploadsToTenPerMinute() throws Exception {
     assertThat(allowedBeforeRefusal(freshFilter(), "POST", i -> "/api/uploads/arxiv")).isEqualTo(10);
     assertThat(allowedBeforeRefusal(freshFilter(), "POST", i -> "/api/uploads/doi")).isEqualTo(10);
+    assertThat(allowedBeforeRefusal(freshFilter(), "POST", i -> "/api/catalog/search/stream")).isEqualTo(10);
   }
 
   @Test

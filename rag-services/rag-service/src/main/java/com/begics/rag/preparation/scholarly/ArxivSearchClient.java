@@ -17,8 +17,6 @@ import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.w3c.dom.Document;
-import org.w3c.dom.Element;
-import org.w3c.dom.NodeList;
 
 /**
  * Suggests arXiv papers for a keyword search through arXiv's Atom search API. Only the keyword search is sent; the
@@ -27,7 +25,6 @@ import org.w3c.dom.NodeList;
  */
 public final class ArxivSearchClient {
   private static final Logger log = LoggerFactory.getLogger(ArxivSearchClient.class);
-  private static final String ATOM = "http://www.w3.org/2005/Atom";
   private static final int MAX_RESULTS = 5;
   private static final int MAX_TERMS = 6;
   private static final int MAX_RESPONSE_BYTES = 1_048_576;
@@ -99,33 +96,13 @@ public final class ArxivSearchClient {
   }
 
   static List<ApiModels.PaperSuggestion> parse(Document document) {
-    NodeList entries = document.getElementsByTagNameNS(ATOM, "entry");
     List<ApiModels.PaperSuggestion> papers = new ArrayList<>();
-    for (int i = 0; i < entries.getLength() && papers.size() < MAX_RESULTS; i++) {
-      Element entry = (Element) entries.item(i);
-      PaperIds.ArxivId id;
-      try {
-        id = PaperIds.arxiv(text(entry, "id").replaceFirst("v\\d{1,3}$", ""));
-      } catch (RuntimeException notAnArxivId) {
-        continue;
-      }
-      String title = text(entry, "title");
-      if (title.isEmpty()) continue;
-      List<String> authors = new ArrayList<>();
-      NodeList authorNodes = entry.getElementsByTagNameNS(ATOM, "author");
-      for (int a = 0; a < authorNodes.getLength() && authors.size() < 5; a++) {
-        String name = text((Element) authorNodes.item(a), "name");
-        if (!name.isEmpty()) authors.add(name);
-      }
-      papers.add(new ApiModels.PaperSuggestion(id.id(), limit(title, 300), authors, id.year()));
+    for (ArxivAtom.Paper paper : ArxivAtom.papers(document)) {
+      if (papers.size() == MAX_RESULTS) break;
+      papers.add(new ApiModels.PaperSuggestion(paper.arxivId(), limit(paper.title(), 300),
+          paper.authors().stream().limit(5).toList(), paper.year()));
     }
     return papers;
-  }
-
-  private static String text(Element parent, String name) {
-    NodeList nodes = parent.getElementsByTagNameNS(ATOM, name);
-    return nodes.getLength() == 0 ? ""
-        : nodes.item(0).getTextContent().replaceAll("\\p{Cntrl}", " ").strip().replaceAll("\\s+", " ");
   }
 
   private static String limit(String value, int max) {

@@ -1,0 +1,76 @@
+package com.begics.rag.catalog;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/** The public catalogs a search can ask, with the group each belongs to. */
+public enum CatalogSource {
+  ARXIV("arXiv", Group.SCIENTIFIC, true),
+  OPENALEX("OpenAlex", Group.SCIENTIFIC, false),
+  CROSSREF("Crossref", Group.SCIENTIFIC, false),
+  DOAJ("DOAJ", Group.SCIENTIFIC, true),
+  EUROPE_PMC("Europe PMC", Group.SCIENTIFIC, false),
+  SEMANTIC_SCHOLAR("Semantic Scholar", Group.SCIENTIFIC, false),
+  HUGGING_FACE("Hugging Face Papers", Group.SCIENTIFIC, true),
+  OPENALEX_THESES("OpenAlex theses", Group.THESES, false),
+  HAL_THESES("HAL theses", Group.THESES, false),
+  GUTENBERG("Project Gutenberg", Group.BOOKS, true),
+  INTERNET_ARCHIVE("Internet Archive", Group.BOOKS, true),
+  OPEN_LIBRARY("Open Library", Group.BOOKS, false),
+  LIBRIVOX("LibriVox", Group.BOOKS, false),
+  WIKIPEDIA("Wikipedia", Group.BOOKS, true),
+  WIKISOURCE("Wikisource", Group.BOOKS, true),
+  GITHUB("GitHub", Group.CODE, true),
+  STACK_OVERFLOW("Stack Overflow", Group.CODE, true),
+  WEBPAGE("Webpage", Group.WEBPAGE, true);
+
+  /** A choice in the search form: several sources at once. */
+  public enum Group { SCIENTIFIC, THESES, BOOKS, CODE, WEBPAGE }
+
+  private final String label;
+  private final Group group;
+  private final boolean fullText;
+
+  CatalogSource(String label, Group group, boolean fullText) {
+    this.label = label;
+    this.group = group;
+    this.fullText = fullText;
+  }
+
+  public String label() {
+    return label;
+  }
+
+  public Group group() {
+    return group;
+  }
+
+  /** The source itself holds readable full text (not only metadata). */
+  public boolean fullText() {
+    return fullText;
+  }
+
+  /**
+   * The sources for a form choice: a group name ({@code scientific}, {@code theses}, {@code books}, {@code code},
+   * {@code webpage}), {@code all} (every source but the webpage, which needs a page address), or one source name.
+   */
+  public static List<CatalogSource> forChoice(String choice) {
+    String value = choice == null || choice.isBlank() ? "SCIENTIFIC" : choice.strip().toUpperCase(Locale.ROOT);
+    if ("ALL".equals(value)) {
+      return Arrays.stream(values()).filter(source -> source != WEBPAGE).toList();
+    }
+    for (Group group : Group.values()) {
+      if (group.name().equals(value)) {
+        return Arrays.stream(values()).filter(source -> source.group == group).toList();
+      }
+    }
+    for (CatalogSource source : values()) {
+      if (source.name().equals(value)) return List.of(source);
+    }
+    throw new IllegalArgumentException("Unknown catalog choice");
+  }
+
+  static final Set<CatalogSource> PAGED_ONCE = Set.of(OPEN_LIBRARY, LIBRIVOX, HUGGING_FACE, WEBPAGE);
+}

@@ -25,6 +25,7 @@
   <script src="/files-detail.js" defer></script>
   <script src="/files-bulk.js" defer></script>
   <script src="/files-upload.js" defer></script>
+  <script src="/files-catalog.js" defer></script>
   <script src="/files-progress.js" defer></script>
   <script src="/files.js" defer></script>
 </head>
@@ -161,6 +162,65 @@
         <p class="privacy-note" id="paper-import-help">An arXiv identifier such as 2401.01234.</p>
         <button class="button secondary" id="paper-import-button" type="submit">Import paper</button>
       </form>
+      <section class="catalog-search" id="catalog-search" aria-labelledby="catalog-heading" hidden>
+        <h3 id="catalog-heading">Search catalogs</h3>
+        <p class="privacy-note" id="catalog-note">Searches open catalogs such as arXiv, OpenAlex, Crossref, Gutenberg or Wikipedia.
+          Your search words are sent to the catalogs you choose. Papers with an arXiv id or DOI can be imported; the
+          import checks the licence and the paper is screened like any upload. Other results open at their source.</p>
+        <form id="catalog-form">
+          <div class="catalog-fields">
+            <label>Topic or title<input id="catalog-topic" type="search" maxlength="300" autocomplete="off"></label>
+            <label>Author<input id="catalog-author" type="text" maxlength="300" autocomplete="off"></label>
+            <label>From year<input id="catalog-year-from" type="text" inputmode="numeric" maxlength="4"></label>
+            <label>To year<input id="catalog-year-to" type="text" inputmode="numeric" maxlength="4"></label>
+            <label>Catalogs<select id="catalog-sources">
+              <optgroup label="Groups">
+                <option value="scientific" selected>Scientific papers (7 catalogs)</option>
+                <option value="theses">Theses (OpenAlex, HAL)</option>
+                <option value="books">Books and reference (6 catalogs)</option>
+                <option value="code">Code and Q&amp;A (GitHub, Stack Overflow)</option>
+                <option value="all">All 17 catalogs</option>
+                <option value="webpage">One webpage</option>
+              </optgroup>
+              <optgroup label="One catalog">
+                <option value="arxiv">arXiv</option>
+                <option value="openalex">OpenAlex</option>
+                <option value="crossref">Crossref</option>
+                <option value="doaj">DOAJ</option>
+                <option value="europe_pmc">Europe PMC</option>
+                <option value="semantic_scholar">Semantic Scholar</option>
+                <option value="hugging_face">Hugging Face Papers</option>
+                <option value="openalex_theses">OpenAlex theses</option>
+                <option value="hal_theses">HAL theses</option>
+                <option value="gutenberg">Project Gutenberg</option>
+                <option value="internet_archive">Internet Archive</option>
+                <option value="open_library">Open Library</option>
+                <option value="librivox">LibriVox</option>
+                <option value="wikipedia">Wikipedia</option>
+                <option value="wikisource">Wikisource</option>
+                <option value="github">GitHub</option>
+                <option value="stack_overflow">Stack Overflow</option>
+              </optgroup>
+            </select></label>
+            <label>Results per catalog<select id="catalog-limit">
+              <option value="4" selected>4</option><option value="6">6</option><option value="10">10</option>
+            </select></label>
+            <label class="catalog-site" id="catalog-site-field" hidden>Webpage address (https)<input id="catalog-site" type="url"
+              maxlength="2000" placeholder="https://"></label>
+          </div>
+          <button class="button secondary" id="catalog-submit" type="submit">Search</button>
+        </form>
+        <p class="catalog-status" id="catalog-status" role="status" aria-live="polite"></p>
+        <div class="catalog-toolbar" id="catalog-toolbar" hidden>
+          <label>Sort<select id="catalog-sort">
+            <option value="best" selected>Best match</option><option value="newest">Newest</option>
+          </select></label>
+          <label class="catalog-check"><input id="catalog-full-text" type="checkbox"> Full text at the source only</label>
+          <div class="catalog-chips" id="catalog-chips" role="group" aria-label="Show results from"></div>
+        </div>
+        <ul class="catalog-results" id="catalog-results" aria-label="Catalog results"></ul>
+        <button class="button text-button" id="catalog-more" type="button" hidden>Load more</button>
+      </section>
       <p class="privacy-note">Audio/video transcription uses the configured service (Infomaniak Whisper or local MLX Whisper when enabled); original media sent for transcription is not redacted. A file becomes searchable only after screening and your approval.</p>
     </section>
 

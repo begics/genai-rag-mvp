@@ -28,7 +28,7 @@ class LimitsAndBudgetControllersTest {
   private final UserBudgetStore store = mock(UserBudgetStore.class);
   private final TestingAuthenticationToken user = new TestingAuthenticationToken("admin", "");
   private final MockMvc mvc = MockMvcBuilders.standaloneSetup(
-      new LimitsController(DocumentLimits.defaults(), imports(null)),
+      new LimitsController(DocumentLimits.defaults(), imports(null), catalog(null)),
       new UserBudgetController(new UserBudgetService(store)))
       .setControllerAdvice(new ApiExceptionHandler()).build();
 
@@ -45,18 +45,28 @@ class LimitsAndBudgetControllersTest {
         .andExpect(jsonPath("$.indexFileBytes").value(com.begics.rag.storage.S3DocumentReader.MAX_INDEX_DOCUMENT_BYTES))
         .andExpect(jsonPath("$.maxAttempts").value(com.begics.rag.store.IndexingJobStore.MAX_PROCESSING_ATTEMPTS))
         .andExpect(jsonPath("$.paperImport.arxiv").value(false))
-        .andExpect(jsonPath("$.paperImport.doi").value(false));
+        .andExpect(jsonPath("$.paperImport.doi").value(false))
+        .andExpect(jsonPath("$.catalogSearch").value(false));
   }
 
   @Test
   void reportsWhichPaperImportsAreTurnedOn() throws Exception {
     var service = mock(ScholarlyImportService.class);
     when(service.availability()).thenReturn(new ScholarlyImportService.Availability(true, false));
-    MockMvcBuilders.standaloneSetup(new LimitsController(DocumentLimits.defaults(), imports(service))).build()
+    MockMvcBuilders.standaloneSetup(new LimitsController(DocumentLimits.defaults(), imports(service),
+        catalog(mock(com.begics.rag.catalog.CatalogSearchService.class)))).build()
         .perform(get("/api/limits"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.paperImport.arxiv").value(true))
-        .andExpect(jsonPath("$.paperImport.doi").value(false));
+        .andExpect(jsonPath("$.paperImport.doi").value(false))
+        .andExpect(jsonPath("$.catalogSearch").value(true));
+  }
+
+  private static ObjectProvider<com.begics.rag.catalog.CatalogSearchService> catalog(
+      com.begics.rag.catalog.CatalogSearchService service) {
+    var beans = new StaticListableBeanFactory();
+    if (service != null) beans.addBean("catalogSearchService", service);
+    return beans.getBeanProvider(com.begics.rag.catalog.CatalogSearchService.class);
   }
 
   private static ObjectProvider<ScholarlyImportService> imports(ScholarlyImportService service) {
