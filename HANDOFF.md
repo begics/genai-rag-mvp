@@ -29,6 +29,10 @@ only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- `dev_test_2` only was then updated in place to `36ea110` (removes the retired 9444 redirect from Keycloak, Compose and
+  the evaluation helpers) on 2026-12-19; the Keycloak init exited 0, `/api/limits` returned the structured 401 and the
+  logs had no errors. It was deployed before CI finished; the first CI run failed on the known JDK HttpClient NPE in the
+  security-service relay test and was re-run.
 - `dev_test_2` only was then updated in place to `5156e0b` (redesign phase 5: the redesigned client is the only frontend
   on 4443; the classic client, the `frontend-next` service and port 9444 are gone) on 2026-12-19 after CI passed; health,
   initializer, 401, asset and log checks passed, Flyway stays at V47, and the orphaned `frontend-next` container was
