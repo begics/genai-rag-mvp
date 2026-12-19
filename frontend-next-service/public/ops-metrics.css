@@ -72,3 +72,9 @@ body.ops-page main, body.ops-page main > * { min-width: 0; }
 
 /* Operations: charts sit under the metric cards and above the debrief. */
 .ops-chart { margin: 4px 0 16px; padding: 16px 18px; border: 1px solid #e3e8f1; border-radius: 14px; background: #fff; }
+
+/* Admin sections: one rhythm, and a jump target that is not flush with the top edge. */
+.admin-section { margin-top: 28px; scroll-margin-top: 16px; }
+body.ops-page .ops-records.admin-section, body.ops-page .ops-budget.admin-section { margin: 28px 0 0; }
+.admin-section > h2 { margin: 0 0 10px; color: #302f28; font-size: 1.15rem; }
+.author-credit { margin-top: 32px; }

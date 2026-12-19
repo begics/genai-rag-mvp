@@ -40,6 +40,28 @@
     }
   });
 
+  // A page lists its own sections under its link when they are marked with data-section-label (Admin does).
+  const sections = [...document.querySelectorAll("main [data-section-label]")];
+  const currentLink = body.querySelector(".app-nav a[aria-current='page']");
+  if (sections.length && currentLink) {
+    const nav = document.createElement("nav");
+    nav.className = "rail-sections";
+    nav.setAttribute("aria-label", `${currentLink.textContent} sections`);
+    const list = document.createElement("ul");
+    for (const section of sections) {
+      const item = document.createElement("li");
+      const link = document.createElement("a");
+      link.href = `#${section.id}`;
+      link.textContent = section.dataset.sectionLabel;
+      link.addEventListener("click", () => setOpen(false));
+      item.append(link);
+      list.append(item);
+    }
+    nav.append(list);
+    // Under the whole list of areas (not inside it), so the area links stay exactly Ask, Library and Admin.
+    currentLink.closest(".app-nav").after(nav);
+  }
+
   function questionBox() {
     return document.getElementById("question");
   }

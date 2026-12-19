@@ -148,3 +148,9 @@ body {
   background: transparent; font-size: .9rem; font-weight: 650; text-decoration: none; }
 .topbar .app-nav a[aria-current="page"] { color: #304f32; border-color: #d1dfc8; background: #eaf0e3; }
 .topbar .app-nav a:hover, .rail-foot .account-link:hover { color: #304f32; background: #f0f3e9; }
+
+/* Section links of the current page (Admin), listed under the areas. */
+.rail-sections ul { display: grid; gap: 2px; margin: 0; padding: 0 0 0 14px; list-style: none; border-left: 2px solid #e5ddce; }
+.rail-sections a { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #514c40;
+  font-size: .85rem; text-decoration: none; }
+.rail-sections a:hover, .rail-sections a:focus-visible { color: #304f32; background: #f0f3e9; }

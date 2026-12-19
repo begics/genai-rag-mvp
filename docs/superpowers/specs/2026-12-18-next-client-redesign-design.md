@@ -88,7 +88,7 @@ generated outputs, a design-token build step, dark mode.
    phase 3 instead, together with opening the Library, so non-administrators never lose the way to add documents.
 3. Library table with chips, Next column and in-row progress; Add flow; budget moved out; the Library opens to
    signed-in users and the preparation wizard leaves Ask (large). **Done 2026-12-19.**
-4. Admin long page with sections and budget (medium).
+4. Admin long page with sections and budget (medium). **Done 2026-12-19.**
 5. Parity checklist, then the switch and the classic retirement (medium, separate go-ahead).
 
 Each phase ends with its browser tests, a mutation check, the full verify, the frontend and load lanes, screenshots at

@@ -364,3 +364,11 @@ signed-in user for their own workspaces (Nginx now requires full access only for
 storage budget and other full-access controls stay hidden for others and the server still enforces them. The budget
 moved to Admin. The preparation wizard left Ask: Ask is questions and answers, and its empty state points to the
 Library. The classic client is unchanged until it is retired.
+
+### Next client redesign, phase 4: Admin
+
+`/ops` in the Next client is now the Admin page: one long page with six sections in a fixed order (Health, Quality,
+Evaluations, Incidents, Budget, Settings), each reachable by a link under Admin in the side navigation (in the phone
+menu below 1024 px). The workspace and period selectors stay at the top because they scope Quality, Incidents and
+Settings. Metric tiles sit below a "Quality and cost" heading. No API or access change. The classic client is unchanged
+until it is retired.
