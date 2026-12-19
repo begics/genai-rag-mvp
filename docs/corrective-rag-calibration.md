@@ -6,10 +6,10 @@ Corrective retrieval checks the retrieved passages before an answer is written (
 | Setting | Default | Meaning |
 |---|---|---|
 | `RAG_CORRECTIVE_SCORE_UPPER` | `0.5` | Best reranker score at or above this: the evidence fits, no model call |
-| `RAG_CORRECTIVE_SCORE_LOWER` | `0.05` | Best score below this: the evidence does not fit, no model call; passages below it are dropped |
+| `RAG_CORRECTIVE_SCORE_LOWER` | `0.01` | Best score below this: the evidence does not fit, no model call; passages below it are dropped |
 
-Between the two, the answer model grades the passages. The defaults are a starting point, **not yet calibrated**:
-reranker scores differ between models, so they must be set from a measurement with the rerank model in use.
+Between the two, the answer model grades the passages. Reranker scores differ between models, so the thresholds are set
+from a measurement with the rerank model in use (see the table at the end).
 
 ## Run the measurement (paid)
 
@@ -42,4 +42,5 @@ Record the chosen values, the rerank model and the report date here when they ch
 
 | Date | Rerank model | upper | lower | Notes |
 |---|---|---|---|---|
-| — | — | 0.5 | 0.05 | Defaults, not yet measured |
+| — | — | 0.5 | 0.05 | First defaults, before any measurement |
+| 2026-12-19 | rerank model of `dev_test_2` (Infomaniak) | 0.5 | 0.01 | First paid run, 22 questions: answered 0.071 to 0.999, uncovered at most 0.227 (five below 0.008); a French question on an English document scored 0.026 and was wrongly cut off at 0.05, so `lower` went to 0.01 to send such cases to the grader |

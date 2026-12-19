@@ -24,7 +24,7 @@ class CorrectiveRetrievalConfiguration {
       ObjectProvider<RetrievalGrader> grader,
       @Value("${rag.corrective.grader-enabled:true}") boolean graderEnabled,
       @Value("${rag.corrective.score.upper:0.5}") double upper,
-      @Value("${rag.corrective.score.lower:0.05}") double lower) {
+      @Value("${rag.corrective.score.lower:0.01}") double lower) {
     return new RetrievalEvaluator(graderEnabled ? grader.getIfAvailable() : null, upper, lower);
   }
 

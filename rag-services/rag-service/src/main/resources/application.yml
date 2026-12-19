@@ -125,7 +125,7 @@ rag:
     max-rounds: ${RAG_CORRECTIVE_MAX_ROUNDS:1}
     score:
       upper: ${RAG_CORRECTIVE_SCORE_UPPER:0.5}
-      lower: ${RAG_CORRECTIVE_SCORE_LOWER:0.05}
+      lower: ${RAG_CORRECTIVE_SCORE_LOWER:0.01}
     # arXiv suggestions for uncovered questions; also needs rag.scholarly-import.enabled and a full-access caller.
     suggestions-enabled: ${RAG_CORRECTIVE_SUGGESTIONS_ENABLED:true}
     suggestions-budget: ${RAG_CORRECTIVE_SUGGESTIONS_BUDGET:5s}

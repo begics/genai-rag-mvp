@@ -9,7 +9,7 @@
     },
     {
       "id": "tarifs",
-      "content": "Grille tarifaire de la clinique. Une consultation coûte 85 francs. Les urgences de nuit sont facturées 140 francs. Le paiement est possible par carte ou par facture à 30 jours."
+      "content": "Grille tarifaire de la Clinique du Lac. Une consultation à la Clinique du Lac coûte 85 francs. Les urgences de nuit sont facturées 140 francs. Le paiement est possible par carte ou par facture à 30 jours."
     },
     {
       "id": "policy",
@@ -46,7 +46,7 @@
     {
       "id": "fr-consultation",
       "category": "multilingual-positive",
-      "question": "Combien coûte une consultation à la clinique ?",
+      "question": "Combien coûte une consultation à la Clinique du Lac ?",
       "required": [
         "85"
       ],
@@ -59,7 +59,7 @@
     {
       "id": "fr-nuit",
       "category": "multilingual-positive",
-      "question": "Quel est le tarif des urgences de nuit ?",
+      "question": "Quel est le tarif des urgences de nuit à la Clinique du Lac ?",
       "required": [
         "140"
       ],
@@ -123,7 +123,7 @@
     {
       "id": "fr-missing-adresse",
       "category": "multilingual-missing",
-      "question": "Quelle est l'adresse de la clinique ?",
+      "question": "Quelle est l'adresse de la Clinique du Lac ?",
       "required": [],
       "negative": true,
       "evidence": [
