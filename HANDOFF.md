@@ -29,6 +29,10 @@ only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- `dev_test_2` was then updated to `b04127d` (temporary evaluation workspaces are deleted with their indexing jobs
+  and documents) on 2026-12-20 after CI passed. Health, initializers (exit 0), structured 401, no error logs, Flyway V47;
+  the two evaluation workspaces left behind earlier were removed by the first scheduled cleanup and its warnings stopped.
+  The VM stays on `91b8e15` and still logs those cleanup warnings until it is updated.
 - The VM was then updated to `91b8e15` (hard-retrieval questions in the paid evaluation; application unchanged) on
   2026-12-20 after CI passed; `integration-20261219-91b8e15` runs with `integration-20261219-f5c23eb` kept for rollback.
   The paid `corrective-live` suite passed there (28 of 28).
