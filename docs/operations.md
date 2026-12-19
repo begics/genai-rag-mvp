@@ -32,7 +32,7 @@ For details, see the [current handoff](../HANDOFF.md).
 
 | Target | Application revision | Access | Latest checks |
 | --- | --- | --- | --- |
-| Local `dev_test_2` | `eb9210a`, Flyway V47 applied | `https://app.localhost:4443/`, then Sign in | All services healthy, initializers exited 0, unauthenticated `/api/limits` returns the structured 401, new assets served; CI green on this commit; no authenticated check |
+| Local `dev_test_2` | `0fdc11b`, Flyway V47 applied | `https://app.localhost:4443/`, then Sign in | All services healthy, initializers exited 0, unauthenticated `/api/limits` returns the structured 401, new assets served; CI green on this commit; no authenticated check |
 | `integration_test` VM | `eb9210a`, release `integration-20261219-eb9210a`, Flyway V47 applied | SSH to the VM, then its loopback port 4443 (classic) or 9444 (Next) | Same checks as above, run on the VM; previous release `integration-20261218-aaed452` kept for rollback |
 | Private preprod | `41fd5b5`, optimization V26 not rolled out | `https://app.localhost/` through SSH loopback forwarding to remote 443 | Running app/frontend health confirmed; candidate-source tests ran separately on the VM |
 

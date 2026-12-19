@@ -31,6 +31,9 @@ only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- `dev_test_2` only was then updated in place to `0fdc11b` (redesign phase 4: Admin as one long page) on 2026-12-19 after
+  CI passed; health, initializer, 401, new-asset and log checks passed, Flyway stays at V47. The VM deploy was stopped by
+  the owner after SSH to the VM failed; the VM still runs `integration-20261219-eb9210a`.
 - Both were then updated in place to `eb9210a` (redesign phase 3: Library as one table for every signed-in user, wizard
   removed from Ask, budget moved to Admin) on 2026-12-19 after CI passed; the VM runs `integration-20261219-eb9210a` with
   `integration-20261218-aaed452` kept for rollback. Flyway stays at V47; the usual checks passed.
