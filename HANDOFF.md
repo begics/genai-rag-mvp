@@ -29,6 +29,11 @@ only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- `dev_test_2` only was then updated in place to `5156e0b` (redesign phase 5: the redesigned client is the only frontend
+  on 4443; the classic client, the `frontend-next` service and port 9444 are gone) on 2026-12-19 after CI passed; health,
+  initializer, 401, asset and log checks passed, Flyway stays at V47, and the orphaned `frontend-next` container was
+  removed by hand. The VM still runs `integration-20261219-eb9210a` (classic on 4443, Next on 9444) and has not been
+  deployed since the owner stopped that deploy.
 - `dev_test_2` only was then updated in place to `0fdc11b` (redesign phase 4: Admin as one long page) on 2026-12-19 after
   CI passed; health, initializer, 401, new-asset and log checks passed, Flyway stays at V47. The VM deploy was stopped by
   the owner after SSH to the VM failed; the VM still runs `integration-20261219-eb9210a`.
