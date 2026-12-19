@@ -88,7 +88,7 @@ class FrontendShellSmokeTest extends FrontendSmokeSupport {
     var manifestResponse = page.request().get(baseUrl + "/manifest.webmanifest");
     assertEquals(200, manifestResponse.status());
     var manifest = new ObjectMapper().readTree(manifestResponse.body());
-    assertEquals("RAG assistant - begic.ai", manifest.get("name").asText());
+    assertEquals("RAG assistant - rag-begic.ai", manifest.get("name").asText());
     assertEquals("/", manifest.get("start_url").asText());
     assertEquals("/", manifest.get("scope").asText());
     assertEquals("standalone", manifest.get("display").asText());

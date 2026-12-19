@@ -25,7 +25,7 @@ class FrontendAdminSectionsTest extends FrontendSmokeSupport {
   @Test
   void theAdminPageHasSixSectionsInOrderEachWithItsOwnHeading() {
     open();
-    assertEquals("Admin · RAG assistant - begic.ai", page.title());
+    assertEquals("Admin · RAG assistant - rag-begic.ai", page.title());
     assertThat(page.locator("main h1")).hasText("Admin");
     assertEquals(IDS, page.locator("main [data-section-label]").evaluateAll("els => els.map(e => e.id)"));
     assertEquals(LABELS, page.locator("main [data-section-label]").evaluateAll("els => els.map(e => e.dataset.sectionLabel)"));

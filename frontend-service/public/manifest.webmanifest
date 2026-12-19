@@ -1,6 +1,6 @@
 {
   "id": "/",
-  "name": "RAG assistant - begic.ai",
+  "name": "RAG assistant - rag-begic.ai",
   "short_name": "RAG Assistant",
   "description": "Ask questions about your private documents and manage your knowledge workspace.",
   "start_url": "/",
