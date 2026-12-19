@@ -29,6 +29,10 @@ only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- Both were then updated in place to `459f452` (phases A, C and B: conversation, answer quality and scoping on Ask;
+  the gateway relays through Apache HttpClient 5) on 2026-12-19 after CI passed; the VM runs
+  `integration-20261219-459f452` with `integration-20261219-e5e06f7` kept for rollback. Health, initializers (exit 0),
+  structured 401, new Ask assets, no error logs, Flyway V47; the proxy-upload lane returned 413 on `dev_test_2`.
 - The VM was then updated in place to `e5e06f7` (corrective RAG and catalog search) on 2026-12-19 by re-running the
   release's compose command once Docker Hub's pull limit had reset; release folder `integration-20261219-e5e06f7`,
   `integration-20261219-2cae5fe` kept for rollback. Health, initializers (exit 0), structured 401, catalog assets,
