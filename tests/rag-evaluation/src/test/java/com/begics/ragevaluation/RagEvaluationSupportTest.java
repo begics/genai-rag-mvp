@@ -529,4 +529,28 @@ class RagEvaluationSupportTest {
     assertThrows(IllegalStateException.class,
         () -> RagEvaluationSession.findRepositoryRoot(Files.createTempDirectory("no-root")));
   }
+
+  @Test
+  void busyAnswersAreAskedAgainWithLongerWaitsAndOtherAnswersAreNot() throws Exception {
+    var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+    java.util.Deque<Integer> statuses = new java.util.ArrayDeque<>(List.of(503, 429, 200));
+    List<Long> waits = new java.util.ArrayList<>();
+    JsonNode result = RagEvaluationSession.retryWhileBusy(
+        () -> mapper.createObjectNode().put("status", statuses.removeFirst()), 2, waits::add);
+    assertEquals(200, result.path("status").asInt());
+    assertEquals(List.of(30_000L, 60_000L), waits);
+
+    waits.clear();
+    statuses.addAll(List.of(503, 503, 503, 200));
+    assertEquals(503, RagEvaluationSession.retryWhileBusy(
+        () -> mapper.createObjectNode().put("status", statuses.removeFirst()), 2, waits::add).path("status").asInt());
+    assertEquals(2, waits.size());
+
+    waits.clear();
+    statuses.clear();
+    statuses.add(500);
+    assertEquals(500, RagEvaluationSession.retryWhileBusy(
+        () -> mapper.createObjectNode().put("status", statuses.removeFirst()), 2, waits::add).path("status").asInt());
+    assertTrue(waits.isEmpty(), "an error that is not 'busy' is not retried");
+  }
 }

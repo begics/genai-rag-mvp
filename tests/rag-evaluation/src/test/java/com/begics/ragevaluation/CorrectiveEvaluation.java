@@ -26,7 +26,7 @@ final class CorrectiveEvaluation {
   private CorrectiveEvaluation() {}
 
   record Outcome(String id, String category, boolean negative, boolean correct, boolean abstained, String verdict,
-                 String firstVerdict, boolean searchedAgain, Double topScore, long millis) {}
+                 String firstVerdict, boolean searchedAgain, Double topScore, long millis, String answer) {}
 
   /** The datasets this suite asks: corrective retrieval, and multilingual answer quality (phase C). */
   static final List<String> DATASETS = List.of("corrective-grounding-v1.json", "multilingual-grounding-v1.json");
@@ -46,6 +46,7 @@ final class CorrectiveEvaluation {
     }
     List<Outcome> outcomes = new ArrayList<>();
     for (JsonNode item : cases) {
+      session.pauseBetweenQuestions(1_500);
       long started = System.nanoTime();
       JsonNode response = session.query(item.get("question").asText());
       long millis = (System.nanoTime() - started) / 1_000_000;
@@ -86,7 +87,8 @@ final class CorrectiveEvaluation {
     return new Outcome(item.get("id").asText(), item.get("category").asText(), negative, correct, abstained,
         check.path("verdict").asText(null), check.path("firstVerdict").asText(null),
         check.path("searchedAgain").asBoolean(false),
-        check.path("topScore").isNumber() ? check.path("topScore").asDouble() : null, millis);
+        check.path("topScore").isNumber() ? check.path("topScore").asDouble() : null, millis,
+        answer.length() <= 300 ? answer : answer.substring(0, 300) + "…");
   }
 
   static ObjectNode report(List<Outcome> outcomes) {

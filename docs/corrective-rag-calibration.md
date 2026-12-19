@@ -22,6 +22,10 @@ The suite indexes the synthetic corpora in `tests/rag-evaluation/src/test/resour
 `tests/rag-evaluation/target/corrective-evaluation-report.json`. It fails if an uncovered question is answered or fewer
 than 80 % of covered questions are answered correctly.
 
+The suite pauses 1.5 s between questions (`RAG_EVAL_QUESTION_PAUSE_MS`) and asks a question again, after 30 s and
+then 60 s, when the service answers that the model provider is busy (429 or 503); several runs in a row can still hit
+Infomaniak's rate limit, so leave some minutes between runs. Each case in the report includes the start of its answer.
+
 The report's `summary` gives:
 
 - `correct.<category>`: right answers or abstentions per kind of question;

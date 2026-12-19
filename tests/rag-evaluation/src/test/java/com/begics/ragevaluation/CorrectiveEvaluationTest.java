@@ -69,10 +69,10 @@ class CorrectiveEvaluationTest {
   @Test
   void theReportCountsRescuesWrongCorrectionsAbstentionPrecisionAndScoreRanges() {
     var report = CorrectiveEvaluation.report(List.of(
-        new CorrectiveEvaluation.Outcome("a", "paraphrased-retrieval", false, true, false, "CORRECT", "INCORRECT", true, 0.6, 3000),
-        new CorrectiveEvaluation.Outcome("b", "paraphrased-retrieval", false, false, true, "INCORRECT", "INCORRECT", true, 0.04, 3200),
-        new CorrectiveEvaluation.Outcome("c", "paraphrased-retrieval", false, true, false, "CORRECT", "CORRECT", false, 0.9, 1000),
-        new CorrectiveEvaluation.Outcome("d", "out-of-corpus", true, true, true, "INCORRECT", "INCORRECT", true, 0.01, 2500)));
+        new CorrectiveEvaluation.Outcome("a", "paraphrased-retrieval", false, true, false, "CORRECT", "INCORRECT", true, 0.6, 3000, "a"),
+        new CorrectiveEvaluation.Outcome("b", "paraphrased-retrieval", false, false, true, "INCORRECT", "INCORRECT", true, 0.04, 3200, "b"),
+        new CorrectiveEvaluation.Outcome("c", "paraphrased-retrieval", false, true, false, "CORRECT", "CORRECT", false, 0.9, 1000, "c"),
+        new CorrectiveEvaluation.Outcome("d", "out-of-corpus", true, true, true, "INCORRECT", "INCORRECT", true, 0.01, 2500, "d")));
     var summary = report.get("summary");
     assertEquals(4, summary.get("questions").asInt());
     assertEquals("2 of 3", summary.get("correct.paraphrased-retrieval").asText());

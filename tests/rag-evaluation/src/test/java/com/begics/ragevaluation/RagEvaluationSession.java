@@ -227,7 +227,10 @@ final class RagEvaluationSession implements AutoCloseable {
   }
 
   JsonNode api(String method, String path, String targetWorkspaceId, JsonNode payload, Upload upload) {
-    JsonNode response = apiResponse(method, path, targetWorkspaceId, payload, upload);
+    return readSuccess(path, apiResponse(method, path, targetWorkspaceId, payload, upload));
+  }
+
+  private JsonNode readSuccess(String path, JsonNode response) {
     int status = response.path("status").asInt();
     if (status < 200 || status >= 300) {
       boolean hasSessionCookie = context.cookies().stream()
@@ -453,8 +456,34 @@ final class RagEvaluationSession implements AutoCloseable {
     return query("/api/query", question);
   }
 
+  /** Asks a question; when the provider or the service is busy (429 or 503) it waits and asks again, twice at most. */
   JsonNode query(String endpoint, String question) {
-    return api("POST", endpoint, workspaceId, json(Map.of("question", question)), null);
+    JsonNode response = retryWhileBusy(
+        () -> apiResponse("POST", endpoint, workspaceId, json(Map.of("question", question)), null),
+        BUSY_RETRIES, millis -> page.waitForTimeout(millis));
+    return readSuccess(endpoint, response);
+  }
+
+  static final int BUSY_RETRIES = 2;
+  static final long BUSY_WAIT_MILLIS = 30_000;
+
+  /** Calls until the answer is not "busy" (429 or 503) or the retries are used up; waits longer each time. */
+  static JsonNode retryWhileBusy(java.util.function.Supplier<JsonNode> call, int retries,
+                                 java.util.function.LongConsumer waiter) {
+    JsonNode response = call.get();
+    for (int attempt = 1; attempt <= retries; attempt++) {
+      int status = response.path("status").asInt();
+      if (status != 429 && status != 503) return response;
+      waiter.accept(BUSY_WAIT_MILLIS * attempt);
+      response = call.get();
+    }
+    return response;
+  }
+
+  /** A pause between paid questions ({@code RAG_EVAL_QUESTION_PAUSE_MS}), so a run stays under provider limits. */
+  void pauseBetweenQuestions(long defaultMillis) {
+    long millis = Long.parseLong(setting("RAG_EVAL_QUESTION_PAUSE_MS", Long.toString(defaultMillis)));
+    if (millis > 0) page.waitForTimeout(millis);
   }
 
   /** Runs a streamed query and returns its server-sent events in order. */

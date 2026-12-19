@@ -48,6 +48,15 @@ public final class ProviderCallLimiter {
           .tag("operation", operationName)
           .register(meters)
           .increment();
+      if (rateLimited(exception)) {
+        // The provider refused for now (HTTP 429): say so, as a retryable 503, instead of an internal error.
+        Counter.builder("rag.provider.rate_limited")
+            .tag("operation", operationName)
+            .register(meters)
+            .increment();
+        throw new CapacityExceededException(
+            "The AI model provider is busy (too many requests). Wait a minute, then try again.", exception);
+      }
       throw exception;
     } finally {
       permits.release();
@@ -65,5 +74,16 @@ public final class ProviderCallLimiter {
   public enum Operation {
     CHAT, STRUCTURED_CHAT, EMBEDDING, RERANK,
     TRANSCRIPTION_SUBMIT, TRANSCRIPTION_POLL, TRANSCRIPTION_DOWNLOAD
+  }
+
+  /** A provider "too many requests" answer, possibly wrapped by the client library or an executor. */
+  static boolean rateLimited(Throwable failure) {
+    for (Throwable cause = failure; cause != null; cause = cause.getCause() == cause ? null : cause.getCause()) {
+      if (cause instanceof com.openai.errors.RateLimitException
+          || cause instanceof org.springframework.web.client.HttpClientErrorException.TooManyRequests) {
+        return true;
+      }
+    }
+    return false;
   }
 }
