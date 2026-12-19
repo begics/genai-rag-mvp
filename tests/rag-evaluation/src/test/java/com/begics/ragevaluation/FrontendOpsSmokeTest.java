@@ -28,9 +28,12 @@ class FrontendOpsSmokeTest extends FrontendSmokeSupport {
         new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json").setBody("[]")));
     page.navigate(baseUrl + "/ops");
     assertThat(page.locator("#evaluation-runs")).containsText("FAILED");
+    // Reloading while the page's other first requests (such as the budget) are in flight would abort them.
+    page.waitForLoadState(com.microsoft.playwright.options.LoadState.NETWORKIDLE);
     page.reload();
     assertThat(page.locator("#evaluation-runs")).containsText("FAILED");
     assertThat(page.locator("#evaluation-runs")).containsText("expected source 1/2, MRR 0.250");
+    page.waitForLoadState(com.microsoft.playwright.options.LoadState.NETWORKIDLE);
   }
 
   @Test
