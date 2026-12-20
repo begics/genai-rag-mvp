@@ -187,6 +187,8 @@ class ExtractionServiceTest {
     assertThat(ExtractionService.mediaTypeFor("a.docx", false)).endsWith("wordprocessingml.document");
     assertThat(ExtractionService.mediaTypeFor("a.pptx", false)).endsWith("presentationml.presentation");
     assertThat(ExtractionService.mediaTypeFor("a.xlsx", false)).endsWith("spreadsheetml.sheet");
+    assertThat(ExtractionService.mediaTypeFor("a.html", false)).isEqualTo("text/html");
+    assertThat(ExtractionService.mediaTypeFor("a.HTM", false)).isEqualTo("text/html");
     assertThat(ExtractionService.startsWithPdfSignature(new byte[] {1})).isFalse();
   }
 
@@ -218,6 +220,43 @@ class ExtractionServiceTest {
   private void assertStatus(String key, HttpStatus status) {
     assertThatThrownBy(() -> service.extract(key))
         .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode()).isEqualTo(status));
+  }
+
+  @Test
+  void anEpubIsSentToDoclingAsOneHtmlDocument() throws IOException {
+    byte[] epub = BookFormatsTest.epub(BookFormatsTest.book(), true);
+    stubObject("w/novel.epub", epub);
+    ArgumentCaptor<byte[]> html = ArgumentCaptor.forClass(byte[].class);
+    when(parser.extract(eq("novel.html"), eq("text/html"), html.capture())).thenReturn("# Chapter one");
+
+    ExtractionResult result = service.extract("w/novel.epub", false, null);
+
+    assertThat(result.markdown()).isEqualTo("# Chapter one");
+    assertThat(new String(html.getValue(), StandardCharsets.UTF_8)).contains("The clinic opens at eight.");
+  }
+
+  @Test
+  void rtfIsReadWithoutDocling() {
+    byte[] rtf = "{\\rtf1\\ansi Opening hours\\par}".getBytes(StandardCharsets.US_ASCII);
+    stubObject("w/hours.rtf", rtf);
+
+    ExtractionResult result = service.extract("w/hours.rtf", false, null);
+
+    assertThat(result.markdown()).contains("Opening hours");
+    verify(parser, never()).extract(any(), any(), any());
+  }
+
+  @Test
+  void anUnreadableBookIsUnprocessable() {
+    stubObject("w/broken.epub", "PK not really".getBytes(StandardCharsets.US_ASCII));
+    stubObject("w/broken.rtf", "plain".getBytes(StandardCharsets.US_ASCII));
+
+    assertThatThrownBy(() -> service.extract("w/broken.epub", false, null))
+        .isInstanceOfSatisfying(ResponseStatusException.class,
+            e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT));
+    assertThatThrownBy(() -> service.extract("w/broken.rtf", false, null))
+        .isInstanceOfSatisfying(ResponseStatusException.class,
+            e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT));
   }
 
   private void stubObject(String key, byte[] content) {

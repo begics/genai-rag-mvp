@@ -319,6 +319,9 @@ public class DoclingDocumentParser implements DocumentParser {
     if (lower.endsWith(".xlsx")) {
       return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     }
+    if (lower.endsWith(".html") || lower.endsWith(".htm")) {
+      return "text/html";
+    }
     throw new IllegalArgumentException("Unsupported Docling document format");
   }
 }

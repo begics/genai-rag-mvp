@@ -106,6 +106,38 @@ class S3DocumentReaderTest {
   }
 
   @Test
+  void sendsBooksAndWebPagesToTheExtractor() {
+    for (String key : new String[] {"u/w/novel.epub", "u/w/hours.rtf", "u/w/page.html", "u/w/page.HTM"}) {
+      when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream("<p>x</p>".getBytes(StandardCharsets.UTF_8)));
+      when(extractor.extractWithLayout(key, "test-etag")).thenReturn(new DocumentParser.Result("# " + key, null));
+
+      assertThat(reader.read(key)).as(key).isEqualTo("# " + key);
+    }
+  }
+
+  @Test
+  void indexesJsonAsIndentedTextSoEachValueSitsOnItsOwnLine() {
+    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream(
+        "{\"clinic\":\"Lac\",\"hours\":{\"open\":8,\"close\":18},\"city\":\"Zürich\"}"
+            .getBytes(StandardCharsets.UTF_8)));
+
+    String text = reader.read("u/w/facts.json");
+
+    assertThat(text).contains("\"clinic\" : \"Lac\"").contains("\"close\" : 18").contains("Zürich")
+        .contains("\n");
+    verifyNoInteractions(extractor);
+  }
+
+  @Test
+  void rejectsJsonThatNoLongerParses() {
+    when(s3.getObject(any(GetObjectRequest.class))).thenReturn(stream("{\"clinic\":".getBytes(StandardCharsets.UTF_8)));
+
+    assertThatThrownBy(() -> reader.read("u/w/facts.json"))
+        .isInstanceOfSatisfying(ResponseStatusException.class,
+            e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT));
+  }
+
+  @Test
   void delegatesExtractionOfTheScannedVersionToTheExtractorAfterMalwareScan() {
     byte[] pdf = "%PDF-1.7".getBytes(StandardCharsets.US_ASCII);
     ExtractorClient extractor = mock(ExtractorClient.class);

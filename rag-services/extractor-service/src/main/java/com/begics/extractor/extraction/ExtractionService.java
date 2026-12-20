@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.concurrent.Semaphore;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -94,13 +95,7 @@ public class ExtractionService {
       throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, "Object is empty");
     }
     String filename = filenameFor(key);
-    String mediaType;
-    try {
-      mediaType = mediaTypeFor(filename, startsWithPdfSignature(content));
-    } catch (IllegalArgumentException exception) {
-      throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported document format", exception);
-    }
-    DocumentParser.Result result = parser.extractWithLayout(filename, mediaType, content);
+    DocumentParser.Result result = convert(filename, content);
     String markdown = result.markdown();
     if (outputKey != null) {
       try {
@@ -112,6 +107,31 @@ public class ExtractionService {
       }
     }
     return new ExtractionResult(key, outputKey, markdown.length(), markdown, result.layout());
+  }
+
+  /** EPUB goes to Docling as one HTML document; RTF is read here, as Docling has no RTF reader. */
+  private DocumentParser.Result convert(String filename, byte[] content) {
+    String lower = filename.toLowerCase(Locale.ROOT);
+    boolean pdf = startsWithPdfSignature(content);
+    try {
+      if (!pdf && lower.endsWith(".rtf")) {
+        return new DocumentParser.Result(BookFormats.rtfToText(content), null);
+      }
+      if (!pdf && lower.endsWith(".epub")) {
+        String html = BookFormats.epubToHtml(content);
+        String name = filename.substring(0, filename.length() - ".epub".length()) + ".html";
+        return parser.extractWithLayout(name, "text/html", html.getBytes(StandardCharsets.UTF_8));
+      }
+    } catch (IllegalArgumentException exception) {
+      throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, exception.getMessage(), exception);
+    }
+    String mediaType;
+    try {
+      mediaType = mediaTypeFor(filename, pdf);
+    } catch (IllegalArgumentException exception) {
+      throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported document format", exception);
+    }
+    return parser.extractWithLayout(filename, mediaType, content);
   }
 
   private long objectSize(String key) {

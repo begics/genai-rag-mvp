@@ -17,6 +17,8 @@ import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.S3Exception;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
@@ -37,6 +39,7 @@ public class S3DocumentReader {
   public static final int MAX_EXTRACTED_CHARACTERS = 2_500_000;
   private static final long MAX_IMAGE_PIXELS = 20_000_000;
   private static final byte[] PDF_SIGNATURE = "%PDF-".getBytes(StandardCharsets.US_ASCII);
+  private static final JsonMapper JSON = JsonMapper.builder().build();
 
   private final S3Client s3;
   private final String bucket;
@@ -173,6 +176,9 @@ public class S3DocumentReader {
           .onUnmappableCharacter(CodingErrorAction.REPORT)
           .decode(ByteBuffer.wrap(content))
           .toString();
+      if (key.toLowerCase(Locale.ROOT).endsWith(".json")) {
+        text = indentedJson(text);
+      }
       if (text.length() > limits.extractedCharacters()) {
         throw new ResponseStatusException(
             HttpStatus.CONTENT_TOO_LARGE, extractionLimitMessage());
@@ -209,7 +215,17 @@ public class S3DocumentReader {
     String lower = key.toLowerCase(Locale.ROOT);
     return isPdf(content) || lower.endsWith(".pdf")
         || lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg")
-        || lower.endsWith(".docx") || lower.endsWith(".pptx") || lower.endsWith(".xlsx");
+        || lower.endsWith(".docx") || lower.endsWith(".pptx") || lower.endsWith(".xlsx")
+        || lower.endsWith(".epub") || lower.endsWith(".rtf") || lower.endsWith(".html") || lower.endsWith(".htm");
+  }
+
+  /** JSON is indexed indented, one value per line, so chunks split between values instead of inside a long line. */
+  private static String indentedJson(String json) {
+    try {
+      return JSON.writerWithDefaultPrettyPrinter().writeValueAsString(JSON.readTree(json));
+    } catch (JacksonException exception) {
+      throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, "The JSON file could not be parsed", exception);
+    }
   }
 
   private static boolean isPdf(byte[] content) {

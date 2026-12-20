@@ -213,6 +213,13 @@ public class IndexedChunkStore {
     if (lower.endsWith(".csv")) return "csv";
     if (lower.endsWith(".md")) return "markdown";
     if (lower.endsWith(".txt")) return "text";
+    if (lower.endsWith(".docx")) return "docx";
+    if (lower.endsWith(".xlsx")) return "xlsx";
+    if (lower.endsWith(".pptx")) return "pptx";
+    if (lower.endsWith(".epub")) return "epub";
+    if (lower.endsWith(".rtf")) return "rtf";
+    if (lower.endsWith(".html") || lower.endsWith(".htm")) return "html";
+    if (lower.endsWith(".json")) return "json";
     if (lower.matches(".*\\.(mp3|mp4|ogg|opus|wav|webm|wma|m4a|aac|flac)$")) return "media";
     return "other";
   }
