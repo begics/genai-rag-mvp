@@ -271,6 +271,11 @@
         body.append(AnswerEvidence.sourceSection(sources, evidenceKey, {
           loadContext: async source => responseJson(await apiFetch(
             `/api/documents/${encodeURIComponent(source.documentId)}/content?${new URLSearchParams({ chunk: source.chunk, excerpt: source.excerpt })}`)),
+          loadOriginal: async source => {
+            const response = await apiFetch(`/api/documents/${encodeURIComponent(source.documentId)}/original`);
+            if (!response.ok) throw new Error(`The original could not be loaded (${response.status})`);
+            return response.blob();
+          },
           reportWrong: (source, number) => sendFeedback(false,
             `Wrong source: [${number}] ${source.source}, passage ${source.chunk + 1}`, [source.documentId])
         }));

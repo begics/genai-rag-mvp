@@ -105,6 +105,71 @@ class FrontendSourcePanelTest extends FrontendSmokeSupport {
     assertThat(panel).isHidden();
   }
 
+  // Headless Chromium downloads PDFs instead of showing them, so the tab is a stand-in that records where it is sent.
+  private static final String RECORD_TABS = """
+      () => {
+        window.tabEvents = [];
+        window.open = () => ({
+          set opener(value) { window.tabEvents.push("opener:" + value); },
+          location: { set href(value) { window.tabEvents.push(value); } },
+          close() { window.tabEvents.push("closed"); }
+        });
+      }""";
+
+  @Test
+  void aPdfSourceOpensItsOriginalAtTheCitedPageInANewTab() {
+    page.setViewportSize(1280, 900);
+    answers(result("Sunday [1]; nightly [2].", SOURCES));
+    context("doc-1", "handbook.pdf", "The window starts on Sunday at 02:00.", 11);
+    context("doc-2", "backup.md", "Backups run nightly at 23:00.", 8);
+    var requested = new java.util.concurrent.atomic.AtomicInteger();
+    page.route("**/api/documents/doc-1/original", route -> {
+      requested.incrementAndGet();
+      route.fulfill(new Route.FulfillOptions().setContentType("application/pdf")
+          .setBodyBytes("%PDF-1.4\n%%EOF".getBytes(java.nio.charset.StandardCharsets.US_ASCII)));
+    });
+    open(nextBaseUrl);
+    page.evaluate(RECORD_TABS);
+    ask("When?");
+    var cards = page.locator("#chat-log .source-reference");
+    assertThat(cards.nth(0).locator(".source-original")).hasText("Open PDF at page 3");
+    assertThat(cards.nth(1).locator(".source-original")).hasCount(0);
+
+    cards.nth(0).locator(".source-original").click();
+    page.waitForFunction("() => window.tabEvents.length === 2");
+    var events = (List<?>) page.evaluate("() => window.tabEvents");
+    assertEquals("opener:null", events.get(0), "The new tab gets no handle on this page");
+    String target = String.valueOf(events.get(1));
+    assertTrue(target.startsWith("blob:") && target.endsWith("#page=3"), "The tab opens the PDF at page 3: " + target);
+    assertEquals(1, requested.get());
+
+    cards.nth(0).locator(".source-open").click();
+    var panelButton = page.locator("#source-panel .source-panel-actions .source-original");
+    assertThat(panelButton).isVisible();
+    assertThat(panelButton).hasText("Open PDF at page 3");
+    page.locator("#source-panel .source-panel-next").click();
+    assertThat(panelButton).isHidden();
+  }
+
+  @Test
+  void anOriginalThatCannotBeLoadedSaysSoAndClosesTheEmptyTab() {
+    page.setViewportSize(1280, 900);
+    answers(result("Sunday [1].", SOURCES));
+    page.route("**/api/documents/doc-1/original", route -> route.fulfill(new Route.FulfillOptions()
+        .setStatus(404).setContentType("application/json").setBody("{\"detail\":\"Original document not found\"}")));
+    open(nextBaseUrl);
+    page.evaluate(RECORD_TABS);
+    ask("When?");
+    var button = page.locator("#chat-log .source-reference").first().locator(".source-original");
+
+    button.click();
+
+    assertThat(button).hasText("Could not open the PDF · try again");
+    assertThat(button).isEnabled();
+    assertEquals(List.of("closed"), page.evaluate("() => window.tabEvents"));
+    browserErrors.removeIf(error -> error.contains("404") && (error.contains("/original") || error.contains("Not Found")));
+  }
+
   @Test
   void eachAnswerOpensItsOwnSources() {
     page.setViewportSize(1280, 900);

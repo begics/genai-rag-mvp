@@ -10,7 +10,7 @@ public final class ApiAccessPolicy {
   private static final String[] GET = {
       "/api/me", "/api/pipeline-info", "/api/csrf", "/api/limits", "/api/workspaces", "/api/documents",
       "/api/storage", "/api/indexing-jobs", "/api/indexing-jobs/*", "/api/documents/*/content",
-      "/api/documents/*/statistics", "/api/query-diagnostics/*", "/api/feedback/summary"
+      "/api/documents/*/original", "/api/documents/*/statistics", "/api/query-diagnostics/*", "/api/feedback/summary"
   };
   private static final String[] POST = {
       "/api/workspaces", "/api/uploads", "/api/uploads/batch", "/api/indexing-jobs/s3",
