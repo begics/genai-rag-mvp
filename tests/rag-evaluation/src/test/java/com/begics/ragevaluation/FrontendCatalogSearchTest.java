@@ -245,6 +245,20 @@ class FrontendCatalogSearchTest extends FrontendSmokeSupport {
   }
 
   @Test
+  void automaticSaysWhichFieldItChoseAndWhichCatalogsItAsked() {
+    offer(true, true);
+    answerSearches(page -> event("results", "{\"source\":\"WIKIPEDIA\",\"sourceLabel\":\"Wikipedia\",\"results\":["
+        + WIKI + "]}") + event("done", "{\"asked\":[\"EUR-Lex\",\"Wikipedia\"],\"route\":\"Legal\",\"results\":["
+        + WIKI + "]}"));
+    openLibrary();
+    page.locator("#catalog-sources").selectOption("auto");
+    search("GDPR fines");
+
+    assertThat(page.locator("#catalog-status")).hasText("Automatic chose Legal: EUR-Lex, Wikipedia. 1 result from 2 catalogs.");
+    assertEquals("auto", searches.getFirst().get("sources").getAsString());
+  }
+
+  @Test
   void aRefusedSearchIsShownAsAnError() {
     offer(true, true);
     page.route("**/api/catalog/search/stream", route -> route.fulfill(new Route.FulfillOptions().setStatus(429)

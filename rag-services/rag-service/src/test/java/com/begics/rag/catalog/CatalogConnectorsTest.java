@@ -254,10 +254,11 @@ class CatalogConnectorsTest {
     var http = new CatalogHttp(fetcher, tools.jackson.databind.json.JsonMapper.builder().build());
     var status = new java.util.concurrent.atomic.AtomicInteger(200);
     org.mockito.Mockito.doAnswer(call -> {
-      ((java.io.OutputStream) call.getArgument(3)).write(gzip("{\"items\":[1,2]}"));
+      ((java.io.OutputStream) call.getArgument(4)).write(gzip("{\"items\":[1,2]}"));
       return new com.begics.rag.preparation.scholarly.SafeHttpFetcher.Fetched(status.get(), "application/json", call.getArgument(0));
     }).when(fetcher).get(org.mockito.ArgumentMatchers.any(URI.class), org.mockito.ArgumentMatchers.anyString(),
-        org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any(java.io.OutputStream.class));
+        org.mockito.ArgumentMatchers.anyMap(), org.mockito.ArgumentMatchers.anyLong(),
+        org.mockito.ArgumentMatchers.any(java.io.OutputStream.class));
     assertThat(http.json(URI.create("https://api.example/x")).path("items").size()).isEqualTo(2);
     status.set(429);
     assertThatThrownBy(() -> http.json(URI.create("https://api.example/x")))

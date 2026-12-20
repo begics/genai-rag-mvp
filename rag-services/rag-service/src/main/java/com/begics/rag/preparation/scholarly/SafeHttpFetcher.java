@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import org.apache.hc.client5.http.DnsResolver;
 import org.apache.hc.client5.http.SystemDefaultDnsResolver;
 import org.apache.hc.client5.http.config.ConnectionConfig;
@@ -72,11 +73,20 @@ public class SafeHttpFetcher implements Closeable {
    * without a body. A body larger than {@code maxBytes} fails with 413.
    */
   public Fetched get(URI uri, String accept, long maxBytes, OutputStream body) {
+    return get(uri, accept, Map.of(), maxBytes, body);
+  }
+
+  /**
+   * As {@link #get(URI, String, long, OutputStream)} with extra request headers, such as an API key. They are sent
+   * only to the host that was asked: a redirect to another host never receives them.
+   */
+  public Fetched get(URI uri, String accept, Map<String, String> headers, long maxBytes, OutputStream body) {
     long deadline = System.nanoTime() + totalTimeout.toNanos();
     URI current = uri;
     for (int hop = 0; ; hop++) {
       check(current);
-      Hop result = execute(current, accept, maxBytes, body, deadline);
+      Map<String, String> sent = current.getHost().equalsIgnoreCase(uri.getHost()) ? headers : Map.of();
+      Hop result = execute(current, accept, sent, maxBytes, body, deadline);
       if (result.redirect() == null) {
         return new Fetched(result.status(), result.contentType(), current);
       }
@@ -107,8 +117,11 @@ public class SafeHttpFetcher implements Closeable {
     }
   }
 
-  private Hop execute(URI uri, String accept, long maxBytes, OutputStream body, long deadline) {
-    var request = ClassicRequestBuilder.get(uri).addHeader("Accept", accept).build();
+  private Hop execute(URI uri, String accept, Map<String, String> headers, long maxBytes, OutputStream body,
+      long deadline) {
+    var builder = ClassicRequestBuilder.get(uri).addHeader("Accept", accept);
+    headers.forEach(builder::addHeader);
+    var request = builder.build();
     try {
       return client.execute(request, response -> read(uri, response, maxBytes, body, deadline));
     } catch (BlockedAddressException blocked) {

@@ -85,8 +85,7 @@ public class CatalogSearchService {
   private Answer ask(CatalogSource source, CatalogQuery query) {
     try {
       List<CatalogEntry> entries = connectors.get(source).search(query).stream()
-          .filter(entry -> query.inYears(entry.year()) || source == CatalogSource.WEBPAGE
-              || source == CatalogSource.WIKIPEDIA || source == CatalogSource.WIKISOURCE)
+          .filter(entry -> query.inYears(entry.year()) || CatalogSource.UNDATED.contains(source))
           .limit(query.limit())
           .toList();
       return new Answer(source, entries, null);

@@ -2,6 +2,7 @@ package com.begics.rag.api;
 
 import com.begics.rag.catalog.CatalogEntry;
 import com.begics.rag.catalog.CatalogQuery;
+import com.begics.rag.catalog.CatalogRoute;
 import com.begics.rag.catalog.CatalogSearchService;
 import com.begics.rag.catalog.CatalogSource;
 import jakarta.servlet.http.HttpServletResponse;
@@ -59,12 +60,19 @@ public class CatalogController {
     if (service == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Catalog search is not enabled");
     CatalogQuery query;
     List<CatalogSource> sources;
+    CatalogRoute route = null;
     try {
       URI site = request.siteUrl() == null || request.siteUrl().isBlank() ? null : URI.create(request.siteUrl().strip());
       query = new CatalogQuery(request.topic(), request.author(), request.yearFrom(), request.yearTo(),
           request.limit() == null ? 4 : request.limit(), request.page() == null ? 1 : request.page(), site);
-      sources = site != null && (request.sources() == null || request.sources().isBlank())
-          ? List.of(CatalogSource.WEBPAGE) : CatalogSource.forChoice(request.sources());
+      if (site != null && (request.sources() == null || request.sources().isBlank())) {
+        sources = List.of(CatalogSource.WEBPAGE);
+      } else if ("auto".equalsIgnoreCase(String.valueOf(request.sources()).strip())) {
+        route = CatalogRoute.of(query);
+        sources = route.sources();
+      } else {
+        sources = CatalogSource.forChoice(request.sources());
+      }
     } catch (IllegalArgumentException invalid) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, invalid.getMessage());
     }
@@ -84,8 +92,12 @@ public class CatalogController {
         events.send("failed", Map.of("source", source.name(), "sourceLabel", source.label(), "reason", reason));
       }
     });
-    events.send("done", Map.of("results", ranked.stream().map(CatalogResult::of).toList(),
-        "asked", sources.stream().map(CatalogSource::label).toList()));
+    List<CatalogSource> offered = service.available();
+    Map<String, Object> done = new java.util.LinkedHashMap<>();
+    done.put("results", ranked.stream().map(CatalogResult::of).toList());
+    done.put("asked", sources.stream().filter(offered::contains).map(CatalogSource::label).toList());
+    if (route != null) done.put("route", route.label());
+    events.send("done", done);
   }
 
   /** Server-sent events; a reader that left ends the writing quietly. */

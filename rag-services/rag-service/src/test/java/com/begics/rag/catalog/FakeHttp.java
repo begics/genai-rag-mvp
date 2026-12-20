@@ -21,8 +21,11 @@ final class FakeHttp extends CatalogHttp {
     this.answers = answers;
   }
 
+  final List<java.util.Map<String, String>> headers = new ArrayList<>();
+
   @Override
-  byte[] bytes(URI uri, String accept) {
+  byte[] bytes(URI uri, String accept, java.util.Map<String, String> sent) {
+    headers.add(sent);
     asked.add(uri);
     String body = answers.apply(uri);
     if (body == null) throw new CatalogUnavailableException("answered with status 404");

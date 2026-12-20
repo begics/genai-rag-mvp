@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import java.util.zip.GZIPInputStream;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -27,7 +28,16 @@ class CatalogHttp {
   }
 
   JsonNode json(URI uri) {
-    return json.readTree(bytes(uri, "application/json"));
+    return json(uri, Map.of());
+  }
+
+  /** {@code headers} go only to the catalog's own host, never to a redirect elsewhere. */
+  JsonNode json(URI uri, Map<String, String> headers) {
+    return json(uri, "application/json", headers);
+  }
+
+  JsonNode json(URI uri, String accept, Map<String, String> headers) {
+    return json.readTree(bytes(uri, accept, headers));
   }
 
   byte[] xml(URI uri) {
@@ -39,8 +49,12 @@ class CatalogHttp {
   }
 
   byte[] bytes(URI uri, String accept) {
+    return bytes(uri, accept, Map.of());
+  }
+
+  byte[] bytes(URI uri, String accept, Map<String, String> headers) {
     var body = new ByteArrayOutputStream();
-    var response = fetcher.get(uri, accept, MAX_BYTES, body);
+    var response = fetcher.get(uri, accept, headers, MAX_BYTES, body);
     if (response.status() != 200) {
       throw new CatalogUnavailableException("answered with status " + response.status());
     }

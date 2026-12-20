@@ -118,7 +118,8 @@ async function searchCatalogs(page) {
     if (!done) throw new Error("The search ended before all catalogs answered. Try again.");
     catalogResults = mergeCatalog(catalogResults.slice(0, before), done.results);
     const added = catalogResults.length - before;
-    setCatalogStatus((added === 0 && before === 0 ? "No results." : `${catalogResults.length} result${catalogResults.length === 1 ? "" : "s"}`
+    const route = typeof done.route === "string" && done.route ? `Automatic chose ${done.route}: ${done.asked.join(", ")}. ` : "";
+    setCatalogStatus(route + (added === 0 && before === 0 ? "No results." : `${catalogResults.length} result${catalogResults.length === 1 ? "" : "s"}`
       + ` from ${done.asked.length} catalog${done.asked.length === 1 ? "" : "s"}.`)
       + (failures.length ? ` Not answered: ${failures.join(", ")}.` : ""));
     more.hidden = added === 0;
