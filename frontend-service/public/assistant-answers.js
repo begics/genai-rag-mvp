@@ -348,7 +348,16 @@
           }
           window.setTimeout(() => { copy.textContent = "Copy"; }, 2000);
         });
-        actions.append(copy);
+        const memo = document.createElement("button");
+        memo.type = "button";
+        memo.className = "message-action";
+        memo.textContent = "Add to memo";
+        memo.addEventListener("click", () => {
+          const outcome = RagMemo.add(question, text, sources || []);
+          memo.textContent = outcome === "added" ? "Added to memo" : outcome === "full" ? "Memo is full" : "Memo not saved";
+          window.setTimeout(() => { memo.textContent = "Add to memo"; }, 2000);
+        });
+        actions.append(copy, memo);
         message.append(actions);
       }
       chatLog.append(message);

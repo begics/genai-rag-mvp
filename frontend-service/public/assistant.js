@@ -146,6 +146,7 @@
       currentStorage = undefined;
       workspaceHasSearchableDocuments = false;
       AskScope.reset();
+      RagMemo.refresh();
       loadStorage();
       loadFeedbackSummary();
       openChat(ChatStore.current(activeWorkspaceId));
@@ -297,6 +298,8 @@
     }
 
     AskScope.init(questionInput, () => currentStorage?.files || []);
+    RagMemo.init(() => activeWorkspaceId);
+    window.addEventListener("rag:workspace-ready", () => RagMemo.refresh());
 
     window.addEventListener("rag-open-chat", event => openChat(event.detail?.id));
     window.addEventListener("rag-new-chat", () => {

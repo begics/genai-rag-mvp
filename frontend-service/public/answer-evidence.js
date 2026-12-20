@@ -326,6 +326,13 @@
     document.addEventListener("keydown", event => {
       if (event.key === "Escape" && !panel.hidden) closePanel();
     });
+    // Only one side panel at a time: the memo replaces the source panel without moving focus back.
+    document.addEventListener("rag-panel-open", event => {
+      if (event.detail !== "source" && !panel.hidden) {
+        panel.hidden = true;
+        panelState.token += 1;
+      }
+    });
     return panel;
   }
 
@@ -383,6 +390,7 @@
 
   function openSource(key, number, opener) {
     ensurePanel();
+    document.dispatchEvent(new CustomEvent("rag-panel-open", { detail: "source" }));
     panelState.key = key;
     panelState.opener = opener || null;
     panel.hidden = false;
