@@ -22,6 +22,7 @@
   <script src="/progress-model.js" defer></script>
   <script src="/charts.js" defer></script>
   <script src="/files-library.js" defer></script>
+  <script src="/bibtex.js" defer></script>
   <script src="/files-detail.js" defer></script>
   <script src="/files-bulk.js" defer></script>
   <script src="/files-upload.js" defer></script>
@@ -231,7 +232,10 @@
     <h2 id="files-heading" tabindex="-1">Needs you</h2>
             <p id="visible-count">Loading…</p>
           </div>
-          <button type="button" class="button secondary" id="export-csv" disabled>Export CSV</button>
+          <div class="files-exports">
+            <button type="button" class="button secondary" id="export-bibtex" hidden>Export BibTeX</button>
+            <button type="button" class="button secondary" id="export-csv" disabled>Export CSV</button>
+          </div>
         </div>
         <nav class="library-tabs" aria-label="Filter files by stage">
           <button type="button" class="library-tab" data-library-view="all" aria-pressed="false">All <span class="tab-count" id="all-tab-count">—</span></button>

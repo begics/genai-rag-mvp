@@ -442,6 +442,7 @@ document.querySelectorAll("[data-sort-toggle]").forEach(button => {
   button.addEventListener("click", () => toggleLibrarySort(button.dataset.sortToggle));
 });
 document.getElementById("export-csv").addEventListener("click", exportLibraryCsv);
+document.getElementById("export-bibtex").addEventListener("click", exportLibraryBibtex);
 document.getElementById("show-more-files").addEventListener("click", showMoreFiles);
 document.querySelectorAll("[data-library-view]").forEach(button => {
   button.addEventListener("click", () => {

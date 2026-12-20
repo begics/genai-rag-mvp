@@ -279,7 +279,7 @@ function catalogItem(result) {
   open.rel = "noopener noreferrer";
   open.textContent = "Open";
   open.setAttribute("aria-label", `Open ${result.title} at ${result.sourceLabel}`);
-  actions.append(open, status);
+  actions.append(open, RagBibtex.copyButton(RagBibtex.fromCatalogResult(result), "catalog-bibtex"), status);
   item.append(actions);
   return item;
 }

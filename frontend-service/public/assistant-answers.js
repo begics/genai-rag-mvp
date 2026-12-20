@@ -271,6 +271,10 @@
         body.append(AnswerEvidence.sourceSection(sources, evidenceKey, {
           loadContext: async source => responseJson(await apiFetch(
             `/api/documents/${encodeURIComponent(source.documentId)}/content?${new URLSearchParams({ chunk: source.chunk, excerpt: source.excerpt })}`)),
+          paperFor: source => {
+            const paper = currentStorage?.paperSources?.find(item => item.key === source.source);
+            return paper ? RagBibtex.fromPaperSource(paper) : null;
+          },
           loadOriginal: async source => {
             const response = await apiFetch(`/api/documents/${encodeURIComponent(source.documentId)}/original`);
             if (!response.ok) throw new Error(`The original could not be loaded (${response.status})`);

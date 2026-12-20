@@ -508,13 +508,13 @@
   background: #e8eefc; color: #1f3f9e; text-align: center; font-size: .8rem; }
 .source-reference .source-excerpt { margin: 0; color: #3c4a5e; }
 .source-actions, .follow-ups { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.source-wrong, .source-original, .follow-up { border: 1px solid #d5dce8; background: #fff; border-radius: 999px; padding: 6px 12px; cursor: pointer; font: inherit; font-size: .84rem; }
-.follow-up:hover, .source-wrong:hover, .source-original:hover { background: #f1f4f9; }
-.source-wrong, .source-original { padding: 4px 10px; font-size: .74rem; }
+.source-wrong, .source-original, .source-bibtex, .follow-up { border: 1px solid #d5dce8; background: #fff; border-radius: 999px; padding: 6px 12px; cursor: pointer; font: inherit; font-size: .84rem; }
+.follow-up:hover, .source-wrong:hover, .source-original:hover, .source-bibtex:hover { background: #f1f4f9; }
+.source-wrong, .source-original, .source-bibtex { padding: 4px 10px; font-size: .74rem; }
 .technical-details { margin-top: 10px; font-size: .8rem; color: #5e6b7d; }
 .feedback-question { margin: 0 0 6px; font-size: .86rem; }
 @media (max-width: 640px) {
-  .source-wrong, .source-original, .follow-up, .source-open, .source-details summary { min-height: 44px; }
+  .source-wrong, .source-original, .source-bibtex, .follow-up, .source-open, .source-details summary { min-height: 44px; }
   .technical-details summary { min-height: 44px; display: flex; align-items: center; }
 }
 

@@ -401,8 +401,9 @@
 
   // Visible source cards, numbered like the citations. {@code loadContext(source)} resolves to the indexed text around
   // the passage; {@code reportWrong(source, number)} records that the source does not support the answer;
-  // {@code loadOriginal(source)}, when given, resolves to the stored PDF so a cited page can be opened.
-  function sourceSection(sources, key, { loadContext, reportWrong, loadOriginal }) {
+  // {@code loadOriginal(source)}, when given, resolves to the stored PDF so a cited page can be opened;
+  // {@code paperFor(source)} gives the metadata of an imported paper, for its BibTeX.
+  function sourceSection(sources, key, { loadContext, reportWrong, loadOriginal, paperFor }) {
     const entry = { sources, loadContext, reportWrong, loadOriginal, reported: new Set(), cards: new Map() };
     answersByKey.set(key, entry);
     const section = document.createElement("section");
@@ -460,6 +461,8 @@
         const original = button(pdfLabel(source), "source-original", () => openOriginal(entry, source, original));
         actions.append(original);
       }
+      const paper = paperFor?.(source);
+      if (paper && window.RagBibtex) actions.append(window.RagBibtex.copyButton(paper, "source-bibtex"));
       actions.append(wrong);
       card.append(actions);
       item.append(card);
