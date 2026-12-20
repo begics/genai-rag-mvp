@@ -142,7 +142,8 @@ public class OpenTextSources {
     String textFile = null;
     for (JsonNode file : item.path("files")) {
       String name = file.path("name").asString("");
-      if (name.endsWith("_djvu.txt") && name.length() <= 200 && !name.contains("/") && !name.contains("..")
+      // A name without slashes stays inside the item once encoded into the download path.
+      if (name.endsWith("_djvu.txt") && name.length() <= 200 && !name.contains("/")
           && name.chars().noneMatch(Character::isISOControl)) {
         textFile = name;
         break;

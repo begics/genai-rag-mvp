@@ -196,7 +196,10 @@ class FrontendCatalogSearchTest extends FrontendSmokeSupport {
     answerSearches(page -> event("done", "{\"asked\":[\"Project Gutenberg\"],\"results\":[" + book + "]}"));
     openLibrary();
     search("pride");
-    assertThat(page.locator("#catalog-results .catalog-result").first().locator("button.catalog-import")).hasCount(0);
+    var again = page.locator("#catalog-results .catalog-result").first();
+    assertThat(again.locator(".catalog-title")).hasText("Pride and Prejudice");
+    assertThat(again.locator("a.catalog-open")).isVisible();
+    assertThat(again.locator("button.catalog-import")).hasCount(0);
   }
 
   @Test
