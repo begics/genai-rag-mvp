@@ -186,6 +186,26 @@ class FrontendCatalogSearchTest extends FrontendSmokeSupport {
   }
 
   @Test
+  void eachResultCopiesItsBibtex() {
+    context.grantPermissions(List.of("clipboard-read", "clipboard-write"),
+        new com.microsoft.playwright.BrowserContext.GrantPermissionsOptions().setOrigin(baseUrl));
+    offer(true, true);
+    answerSearches(page -> firstPage());
+    openLibrary();
+    search("attention");
+    var arxiv = page.locator("#catalog-results .catalog-result").first();
+
+    arxiv.locator(".catalog-bibtex").click();
+
+    assertThat(arxiv.locator(".catalog-bibtex")).hasText("BibTeX copied");
+    String bib = String.valueOf(page.evaluate("() => navigator.clipboard.readText()"));
+    assertTrue(bib.startsWith("@misc{vaswani2017attention,"), bib);
+    assertTrue(bib.contains("title = {Attention <b>Is</b> All You Need}"), bib);
+    assertTrue(bib.contains("author = {A. Vaswani and N. Shazeer and N. Parmar and J. Uszkoreit}"), bib);
+    assertTrue(bib.contains("eprint = {1706.03762}"), bib);
+  }
+
+  @Test
   void loadMoreAsksForTheNextPageAndAddsOnlyNewResults() {
     offer(true, true);
     answerSearches(page -> page == 1 ? firstPage()

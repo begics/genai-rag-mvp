@@ -33,6 +33,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.JsonParser;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -56,6 +59,11 @@ public class DocumentUploadService {
           "application/vnd.openxmlformats-officedocument.presentationml.presentation", true)),
       Map.entry("xlsx", new FileType(
           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", true)),
+      Map.entry("epub", new FileType("application/epub+zip", true)),
+      Map.entry("rtf", new FileType("application/rtf", true)),
+      Map.entry("html", new FileType("text/html", true)),
+      Map.entry("htm", new FileType("text/html", true)),
+      Map.entry("json", new FileType("application/json", true)),
       Map.entry("mp4", new FileType("video/mp4", false, true)),
       Map.entry("webm", new FileType("video/webm", false, true)),
       Map.entry("mp3", new FileType("audio/mpeg", false, true)),
@@ -66,6 +74,8 @@ public class DocumentUploadService {
       Map.entry("aac", new FileType("audio/aac", false, true)),
       Map.entry("ogg", new FileType("audio/ogg", false, true)),
       Map.entry("flac", new FileType("audio/flac", false, true)));
+
+  private static final JsonMapper JSON = JsonMapper.builder().build();
 
   private final S3ObjectWriter objectWriter;
   private final UploadedObjectStore uploadedObjects;
@@ -374,10 +384,12 @@ public class DocumentUploadService {
 
   private static void validateContent(MultipartFile file, String extension) {
     try (InputStream input = file.getInputStream()) {
-      if (isText(extension)) {
+      if (extension.equals("json")) {
+        validateJson(input);
+      } else if (isText(extension)) {
         validateUtf8(input);
       } else {
-        byte[] signature = input.readNBytes(16);
+        byte[] signature = input.readNBytes(64);
         if (!matchesSignature(extension, signature)) {
           throw invalidContent();
         }
@@ -400,13 +412,36 @@ public class DocumentUploadService {
   }
 
   private static boolean isText(String extension) {
-    return extension.equals("txt") || extension.equals("md") || extension.equals("csv");
+    return switch (extension) {
+      case "txt", "md", "csv", "html", "htm" -> true;
+      default -> false;
+    };
+  }
+
+  /** One complete JSON value in UTF-8; the parser reads it as a stream, so large files are not held in memory. */
+  private static void validateJson(InputStream input) throws IOException {
+    try (JsonParser parser = JSON.createParser(new InputStreamReader(input, StandardCharsets.UTF_8.newDecoder()
+        .onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT)))) {
+      if (parser.nextToken() == null) {
+        throw invalidContent();
+      }
+      parser.skipChildren();
+      if (parser.nextToken() != null) {
+        throw invalidContent();
+      }
+    } catch (JacksonException exception) {
+      throw invalidContent();
+    }
   }
 
   private static boolean matchesSignature(String extension, byte[] bytes) {
     return switch (extension) {
       case "pdf" -> startsWith(bytes, "%PDF-".getBytes(StandardCharsets.US_ASCII));
       case "docx", "pptx", "xlsx" -> isZip(bytes);
+      // An EPUB is a ZIP whose first, uncompressed entry is "mimetype" holding the EPUB media type.
+      case "epub" -> isZip(bytes) && asciiAt(bytes, 30, "mimetypeapplication/epub+zip");
+      case "rtf" -> asciiAt(bytes, 0, "{\\rtf");
       case "png" -> startsWith(bytes,
           new byte[] {(byte) 0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a});
       case "jpg", "jpeg" -> bytes.length >= 3

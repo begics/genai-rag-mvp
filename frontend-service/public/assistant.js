@@ -146,6 +146,7 @@
       currentStorage = undefined;
       workspaceHasSearchableDocuments = false;
       AskScope.reset();
+      RagMemo.refresh();
       loadStorage();
       loadFeedbackSummary();
       openChat(ChatStore.current(activeWorkspaceId));
@@ -297,6 +298,8 @@
     }
 
     AskScope.init(questionInput, () => currentStorage?.files || []);
+    RagMemo.init(() => activeWorkspaceId);
+    window.addEventListener("rag:workspace-ready", () => RagMemo.refresh());
 
     window.addEventListener("rag-open-chat", event => openChat(event.detail?.id));
     window.addEventListener("rag-new-chat", () => {
@@ -399,6 +402,8 @@
       const answerWorkspaceId = activeWorkspaceId;
       const controller = new AbortController();
       activeAsk = controller;
+      // Suggested follow-up questions can arrive after the answer is shown.
+      const suggested = {};
       try {
         const sourceFilter = document.getElementById("source-filter").value.trim();
         const documentTypeFilter = document.getElementById("document-type-filter").value;
@@ -418,6 +423,10 @@
           onDraft: text => {
             showDraft(thinking, text);
             chatStatus.textContent = "Writing a draft · it is checked against your sources before it is shown as the answer…";
+          },
+          onFollowUps: questions => {
+            suggested.questions = questions;
+            suggested.show?.(questions);
           }
         }, controller.signal);
         thinking.remove();
@@ -427,7 +436,9 @@
         };
         if (answerWorkspaceId === activeWorkspaceId) {
           previousAnswer?.remove();
-          showTurn(turn, answerWorkspaceId);
+          const message = showTurn(turn, answerWorkspaceId);
+          suggested.show = questions => showSuggestedQuestions(message, questions);
+          if (suggested.questions) suggested.show(suggested.questions);
         }
         if (regenerate && currentChatId) {
           ChatStore.replaceLastTurn(answerWorkspaceId, currentChatId, turn);

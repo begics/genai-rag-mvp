@@ -211,6 +211,39 @@
     return node;
   }
 
+  function isPdf(source) {
+    return /\.pdf$/i.test(String(source?.source || ""));
+  }
+
+  function pdfLabel(source) {
+    return Number.isInteger(source.pageNumber) && source.pageNumber > 0 ? `Open PDF at page ${source.pageNumber}` : "Open PDF";
+  }
+
+  // Opens the stored original in a new tab at the cited page. The tab is opened at once, while the click still counts
+  // as the person's action (pop-up blockers), and pointed at the downloaded file when it arrives.
+  async function openOriginal(entry, source, node) {
+    const tab = window.open("", "_blank");
+    node.disabled = true;
+    try {
+      const blob = await entry.loadOriginal(source);
+      const url = URL.createObjectURL(new Blob([blob], { type: "application/pdf" }));
+      const page = Number.isInteger(source.pageNumber) && source.pageNumber > 0 ? `#page=${source.pageNumber}` : "";
+      if (tab) {
+        tab.opener = null;
+        tab.location.href = url + page;
+      } else {
+        window.open(url + page, "_blank", "noopener");
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      node.textContent = pdfLabel(source);
+    } catch {
+      tab?.close();
+      node.textContent = "Could not open the PDF · try again";
+    } finally {
+      node.disabled = false;
+    }
+  }
+
   function statisticsText(statistics) {
     const known = value => value == null ? "unknown" : String(value);
     return `Document statistics: PDF pages reported by converter ${known(statistics.physicalPages)}; `
@@ -273,6 +306,11 @@
     actions.append(
       panelButton("Previous", "source-panel-previous", () => showSource(panelState.number - 1)),
       panelButton("Next", "source-panel-next", () => showSource(panelState.number + 1)),
+      panelButton("Open PDF", "source-original", () => {
+        const entry = answersByKey.get(panelState.key);
+        const source = entry?.sources[panelState.number - 1];
+        if (source) openOriginal(entry, source, panel.querySelector(".source-panel-actions .source-original"));
+      }),
       panelButton("Wrong source", "source-wrong", async () => {
         const wrong = panel.querySelector(".source-panel-actions .source-wrong");
         wrong.disabled = true;
@@ -287,6 +325,13 @@
     document.body.append(panel);
     document.addEventListener("keydown", event => {
       if (event.key === "Escape" && !panel.hidden) closePanel();
+    });
+    // Only one side panel at a time: the memo replaces the source panel without moving focus back.
+    document.addEventListener("rag-panel-open", event => {
+      if (event.detail !== "source" && !panel.hidden) {
+        panel.hidden = true;
+        panelState.token += 1;
+      }
     });
     return panel;
   }
@@ -309,6 +354,9 @@
     panel.querySelector(".source-panel-previous").disabled = number <= 1;
     panel.querySelector(".source-panel-next").disabled = number >= entry.sources.length;
     updateWrongButton();
+    const original = panel.querySelector(".source-panel-actions .source-original");
+    original.hidden = !(entry.loadOriginal && isPdf(source));
+    original.textContent = pdfLabel(source);
     const body = panel.querySelector(".source-panel-body");
     const loading = document.createElement("p");
     loading.className = "source-panel-loading";
@@ -342,6 +390,7 @@
 
   function openSource(key, number, opener) {
     ensurePanel();
+    document.dispatchEvent(new CustomEvent("rag-panel-open", { detail: "source" }));
     panelState.key = key;
     panelState.opener = opener || null;
     panel.hidden = false;
@@ -359,9 +408,11 @@
   }
 
   // Visible source cards, numbered like the citations. {@code loadContext(source)} resolves to the indexed text around
-  // the passage; {@code reportWrong(source, number)} records that the source does not support the answer.
-  function sourceSection(sources, key, { loadContext, reportWrong }) {
-    const entry = { sources, loadContext, reportWrong, reported: new Set(), cards: new Map() };
+  // the passage; {@code reportWrong(source, number)} records that the source does not support the answer;
+  // {@code loadOriginal(source)}, when given, resolves to the stored PDF so a cited page can be opened;
+  // {@code paperFor(source)} gives the metadata of an imported paper, for its BibTeX.
+  function sourceSection(sources, key, { loadContext, reportWrong, loadOriginal, paperFor }) {
+    const entry = { sources, loadContext, reportWrong, loadOriginal, reported: new Set(), cards: new Map() };
     answersByKey.set(key, entry);
     const section = document.createElement("section");
     section.className = "answer-sources";
@@ -413,7 +464,14 @@
           wrong.textContent = "Could not report · try again";
         }
       });
-      actions.append(open, wrong);
+      actions.append(open);
+      if (loadOriginal && isPdf(source)) {
+        const original = button(pdfLabel(source), "source-original", () => openOriginal(entry, source, original));
+        actions.append(original);
+      }
+      const paper = paperFor?.(source);
+      if (paper && window.RagBibtex) actions.append(window.RagBibtex.copyButton(paper, "source-bibtex"));
+      actions.append(wrong);
       card.append(actions);
       item.append(card);
       list.append(item);
@@ -423,11 +481,11 @@
   }
 
   // Follow-up buttons. Scoping sets the page's file-name filter; nothing is asked until the person sends it.
-  function followUpGroup(items) {
+  function followUpGroup(items, label = "Follow-up questions") {
     const group = document.createElement("div");
     group.className = "follow-ups";
     group.setAttribute("role", "group");
-    group.setAttribute("aria-label", "Follow-up questions");
+    group.setAttribute("aria-label", label);
     for (const item of items) {
       group.append(button(item.label, "follow-up", () => {
         const question = document.getElementById("question");

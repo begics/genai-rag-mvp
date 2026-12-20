@@ -22,6 +22,7 @@
   <script src="/progress-model.js" defer></script>
   <script src="/charts.js" defer></script>
   <script src="/files-library.js" defer></script>
+  <script src="/bibtex.js" defer></script>
   <script src="/files-detail.js" defer></script>
   <script src="/files-bulk.js" defer></script>
   <script src="/files-upload.js" defer></script>
@@ -134,11 +135,11 @@
         <div class="drop-symbol" aria-hidden="true">↑</div>
         <div>
           <strong>Drag files here, or choose from your device</strong>
-          <p>Text · Markdown · CSV · PDF · DOCX/XLSX/PPTX · PNG/JPEG · supported audio and video</p>
+          <p>Text · Markdown · CSV · JSON · PDF · DOCX/XLSX/PPTX · EPUB · RTF · HTML · PNG/JPEG · supported audio and video</p>
         </div>
         <label class="button secondary choose-files" for="file-input">Choose files</label>
         <input id="file-input" class="visually-hidden" type="file" multiple disabled
-               accept=".txt,.md,.csv,.pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg,.mp4,.webm,.mp3,.wav,.m4a,.aac,.ogg,.opus,.wma,.flac">
+               accept=".txt,.md,.csv,.json,.pdf,.docx,.xlsx,.pptx,.epub,.rtf,.html,.htm,.png,.jpg,.jpeg,.mp4,.webm,.mp3,.wav,.m4a,.aac,.ogg,.opus,.wma,.flac">
         <button id="folder-button" class="button text-button" type="button" disabled>Choose folder</button>
         <input id="folder-input" class="visually-hidden" type="file" tabindex="-1" webkitdirectory directory multiple
                aria-label="Choose a folder to upload">
@@ -231,7 +232,10 @@
     <h2 id="files-heading" tabindex="-1">Needs you</h2>
             <p id="visible-count">Loading…</p>
           </div>
-          <button type="button" class="button secondary" id="export-csv" disabled>Export CSV</button>
+          <div class="files-exports">
+            <button type="button" class="button secondary" id="export-bibtex" hidden>Export BibTeX</button>
+            <button type="button" class="button secondary" id="export-csv" disabled>Export CSV</button>
+          </div>
         </div>
         <nav class="library-tabs" aria-label="Filter files by stage">
           <button type="button" class="library-tab" data-library-view="all" aria-pressed="false">All <span class="tab-count" id="all-tab-count">—</span></button>

@@ -18,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -99,6 +100,43 @@ class DocumentUploadServiceTest {
     }
   }
 
+
+  @Test
+  void acceptsEpubRtfHtmlAndJsonAsIndexableDocuments() {
+    byte[] epub = new byte[64];
+    System.arraycopy(new byte[] {'P', 'K', 3, 4}, 0, epub, 0, 4);
+    System.arraycopy("mimetypeapplication/epub+zip".getBytes(StandardCharsets.US_ASCII), 0, epub, 30, 28);
+    Map<String, byte[]> files = Map.of(
+        "novel.epub", epub,
+        "hours.rtf", "{\\rtf1\\ansi Opening hours}".getBytes(StandardCharsets.US_ASCII),
+        "page.html", "<html><body>Zürich</body></html>".getBytes(StandardCharsets.UTF_8),
+        "page.htm", "<p>hours</p>".getBytes(StandardCharsets.UTF_8),
+        "facts.json", "{\"clinic\": \"Lac\", \"hours\": [8, 18]}".getBytes(StandardCharsets.UTF_8));
+    Map<String, String> types = Map.of("novel.epub", "application/epub+zip", "hours.rtf", "application/rtf",
+        "page.html", "text/html", "page.htm", "text/html", "facts.json", "application/json");
+    files.forEach((filename, content) -> {
+      MockMultipartFile file = new MockMultipartFile("file", filename, "application/octet-stream", content);
+
+      var uploaded = service.upload(file, WORKSPACE, SUBJECT);
+
+      assertThat(uploaded.indexable()).as(filename).isTrue();
+      assertThat(uploaded.contentType()).as(filename).isEqualTo(types.get(filename));
+    });
+  }
+
+  @Test
+  void rejectsBooksAndDataWhoseContentDoesNotMatchTheirExtension() {
+    Map<String, byte[]> files = Map.of(
+        "office.epub", new byte[] {'P', 'K', 3, 4, 0},
+        "words.rtf", "just words".getBytes(StandardCharsets.US_ASCII),
+        "broken.json", "{\"clinic\": ".getBytes(StandardCharsets.UTF_8),
+        "two.json", "{} {}".getBytes(StandardCharsets.UTF_8),
+        "latin1.html", new byte[] {'<', 'p', '>', (byte) 0xfc, '<', '/', 'p', '>'});
+    files.forEach((filename, content) -> assertThatThrownBy(() -> service.upload(
+        new MockMultipartFile("file", filename, "application/octet-stream", content), WORKSPACE, SUBJECT))
+        .as(filename).isInstanceOf(ResponseStatusException.class).hasMessageContaining("does not match"));
+    verifyNoInteractions(objectWriter);
+  }
 
   @Test
   void acceptsFilesAtTheFiftyMebibyteUploadLimit() throws IOException {

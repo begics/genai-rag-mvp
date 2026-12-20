@@ -1,8 +1,21 @@
 // Assistant page: streamed answers and the chat transcript. Declarations only; assistant.js holds the shared state, wires the events and starts the page.
 
-    // Reads a query as server-sent events. Steps and draft text are reported while it runs; the returned
-    // result is the verified answer, which can differ from the draft.
-    async function streamAnswer(url, payload, { onStep, onDraft }, signal) {
+    // Questions the server suggests after a grounded answer, as chips that put the question in the box.
+    function showSuggestedQuestions(message, questions) {
+      if (!message?.isConnected || !questions?.length || message.querySelector(".follow-ups.suggested")) return;
+      const group = AnswerEvidence.followUpGroup(
+        questions.map(question => ({ kind: "ask", label: question, question })), "Suggested questions");
+      group.classList.add("suggested");
+      const body = message.querySelector(".message-body");
+      const after = body?.querySelector(".follow-ups");
+      if (after) after.after(group);
+      else (body || message).append(group);
+    }
+
+    // Reads a query as server-sent events. Steps and draft text are reported while it runs; the returned promise
+    // settles with the verified result, which can differ from the draft. Suggested follow-up questions may come
+    // after the result; they are passed to {@code onFollowUps} while the answer is already shown.
+    async function streamAnswer(url, payload, { onStep, onDraft, onFollowUps }, signal) {
       const response = await apiFetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json", "Accept": "text/event-stream, application/json" },
@@ -15,39 +28,55 @@
       }
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
-      let buffer = "";
-      let result;
-      const dispatch = frame => {
-        let event = "message";
-        const data = [];
-        for (const line of frame.split("\n")) {
-          if (line.startsWith("event:")) event = line.slice(6).trim();
-          else if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
-        }
-        if (!data.length) return;
-        const value = JSON.parse(data.join("\n"));
-        if (event === "step") onStep(value);
-        else if (event === "draft") onDraft(value.text);
-        else if (event === "result") result = value;
-        else if (event === "error") {
-          const reference = value.errorId ? ` Error reference: ${value.errorId}.` : "";
-          const error = new Error((value.message || "The answer could not be completed.") + reference);
-          error.status = value.status;
-          throw error;
-        }
-      };
-      for (;;) {
-        const { done, value } = await reader.read();
-        buffer += decoder.decode(value || new Uint8Array(), { stream: !done }).replace(/\r\n/g, "\n");
-        let end;
-        while ((end = buffer.indexOf("\n\n")) >= 0) {
-          dispatch(buffer.slice(0, end));
-          buffer = buffer.slice(end + 2);
-        }
-        if (done) break;
-      }
-      if (!result) throw new Error("The connection ended before the answer was complete. Try again.");
-      return result;
+      return new Promise((resolve, reject) => {
+        let settled = false;
+        const settle = (complete, value) => {
+          if (settled) return;
+          settled = true;
+          complete(value);
+        };
+        const dispatch = frame => {
+          let event = "message";
+          const data = [];
+          for (const line of frame.split("\n")) {
+            if (line.startsWith("event:")) event = line.slice(6).trim();
+            else if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
+          }
+          if (!data.length) return;
+          const value = JSON.parse(data.join("\n"));
+          if (event === "step") onStep(value);
+          else if (event === "draft") onDraft(value.text);
+          else if (event === "result") settle(resolve, value);
+          else if (event === "followups") {
+            const questions = Array.isArray(value.questions) ? value.questions.filter(item => typeof item === "string") : [];
+            if (settled && questions.length) onFollowUps?.(questions.slice(0, 3));
+          } else if (event === "error") {
+            const reference = value.errorId ? ` Error reference: ${value.errorId}.` : "";
+            const error = new Error((value.message || "The answer could not be completed.") + reference);
+            error.status = value.status;
+            throw error;
+          }
+        };
+        (async () => {
+          let buffer = "";
+          try {
+            for (;;) {
+              const { done, value } = await reader.read();
+              buffer += decoder.decode(value || new Uint8Array(), { stream: !done }).replace(/\r\n/g, "\n");
+              let end;
+              while ((end = buffer.indexOf("\n\n")) >= 0) {
+                dispatch(buffer.slice(0, end));
+                buffer = buffer.slice(end + 2);
+              }
+              if (done) break;
+            }
+            settle(reject, new Error("The connection ended before the answer was complete. Try again."));
+          } catch (error) {
+            // After the result, a failed read only loses the optional suggestions.
+            settle(reject, error);
+          }
+        })();
+      });
     }
 
     function addMessage(text, kind, sources, question, agentResult, executionMetadata, elapsedMs, answerWorkspaceId) {
@@ -271,6 +300,15 @@
         body.append(AnswerEvidence.sourceSection(sources, evidenceKey, {
           loadContext: async source => responseJson(await apiFetch(
             `/api/documents/${encodeURIComponent(source.documentId)}/content?${new URLSearchParams({ chunk: source.chunk, excerpt: source.excerpt })}`)),
+          paperFor: source => {
+            const paper = currentStorage?.paperSources?.find(item => item.key === source.source);
+            return paper ? RagBibtex.fromPaperSource(paper) : null;
+          },
+          loadOriginal: async source => {
+            const response = await apiFetch(`/api/documents/${encodeURIComponent(source.documentId)}/original`);
+            if (!response.ok) throw new Error(`The original could not be loaded (${response.status})`);
+            return response.blob();
+          },
           reportWrong: (source, number) => sendFeedback(false,
             `Wrong source: [${number}] ${source.source}, passage ${source.chunk + 1}`, [source.documentId])
         }));
@@ -339,7 +377,16 @@
           }
           window.setTimeout(() => { copy.textContent = "Copy"; }, 2000);
         });
-        actions.append(copy);
+        const memo = document.createElement("button");
+        memo.type = "button";
+        memo.className = "message-action";
+        memo.textContent = "Add to memo";
+        memo.addEventListener("click", () => {
+          const outcome = RagMemo.add(question, text, sources || []);
+          memo.textContent = outcome === "added" ? "Added to memo" : outcome === "full" ? "Memo is full" : "Memo not saved";
+          window.setTimeout(() => { memo.textContent = "Add to memo"; }, 2000);
+        });
+        actions.append(copy, memo);
         message.append(actions);
       }
       chatLog.append(message);

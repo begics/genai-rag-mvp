@@ -170,7 +170,7 @@ function renderPaperSource(source) {
   add("Authors", source.authors);
   add("Year", source.publishedYear);
   add("Licence", licenseLabel(source.license));
-  section.append(facts);
+  section.append(facts, RagBibtex.copyButton(RagBibtex.fromPaperSource(source), "button secondary detail-bibtex"));
   let page;
   try {
     page = new URL(source.url);

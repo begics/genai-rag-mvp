@@ -169,6 +169,9 @@ progress::-moz-progress-bar { border-radius: 999px; background: #315ee8; }
 .library-layout { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(300px, .85fr); align-items: start; gap: 14px; }
 .files-panel { min-width: 0; overflow: hidden; }
 .files-heading { display: flex; align-items: center; justify-content: space-between; padding: 17px 18px 13px; }
+.files-exports { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.catalog-bibtex { border: 0; background: none; padding: 0; color: #1f3f9e; font: inherit; text-decoration: underline; cursor: pointer; }
+.detail-bibtex { margin-top: 8px; }
 .library-tabs { display: flex; gap: 4px; overflow-x: auto; padding: 0 14px 10px; border-bottom: 1px solid #edf0f5; }
 .library-tab {
   display: inline-flex; align-items: center; gap: 7px; min-height: 36px; flex: 0 0 auto;
@@ -431,5 +434,5 @@ th[aria-sort=descending] .sort-button::after { content: " ↓"; opacity: 1; }
 .catalog-open { font-size: .8rem; }
 @media (max-width: 580px) {
   .catalog-fields input, .catalog-fields select, .catalog-toolbar select, .catalog-chip { min-height: 44px; }
-  .catalog-open { display: inline-flex; align-items: center; min-height: 44px; }
+  .catalog-open, .catalog-bibtex { display: inline-flex; align-items: center; min-height: 44px; }
 }

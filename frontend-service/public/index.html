@@ -68,7 +68,10 @@
               <p>Search approved documents in this workspace.</p>
             </div>
           </div>
-          <button class="text-button" id="clear-chat" type="button">New chat</button>
+          <div class="chat-header-actions">
+            <button class="text-button" id="open-memo" type="button" aria-controls="memo-panel">Memo</button>
+            <button class="text-button" id="clear-chat" type="button">New chat</button>
+          </div>
         </div>
         <div class="chat-log" id="chat-log" role="log" aria-live="polite" aria-relevant="additions text">
           <div class="empty-state" id="empty-state">
@@ -99,6 +102,10 @@
                   <option value="docx">Word</option>
                   <option value="xlsx">Excel</option>
                   <option value="pptx">PowerPoint</option>
+                  <option value="epub">EPUB</option>
+                  <option value="rtf">RTF</option>
+                  <option value="html">HTML</option>
+                  <option value="json">JSON</option>
                   <option value="media">Audio/video</option>
                 </select>
               </div>
@@ -239,12 +246,14 @@
   <script src="/how-map.js"></script>
   <script src="/api-client.js"></script>
   <script src="/markdown-lite.js"></script>
+  <script src="/bibtex.js"></script>
   <script src="/answer-evidence.js"></script>
   <script src="/assistant-answers.js"></script>
   <script src="/assistant-files.js"></script>
   <script src="/assistant-pipeline.js"></script>
   <script src="/chat-store.js"></script>
   <script src="/assistant-scope.js"></script>
+  <script src="/memo.js"></script>
   <script src="/assistant.js"></script>
   <script src="/app-shell.js" defer></script>
 </body>

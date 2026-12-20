@@ -38,7 +38,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(controllers = {
-        IndexingController.class, PipelineInfoController.class, WorkspaceController.class
+        IndexingController.class, PipelineInfoController.class, WorkspaceController.class,
+        com.begics.rag.api.DocumentOriginalController.class
 })
 @Import(SecurityConfiguration.class)
 @Tag("security")
@@ -67,6 +68,9 @@ class DocumentSecurityTest {
     private StorageQuotaService storage;
 
     @MockitoBean
+    private com.begics.rag.document.DocumentOriginalService originals;
+
+    @MockitoBean
     @Qualifier("apiJwtDecoder")
     private JwtDecoder apiJwtDecoder;
 
@@ -93,6 +97,19 @@ class DocumentSecurityTest {
                 .andExpect(status().isOk());
         mvc.perform(get("/api/page-access").with(oidcLogin()))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void signedInUsersWithoutFullAccessCanOpenAnOriginalPdfButAnonymousCallersCannot() throws Exception {
+        UUID document = UUID.randomUUID();
+        when(workspaces.resolve(any(), isNull())).thenReturn(WORKSPACE_ID);
+        when(originals.openPdf(WORKSPACE_ID, document)).thenReturn(new com.begics.rag.document.DocumentOriginalService
+                .OriginalPdf("a.pdf", 5, new java.io.ByteArrayInputStream("%PDF-".getBytes())));
+
+        mvc.perform(get("/api/documents/" + document + "/original"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/documents/" + document + "/original").with(oidcLogin()))
+                .andExpect(status().isOk());
     }
 
     @Test

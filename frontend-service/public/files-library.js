@@ -344,6 +344,17 @@ function renderStats(storage) {
   indexBar.value = storage?.indexUsedBytes || 0;
   renderStatusChart(storage);
   document.getElementById("export-csv").disabled = !files.length;
+  const papers = storage?.paperSources || [];
+  const bibtex = document.getElementById("export-bibtex");
+  bibtex.hidden = !papers.length;
+  bibtex.textContent = `Export BibTeX (${papers.length} paper${papers.length === 1 ? "" : "s"})`;
+}
+
+// Every imported paper of the workspace as one .bib file.
+function exportLibraryBibtex() {
+  const papers = currentStorage?.paperSources || [];
+  if (!papers.length) return;
+  RagBibtex.download("workspace-papers.bib", RagBibtex.file(papers.map(RagBibtex.fromPaperSource)));
 }
 
 const rowCache = new Map();

@@ -116,6 +116,9 @@ rag:
   generation:
     # One more answer with a stricter instruction when the grounding check rejects the first.
     grounding-retry: ${RAG_GENERATION_GROUNDING_RETRY:true}
+    # Up to three suggested follow-up questions after a grounded answer (planner model), sent after the result.
+    follow-ups: ${RAG_GENERATION_FOLLOW_UPS:true}
+    follow-ups-budget: ${RAG_GENERATION_FOLLOW_UPS_BUDGET:4s}
   # Corrective retrieval: the evidence is checked before an answer is written and searched once more when it does
   # not fit. Reranker scores at or above score.upper are trusted as fitting, below score.lower as not fitting; in
   # between the grader decides. Calibrate the thresholds per rerank model (docs/corrective-rag-calibration.md).

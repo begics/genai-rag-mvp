@@ -50,7 +50,7 @@ const stageLabels = {
   REJECTED: "Not indexed",
   CANCELLED: "Stopped by user"
 };
-const documentExtensions = new Set(["txt", "md", "csv", "pdf", "docx", "pptx", "xlsx"]);
+const documentExtensions = new Set(["txt", "md", "csv", "pdf", "docx", "pptx", "xlsx", "epub", "rtf", "html", "htm", "json"]);
 const imageExtensions = new Set(["png", "jpg", "jpeg"]);
 const audioExtensions = new Set(["aac", "flac", "m4a", "mp3", "ogg", "opus", "wav", "wma"]);
 const videoExtensions = new Set(["mp4", "webm"]);
@@ -442,6 +442,7 @@ document.querySelectorAll("[data-sort-toggle]").forEach(button => {
   button.addEventListener("click", () => toggleLibrarySort(button.dataset.sortToggle));
 });
 document.getElementById("export-csv").addEventListener("click", exportLibraryCsv);
+document.getElementById("export-bibtex").addEventListener("click", exportLibraryBibtex);
 document.getElementById("show-more-files").addEventListener("click", showMoreFiles);
 document.querySelectorAll("[data-library-view]").forEach(button => {
   button.addEventListener("click", () => {
