@@ -110,6 +110,8 @@ class FieldCatalogConnectorsTest {
     assertThat(acts.getFirst().url()).isEqualTo("https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32016R0679");
     assertThat(acts.getFirst().year()).isEqualTo(2016);
     assertThat(acts.getFirst().snippet()).isEqualTo("CELEX 32016R0679 · 2016-04-27");
+    assertThat(acts.getFirst().importKind()).isEqualTo(CatalogEntry.ImportKind.TEXT);
+    assertThat(acts.getFirst().importId()).isEqualTo("32016R0679");
     assertThat(new EurLexConnector(http, URI.create("https://x.example")).search(query("\"'", "", null, null, 1))).isEmpty();
   }
 
@@ -128,6 +130,7 @@ class FieldCatalogConnectorsTest {
     assertThat(cases).hasSize(1);
     assertThat(cases.getFirst().url()).isEqualTo("https://www.courtlistener.com/opinion/123/roe-v-example/");
     assertThat(cases.getFirst().authors()).containsExactly("Supreme Court");
+    assertThat(cases.getFirst().importKind()).isEqualTo(CatalogEntry.ImportKind.NONE);
     assertThatThrownBy(() -> new CourtListenerConnector(http, URI.create("https://x.example"), " "))
         .isInstanceOf(IllegalArgumentException.class);
   }
@@ -170,6 +173,8 @@ class FieldCatalogConnectorsTest {
     assertThat(studies.getFirst().snippet()).isEqualTo("completed · Conducted in Africa and Asia");
     assertThat(studies.getFirst().year()).isEqualTo(2010);
     assertThat(studies.getFirst().authors()).containsExactly("Novo Nordisk A/S");
+    assertThat(studies.getFirst().importKind()).isEqualTo(CatalogEntry.ImportKind.TEXT);
+    assertThat(studies.getFirst().importId()).isEqualTo("NCT01045447");
   }
 
   @Test
@@ -189,6 +194,8 @@ class FieldCatalogConnectorsTest {
     assertThat(labels.getFirst().url())
         .isEqualTo("https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=00653b7c-7099-487e-9a01-e89781c21323");
     assertThat(labels.getFirst().year()).isEqualTo(2026);
+    assertThat(labels.getFirst().importKind()).isEqualTo(CatalogEntry.ImportKind.TEXT);
+    assertThat(labels.getFirst().importId()).isEqualTo("00653b7c-7099-487e-9a01-e89781c21323");
   }
 
   @Test

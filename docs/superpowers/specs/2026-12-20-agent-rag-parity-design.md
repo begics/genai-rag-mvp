@@ -56,10 +56,13 @@ self-improvement tuning, workspace members, Keycloak sign-in, multilingual golde
 - **D2 Automatic choice.** "Automatic" picks a field from whole words of the topic (finance, legal, security, theses,
   code, biomedical; scientific when nothing matches, English and some German words) and its catalogs; the status line
   names the field and the catalogs asked.
-- **D3 Importers** that create a text document and send it through screening and approval like a paper import:
-  Gutenberg (header/footer licence boilerplate removed), Internet Archive (public domain or CC only; OCR text
-  rejected when the share of dictionary-like words is too low), ClinicalTrials.gov study, openFDA label, EUR-Lex
-  act. Other results keep "Open".
+- **D3 Importers.** `POST /api/uploads/catalog-text` (`{source, id}`, full access, 10 per minute) fetches the text
+  again by identifier from the source's own API and sends it through the ordinary upload, screening and review:
+  Gutenberg books (only if Gutendex says not under US copyright; text only from gutenberg.org; licence header and
+  footer removed) as `.txt`, Internet Archive texts (Creative Commons or not in copyright; OCR text refused when
+  fewer than 60 % of its tokens look like words) as `.txt`, ClinicalTrials.gov studies and openFDA labels as Markdown
+  with their main sections, EUR-Lex acts as their HTML for Docling. Provenance and one-import-per-workspace reuse the
+  paper import's claims (`scholarly_sources`, V49). Catalog results of these kinds show "Import".
 
 ## Phase F: integration and safety
 

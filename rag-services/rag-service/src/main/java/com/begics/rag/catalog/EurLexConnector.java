@@ -51,7 +51,7 @@ final class EurLexConnector implements CatalogConnector {
       entries.add(CatalogEntry.of(source(), celex, title, List.of(), Connectors.year(date),
           "CELEX " + celex + (date.isBlank() ? "" : " · " + date),
           "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:" + CatalogHttp.encode(celex),
-          CatalogEntry.ImportKind.NONE, null));
+          CatalogEntry.ImportKind.TEXT, celex));
     }
     return entries;
   }

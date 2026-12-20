@@ -139,7 +139,11 @@ function renderDetail(file) {
 }
 
 // Where an imported paper came from. The text is reported by the source, so it is only ever set as text.
-const paperSourceTypes = { ARXIV: "arXiv", UNPAYWALL_OA: "DOI (open access, found through Unpaywall)" };
+const paperSourceTypes = {
+  ARXIV: "arXiv", UNPAYWALL_OA: "DOI (open access, found through Unpaywall)", GUTENBERG: "Project Gutenberg book",
+  INTERNET_ARCHIVE: "Internet Archive text", CLINICAL_TRIALS: "ClinicalTrials.gov study", OPENFDA: "openFDA drug label",
+  EUR_LEX: "EUR-Lex act"
+};
 
 function paperSourceFor(file) {
   return currentStorage?.paperSources?.find(source => source.key === file.key);

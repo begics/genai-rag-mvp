@@ -10,7 +10,8 @@ import java.util.List;
 public record CatalogEntry(CatalogSource source, String id, String title, List<String> authors, Integer year,
                            String snippet, String url, ImportKind importKind, String importId, List<String> alsoIn,
                            double score) {
-  public enum ImportKind { ARXIV, DOI, NONE }
+  /** How a result can be imported: by arXiv id, by DOI, as an openly licensed text fetched by id, or not at all. */
+  public enum ImportKind { ARXIV, DOI, TEXT, NONE }
 
   private static final int MAX_SNIPPET = 400;
 

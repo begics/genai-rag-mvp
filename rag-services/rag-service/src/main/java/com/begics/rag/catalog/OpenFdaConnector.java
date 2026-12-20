@@ -43,7 +43,7 @@ final class OpenFdaConnector implements CatalogConnector {
       if (title.isBlank()) continue;
       entries.add(CatalogEntry.of(source(), setId, title, Connectors.names(names.path("manufacturer_name"), null),
           Connectors.year(label.path("effective_time")), Connectors.text(label.path("indications_and_usage")),
-          "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=" + setId, CatalogEntry.ImportKind.NONE, null));
+          "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=" + setId, CatalogEntry.ImportKind.TEXT, setId));
     }
     return entries;
   }

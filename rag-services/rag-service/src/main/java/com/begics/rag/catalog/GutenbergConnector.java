@@ -35,7 +35,7 @@ final class GutenbergConnector implements CatalogConnector {
       }
       entries.add(CatalogEntry.of(CatalogSource.GUTENBERG, id, title, Connectors.names(book.path("authors"), "name"),
           null, "Public domain in the USA" + (year == null ? "" : "; author died " + year) + ".",
-          "https://www.gutenberg.org/ebooks/" + id, CatalogEntry.ImportKind.NONE, null));
+          "https://www.gutenberg.org/ebooks/" + id, CatalogEntry.ImportKind.TEXT, id));
       if (entries.size() == query.limit()) break;
     }
     return entries;

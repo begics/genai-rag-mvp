@@ -36,7 +36,7 @@ final class ClinicalTrialsConnector implements CatalogConnector {
       entries.add(CatalogEntry.of(source(), id, title, sponsor.isBlank() ? List.of() : List.of(sponsor),
           Connectors.year(protocol.path("statusModule").path("startDateStruct").path("date")),
           (status.isBlank() ? "" : status.replace('_', ' ').toLowerCase(java.util.Locale.ROOT) + " · ") + summary,
-          "https://clinicaltrials.gov/study/" + id, CatalogEntry.ImportKind.NONE, null));
+          "https://clinicaltrials.gov/study/" + id, CatalogEntry.ImportKind.TEXT, id));
     }
     return entries;
   }
