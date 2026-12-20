@@ -149,6 +149,64 @@ class BookFormatsTest {
   }
 
   @Test
+  void aBookWithoutItsContainerOrPackageDocumentIsRejected() throws IOException {
+    Map<String, String> noContainer = book();
+    noContainer.remove("META-INF/container.xml");
+    assertThatThrownBy(() -> BookFormats.epubToHtml(epub(noContainer, true)))
+        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("missing META-INF/container.xml");
+
+    Map<String, String> noRootfile = book();
+    noRootfile.put("META-INF/container.xml", "<container xmlns=\"urn:x\"><rootfiles/></container>");
+    assertThatThrownBy(() -> BookFormats.epubToHtml(epub(noRootfile, true)))
+        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("names no package document");
+
+    Map<String, String> outside = book();
+    outside.put("META-INF/container.xml", "<container xmlns=\"urn:x\"><rootfiles>"
+        + "<rootfile full-path=\"../content.opf\"/></rootfiles></container>");
+    assertThatThrownBy(() -> BookFormats.epubToHtml(epub(outside, true)))
+        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("package path is invalid");
+  }
+
+  @Test
+  void aTruncatedBookIsRejected() throws IOException {
+    byte[] whole = epub(book(), true);
+    byte[] cut = java.util.Arrays.copyOf(whole, whole.length / 2);
+
+    assertThatThrownBy(() -> BookFormats.epubToHtml(cut)).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void linksAreResolvedInsideTheBookOnly() {
+    assertThat(BookFormats.resolve("OEBPS/", "text/one.xhtml#part")).isEqualTo("OEBPS/text/one.xhtml");
+    assertThat(BookFormats.resolve("OEBPS/", "./text/../text/chapter%201.xhtml")).isEqualTo("OEBPS/text/chapter 1.xhtml");
+    assertThat(BookFormats.resolve("", "a+b.xhtml")).isEqualTo("a+b.xhtml");
+    assertThat(BookFormats.resolve("OEBPS/", "../../outside.xhtml")).isNull();
+    assertThat(BookFormats.resolve("OEBPS/", "https://example.org/x.xhtml")).isNull();
+    assertThat(BookFormats.resolve("OEBPS/", "bad%zz.xhtml")).isNull();
+    assertThat(BookFormats.resolve("OEBPS/", " ")).isNull();
+    assertThat(BookFormats.resolve("OEBPS/", null)).isNull();
+    assertThat(BookFormats.resolve("", ".")).isNull();
+  }
+
+  @Test
+  void aBookWithoutATitleIsCalledBookAndChaptersWithoutTextAreSkipped() throws IOException {
+    Map<String, String> files = book();
+    files.put("OEBPS/content.opf", files.get("OEBPS/content.opf").replace("<dc:title>Lake &amp; Clinic</dc:title>", ""));
+    files.put("OEBPS/text/two.xhtml", "<html><body><script>x()</script></body></html>");
+
+    String html = BookFormats.epubToHtml(epub(files, true));
+
+    assertThat(html).contains("<title>Book</title>").contains("Chapter one").doesNotContain("<section>\n\n");
+    assertThat(html.split("<section>", -1)).hasSize(2);
+  }
+
+  @Test
+  void anRtfFileWithoutTextIsRejected() {
+    assertThatThrownBy(() -> BookFormats.rtfToText("{\\rtf1\\ansi }".getBytes(StandardCharsets.US_ASCII)))
+        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("no readable text");
+  }
+
+  @Test
   void rtfBecomesPlainText() {
     String rtf = "{\\rtf1\\ansi{\\fonttbl{\\f0 Arial;}}\\f0 Opening hours\\par The clinic opens at \\b eight\\b0 .\\par "
         + "Z\\'fcrich\\par}";

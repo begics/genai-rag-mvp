@@ -2,9 +2,10 @@ package com.begics.extractor.extraction;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.net.URI;
-import java.net.URISyntaxException;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -86,19 +87,17 @@ final class BookFormats {
       throw new IllegalArgumentException("The file is not RTF");
     }
     DefaultStyledDocument document = new DefaultStyledDocument();
+    String text;
     try {
       new RTFEditorKit().read(new ByteArrayInputStream(rtf), document, 0);
-      String text = document.getText(0, document.getLength()).strip();
-      if (text.isEmpty()) {
-        throw new IllegalArgumentException("The RTF file has no readable text");
-      }
-      return text + "\n";
-    } catch (IOException | BadLocationException | RuntimeException exception) {
-      if (exception instanceof IllegalArgumentException illegal) {
-        throw illegal;
-      }
-      throw new IllegalArgumentException("The RTF file could not be read", exception);
+      text = document.getText(0, document.getLength()).strip();
+    } catch (IOException | BadLocationException | RuntimeException unreadable) {
+      throw new IllegalArgumentException("The RTF file could not be read", unreadable);
     }
+    if (text.isEmpty()) {
+      throw new IllegalArgumentException("The RTF file has no readable text");
+    }
+    return text + "\n";
   }
 
   private static Map<String, byte[]> unpack(byte[] epub) {
@@ -158,24 +157,29 @@ final class BookFormats {
     return content;
   }
 
-  /** Resolves a manifest link inside the book; anything that would leave it, or points elsewhere, gives null. */
+  /**
+   * Resolves a manifest link against the package directory to an entry name in the book. A link with a scheme, one
+   * that climbs above the book's root, or one that cannot be decoded gives null.
+   */
   static String resolve(String base, String href) {
-    if (href == null || href.isBlank()) {
+    if (href == null || href.isBlank() || href.contains(":")) {
       return null;
     }
-    try {
-      URI uri = new URI(null, null, "/" + base, null).resolve(new URI(null, null, href.split("#", 2)[0], null));
-      if (uri.getScheme() != null || uri.getAuthority() != null) {
+    Deque<String> parts = new ArrayDeque<>();
+    for (String part : (base + href.split("#", 2)[0]).split("/")) {
+      if (part.isEmpty() || part.equals(".")) continue;
+      if (part.equals("..")) {
+        if (parts.isEmpty()) return null;
+        parts.removeLast();
+        continue;
+      }
+      try {
+        parts.addLast(URLDecoder.decode(part.replace("+", "%2B"), StandardCharsets.UTF_8));
+      } catch (IllegalArgumentException malformed) {
         return null;
       }
-      String path = uri.normalize().getPath();
-      if (path == null || !path.startsWith("/") || path.contains("/../") || path.startsWith("/..")) {
-        return null;
-      }
-      return path.substring(1);
-    } catch (URISyntaxException exception) {
-      return null;
     }
+    return parts.isEmpty() ? null : String.join("/", parts);
   }
 
   private static Document parseXml(byte[] xml, String what) {
