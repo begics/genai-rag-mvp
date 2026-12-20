@@ -100,12 +100,24 @@ class BookFormatsTest {
   @Test
   void chapterPathsCannotLeaveTheBook() throws IOException {
     Map<String, String> files = book();
+    files.put("../outside.xhtml", "<html><body><p>Outside the book</p></body></html>");
     files.put("OEBPS/content.opf", files.get("OEBPS/content.opf")
-        .replace("text/one.xhtml", "../../etc/passwd"));
+        .replace("text/one.xhtml", "../../outside.xhtml"));
 
     String html = BookFormats.epubToHtml(epub(files, true));
 
-    assertThat(html).contains("Chapter two").doesNotContain("Chapter one");
+    assertThat(html).contains("Chapter two").doesNotContain("Chapter one").doesNotContain("Outside the book");
+  }
+
+  @Test
+  void theOpfMayNotDeclareADoctypeEvenWithInternalEntities() throws IOException {
+    Map<String, String> files = book();
+    files.put("OEBPS/content.opf", files.get("OEBPS/content.opf")
+        .replace("<?xml version=\"1.0\"?>", "<?xml version=\"1.0\"?><!DOCTYPE package [<!ENTITY t \"Injected\">]>")
+        .replace("Lake &amp; Clinic", "&t;"));
+
+    assertThatThrownBy(() -> BookFormats.epubToHtml(epub(files, true)))
+        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("not valid XML");
   }
 
   @Test

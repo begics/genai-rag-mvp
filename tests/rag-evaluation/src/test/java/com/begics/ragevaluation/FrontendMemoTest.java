@@ -141,10 +141,13 @@ class FrontendMemoTest extends FrontendSmokeSupport {
   @Test
   void eachWorkspaceHasItsOwnMemo() {
     openAsk();
-    page.evaluate("() => localStorage.setItem('rag-memo:other-workspace', '## Elsewhere\\n')");
-    assertThat(page.locator("#open-memo")).hasText("Memo");
+    page.evaluate("id => { localStorage.setItem('rag-memo:other-workspace', '## Elsewhere\\n\\n## Also elsewhere\\n');"
+        + " localStorage.setItem('rag-memo:' + id, '## Mine\\n'); }", WORKSPACE_ID.toString());
+    page.reload();
+    page.waitForLoadState(LoadState.NETWORKIDLE);
+    assertThat(page.locator("#open-memo")).hasText("Memo (1)");
     page.locator("#open-memo").click();
-    assertThat(page.locator("#memo-text")).hasValue("");
+    assertThat(page.locator("#memo-text")).hasValue("## Mine\n");
   }
 
   @Test

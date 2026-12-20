@@ -130,6 +130,7 @@ class DocumentUploadServiceTest {
         "office.epub", new byte[] {'P', 'K', 3, 4, 0},
         "words.rtf", "just words".getBytes(StandardCharsets.US_ASCII),
         "broken.json", "{\"clinic\": ".getBytes(StandardCharsets.UTF_8),
+        "two.json", "{} {}".getBytes(StandardCharsets.UTF_8),
         "latin1.html", new byte[] {'<', 'p', '>', (byte) 0xfc, '<', '/', 'p', '>'});
     files.forEach((filename, content) -> assertThatThrownBy(() -> service.upload(
         new MockMultipartFile("file", filename, "application/octet-stream", content), WORKSPACE, SUBJECT))
