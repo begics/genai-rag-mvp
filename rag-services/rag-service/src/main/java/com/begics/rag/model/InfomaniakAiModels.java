@@ -140,6 +140,17 @@ public class InfomaniakAiModels {
             tracingProvider.getIfAvailable(TraceOperations::noop), recorder, sdkTransport), objectMapper);
   }
 
+  /** Suggests follow-up questions after a grounded answer, with the planner model. */
+  @Bean
+  FollowUpWriter infomaniakFollowUpWriter(
+      InfomaniakAiProperties properties, ObjectMapper objectMapper, ProviderTextRedactor redactor,
+      ProviderCallLimiter limiter, ObjectProvider<TraceOperations> tracingProvider, ProviderUsageRecorder recorder,
+      InfomaniakSdkTransport sdkTransport) {
+    return new StructuredFollowUpWriter(
+        structuredChatModel(properties, properties.agentPlannerModel(), redactor, limiter,
+            tracingProvider.getIfAvailable(TraceOperations::noop), recorder, sdkTransport), objectMapper);
+  }
+
   /** Rewrites a search that found nothing fitting, with the planner model. */
   @Bean
   QueryRewriter infomaniakQueryRewriter(

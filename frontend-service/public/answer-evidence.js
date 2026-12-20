@@ -481,11 +481,11 @@
   }
 
   // Follow-up buttons. Scoping sets the page's file-name filter; nothing is asked until the person sends it.
-  function followUpGroup(items) {
+  function followUpGroup(items, label = "Follow-up questions") {
     const group = document.createElement("div");
     group.className = "follow-ups";
     group.setAttribute("role", "group");
-    group.setAttribute("aria-label", "Follow-up questions");
+    group.setAttribute("aria-label", label);
     for (const item of items) {
       group.append(button(item.label, "follow-up", () => {
         const question = document.getElementById("question");
