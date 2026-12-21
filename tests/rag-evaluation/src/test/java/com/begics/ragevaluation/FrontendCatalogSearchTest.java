@@ -167,6 +167,42 @@ class FrontendCatalogSearchTest extends FrontendSmokeSupport {
   }
 
   @Test
+  void openTextsAreImportedByCatalogAndIdOnlyWhenTheServerOffersIt() {
+    String book = "{\"source\":\"GUTENBERG\",\"sourceLabel\":\"Project Gutenberg\",\"fullText\":true,\"id\":\"1342\","
+        + "\"title\":\"Pride and Prejudice\",\"authors\":[\"Austen, Jane\"],\"year\":null,\"snippet\":\"Public domain\","
+        + "\"url\":\"https://www.gutenberg.org/ebooks/1342\",\"importKind\":\"TEXT\",\"importId\":\"1342\","
+        + "\"alsoIn\":[],\"score\":0.1}";
+    page.route("**/api/limits", route -> route.fulfill(new Route.FulfillOptions().setContentType("application/json")
+        .setBody(LIMITS.formatted(true, true).replace("\"doi\":true}", "\"doi\":true,\"catalogText\":true}"))));
+    answerSearches(page -> event("done", "{\"asked\":[\"Project Gutenberg\"],\"results\":[" + book + "]}"));
+    page.route("**/api/uploads/catalog-text", route -> {
+      imports.add(route.request().postData());
+      route.fulfill(new Route.FulfillOptions().setStatus(201).setContentType("application/json")
+          .setBody("{\"key\":\"" + UPLOADS + "pride.txt\",\"filename\":\"Pride and Prejudice - gutenberg-1342.txt\","
+              + "\"sizeBytes\":10}"));
+    });
+    openLibrary();
+    search("pride");
+    var item = page.locator("#catalog-results .catalog-result").first();
+
+    item.locator("button.catalog-import").click();
+
+    assertThat(item.locator(".catalog-import-status"))
+        .hasText("Imported as “Pride and Prejudice - gutenberg-1342.txt”. Choose “Screen” on it to start review.");
+    assertEquals(List.of("{\"source\":\"GUTENBERG\",\"id\":\"1342\"}"), imports);
+
+    page.unrouteAll();
+    offer(true, true); // a server without the catalog-text import
+    answerSearches(page -> event("done", "{\"asked\":[\"Project Gutenberg\"],\"results\":[" + book + "]}"));
+    openLibrary();
+    search("pride");
+    var again = page.locator("#catalog-results .catalog-result").first();
+    assertThat(again.locator(".catalog-title")).hasText("Pride and Prejudice");
+    assertThat(again.locator("a.catalog-open")).isVisible();
+    assertThat(again.locator("button.catalog-import")).hasCount(0);
+  }
+
+  @Test
   void withoutDoiImportDoiResultsOnlyOpenAndAFailedImportCanBeRetried() {
     offer(false, true);
     answerSearches(page -> firstPage());
@@ -242,6 +278,20 @@ class FrontendCatalogSearchTest extends FrontendSmokeSupport {
     search("attention");
     assertThat(page.locator("#catalog-status")).containsText("3 results");
     assertEquals("https://course.example/", searches.getFirst().get("siteUrl").getAsString());
+  }
+
+  @Test
+  void automaticSaysWhichFieldItChoseAndWhichCatalogsItAsked() {
+    offer(true, true);
+    answerSearches(page -> event("results", "{\"source\":\"WIKIPEDIA\",\"sourceLabel\":\"Wikipedia\",\"results\":["
+        + WIKI + "]}") + event("done", "{\"asked\":[\"EUR-Lex\",\"Wikipedia\"],\"route\":\"Legal\",\"results\":["
+        + WIKI + "]}"));
+    openLibrary();
+    page.locator("#catalog-sources").selectOption("auto");
+    search("GDPR fines");
+
+    assertThat(page.locator("#catalog-status")).hasText("Automatic chose Legal: EUR-Lex, Wikipedia. 1 result from 2 catalogs.");
+    assertEquals("auto", searches.getFirst().get("sources").getAsString());
   }
 
   @Test

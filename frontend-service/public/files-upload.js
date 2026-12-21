@@ -152,14 +152,16 @@ function formatUploadBytes(bytes) {
 }
 
 // Paper import: shown only when /api/limits reports it, so servers without it look unchanged.
-let paperImportAvailability = { arxiv: false, doi: false };
+let paperImportAvailability = { arxiv: false, doi: false, catalogText: false };
 let paperImportInProgress = false;
 const DOI_INPUT = /^\s*(?:doi:|https?:\/\/(?:dx\.)?doi\.org\/)?10\.\d{4,9}\//i;
 // arXiv registers a DOI for each paper; the server imports those from arXiv, without Unpaywall.
 const ARXIV_DOI_INPUT = /10\.48550\/arxiv\./i;
 
 function configurePaperImport(availability) {
-  paperImportAvailability = { arxiv: availability?.arxiv === true, doi: availability?.doi === true };
+  paperImportAvailability = {
+    arxiv: availability?.arxiv === true, doi: availability?.doi === true, catalogText: availability?.catalogText === true
+  };
   document.getElementById("paper-import-form").hidden = !paperImportAvailability.arxiv;
   document.getElementById("paper-import-help").textContent = (paperImportAvailability.doi
     ? "An arXiv identifier such as 2401.01234, or a DOI such as 10.1371/journal.pone.0000308."

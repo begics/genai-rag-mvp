@@ -141,7 +141,7 @@ class CatalogConnectorsTest {
   }
 
   @Test
-  void gutenbergListsOnlyCopyrightFreeBooksAsLinks() {
+  void gutenbergListsOnlyCopyrightFreeBooksAndImportsThemAsText() {
     var http = new FakeHttp("""
         {"results":[{"id":120,"title":"Treasure Island","copyright":false,"authors":[{"name":"Stevenson, Robert Louis","death_year":1894}]},
           {"id":121,"title":"Restricted","copyright":true,"authors":[]}]}""");
@@ -149,7 +149,8 @@ class CatalogConnectorsTest {
     assertThat(http.last()).contains("copyright=false&search=treasure");
     assertThat(items).hasSize(1);
     assertThat(items.getFirst().url()).isEqualTo("https://www.gutenberg.org/ebooks/120");
-    assertThat(items.getFirst().importKind()).isEqualTo(CatalogEntry.ImportKind.NONE);
+    assertThat(items.getFirst().importKind()).isEqualTo(CatalogEntry.ImportKind.TEXT);
+    assertThat(items.getFirst().importId()).isEqualTo("120");
     assertThat(items.getFirst().snippet()).contains("author died 1894");
   }
 
@@ -158,13 +159,17 @@ class CatalogConnectorsTest {
     var http = new FakeHttp("""
         {"response":{"docs":[{"identifier":"book_1","title":"Old book","creator":["A. Writer"],"year":"1901",
           "licenseurl":"https://creativecommons.org/publicdomain/mark/1.0/","description":"Scanned"},
-          {"identifier":"bad id!","title":"skip"}]}}""");
+          {"identifier":"bad id!","title":"skip"},
+          {"identifier":"book_2","title":"Rights reserved","year":"1905","licenseurl":"https://example.org/rights"}]}}""");
     var items = new InternetArchiveConnector(http, URI.create("https://archive.org/advancedsearch.php"))
         .search(query("old", "Writer", 1900, 1910));
     assertThat(http.last()).contains("q=(old) AND creator:(Writer) AND mediatype:texts AND year:[1900 TO 1910]");
-    assertThat(items).hasSize(1);
+    assertThat(items).hasSize(2);
     assertThat(items.getFirst().snippet()).startsWith("Licence: https://creativecommons.org/publicdomain/mark/1.0/.");
     assertThat(items.getFirst().url()).isEqualTo("https://archive.org/details/book_1");
+    assertThat(items.getFirst().importKind()).isEqualTo(CatalogEntry.ImportKind.TEXT);
+    assertThat(items.getFirst().importId()).isEqualTo("book_1");
+    assertThat(items.get(1).importKind()).isEqualTo(CatalogEntry.ImportKind.NONE);
   }
 
   @Test
@@ -254,10 +259,11 @@ class CatalogConnectorsTest {
     var http = new CatalogHttp(fetcher, tools.jackson.databind.json.JsonMapper.builder().build());
     var status = new java.util.concurrent.atomic.AtomicInteger(200);
     org.mockito.Mockito.doAnswer(call -> {
-      ((java.io.OutputStream) call.getArgument(3)).write(gzip("{\"items\":[1,2]}"));
+      ((java.io.OutputStream) call.getArgument(4)).write(gzip("{\"items\":[1,2]}"));
       return new com.begics.rag.preparation.scholarly.SafeHttpFetcher.Fetched(status.get(), "application/json", call.getArgument(0));
     }).when(fetcher).get(org.mockito.ArgumentMatchers.any(URI.class), org.mockito.ArgumentMatchers.anyString(),
-        org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any(java.io.OutputStream.class));
+        org.mockito.ArgumentMatchers.anyMap(), org.mockito.ArgumentMatchers.anyLong(),
+        org.mockito.ArgumentMatchers.any(java.io.OutputStream.class));
     assertThat(http.json(URI.create("https://api.example/x")).path("items").size()).isEqualTo(2);
     status.set(429);
     assertThatThrownBy(() -> http.json(URI.create("https://api.example/x")))

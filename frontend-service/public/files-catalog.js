@@ -1,6 +1,8 @@
 // Catalog search in the Library: asks public catalogs through /api/catalog/search/stream (full-access accounts only),
 // shows each catalog's results as they arrive, then the merged and ranked list. Results with an arXiv id or a DOI can
-// be imported through the paper import (which checks the licence); everything else opens at its source.
+// be imported through the paper import (which checks the licence); openly licensed texts (books, clinical studies,
+// drug labels, EU acts) through the catalog-text import, which fetches them again by id; everything else opens at
+// its source.
 // Every value from a catalog is rendered as text.
 
 let catalogResults = [];
@@ -28,6 +30,7 @@ function catalogKey(result) {
 function catalogCanImport(result) {
   if (result.importKind === "ARXIV") return paperImportAvailability.arxiv;
   if (result.importKind === "DOI") return paperImportAvailability.doi;
+  if (result.importKind === "TEXT") return paperImportAvailability.catalogText;
   return false;
 }
 
@@ -118,7 +121,8 @@ async function searchCatalogs(page) {
     if (!done) throw new Error("The search ended before all catalogs answered. Try again.");
     catalogResults = mergeCatalog(catalogResults.slice(0, before), done.results);
     const added = catalogResults.length - before;
-    setCatalogStatus((added === 0 && before === 0 ? "No results." : `${catalogResults.length} result${catalogResults.length === 1 ? "" : "s"}`
+    const route = typeof done.route === "string" && done.route ? `Automatic chose ${done.route}: ${done.asked.join(", ")}. ` : "";
+    setCatalogStatus(route + (added === 0 && before === 0 ? "No results." : `${catalogResults.length} result${catalogResults.length === 1 ? "" : "s"}`
       + ` from ${done.asked.length} catalog${done.asked.length === 1 ? "" : "s"}.`)
       + (failures.length ? ` Not answered: ${failures.join(", ")}.` : ""));
     more.hidden = added === 0;
@@ -287,12 +291,14 @@ function catalogItem(result) {
 async function importCatalogResult(result, button, status) {
   button.disabled = true;
   status.textContent = "Importing…";
-  const isDoi = result.importKind === "DOI";
+  const request = result.importKind === "DOI" ? ["/api/uploads/doi", { doi: result.importId }]
+    : result.importKind === "TEXT" ? ["/api/uploads/catalog-text", { source: result.source, id: result.importId }]
+      : ["/api/uploads/arxiv", { arxivId: result.importId }];
   try {
-    const response = await RagApi.request(isDoi ? "/api/uploads/doi" : "/api/uploads/arxiv", {
+    const response = await RagApi.request(request[0], {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(isDoi ? { doi: result.importId } : { arxivId: result.importId })
+      body: JSON.stringify(request[1])
     }, activeWorkspaceId);
     const upload = await RagApi.responseJson(response);
     catalogImported.add(catalogKey(result));

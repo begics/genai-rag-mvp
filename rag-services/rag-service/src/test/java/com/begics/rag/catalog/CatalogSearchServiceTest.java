@@ -177,12 +177,66 @@ class CatalogSearchServiceTest {
 
   @Test
   void formChoicesNameGroupsAllOrOneSource() {
-    assertThat(CatalogSource.forChoice(null)).allMatch(s -> s.group() == CatalogSource.Group.SCIENTIFIC).hasSize(7);
+    assertThat(CatalogSource.forChoice(null)).allMatch(s -> s.group() == CatalogSource.Group.SCIENTIFIC).hasSize(8)
+        .contains(CatalogSource.ZENODO);
     assertThat(CatalogSource.forChoice("theses")).containsExactly(CatalogSource.OPENALEX_THESES, CatalogSource.HAL_THESES);
-    assertThat(CatalogSource.forChoice("all")).hasSize(17).doesNotContain(CatalogSource.WEBPAGE);
+    assertThat(CatalogSource.forChoice("legal")).containsExactly(CatalogSource.EUR_LEX, CatalogSource.COURTLISTENER);
+    assertThat(CatalogSource.forChoice("biomed")).containsExactly(CatalogSource.CLINICAL_TRIALS, CatalogSource.OPENFDA);
+    assertThat(CatalogSource.forChoice("finance")).containsExactly(CatalogSource.SEC_EDGAR);
+    assertThat(CatalogSource.forChoice("security")).containsExactly(CatalogSource.NVD);
+    assertThat(CatalogSource.forChoice("code")).containsExactly(CatalogSource.GITHUB, CatalogSource.STACK_OVERFLOW,
+        CatalogSource.MAVEN_CENTRAL, CatalogSource.HACKER_NEWS);
+    assertThat(CatalogSource.forChoice("all")).hasSize(27).doesNotContain(CatalogSource.WEBPAGE);
     assertThat(CatalogSource.forChoice("gutenberg")).containsExactly(CatalogSource.GUTENBERG);
-    assertThat(CatalogSource.values()).hasSize(18);
+    assertThat(CatalogSource.forChoice("hacker_news")).containsExactly(CatalogSource.HACKER_NEWS);
+    assertThat(CatalogSource.values()).hasSize(28);
     assertThatThrownBy(() -> CatalogSource.forChoice("everything")).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void automaticChoosesCatalogsByTheTopicsField() {
+    java.util.function.Function<String, CatalogRoute> route =
+        topic -> CatalogRoute.of(new CatalogQuery(topic, "", null, null, 4, 1, null));
+    assertThat(route.apply("Tesla 10-K annual report revenue")).isEqualTo(CatalogRoute.FINANCE);
+    assertThat(route.apply("GDPR fines by the CJEU")).isEqualTo(CatalogRoute.LEGAL);
+    assertThat(route.apply("Urteil zur DSGVO")).isEqualTo(CatalogRoute.LEGAL);
+    assertThat(route.apply("log4j remote code CVE")).isEqualTo(CatalogRoute.SECURITY);
+    assertThat(route.apply("PhD dissertation on glaciers")).isEqualTo(CatalogRoute.THESES);
+    assertThat(route.apply("Spring Boot exception in Kubernetes")).isEqualTo(CatalogRoute.CODE);
+    assertThat(route.apply("insulin trial for type 2 diabetes")).isEqualTo(CatalogRoute.BIOMED);
+    assertThat(route.apply("attention in neural networks")).isEqualTo(CatalogRoute.SCIENTIFIC);
+    // Whole words only: "secure" is not "sec", "courtesy" is not "court".
+    assertThat(route.apply("secure courtesy messages")).isEqualTo(CatalogRoute.SCIENTIFIC);
+    assertThat(CatalogRoute.LEGAL.sources()).contains(CatalogSource.EUR_LEX, CatalogSource.COURTLISTENER);
+    assertThat(CatalogRoute.SCIENTIFIC.sources()).contains(CatalogSource.ZENODO).doesNotContain(CatalogSource.WEBPAGE);
+    assertThat(CatalogRoute.BIOMED.label()).isEqualTo("Biomedical");
+  }
+
+  @Test
+  void sourcesWithoutYearsAreNotHiddenByAYearRange() throws Exception {
+    CatalogConnector wikidata = new CatalogConnector() {
+      @Override
+      public CatalogSource source() {
+        return CatalogSource.WIKIDATA;
+      }
+
+      @Override
+      public java.util.List<CatalogEntry> search(CatalogQuery query) {
+        return java.util.List.of(CatalogEntry.of(CatalogSource.WIKIDATA, "Q1", "Universe (Q1)", java.util.List.of(), null,
+            "", "https://www.wikidata.org/wiki/Q1", CatalogEntry.ImportKind.NONE, null));
+      }
+    };
+    var service = new CatalogSearchService(java.util.List.of(wikidata), Duration.ofSeconds(2));
+    var listener = new CatalogSearchService.Listener() {
+      @Override
+      public void results(CatalogSource source, java.util.List<CatalogEntry> entries) {}
+
+      @Override
+      public void failed(CatalogSource source, String reason) {}
+    };
+
+    assertThat(service.search(java.util.List.of(CatalogSource.WIKIDATA),
+        new CatalogQuery("universe", "", 2000, 2001, 4, 1, null), listener)).hasSize(1);
   }
 
   @Test

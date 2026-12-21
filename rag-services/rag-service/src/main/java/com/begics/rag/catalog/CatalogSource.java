@@ -14,6 +14,7 @@ public enum CatalogSource {
   EUROPE_PMC("Europe PMC", Group.SCIENTIFIC, false),
   SEMANTIC_SCHOLAR("Semantic Scholar", Group.SCIENTIFIC, false),
   HUGGING_FACE("Hugging Face Papers", Group.SCIENTIFIC, true),
+  ZENODO("Zenodo", Group.SCIENTIFIC, false),
   OPENALEX_THESES("OpenAlex theses", Group.THESES, false),
   HAL_THESES("HAL theses", Group.THESES, false),
   GUTENBERG("Project Gutenberg", Group.BOOKS, true),
@@ -22,12 +23,21 @@ public enum CatalogSource {
   LIBRIVOX("LibriVox", Group.BOOKS, false),
   WIKIPEDIA("Wikipedia", Group.BOOKS, true),
   WIKISOURCE("Wikisource", Group.BOOKS, true),
+  WIKIDATA("Wikidata", Group.BOOKS, false),
   GITHUB("GitHub", Group.CODE, true),
   STACK_OVERFLOW("Stack Overflow", Group.CODE, true),
+  MAVEN_CENTRAL("Maven Central", Group.CODE, false),
+  HACKER_NEWS("Hacker News", Group.CODE, false),
+  EUR_LEX("EUR-Lex", Group.LEGAL, true),
+  COURTLISTENER("CourtListener", Group.LEGAL, false),
+  CLINICAL_TRIALS("ClinicalTrials.gov", Group.BIOMED, true),
+  OPENFDA("openFDA drug labels", Group.BIOMED, true),
+  SEC_EDGAR("SEC EDGAR", Group.FINANCE, true),
+  NVD("NIST NVD", Group.SECURITY, false),
   WEBPAGE("Webpage", Group.WEBPAGE, true);
 
   /** A choice in the search form: several sources at once. */
-  public enum Group { SCIENTIFIC, THESES, BOOKS, CODE, WEBPAGE }
+  public enum Group { SCIENTIFIC, THESES, BOOKS, CODE, LEGAL, BIOMED, FINANCE, SECURITY, WEBPAGE }
 
   private final String label;
   private final Group group;
@@ -54,7 +64,8 @@ public enum CatalogSource {
 
   /**
    * The sources for a form choice: a group name ({@code scientific}, {@code theses}, {@code books}, {@code code},
-   * {@code webpage}), {@code all} (every source but the webpage, which needs a page address), or one source name.
+   * {@code legal}, {@code biomed}, {@code finance}, {@code security}, {@code webpage}), {@code all} (every source but
+   * the webpage, which needs a page address), or one source name. {@code auto} is resolved by {@link CatalogRoute}.
    */
   public static List<CatalogSource> forChoice(String choice) {
     String value = choice == null || choice.isBlank() ? "SCIENTIFIC" : choice.strip().toUpperCase(Locale.ROOT);
@@ -72,5 +83,8 @@ public enum CatalogSource {
     throw new IllegalArgumentException("Unknown catalog choice");
   }
 
-  static final Set<CatalogSource> PAGED_ONCE = Set.of(OPEN_LIBRARY, LIBRIVOX, HUGGING_FACE, WEBPAGE);
+  static final Set<CatalogSource> PAGED_ONCE = Set.of(OPEN_LIBRARY, LIBRIVOX, HUGGING_FACE, WEBPAGE, CLINICAL_TRIALS);
+
+  /** Sources whose results carry no year, so a year range does not hide them. */
+  static final Set<CatalogSource> UNDATED = Set.of(WEBPAGE, WIKIPEDIA, WIKISOURCE, WIKIDATA);
 }

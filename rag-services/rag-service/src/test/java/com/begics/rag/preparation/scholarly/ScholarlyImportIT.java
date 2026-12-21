@@ -1,6 +1,7 @@
 package com.begics.rag.preparation.scholarly;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -97,8 +98,11 @@ class ScholarlyImportIT {
     var arxiv = new ArxivClient(fetcher, server.uri("/oai"), URI.create(server.uri("/pdf").toString()),
         Duration.ZERO, Duration.ofSeconds(1));
     var licenses = new LicensePolicy(LicensePolicy.DEFAULT_ALLOWED);
+    var openTexts = new OpenTextSources(fetcher, tools.jackson.databind.json.JsonMapper.builder().build(),
+        new OpenTextSources.Endpoints(server.uri("/gutendex/"), "127.0.0.1", server.uri("/archive/"),
+            server.uri("/ct/"), server.uri("/fda"), server.uri("/eurlex")));
     return new ScholarlyImportService(true, arxiv, mock(UnpaywallClient.class), fetcher, licenses, sources, uploads,
-        transactions, limits);
+        transactions, limits, openTexts);
   }
 
   private ScholarlyImportService service() {
@@ -278,6 +282,38 @@ class ScholarlyImportIT {
     assertThat(count("select count(*) from uploaded_objects")).isZero();
     verify(objects).delete(anyString());
     assertThat(jdbc.queryForObject("select claim_token from scholarly_sources", UUID.class)).isEqualTo(newOwner);
+  }
+
+  @Test
+  void aClinicalStudyIsImportedOnceAsMarkdownAndListedWithItsSource() {
+    server.on("/ct/NCT01045447", exchange -> StubServer.respond(exchange, 200, "application/json", """
+        {"protocolSection":{"identificationModule":{"nctId":"NCT01045447","briefTitle":"Insulin study"},
+          "statusModule":{"startDateStruct":{"date":"2010-01"}},
+          "sponsorCollaboratorsModule":{"leadSponsor":{"name":"Novo Nordisk A/S"}},
+          "descriptionModule":{"briefSummary":"Conducted in Africa."}}}"""));
+    var imports = service();
+
+    var first = imports.importCatalogText("CLINICAL_TRIALS", "NCT01045447", workspace, "alice");
+    var again = imports.importCatalogText("CLINICAL_TRIALS", "NCT01045447", workspace, "alice");
+
+    assertThat(first.created()).isTrue();
+    assertThat(again.created()).isFalse();
+    assertThat(again.upload().key()).isEqualTo(first.upload().key());
+    assertThat(first.upload().filename()).isEqualTo("Insulin study - clinical-trials-NCT01045447.md");
+    assertThat(count("select count(*) from uploaded_objects where workspace_id = ?", workspace)).isEqualTo(1);
+    assertThat(jdbc.queryForObject("select source_type || ' ' || external_id || ' ' || published_year"
+        + " from scholarly_sources", String.class)).isEqualTo("CLINICAL_TRIALS NCT01045447 2010");
+    assertThat(server.requests.stream().filter(uri -> uri.getPath().startsWith("/ct/")).count()).isEqualTo(1);
+  }
+
+  @Test
+  void theDatabaseOnlyAcceptsKnownImportSources() {
+    for (String type : new String[] {"GUTENBERG", "INTERNET_ARCHIVE", "CLINICAL_TRIALS", "OPENFDA", "EUR_LEX"}) {
+      assertThat(sources.claim(workspace, type, "x", "alice", Duration.ofMinutes(10)))
+          .isInstanceOf(ScholarlySourceStore.Claim.Claimed.class);
+    }
+    assertThatThrownBy(() -> sources.claim(workspace, "SOMEWHERE", "x", "alice", Duration.ofMinutes(10)))
+        .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
   }
 
   @Test

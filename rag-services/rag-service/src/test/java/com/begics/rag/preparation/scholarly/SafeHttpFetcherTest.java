@@ -51,6 +51,30 @@ class SafeHttpFetcherTest {
   }
 
   @Test
+  void sendsExtraHeadersOnlyToTheHostThatWasAsked() {
+    var keys = new java.util.concurrent.CopyOnWriteArrayList<String>();
+    int port = server.uri("/").getPort();
+    server.on("/start", exchange -> {
+      keys.add("start:" + exchange.getRequestHeaders().getFirst("apiKey"));
+      StubServer.redirect(exchange, "/same");
+    });
+    server.on("/same", exchange -> {
+      keys.add("same:" + exchange.getRequestHeaders().getFirst("apiKey"));
+      StubServer.redirect(exchange, "http://localhost:" + port + "/other");
+    });
+    server.on("/other", exchange -> {
+      keys.add("other:" + exchange.getRequestHeaders().getFirst("apiKey"));
+      StubServer.respond(exchange, 200, "application/json", "{}");
+    });
+
+    var fetched = fetcher.get(server.uri("/start"), "application/json", java.util.Map.of("apiKey", "secret"), 1_000,
+        new ByteArrayOutputStream());
+
+    assertThat(fetched.status()).isEqualTo(200);
+    assertThat(keys).containsExactly("start:secret", "same:secret", "other:null");
+  }
+
+  @Test
   void returnsOtherStatusesWithoutTheirBody() {
     server.on("/missing", exchange -> StubServer.respond(exchange, 404, "text/html", "<html>not here</html>"));
     var body = new ByteArrayOutputStream();

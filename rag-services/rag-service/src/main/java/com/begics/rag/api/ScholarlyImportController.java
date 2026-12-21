@@ -45,6 +45,15 @@ public class ScholarlyImportController {
     return respond(imports.importDoi(request.doi(), workspaceId, authentication.getName()));
   }
 
+  /** An openly licensed text that catalog search found; the server fetches it again from the catalog itself. */
+  @PostMapping("/catalog-text")
+  public ResponseEntity<ApiModels.UploadResponse> importCatalogText(Authentication authentication,
+      @RequestHeader(name = "X-Workspace-ID", required = false) String workspace,
+      @Valid @RequestBody ApiModels.CatalogTextImportRequest request) {
+    UUID workspaceId = workspaces.resolve(authentication, workspace);
+    return respond(imports.importCatalogText(request.source(), request.id(), workspaceId, authentication.getName()));
+  }
+
   private static ResponseEntity<ApiModels.UploadResponse> respond(ScholarlyImportService.Result result) {
     return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK).body(result.upload());
   }

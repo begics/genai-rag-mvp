@@ -59,10 +59,26 @@ class CatalogControllerTest {
     ArgumentCaptor<List<CatalogSource>> sources = ArgumentCaptor.forClass(List.class);
     ArgumentCaptor<CatalogQuery> query = ArgumentCaptor.forClass(CatalogQuery.class);
     verify(search).search(sources.capture(), query.capture(), any());
-    assertThat(sources.getValue()).hasSize(7);
+    assertThat(sources.getValue()).hasSize(8);
     assertThat(query.getValue().limit()).isEqualTo(6);
     assertThat(query.getValue().page()).isEqualTo(2);
     assertThat(query.getValue().author()).isEqualTo("Vaswani");
+  }
+
+  @Test
+  void automaticAsksTheTopicsFieldAndNamesIt() throws Exception {
+    when(search.search(any(), any(), any())).thenReturn(List.of());
+    when(search.available()).thenReturn(List.of(CatalogSource.EUR_LEX, CatalogSource.WIKIPEDIA,
+        CatalogSource.INTERNET_ARCHIVE));
+
+    String events = mvc(search).perform(post("/api/catalog/search/stream").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"topic\":\"GDPR fines\",\"sources\":\"auto\"}"))
+        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+
+    verify(search).search(eq(com.begics.rag.catalog.CatalogRoute.LEGAL.sources()), any(), any());
+    // CourtListener is part of the field but not offered without a token, so it is not named as asked.
+    assertThat(events).contains("\"asked\":[\"EUR-Lex\",\"Wikipedia\",\"Internet Archive\"]")
+        .contains("\"route\":\"Legal\"");
   }
 
   @Test

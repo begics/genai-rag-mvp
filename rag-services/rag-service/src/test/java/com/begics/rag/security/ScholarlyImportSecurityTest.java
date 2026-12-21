@@ -51,11 +51,11 @@ class ScholarlyImportSecurityTest {
 
   @Test
   void signedOutAndLimitedUsersCannotImport() throws Exception {
-    for (String path : new String[] {"/api/uploads/arxiv", "/api/uploads/doi"}) {
+    for (String path : new String[] {"/api/uploads/arxiv", "/api/uploads/doi", "/api/uploads/catalog-text"}) {
       mvc.perform(post(path).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{}"))
           .andExpect(status().isUnauthorized());
       mvc.perform(post(path).with(oidcLogin()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
-              .content("{\"arxivId\":\"1706.03762\",\"doi\":\"10.1/x\"}"))
+              .content("{\"arxivId\":\"1706.03762\",\"doi\":\"10.1/x\",\"source\":\"GUTENBERG\",\"id\":\"1342\"}"))
           .andExpect(status().isForbidden());
     }
     verifyNoInteractions(imports);
@@ -77,6 +77,23 @@ class ScholarlyImportSecurityTest {
           .andExpect(jsonPath("$.contentType").value("application/pdf"))
           .andExpect(jsonPath("$.indexable").value(true));
     }
+  }
+
+  @Test
+  void catalogTextsAreImportedByCatalogAndIdentifier() throws Exception {
+    when(workspaces.resolve(any(), isNull())).thenReturn(WORKSPACE);
+    var book = new com.begics.rag.contract.ApiModels.UploadResponse("uploads/w/k/Pride - gutenberg-1342.txt",
+        "Pride - gutenberg-1342.txt", "text/plain", 700_000, true);
+    when(imports.importCatalogText(eq("GUTENBERG"), eq("1342"), eq(WORKSPACE), any()))
+        .thenReturn(new ScholarlyImportService.Result(book, true));
+
+    mvc.perform(post("/api/uploads/catalog-text").with(fullAccess()).with(csrf())
+            .contentType(MediaType.APPLICATION_JSON).content("{\"source\":\"GUTENBERG\",\"id\":\"1342\"}"))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.contentType").value("text/plain"));
+    mvc.perform(post("/api/uploads/catalog-text").with(fullAccess()).with(csrf())
+            .contentType(MediaType.APPLICATION_JSON).content("{\"source\":\"GUTENBERG\",\"id\":\" \"}"))
+        .andExpect(status().isBadRequest());
   }
 
   @Test

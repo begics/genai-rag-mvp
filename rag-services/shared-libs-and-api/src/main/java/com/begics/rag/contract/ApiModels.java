@@ -50,6 +50,8 @@ public final class ApiModels {
                                boolean indexable) {}
   public record ArxivImportRequest(@NotBlank @Size(max = 200) String arxivId) {}
   public record DoiImportRequest(@NotBlank @Size(max = 400) String doi) {}
+  /** A text found by catalog search: the catalog ({@code GUTENBERG}, {@code EUR_LEX} …) and its identifier there. */
+  public record CatalogTextImportRequest(@NotBlank @Size(max = 40) String source, @NotBlank @Size(max = 100) String id) {}
   /** One earlier turn of the current chat, sent by the browser so a follow-up question can be understood. */
   public record ConversationTurn(@NotBlank @Size(max = 2_000) String question, @Size(max = 2_000) String answer) {}
 

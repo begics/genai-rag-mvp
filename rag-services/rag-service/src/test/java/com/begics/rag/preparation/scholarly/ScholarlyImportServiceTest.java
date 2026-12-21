@@ -107,6 +107,55 @@ class ScholarlyImportServiceTest {
   }
 
   @Test
+  void importsACatalogTextAsATextUploadWithItsProvenanceAndReusesItLater() {
+    OpenTextSources texts = mock(OpenTextSources.class);
+    when(texts.fetch(OpenTextSources.Source.CLINICAL_TRIALS, "NCT01045447")).thenReturn(new OpenTextSources.OpenText(
+        "Insulin study: a/b", "Novo Nordisk A/S", 2010, "public-domain (ClinicalTrials.gov)",
+        "https://clinicaltrials.gov/study/NCT01045447", "md", "# Insulin study\n".getBytes(StandardCharsets.UTF_8)));
+    var withTexts = new ScholarlyImportService(true, arxiv, unpaywall, fetcher,
+        new LicensePolicy(LicensePolicy.DEFAULT_ALLOWED), sources, uploads, TransactionOperations.withoutTransaction(),
+        new DocumentLimits(1_000, 50, 262_144_000, 1_000_000_000, 1_000_000_000, 2_500_000), texts);
+    assertThat(withTexts.availability().catalogText()).isTrue();
+    assertThat(imports.availability().catalogText()).isFalse();
+
+    var result = withTexts.importCatalogText("clinical_trials", " NCT01045447 ", WORKSPACE, "alice");
+
+    assertThat(result.created()).isTrue();
+    assertThat(result.upload().filename()).isEqualTo("Insulin study a b - clinical-trials-NCT01045447.md");
+    assertThat(result.upload().contentType()).isEqualTo("text/markdown");
+    var provenance = ArgumentCaptor.forClass(ScholarlySourceStore.Provenance.class);
+    verify(sources).complete(eq(WORKSPACE), eq("CLINICAL_TRIALS"), eq("NCT01045447"), eq(TOKEN),
+        eq(result.upload().key()), provenance.capture());
+    assertThat(provenance.getValue().license()).isEqualTo("public-domain (ClinicalTrials.gov)");
+    assertThat(provenance.getValue().publishedYear()).isEqualTo(2010);
+
+    when(sources.claim(eq(WORKSPACE), eq("GUTENBERG"), eq("1342"), eq("alice"), any()))
+        .thenReturn(new Claim.Existing(new ScholarlySourceStore.Imported("uploads/k/b.txt", "b.txt", 7)));
+    var again = withTexts.importCatalogText("GUTENBERG", "1342", WORKSPACE, "alice");
+    assertThat(again.created()).isFalse();
+    assertThat(again.upload().contentType()).isEqualTo("text/plain");
+    verify(texts, never()).fetch(eq(OpenTextSources.Source.GUTENBERG), any());
+  }
+
+  @Test
+  void aRefusedCatalogTextReleasesItsClaimAndImportsCanBeOff() {
+    OpenTextSources texts = mock(OpenTextSources.class);
+    when(texts.fetch(any(), any())).thenThrow(new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, "licence"));
+    var withTexts = new ScholarlyImportService(true, arxiv, unpaywall, fetcher,
+        new LicensePolicy(LicensePolicy.DEFAULT_ALLOWED), sources, uploads, TransactionOperations.withoutTransaction(),
+        new DocumentLimits(1_000, 50, 262_144_000, 1_000_000_000, 1_000_000_000, 2_500_000), texts);
+
+    assertStatus(catchThrowable(() -> withTexts.importCatalogText("GUTENBERG", "1", WORKSPACE, "alice")),
+        HttpStatus.UNPROCESSABLE_CONTENT);
+    verify(sources).release(WORKSPACE, "GUTENBERG", "1", TOKEN);
+    verifyNoInteractions(uploads);
+    assertStatus(catchThrowable(() -> imports.importCatalogText("GUTENBERG", "1", WORKSPACE, "alice")),
+        HttpStatus.SERVICE_UNAVAILABLE);
+    assertStatus(catchThrowable(() -> withTexts.importCatalogText("ARXIV", "1", WORKSPACE, "alice")),
+        HttpStatus.BAD_REQUEST);
+  }
+
+  @Test
   void anAlreadyImportedPaperIsReturnedWithoutContactingTheSource() {
     when(sources.claim(eq(WORKSPACE), eq("ARXIV"), eq("1706.03762"), eq("alice"), any()))
         .thenReturn(new Claim.Existing(new ScholarlySourceStore.Imported("uploads/k/a.pdf", "a.pdf", 42)));

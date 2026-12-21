@@ -43,13 +43,17 @@ public class ScholarlyImportConfiguration {
       @Value("${rag.scholarly-import.arxiv-request-interval:3s}") Duration arxivInterval,
       @Value("${rag.scholarly-import.unpaywall-url:https://api.unpaywall.org/v2}") URI unpaywallBase,
       @Value("${rag.scholarly-import.unpaywall-email:}") String unpaywallEmail,
+      @Value("${rag.scholarly-import.catalog-texts:true}") boolean catalogTexts,
       SafeHttpFetcher scholarlyHttpFetcher, LicensePolicy scholarlyLicensePolicy, ScholarlySourceStore sources,
       DocumentUploadService uploads, TransactionOperations transactions, DocumentLimits limits) {
     var arxiv = new ArxivClient(scholarlyHttpFetcher, arxivOai, arxivPdf, arxivInterval, Duration.ofSeconds(15));
     var unpaywall = new UnpaywallClient(scholarlyHttpFetcher, unpaywallBase, unpaywallEmail, scholarlyLicensePolicy,
         JsonMapper.builder().build());
+    // Openly licensed texts from catalog search (books, studies, drug labels, EU acts) take the same import path.
+    var openTexts = catalogTexts ? new OpenTextSources(scholarlyHttpFetcher, JsonMapper.builder().build(),
+        OpenTextSources.Endpoints.production()) : null;
     return new ScholarlyImportService(enabled, arxiv, unpaywall, scholarlyHttpFetcher, scholarlyLicensePolicy,
-        sources, uploads, transactions, limits);
+        sources, uploads, transactions, limits, openTexts);
   }
 
   /**

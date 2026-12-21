@@ -43,8 +43,11 @@ final class InternetArchiveConnector implements CatalogConnector {
       String licence = Connectors.text(doc.path("licenseurl"));
       String snippet = (licence.isBlank() ? "No licence stated. " : "Licence: " + licence + ". ")
           + Connectors.text(doc.path("description"));
+      // Openly licensed texts can be imported; the import checks the licence and the scan quality again.
+      boolean open = licence.matches("https?://creativecommons\\.org/(licenses|publicdomain)/.*");
       entries.add(CatalogEntry.of(CatalogSource.INTERNET_ARCHIVE, id, title, creators, Connectors.year(doc.path("year")),
-          snippet, "https://archive.org/details/" + id, CatalogEntry.ImportKind.NONE, null));
+          snippet, "https://archive.org/details/" + id,
+          open ? CatalogEntry.ImportKind.TEXT : CatalogEntry.ImportKind.NONE, open ? id : null));
     }
     return entries;
   }

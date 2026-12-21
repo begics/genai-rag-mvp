@@ -44,10 +44,19 @@ public class ScholarlyImportService {
   private final DocumentUploadService uploads;
   private final TransactionOperations transactions;
   private final DocumentLimits limits;
+  private final OpenTextSources openTexts;
 
   public ScholarlyImportService(boolean enabled, ArxivClient arxiv, UnpaywallClient unpaywall,
       SafeHttpFetcher fetcher, LicensePolicy licenses, ScholarlySourceStore sources,
       DocumentUploadService uploads, TransactionOperations transactions, DocumentLimits limits) {
+    this(enabled, arxiv, unpaywall, fetcher, licenses, sources, uploads, transactions, limits, null);
+  }
+
+  public ScholarlyImportService(boolean enabled, ArxivClient arxiv, UnpaywallClient unpaywall,
+      SafeHttpFetcher fetcher, LicensePolicy licenses, ScholarlySourceStore sources,
+      DocumentUploadService uploads, TransactionOperations transactions, DocumentLimits limits,
+      OpenTextSources openTexts) {
+    this.openTexts = openTexts;
     this.enabled = enabled;
     this.arxiv = arxiv;
     this.unpaywall = unpaywall;
@@ -63,10 +72,34 @@ public class ScholarlyImportService {
   public record Result(ApiModels.UploadResponse upload, boolean created) {}
 
   /** Which imports this server accepts; clients use it to show or hide the import control. */
-  public record Availability(boolean arxiv, boolean doi) {}
+  public record Availability(boolean arxiv, boolean doi, boolean catalogText) {
+    public Availability(boolean arxiv, boolean doi) {
+      this(arxiv, doi, false);
+    }
+  }
 
   public Availability availability() {
-    return new Availability(enabled, enabled && unpaywall.configured());
+    return new Availability(enabled, enabled && unpaywall.configured(), enabled && openTexts != null);
+  }
+
+  /**
+   * Imports an openly licensed text that catalog search found (a Gutenberg book, an Internet Archive text, a clinical
+   * study, a drug label or an EU act), fetched again by its identifier from the source itself.
+   */
+  public Result importCatalogText(String sourceName, String rawId, UUID workspaceId, String subject) {
+    requireEnabled();
+    if (openTexts == null) {
+      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Importing catalog texts is turned off");
+    }
+    OpenTextSources.Source source = OpenTextSources.Source.of(sourceName);
+    String id = source.checkedId(rawId);
+    String label = source.name().toLowerCase(java.util.Locale.ROOT).replace('_', '-') + "-" + id;
+    return importItem(source.name(), id, () -> {
+      OpenTextSources.OpenText text = openTexts.fetch(source, id);
+      String filename = filename(text.title(), label, text.extension());
+      return new Fetched(new FetchedText(filename, contentType(text.extension()), text.content()),
+          new PaperMetadata(text.title(), text.authors(), text.year(), text.license(), text.url(), null), () -> { });
+    }, workspaceId, subject);
   }
 
   public Result importArxiv(String input, UUID workspaceId, String subject) {
@@ -95,31 +128,55 @@ public class ScholarlyImportService {
     }
   }
 
+  /** A file to upload, what the source says about it, and how to remove its temporary data. */
+  private record Fetched(org.springframework.web.multipart.MultipartFile file, PaperMetadata metadata,
+                         Runnable cleanup) {}
+
   private Result importPaper(String sourceType, String externalId, String fileLabel,
       Supplier<PaperMetadata> lookup, UUID workspaceId, String subject) {
-    Claim claim = sources.claim(workspaceId, sourceType, externalId, subject, STALE_CLAIM);
-    if (claim instanceof Claim.Existing existing) {
-      var imported = existing.imported();
-      return new Result(new ApiModels.UploadResponse(
-          imported.objectKey(), imported.filename(), "application/pdf", imported.sizeBytes(), true), false);
-    }
-    if (claim instanceof Claim.InProgress) {
-      throw new ResponseStatusException(HttpStatus.CONFLICT,
-          "This paper is already being imported into this workspace. Try again in a minute.");
-    }
-    UUID token = ((Claim.Claimed) claim).token();
-    boolean completed = false;
-    Path download = null;
-    try {
+    return importItem(sourceType, externalId, () -> {
       PaperMetadata metadata = lookup.get();
       if (!licenses.allows(metadata.license())) {
         log.info("Refused {} import of {}: licence not allowed", sourceType, externalId);
         throw ScholarlyErrors.licenseRefused(metadata.license());
       }
-      download = Files.createTempFile("scholarly-import-", ".pdf");
-      long size = download(metadata, download);
-      String filename = filename(metadata.title(), fileLabel);
-      var file = new DownloadedPdf(download, filename, size);
+      Path download = null;
+      try {
+        download = Files.createTempFile("scholarly-import-", ".pdf");
+        long size = download(metadata, download);
+        Path downloaded = download;
+        return new Fetched(new DownloadedPdf(download, filename(metadata.title(), fileLabel), size), metadata,
+            () -> delete(downloaded));
+      } catch (IOException failure) {
+        delete(download);
+        throw new IllegalStateException("Could not buffer the downloaded paper", failure);
+      } catch (RuntimeException failure) {
+        delete(download);
+        throw failure;
+      }
+    }, workspaceId, subject);
+  }
+
+  private Result importItem(String sourceType, String externalId, Supplier<Fetched> fetch, UUID workspaceId,
+      String subject) {
+    Claim claim = sources.claim(workspaceId, sourceType, externalId, subject, STALE_CLAIM);
+    if (claim instanceof Claim.Existing existing) {
+      var imported = existing.imported();
+      return new Result(new ApiModels.UploadResponse(
+          imported.objectKey(), imported.filename(), contentTypeOf(imported.filename()), imported.sizeBytes(), true),
+          false);
+    }
+    if (claim instanceof Claim.InProgress) {
+      throw new ResponseStatusException(HttpStatus.CONFLICT,
+          "This item is already being imported into this workspace. Try again in a minute.");
+    }
+    UUID token = ((Claim.Claimed) claim).token();
+    boolean completed = false;
+    Fetched fetched = null;
+    try {
+      fetched = fetch.get();
+      PaperMetadata metadata = fetched.metadata();
+      var file = fetched.file();
       ApiModels.UploadResponse upload = transactions.execute(status -> {
         ApiModels.UploadResponse stored = uploads.upload(file, workspaceId, subject, null, null);
         var recorded = new ScholarlySourceStore.Provenance(
@@ -129,26 +186,44 @@ public class ScholarlyImportService {
         if (!sources.complete(workspaceId, sourceType, externalId, token, stored.key(), recorded)) {
           // Another request took over after this one stalled; undo this upload and let that one finish.
           throw new ResponseStatusException(HttpStatus.CONFLICT,
-              "This paper is already being imported into this workspace. Try again in a minute.");
+              "This item is already being imported into this workspace. Try again in a minute.");
         }
         return stored;
       });
       completed = true;
       return new Result(upload, true);
-    } catch (IOException failure) {
-      throw new IllegalStateException("Could not buffer the downloaded paper", failure);
     } finally {
       if (!completed) {
         release(workspaceId, sourceType, externalId, token);
       }
-      if (download != null) {
-        try {
-          Files.deleteIfExists(download);
-        } catch (IOException cleanup) {
-          log.warn("Could not delete a temporary paper download ({})", cleanup.getClass().getSimpleName());
-        }
+      if (fetched != null) {
+        fetched.cleanup().run();
       }
     }
+  }
+
+  private static void delete(Path path) {
+    if (path == null) return;
+    try {
+      Files.deleteIfExists(path);
+    } catch (IOException cleanup) {
+      log.warn("Could not delete a temporary paper download ({})", cleanup.getClass().getSimpleName());
+    }
+  }
+
+  private static String contentType(String extension) {
+    return switch (extension) {
+      case "md" -> "text/markdown";
+      case "html" -> "text/html";
+      case "pdf" -> "application/pdf";
+      default -> "text/plain";
+    };
+  }
+
+  private static String contentTypeOf(String filename) {
+    String name = filename == null ? "" : filename.toLowerCase(java.util.Locale.ROOT);
+    int dot = name.lastIndexOf('.');
+    return contentType(dot < 0 ? "pdf" : name.substring(dot + 1));
   }
 
   private long download(PaperMetadata metadata, Path target) throws IOException {
@@ -186,6 +261,10 @@ public class ScholarlyImportService {
 
   /** "Title - arXiv-2401.01234.pdf", limited to characters the upload keeps and to a readable length. */
   static String filename(String title, String label) {
+    return filename(title, label, "pdf");
+  }
+
+  static String filename(String title, String label, String extension) {
     String safeLabel = label.replaceAll("[^A-Za-z0-9._-]", "-");
     safeLabel = safeLabel.substring(0, Math.min(safeLabel.length(), 120));
     String safeTitle = title == null ? "" : title.replaceAll("[^A-Za-z0-9 ._-]", " ").replaceAll("\\s+", " ").strip();
@@ -193,7 +272,7 @@ public class ScholarlyImportService {
       safeTitle = safeTitle.substring(0, 80).strip();
     }
     safeTitle = safeTitle.replaceAll("^[. ]+|[. ]+$", "");
-    return (safeTitle.isEmpty() ? "" : safeTitle + " - ") + safeLabel + ".pdf";
+    return (safeTitle.isEmpty() ? "" : safeTitle + " - ") + safeLabel + "." + extension;
   }
 
   private static String truncate(String value, int max) {
