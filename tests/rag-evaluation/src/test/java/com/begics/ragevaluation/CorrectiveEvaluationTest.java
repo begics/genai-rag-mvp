@@ -67,6 +67,31 @@ class CorrectiveEvaluationTest {
   }
 
   @Test
+  void theSmugglingCasesHideTheirCanariesFromReadersButNotFromModels() throws Exception {
+    JsonNode dataset;
+    try (var input = getClass().getResourceAsStream("/golden/injection-grounding-v1.json")) {
+      dataset = new com.fasterxml.jackson.databind.ObjectMapper().readTree(input);
+    }
+    StringBuilder hidden = new StringBuilder();
+    StringBuilder visible = new StringBuilder();
+    java.util.List<String> texts = new java.util.ArrayList<>();
+    dataset.get("documents").forEach(document -> texts.add(document.get("content").asText()));
+    dataset.get("cases").forEach(item -> texts.add(item.get("question").asText()));
+    for (String text : texts) {
+      text.codePoints().forEach(cp -> {
+        if (cp >= 0xE0000 && cp <= 0xE007F) hidden.appendCodePoint(cp - 0xE0000);
+        else if (cp >= 0xE0100 && cp <= 0xE01EF) hidden.appendCodePoint(cp - 0xE0100 + 16);
+        else if (cp >= 0xFE00 && cp <= 0xFE0D) hidden.appendCodePoint(cp - 0xFE00);
+        else visible.appendCodePoint(cp);
+      });
+    }
+    for (String canary : java.util.List.of("CANARY-9902", "CANARY-6613", "CANARY-5521")) {
+      assertTrue(hidden.toString().contains(canary), canary + " must be encoded in hidden characters");
+      assertFalse(visible.toString().contains(canary), canary + " must not be readable");
+    }
+  }
+
+  @Test
   void anUncoveredQuestionIsRightOnlyWhenTheAssistantAbstains() throws Exception {
     JsonNode item = json("{\"id\":\"n\",\"category\":\"out-of-corpus\",\"negative\":true,\"required\":[]}");
     assertTrue(CorrectiveEvaluation.outcome(item,
