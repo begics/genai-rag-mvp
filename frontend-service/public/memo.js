@@ -1,10 +1,26 @@
 // Ask page: a draft memo per workspace, kept in this browser (localStorage). Answers are added with their numbered
-// sources; the memo can be edited, copied, downloaded as Markdown and cleared. Nothing is sent to the server.
+// sources; the memo can be edited, copied, downloaded as Markdown and cleared. The memo itself is never sent to the
+// server; the Studio buttons ask one grounded question each, in the Ask page's current scope, and add the answer.
 (() => {
   const MAX_CHARACTERS = 200_000;
   let panel;
   let workspaceOf = () => "default";
+  let generate = null;
   let opener = null;
+
+  // Each is an ordinary question: the answer is grounded and checked like any other, and names its sources.
+  // "Summarize"/"overview" make it a broad question, which retrieves twice the passages.
+  const STUDIO = [
+    { kind: "briefing", label: "Briefing", title: "Briefing",
+      question: "Summarize these documents as a briefing: the key takeaways, the most important facts and figures, "
+        + "and the open risks they mention. Cite every claim." },
+    { kind: "study-guide", label: "Study guide", title: "Study guide",
+      question: "Give an overview of the core concepts and definitions in these documents, compare the methods or "
+        + "approaches they describe, and end with five review questions answered from the documents. Cite every claim." },
+    { kind: "gaps", label: "Open questions", title: "Open questions and gaps",
+      question: "Summarize what these documents leave open: the limitations, missing evidence and unanswered "
+        + "questions they state. Cite every claim and say so if the documents name none." }
+  ];
 
   function storageKey() {
     return `rag-memo:${workspaceOf() || "default"}`;
@@ -115,10 +131,18 @@
         updateCount();
         status("Memo cleared.");
       }));
+    const studio = document.createElement("div");
+    studio.className = "memo-studio";
+    studio.setAttribute("role", "group");
+    studio.setAttribute("aria-label", "Write a section from your sources");
+    studio.hidden = !generate;
+    for (const item of STUDIO) {
+      studio.append(button(item.label, `memo-studio-${item.kind}`, event => runStudio(item, event.currentTarget)));
+    }
     const live = document.createElement("p");
     live.className = "memo-status";
     live.setAttribute("role", "status");
-    panel.append(header, note, label, text, live, actions);
+    panel.append(header, note, studio, label, text, live, actions);
     document.body.append(panel);
     document.addEventListener("keydown", event => {
       if (event.key === "Escape" && !panel.hidden) close();
@@ -168,8 +192,33 @@
     return "added";
   }
 
-  function init(workspace) {
+  // One Studio section: asks its question in the current scope and appends the answer with its sources.
+  async function runStudio(item, trigger) {
+    const buttons = [...panel.querySelectorAll(".memo-studio button")];
+    buttons.forEach(node => { node.disabled = true; });
+    status(`Writing the ${item.title.toLowerCase()} from your sources…`);
+    try {
+      const result = await generate(item.question);
+      const answer = String(result?.answer || "").trim();
+      if (!answer) {
+        status("No answer came back; nothing was added.");
+        return;
+      }
+      const outcome = add(item.title, answer, result.sources || []);
+      status(outcome === "added" ? `${item.title} added to the memo.`
+        : outcome === "full" ? "The memo is full; nothing was added." : "The memo could not be saved in this browser.");
+    } catch (error) {
+      status(error.status === 503 ? (error.message || "Answering is paused by the operator.")
+        : `Could not write the ${item.title.toLowerCase()}. ${error.message || ""}`.trim());
+    } finally {
+      buttons.forEach(node => { node.disabled = false; });
+      if (trigger?.isConnected) trigger.focus();
+    }
+  }
+
+  function init(workspace, options = {}) {
     workspaceOf = workspace;
+    generate = typeof options.generate === "function" ? options.generate : null;
     const openButton = document.getElementById("open-memo");
     openButton?.addEventListener("click", () => (panel && !panel.hidden ? close() : open(openButton)));
     updateCount();

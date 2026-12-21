@@ -298,7 +298,20 @@
     }
 
     AskScope.init(questionInput, () => currentStorage?.files || []);
-    RagMemo.init(() => activeWorkspaceId);
+    // Studio sections in the memo use the same scope as a question typed here: chosen sources, filters and mode.
+    RagMemo.init(() => activeWorkspaceId, {
+      generate: async question => responseJson(await apiFetch("/api/query", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        body: JSON.stringify({
+          question,
+          source: document.getElementById("source-filter").value.trim() || null,
+          documentType: document.getElementById("document-type-filter").value || null,
+          assistantMode: document.getElementById("assistant-mode").value,
+          sources: AskScope.sources().length ? AskScope.sources() : null
+        })
+      }))
+    });
     window.addEventListener("rag:workspace-ready", () => RagMemo.refresh());
 
     window.addEventListener("rag-open-chat", event => openChat(event.detail?.id));

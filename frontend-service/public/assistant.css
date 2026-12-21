@@ -547,6 +547,10 @@
 
 .memo-text { flex: 1 1 auto; min-height: 240px; width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid #d5dce8;
   border-radius: 10px; font: inherit; font-size: .9rem; line-height: 1.5; resize: vertical; }
+.memo-studio { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.memo-studio button { padding: 5px 10px; border: 1px solid #c7d0de; border-radius: 999px; background: #fff; color: #1f3556;
+  font: inherit; font-size: .85rem; cursor: pointer; }
+.memo-studio button:disabled { opacity: .6; cursor: progress; }
 .memo-status { min-height: 1.2em; margin: 0; color: #40516a; font-size: .82rem; }
 .chat-header-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 
