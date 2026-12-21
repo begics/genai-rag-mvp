@@ -21,7 +21,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
   private static final Pattern INDEXING_JOB_CANCEL = Pattern.compile("^/api/indexing-jobs/[^/]+/cancel$");
   // Routes that start paid provider work.
   private static final java.util.Set<String> PAID_ROUTES =
-      java.util.Set.of("/api/ops/ragas/jobs", "/api/ops/evaluations", "/api/self-improvement/cycle");
+      java.util.Set.of("/api/ops/ragas/jobs", "/api/ops/evaluations", "/api/self-improvement/cycle",
+          // Up to twelve grounding checks per draft.
+          "/api/drafts/verify");
   private static final java.util.Set<String> WRITE_ROUTES = java.util.Set.of("/api/workspaces", "/api/feedback");
   private static final Pattern INDEXING_JOB =
       Pattern.compile("^/api/indexing-jobs/[^/]+$");

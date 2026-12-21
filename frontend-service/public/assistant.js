@@ -310,6 +310,11 @@
           assistantMode: document.getElementById("assistant-mode").value,
           sources: AskScope.sources().length ? AskScope.sources() : null
         })
+      })),
+      verify: async text => responseJson(await apiFetch("/api/drafts/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        body: JSON.stringify({ text })
       }))
     });
     window.addEventListener("rag:workspace-ready", () => RagMemo.refresh());

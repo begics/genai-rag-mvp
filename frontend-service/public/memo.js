@@ -6,6 +6,7 @@
   let panel;
   let workspaceOf = () => "default";
   let generate = null;
+  let verify = null;
   let opener = null;
 
   // Each is an ordinary question: the answer is grounded and checked like any other, and names its sources.
@@ -124,6 +125,7 @@
         link.remove();
         window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
       }),
+      ...(verify ? [button("Check against sources", "memo-verify", event => runCheck(event.currentTarget))] : []),
       button("Clear", "memo-clear", () => {
         if (!text.value || !window.confirm("Clear the memo? This cannot be undone.")) return;
         text.value = "";
@@ -139,10 +141,14 @@
     for (const item of STUDIO) {
       studio.append(button(item.label, `memo-studio-${item.kind}`, event => runStudio(item, event.currentTarget)));
     }
+    const check = document.createElement("section");
+    check.className = "memo-check";
+    check.hidden = true;
+    check.setAttribute("aria-labelledby", "memo-check-title");
     const live = document.createElement("p");
     live.className = "memo-status";
     live.setAttribute("role", "status");
-    panel.append(header, note, studio, label, text, live, actions);
+    panel.append(header, note, studio, label, text, live, actions, check);
     document.body.append(panel);
     document.addEventListener("keydown", event => {
       if (event.key === "Escape" && !panel.hidden) close();
@@ -216,9 +222,74 @@
     }
   }
 
+  const VERDICTS = { SUPPORTED: "Supported", NOT_SUPPORTED: "Not supported", NO_EVIDENCE: "Nothing found" };
+
+  // Checks the memo's claims against the workspace and lists each claim with its verdict and closest passage.
+  async function runCheck(trigger) {
+    const text = panel.querySelector(".memo-text").value.trim();
+    const check = panel.querySelector(".memo-check");
+    if (!text) {
+      status("The memo is empty.");
+      return;
+    }
+    trigger.disabled = true;
+    status("Checking each claim against your sources…");
+    try {
+      const report = await verify(text.slice(0, 20_000));
+      const title = document.createElement("h3");
+      title.id = "memo-check-title";
+      title.textContent = `Check: ${report.supported} supported, ${report.notSupported} not supported, `
+        + `${report.noEvidence} with nothing found`;
+      const list = document.createElement("ol");
+      list.className = "memo-check-list";
+      for (const claim of report.claims || []) {
+        const item = document.createElement("li");
+        item.className = `memo-claim verdict-${String(claim.verdict).toLowerCase().replace(/_/g, "-")}`;
+        const badge = document.createElement("span");
+        badge.className = "memo-claim-verdict";
+        badge.textContent = VERDICTS[claim.verdict] || String(claim.verdict);
+        const said = document.createElement("span");
+        said.className = "memo-claim-text";
+        said.textContent = claim.text;
+        item.append(badge, said);
+        if (claim.copiedShare >= 0.5) {
+          const copied = document.createElement("span");
+          copied.className = "memo-claim-copied";
+          copied.textContent = `${Math.round(claim.copiedShare * 100)}% word for word from a passage; mark it as a quotation`;
+          item.append(copied);
+        }
+        const source = claim.sources?.[0];
+        if (source) {
+          const where = document.createElement("span");
+          where.className = "memo-claim-source";
+          where.textContent = `${source.source}, passage ${source.chunk + 1}`
+            + (Number.isInteger(source.pageNumber) && source.pageNumber > 0 ? `, PDF page ${source.pageNumber}` : "");
+          item.append(where);
+        }
+        list.append(item);
+      }
+      const parts = [title, list];
+      if (report.truncated) {
+        const more = document.createElement("p");
+        more.className = "memo-check-more";
+        more.textContent = "Only the first twelve claims were checked.";
+        parts.push(more);
+      }
+      check.replaceChildren(...parts);
+      check.hidden = false;
+      status(report.claims?.length ? "Check finished." : "No sentences long enough to check.");
+    } catch (error) {
+      status(error.status === 503 ? (error.message || "Checking is paused by the operator.")
+        : `Could not check the memo. ${error.message || ""}`.trim());
+    } finally {
+      trigger.disabled = false;
+    }
+  }
+
   function init(workspace, options = {}) {
     workspaceOf = workspace;
     generate = typeof options.generate === "function" ? options.generate : null;
+    verify = typeof options.verify === "function" ? options.verify : null;
     const openButton = document.getElementById("open-memo");
     openButton?.addEventListener("click", () => (panel && !panel.hidden ? close() : open(openButton)));
     updateCount();

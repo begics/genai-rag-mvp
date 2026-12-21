@@ -207,7 +207,8 @@ class RateLimitFilterTest {
 
   @Test
   void limitsTheRoutesThatStartPaidWorkToTenPerMinute() throws Exception {
-    for (String path : new String[] {"/api/ops/ragas/jobs", "/api/ops/evaluations", "/api/self-improvement/cycle"}) {
+    for (String path : new String[] {"/api/ops/ragas/jobs", "/api/ops/evaluations", "/api/self-improvement/cycle",
+        "/api/drafts/verify"}) {
       assertThat(allowedBeforeRefusal(freshFilter(), "POST", i -> path)).as(path).isEqualTo(10);
     }
   }
