@@ -123,7 +123,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     if (!path.startsWith("/api/")) {
       return 0;
     }
-    if ("POST".equalsIgnoreCase(method) && "/api/query".equals(path)) {
+    if ("POST".equalsIgnoreCase(method) && ("/api/query".equals(path) || "/api/mcp".equals(path))) {
       return 30;
     }
     if ("POST".equalsIgnoreCase(method) && "/api/agent/query".equals(path)) {
