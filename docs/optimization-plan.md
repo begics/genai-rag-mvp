@@ -1,6 +1,7 @@
 # Optimization plan: both web clients, API and RAG pipeline
 
-Status: proposal. The eight workstreams below are not implemented.
+Status: historical. Workstreams 2 to 7 were delivered (see [optimization-report.md](optimization-report.md)); it describes two web
+clients, and only the redesigned one remains. The next round is [optimization-plan-2.md](optimization-plan-2.md).
 
 Baseline: main at 164ecaf. Source inspection shows avoidable work and divergent behavior, not measured latency or live browser failures. Preserve both designs, the existing API defaults, workspace boundaries, approval gates and recovery semantics. Share behavior rather than replacing either UI or adding services. No deployment, paid evaluation or breaking API change in this plan.
 
