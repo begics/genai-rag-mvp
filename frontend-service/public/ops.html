@@ -97,6 +97,23 @@
       <p id="ops-readiness-checked-at">Last checked: not available</p>
     </section>
     </div>
+    <section class="ops-records admin-section" id="operating-mode" data-section-label="Operating mode" aria-labelledby="operating-mode-title">
+      <h2 id="operating-mode-title">Operating mode</h2>
+      <p>The kill switch. <strong>Warn</strong> shows your message on every page. <strong>Read-only</strong> pauses uploads,
+        imports, catalog search and indexing; questions are still answered. <strong>Suspended</strong> also stops
+        questions and indexing, so nothing is sent to the AI models or outside services. Changes are recorded in the
+        audit trail.</p>
+      <form id="operating-mode-form" class="operating-mode-form">
+        <label>Mode<select id="operating-mode-select">
+          <option value="NORMAL">Normal</option><option value="WARN">Warn</option>
+          <option value="READ_ONLY">Read-only</option><option value="SUSPENDED">Suspended</option>
+        </select></label>
+        <label>Reason shown to everyone<input id="operating-mode-reason" type="text" maxlength="500" autocomplete="off"></label>
+        <button type="submit" class="button" id="operating-mode-apply">Apply</button>
+      </form>
+      <p id="operating-mode-status" role="status" aria-live="polite"></p>
+    </section>
+
     <div class="admin-section" id="quality" data-section-label="Quality">
       <h2 id="quality-heading">Quality and cost</h2>
     <div class="ops-metrics-grid" id="ops-tiles" hidden>
@@ -194,6 +211,21 @@
         <ol id="incident-debrief" aria-label="Debrief items"></ol>
       </div>
     </section>
+    <section class="ops-records admin-section" id="audit" data-section-label="Audit trail" aria-labelledby="audit-title">
+      <h2 id="audit-title">Audit trail</h2>
+      <p>Every change through the API and every read of an original or a passage, with who, which workspace and the
+        result. Each record is chained to the one before it by a hash, and records cannot be changed or removed. Question
+        text and document content are never recorded.</p>
+      <p id="audit-status" role="status" aria-live="polite">Loading the audit trail…</p>
+      <div class="audit-actions"><button type="button" class="button secondary" id="audit-refresh">Check again</button>
+        <button type="button" class="button secondary" id="audit-download" disabled>Download JSON</button></div>
+      <div class="table-scroll"><table id="audit-table" hidden>
+        <caption class="visually-hidden">Latest audit records, newest first</caption>
+        <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">Workspace</th>
+          <th scope="col">Request</th><th scope="col">Result</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </section>
     <section class="panel ops-budget admin-section" id="budget" data-section-label="Budget" aria-labelledby="budget-heading">
       <div class="section-heading">
         <div>
@@ -224,39 +256,6 @@
         <h3>Prompt versions</h3><ul id="ops-prompts"></ul>
         <h3>Recent improvement events</h3><ul id="ops-events"></ul>
       </div>
-    </section>
-
-    <section class="ops-records admin-section" id="operating-mode" data-section-label="Operating mode" aria-labelledby="operating-mode-title">
-      <h2 id="operating-mode-title">Operating mode</h2>
-      <p>The kill switch. <strong>Warn</strong> shows your message on every page. <strong>Read-only</strong> pauses uploads,
-        imports, catalog search and indexing; questions are still answered. <strong>Suspended</strong> also stops
-        questions and indexing, so nothing is sent to the AI models or outside services. Changes are recorded in the
-        audit trail.</p>
-      <form id="operating-mode-form" class="operating-mode-form">
-        <label>Mode<select id="operating-mode-select">
-          <option value="NORMAL">Normal</option><option value="WARN">Warn</option>
-          <option value="READ_ONLY">Read-only</option><option value="SUSPENDED">Suspended</option>
-        </select></label>
-        <label>Reason shown to everyone<input id="operating-mode-reason" type="text" maxlength="500" autocomplete="off"></label>
-        <button type="submit" class="button" id="operating-mode-apply">Apply</button>
-      </form>
-      <p id="operating-mode-status" role="status" aria-live="polite"></p>
-    </section>
-
-    <section class="ops-records admin-section" id="audit" data-section-label="Audit trail" aria-labelledby="audit-title">
-      <h2 id="audit-title">Audit trail</h2>
-      <p>Every change through the API and every read of an original or a passage, with who, which workspace and the
-        result. Each record is chained to the one before it by a hash, and records cannot be changed or removed. Question
-        text and document content are never recorded.</p>
-      <p id="audit-status" role="status" aria-live="polite">Loading the audit trail…</p>
-      <div class="audit-actions"><button type="button" class="button secondary" id="audit-refresh">Check again</button>
-        <button type="button" class="button secondary" id="audit-download" disabled>Download JSON</button></div>
-      <div class="table-scroll"><table id="audit-table" hidden>
-        <caption class="visually-hidden">Latest audit records, newest first</caption>
-        <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">Workspace</th>
-          <th scope="col">Request</th><th scope="col">Result</th></tr></thead>
-        <tbody></tbody>
-      </table></div>
     </section>
 
     <p class="author-credit">Author: Slaven Begic · <a href="mailto:slaven@begic.ai">slaven@begic.ai</a></p>

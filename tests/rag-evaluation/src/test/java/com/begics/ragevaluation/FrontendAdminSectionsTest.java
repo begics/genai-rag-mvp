@@ -9,11 +9,13 @@ import java.util.List;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
-/** Next client Admin page: one long page with six sections and section links in the side navigation. */
+/** Admin page: one long page with eight sections and section links in the side navigation. */
 @Tag("frontend")
 class FrontendAdminSectionsTest extends FrontendSmokeSupport {
-  private static final List<String> LABELS = List.of("Health", "Quality", "Evaluations", "Incidents", "Budget", "Settings");
-  private static final List<String> IDS = List.of("health", "quality", "evaluations", "incidents", "budget", "settings");
+  private static final List<String> LABELS = List.of("Health", "Operating mode", "Quality", "Evaluations", "Incidents",
+      "Audit trail", "Budget", "Settings");
+  private static final List<String> IDS = List.of("health", "operating-mode", "quality", "evaluations", "incidents",
+      "audit", "budget", "settings");
 
   private void open() {
     page.navigate(nextBaseUrl + "/ops");
@@ -23,7 +25,7 @@ class FrontendAdminSectionsTest extends FrontendSmokeSupport {
   }
 
   @Test
-  void theAdminPageHasSixSectionsInOrderEachWithItsOwnHeading() {
+  void theAdminPageHasEightSectionsInOrderEachWithItsOwnHeading() {
     open();
     assertEquals("Admin · RAG assistant - rag-begic.ai", page.title());
     assertThat(page.locator("main h1")).hasText("Admin");
@@ -48,9 +50,9 @@ class FrontendAdminSectionsTest extends FrontendSmokeSupport {
     for (int i = 0; i < IDS.size(); i++) {
       assertThat(links.nth(i)).hasAttribute("href", "#" + IDS.get(i));
     }
-    links.nth(5).click();
+    links.nth(IDS.indexOf("settings")).click();
     assertThat(page.locator("#settings")).isInViewport();
-    links.nth(3).click();
+    links.nth(IDS.indexOf("incidents")).click();
     assertThat(page.locator("#incidents")).isInViewport();
 
     page.navigate(nextBaseUrl + "/assistant");

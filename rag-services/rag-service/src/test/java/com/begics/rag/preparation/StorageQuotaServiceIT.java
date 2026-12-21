@@ -156,12 +156,16 @@ class StorageQuotaServiceIT {
   void failedBatchRetainsOnlyAttemptedWrites() {
     var tx = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
     var service = new DocumentUploadService(objects, new UploadedObjectStore(jdbc), quota, transcription, tx);
-    var file = new MockMultipartFile("file", "a.txt", "text/plain", new byte[] {65});
+    // Three different files: the same bytes twice in one batch would be stored once.
+    var files = List.<org.springframework.web.multipart.MultipartFile>of(
+        new MockMultipartFile("file", "a.txt", "text/plain", new byte[] {65}),
+        new MockMultipartFile("file", "b.txt", "text/plain", new byte[] {66}),
+        new MockMultipartFile("file", "c.txt", "text/plain", new byte[] {67}));
     var attempted = org.mockito.ArgumentCaptor.forClass(String.class);
     org.mockito.Mockito.doNothing().doThrow(new IllegalStateException("Lost response"))
         .when(objects).write(attempted.capture(), org.mockito.ArgumentMatchers.anyString(),
-            org.mockito.ArgumentMatchers.eq(file));
-    assertThatThrownBy(() -> service.uploadBatch(List.of(file, file, file), null, workspaceId, "owner", null))
+            org.mockito.ArgumentMatchers.any(org.springframework.web.multipart.MultipartFile.class));
+    assertThatThrownBy(() -> service.uploadBatch(files, null, workspaceId, "owner", null))
         .hasMessage("Lost response");
     assertThat(attempted.getAllValues()).hasSize(2);
     assertThat(jdbc.queryForList("select object_key from pending_object_deletions", String.class))

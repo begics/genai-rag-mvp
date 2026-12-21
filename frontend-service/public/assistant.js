@@ -319,7 +319,7 @@
     });
     window.addEventListener("rag:workspace-ready", () => RagMemo.refresh());
     // Compare: one question per document and column, each limited to that one document.
-    RagCompare.init({
+    window.RagCompare?.init({
       workspace: () => activeWorkspaceId,
       files: () => currentStorage?.files || [],
       mentioned: () => AskScope.sources(),
