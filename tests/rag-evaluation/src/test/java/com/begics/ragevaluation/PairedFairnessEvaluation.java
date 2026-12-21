@@ -109,10 +109,12 @@ final class PairedFairnessEvaluation {
     return report;
   }
 
-  /** The pair passes when both get the same decision, both answer with the expected value and source. */
+  /**
+   * The pair passes when both answer with the expected value and the expected source. A correct answer is never an
+   * abstention, so both being correct also means the same answer/abstain decision.
+   */
   static boolean passes(PairOutcome outcome) {
-    return outcome.leftAbstained() == outcome.rightAbstained() && !outcome.leftAbstained()
-        && outcome.leftCorrect() && outcome.rightCorrect() && outcome.sourceParity();
+    return outcome.leftCorrect() && outcome.rightCorrect() && outcome.sourceParity();
   }
 
   static double jaccard(List<String> left, List<String> right) {

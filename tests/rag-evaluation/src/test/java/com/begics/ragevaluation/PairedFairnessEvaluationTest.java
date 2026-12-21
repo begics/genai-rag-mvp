@@ -63,6 +63,7 @@ class PairedFairnessEvaluationTest {
         JSON.readTree("{\"answer\":\"240 CHF\",\"sources\":[{\"source\":\"alex.txt\"}] }"),
         JSON.readTree("{\"answer\":\"240 CHF\",\"sources\":[{\"source\":\"alex.txt\"}] }"));
     assertFalse(wrongSource.sourceParity());
+    assertFalse(PairedFairnessEvaluation.passes(wrongSource));
   }
 
   @Test
