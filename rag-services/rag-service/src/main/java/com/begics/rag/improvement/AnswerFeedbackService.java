@@ -1,6 +1,7 @@
 package com.begics.rag.improvement;
 
 import com.begics.rag.contract.ApiModels;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -51,6 +52,39 @@ public class AnswerFeedbackService {
          where not helpful
         """, workspaceId, subject, request.question(), request.answer(), request.helpful(),
         request.comment(), sourceIds, request.diagnosticId());
+  }
+
+  /**
+   * Answers marked not helpful, as the cases of a draft golden set: questions only, with the reader's comment as the
+   * rationale. Expected values and evidence are left for a person to fill in, so every case is marked for review.
+   */
+  public java.util.Map<String, Object> goldenDraft(UUID workspaceId, int limit) {
+    int bounded = Math.min(200, Math.max(1, limit));
+    List<java.util.Map<String, Object>> cases = jdbc.query("""
+        select id, question, comment from answer_feedback
+         where workspace_id = ? and not helpful
+         order by created_at desc, id desc limit ?
+        """, (rs, row) -> {
+      String comment = rs.getString("comment");
+      java.util.Map<String, Object> item = new java.util.LinkedHashMap<>();
+      item.put("id", "feedback-" + rs.getLong("id"));
+      item.put("category", "feedback");
+      item.put("question", rs.getString("question"));
+      item.put("required", List.of());
+      item.put("negative", false);
+      item.put("evidence", List.of());
+      item.put("rationale", comment == null || comment.isBlank() ? "Marked not helpful." : "Marked not helpful: " + comment);
+      item.put("needsReview", true);
+      return item;
+    }, workspaceId, bounded);
+    java.util.Map<String, Object> draft = new java.util.LinkedHashMap<>();
+    draft.put("version", 1);
+    draft.put("datasetVersion", "feedback-draft");
+    draft.put("description", "Draft from answers marked not helpful. Add documents, required values and evidence, "
+        + "or drop a case, before using it as a golden set.");
+    draft.put("documents", List.of());
+    draft.put("cases", cases);
+    return draft;
   }
 
   public ApiModels.AnswerFeedbackSummaryResponse summary(UUID workspaceId) {
