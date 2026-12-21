@@ -6,7 +6,7 @@ Complete or extend the existing scholarly import flow in `rag-service` to import
 ## Requirements
 1. **Database schema compatibility**
    - V46 (`V46__add_scholarly_source_metadata.sql`) already creates `scholarly_sources`, including the requested provenance fields and per-workspace uniqueness on `(workspace_id, source_type, external_id)`. Reuse this schema; do not edit or recreate V46.
-   - If an unmet requirement genuinely needs a schema change, add a forward-only migration using the next unused version (currently V51, after verifying the migration directory at implementation time). Keep the change additive and compatible with databases that have already applied V46.
+   - If an unmet requirement needs a schema change, check the migration directory at implementation time and use the next unused version. Keep the migration forward-only, additive and compatible with databases that have already applied V46.
 
 2. **Outbound source clients (not backend API endpoints)**
    - Audit the existing `ArxivClient`, `UnpaywallClient`, and safe-fetch implementation in `com.begics.rag.preparation.scholarly`; extend them only for unmet requirements. Use Java `HttpClient` / Spring `RestClient` for outbound fetches only (do not treat external public URLs as backend API contracts).

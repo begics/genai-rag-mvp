@@ -211,8 +211,8 @@ page or less.
 |---|---|---|---|---|
 | P1 | Unicode tag and invisible-character stripping (ingestion, questions, answers) + smuggling cases | Small | RQ3 | Implemented and covered offline; preserving variation selectors used in meaningful text remains a follow-up. |
 | P2 | Counterfactual fairness suite in the live gate | Small | RQ3 | Implemented with synthetic matched pairs and non-vacuous checks; paid live validation has not run. |
-| P3 | Audit trail and erasure across object storage, index, caches, logs and traces | Medium | RQ3, M2 Trustworthy | Open |
-| P4 | Evaluation arm switches (A0–A4, retry prompt variant, real HyDE) for the live suites | Small–medium | RQ1 | A0–A4 and real HyDE are implemented; the separate retry-prompt comparison remains open. |
+| P3 | Audit trail and erasure across object storage, index, caches, logs and traces | Medium | RQ3, M2 Trustworthy | The audit trail exists; end-to-end erasure across all listed stores still needs verification. |
+| P4 | Evaluation arm switches (A0–A4, retry prompt variant, real HyDE) for the live suites | Small–medium | RQ1 | A0–A4, HyDE (H) and the quote-first retry (R) are implemented. The [ablation guide](../../evaluation-ablation.md) defines the paired A3 vs. R comparison; live results are still needed. |
 | P5 | Difficulty router: preset selection with pluggable classifier, served locally | Medium | RQ4 | Open |
 | P6 | Local OpenAI-compatible endpoint for chat and embeddings (MLX, llama.cpp or Ollama) as a configuration | Small–medium | RQ4 | Implemented and verified offline; no live model benchmark has run. |
 | P7 | ANN, truncation and permission-filter measurement script (extends the multi-workspace check) | Small | M2 Production | Open |
@@ -249,13 +249,11 @@ module adds a dimension to the same guarantee rather than a separate project.
 
 ## 7. Recommended next steps
 
-P1, P2 and the implemented portions of P4 were completed after this reanalysis was drafted; P6 was then
-implemented and verified offline. Do not treat the original build order as current work. Remaining items and
-validation gaps are:
+The original build order is no longer current. Remaining work and validation gaps are:
 
-1. Fix the P1 variation-selector preservation follow-up and implement P4's separate retry-prompt comparison.
-2. With explicit deployment and spending approval, run the P2 paid fairness gate; no live fairness evaluation has run.
-3. Implement **P8, P9, P10**, then **P3, P5, P7**. P6's live-model benchmark is also outstanding.
+1. Fix the P1 variation-selector preservation follow-up.
+2. With explicit deployment and spending approval, run the P2 fairness gate and compare P4 arms A3 and R on the same fixtures. Record the paired results to show whether the quote-first prompt changes outcomes.
+3. Implement **P8, P9, P10**, then verify **P3** erasure across object storage, the index, caches, logs and traces. Record any retained copies and address the gaps. **P5**, **P7** and P6's live-model benchmark also remain open.
 4. Docs: README feature overview, `docs/HOWTO.md` (user, MCP integrator, operator), docs index, architecture
    refresh, use cases in UC format.
 5. Catalogs: OpenReview, Hugging Face datasets, swisscovery and the "RAG and IR research" group (Fedlex is P10).
