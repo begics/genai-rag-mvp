@@ -313,6 +313,19 @@
       }))
     });
     window.addEventListener("rag:workspace-ready", () => RagMemo.refresh());
+    // Compare: one question per document and column, each limited to that one document.
+    RagCompare.init({
+      workspace: () => activeWorkspaceId,
+      files: () => currentStorage?.files || [],
+      mentioned: () => AskScope.sources(),
+      ask: async (question, source, signal) => responseJson(await apiFetch("/api/query", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        body: JSON.stringify({ question, sources: [source], assistantMode: document.getElementById("assistant-mode").value }),
+        signal
+      })),
+      addToMemo: (title, table) => RagMemo.add(title, table, [])
+    });
 
     window.addEventListener("rag-open-chat", event => openChat(event.detail?.id));
     window.addEventListener("rag-new-chat", () => {

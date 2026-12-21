@@ -587,3 +587,26 @@
   .preset, .mention-chip { min-height: 44px; }
   .mention-option { min-height: 44px; display: flex; align-items: center; }
 }
+
+/* Compare documents (compare.js). */
+.compare-dialog { width: min(1100px, 96vw); max-height: 90vh; overflow: auto; border: 1px solid #d5dce8; border-radius: 16px;
+  padding: 20px 24px; }
+.compare-dialog::backdrop { background: #17203380; }
+.compare-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.compare-header h2 { margin: 0; }
+.compare-note { color: #40516a; margin: 6px 0 12px; }
+#compare-documents { display: flex; flex-wrap: wrap; gap: 6px 16px; border: 1px solid #d5dce8; border-radius: 10px;
+  padding: 8px 12px; margin: 0 0 12px; max-height: 160px; overflow: auto; }
+.compare-document { overflow-wrap: anywhere; }
+#compare-columns { width: 100%; box-sizing: border-box; padding: 8px 10px; margin: 4px 0 8px; border: 1px solid #c7d0de;
+  border-radius: 8px; font: inherit; }
+.compare-presets, .compare-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+.compare-presets button { padding: 4px 10px; border: 1px solid #c7d0de; border-radius: 999px; background: #fff;
+  color: #1f3556; font: inherit; font-size: .85rem; cursor: pointer; }
+.compare-status { min-height: 1.2em; color: #40516a; margin: 0 0 8px; }
+.compare-scroll { overflow: auto; }
+.compare-table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+.compare-table th, .compare-table td { border: 1px solid #d5dce8; padding: 8px 10px; text-align: left; vertical-align: top;
+  overflow-wrap: anywhere; min-width: 140px; }
+.compare-table thead th { background: #f3f6fb; position: sticky; top: 0; }
+.compare-table td.pending { color: #7a879a; }
