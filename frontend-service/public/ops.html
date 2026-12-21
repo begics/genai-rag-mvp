@@ -22,6 +22,7 @@
   <script src="/ops-ragas.js" defer></script>
   <script src="/ops.js" defer></script>
   <script src="/ops-audit.js" defer></script>
+  <script src="/ops-mode.js" defer></script>
   <script src="/admin-budget.js" defer></script>
   <script src="/chat-store.js" defer></script>
   <script src="/app-shell.js" defer></script>
@@ -221,6 +222,23 @@
         <h3>Prompt versions</h3><ul id="ops-prompts"></ul>
         <h3>Recent improvement events</h3><ul id="ops-events"></ul>
       </div>
+    </section>
+
+    <section class="ops-records admin-section" id="operating-mode" data-section-label="Operating mode" aria-labelledby="operating-mode-title">
+      <h2 id="operating-mode-title">Operating mode</h2>
+      <p>The kill switch. <strong>Warn</strong> shows your message on every page. <strong>Read-only</strong> pauses uploads,
+        imports, catalog search and indexing; questions are still answered. <strong>Suspended</strong> also stops
+        questions and indexing, so nothing is sent to the AI models or outside services. Changes are recorded in the
+        audit trail.</p>
+      <form id="operating-mode-form" class="operating-mode-form">
+        <label>Mode<select id="operating-mode-select">
+          <option value="NORMAL">Normal</option><option value="WARN">Warn</option>
+          <option value="READ_ONLY">Read-only</option><option value="SUSPENDED">Suspended</option>
+        </select></label>
+        <label>Reason shown to everyone<input id="operating-mode-reason" type="text" maxlength="500" autocomplete="off"></label>
+        <button type="submit" class="button" id="operating-mode-apply">Apply</button>
+      </form>
+      <p id="operating-mode-status" role="status" aria-live="polite"></p>
     </section>
 
     <section class="ops-records admin-section" id="audit" data-section-label="Audit trail" aria-labelledby="audit-title">

@@ -165,3 +165,8 @@ body {
 .rail-sections a:hover, .rail-sections a:focus-visible { color: #304f32; background: #f0f3e9; }
 
 .rail-chat-open[aria-current="true"] { background: #eaf0e3; color: #304f32; }
+
+/* Operator kill switch banner (app-shell.js). */
+.operating-banner { margin: 0 0 14px; padding: 10px 14px; border: 1px solid #e3c46b; border-radius: 10px;
+  background: #fff6dc; color: #4f3a00; font-weight: 600; overflow-wrap: anywhere; }
+.operating-banner.mode-suspended { border-color: #e2a3a3; background: #fdeaea; color: #6d1c1c; }

@@ -195,6 +195,33 @@
   const logout = document.getElementById("logout-button");
   function showForSignedIn() {
     chats.hidden = Boolean(logout?.hidden);
+    showOperatingMode();
+  }
+
+  // The operator's kill switch: any mode but normal shows a banner at the top of every page, once signed in.
+  let modeChecked = false;
+  async function showOperatingMode() {
+    if (modeChecked || !logout || logout.hidden) return;
+    modeChecked = true;
+    try {
+      const response = await fetch("/api/operating-mode", { credentials: "same-origin", headers: { Accept: "application/json" } });
+      if (!response.ok) return;
+      const state = await response.json();
+      if (!state || !state.mode || state.mode === "NORMAL") return;
+      const labels = {
+        WARN: "Notice from the operator",
+        READ_ONLY: "Read-only: uploads, imports, catalog search and indexing are paused",
+        SUSPENDED: "Suspended: questions, uploads and searches are paused"
+      };
+      const banner = document.createElement("div");
+      banner.className = `operating-banner mode-${String(state.mode).toLowerCase()}`;
+      banner.id = "operating-banner";
+      banner.setAttribute("role", "status");
+      banner.textContent = (labels[state.mode] || String(state.mode)) + (state.reason ? ` — ${state.reason}` : "");
+      document.querySelector("main")?.prepend(banner);
+    } catch {
+      // The banner is a convenience; the server enforces the mode either way.
+    }
   }
   if (logout) new MutationObserver(showForSignedIn).observe(logout, { attributes: true, attributeFilter: ["hidden"] });
   showForSignedIn();

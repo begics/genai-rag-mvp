@@ -192,6 +192,23 @@ class IndexingJobServiceTest {
   }
 
   @Test
+  void queuedJobsWaitWhileTheOperatorHasSuspendedTheService() {
+    when(jobs.queuedPage(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyInt()))
+        .thenReturn(List.of());
+    service.recoverPendingJobs();
+    org.mockito.Mockito.clearInvocations(jobs);
+    var suspended = new java.util.concurrent.atomic.AtomicBoolean(true);
+    service.pauseWhen(suspended::get);
+
+    service.retryQueuedJobs();
+    verifyNoInteractions(jobs);
+
+    suspended.set(false);
+    service.retryQueuedJobs();
+    verify(jobs).queuedPage(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyInt());
+  }
+
+  @Test
   void periodicRecoveryWaitsUntilStartupRecoveryIsComplete() {
     service.retryQueuedJobs();
 

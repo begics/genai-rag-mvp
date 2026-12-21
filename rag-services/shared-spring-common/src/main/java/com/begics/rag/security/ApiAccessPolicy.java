@@ -8,7 +8,7 @@ package com.begics.rag.security;
  */
 public final class ApiAccessPolicy {
   private static final String[] GET = {
-      "/api/me", "/api/pipeline-info", "/api/csrf", "/api/limits", "/api/workspaces", "/api/documents",
+      "/api/me", "/api/operating-mode", "/api/pipeline-info", "/api/csrf", "/api/limits", "/api/workspaces", "/api/documents",
       "/api/storage", "/api/indexing-jobs", "/api/indexing-jobs/*", "/api/documents/*/content",
       "/api/documents/*/original", "/api/documents/*/statistics", "/api/query-diagnostics/*", "/api/feedback/summary"
   };

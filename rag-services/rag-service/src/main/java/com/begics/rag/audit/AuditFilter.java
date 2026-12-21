@@ -27,10 +27,17 @@ public class AuditFilter extends OncePerRequestFilter {
       "^/api/(documents/[^/]+/(original|content)|ops/audit|feedback/golden-draft)$");
   private static final Pattern WORKSPACE = Pattern.compile("[0-9a-fA-F-]{36}");
 
-  private final AuditTrail trail;
+  private final org.springframework.beans.factory.ObjectProvider<AuditTrail> trails;
 
-  public AuditFilter(AuditTrail trail) {
-    this.trail = trail;
+  /** Without an audit trail (a web test slice has no database) requests pass unrecorded. */
+  @org.springframework.beans.factory.annotation.Autowired
+  public AuditFilter(org.springframework.beans.factory.ObjectProvider<AuditTrail> trails) {
+    this.trails = trails;
+  }
+
+  AuditFilter(AuditTrail trail) {
+    this(new org.springframework.beans.factory.support.StaticListableBeanFactory(
+        java.util.Map.of("auditTrail", trail)).getBeanProvider(AuditTrail.class));
   }
 
   static boolean audited(String method, String path) {
@@ -46,7 +53,9 @@ public class AuditFilter extends OncePerRequestFilter {
     } finally {
       String path = request.getRequestURI();
       Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-      if (audited(request.getMethod(), path) && authentication != null && authentication.isAuthenticated()
+      AuditTrail trail = trails.getIfAvailable();
+      if (trail != null && audited(request.getMethod(), path) && authentication != null
+          && authentication.isAuthenticated()
           && !"anonymousUser".equals(authentication.getName())) {
         String workspace = request.getHeader("X-Workspace-ID");
         try {

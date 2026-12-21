@@ -231,9 +231,21 @@ public class IndexingJobService {
     }
   }
 
+  private java.util.function.BooleanSupplier paused = () -> false;
+
+  /** The operator's kill switch: while the service is suspended, queued jobs wait. */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void pauseWhenSuspended(com.begics.rag.operating.OperatingModeStore modes) {
+    this.paused = modes::indexingPaused;
+  }
+
+  void pauseWhen(java.util.function.BooleanSupplier paused) {
+    this.paused = paused;
+  }
+
   @Scheduled(fixedDelay = 1000)
   public void retryQueuedJobs() {
-    if (recoveryComplete) {
+    if (recoveryComplete && !paused.getAsBoolean()) {
       dispatchQueuedJobs();
     }
   }

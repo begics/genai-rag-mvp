@@ -9,7 +9,7 @@ const SHELL = [
   '/files.css', '/files.js', '/files-library.js', '/files-detail.js', '/files-bulk.js',
   '/files-upload.js', '/files-catalog.js', '/bibtex.js', '/files-progress.js', '/progress-model.js', '/charts.js',
   '/rag-flow.css', '/ops-metrics.css', '/data-display.css', '/offline.css', '/pwa.js', '/api-client.js',
-  '/how-map.css', '/how-map.js', '/how-it-works.css', '/how-it-works.js', '/ops.js', '/ops-audit.js', '/admin-budget.js', '/ops-incidents.js',
+  '/how-map.css', '/how-map.js', '/how-it-works.css', '/how-it-works.js', '/ops.js', '/ops-audit.js', '/ops-mode.js', '/admin-budget.js', '/ops-incidents.js',
   '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png',
   '/icons/icon-maskable-512.png', '/icons/apple-touch-icon.png'
 ];
