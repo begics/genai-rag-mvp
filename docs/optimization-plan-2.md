@@ -12,6 +12,12 @@ below was measured unless it says so.
    profile (`RagStageProfileIT`) used one workspace and at most 5,000 chunks. Add an opt-in IT with about 50 workspaces,
    compare recall@k with an exact search, record p50/p95 and `EXPLAIN (ANALYZE, BUFFERS)`. Only if it degrades, copy
    `workspace_id` and `embedding_model` onto `chunks` and tune `hnsw.ef_search` / `hnsw.max_scan_tuples`.
+   **Delivered as the opt-in `MultiWorkspaceVectorSearchIT`** (`RAG_MULTI_WORKSPACE=1`; synthetic 800-dimension vectors,
+   one topic per workspace, local Testcontainers PostgreSQL, vector part of the search only). Result: 30 workspaces x 600
+   chunks gave recall@10 0.985 for on-topic queries (p95 8 ms) and 0.68 for random unrelated queries, whose neighbours
+   are nearly equidistant in random data; 150 workspaces x 600 chunks (90,000 chunks) gave recall@10 1.000 for both
+   kinds, no short result sets and p95 12 ms. No degradation was found at this size, so the migration is not
+   justified. Not covered: real embeddings, text search fusion, concurrency, much larger libraries.
 2. **Retrieval-quality regression checks without paid calls.** Offline embeddings cannot show a retrieval-quality drop.
    Record real embeddings and reranker scores once for the golden sets, commit them as fixtures, and replay them in CI
    to check hit rate, MRR and abstention. Re-record only when a model changes. This is what makes items 1 and 3 safe.
@@ -22,15 +28,17 @@ below was measured unless it says so.
 
 ## P2
 
-5. `RagService` has nine constructors (`HybridRetriever` four, `AgentService` and `GroundedGenerator` three). Keep one
-   and add a test builder.
+5. **Delivered for `RagService`:** its test-only constructors moved to `RagServices` in the test sources, leaving the
+   Spring constructor and the full one. `HybridRetriever` (four), `AgentService` and `GroundedGenerator` (three) still
+   have overloads.
 6. Split `IndexingJobStore` (653 lines), `DocumentUploadService` (509) and `InfomaniakAiModels` (458) only when working in them.
 7. **Delivered:** the source filter no longer calls `regexp_replace` per row; V50 adds an indexed generated
    `documents.source_name` column and the filter compares it.
 8. Add `// @ts-check` with JSDoc and run `tsc --noEmit --checkJs` and a linter in the frontend lane (no build step).
-9. Fix or quarantine the two known flakes: the JDK `HttpClient` NPE in the security-service relay test and the mockup
-   smoke test.
-10. `ragas-service` (about 360 lines of Python) has no tests. Cover authentication, validation, workspace isolation,
+9. The two known flakes: the JDK `HttpClient` NPE in the security-service relay test did not recur in five local
+   repeats of the module (the gateway has used Apache HttpClient 5 since `459f452`); the mockup smoke flake was not
+   investigated. Keep both listed until CI shows a clean streak.
+10. Not done (the test file write was declined during this round). `ragas-service` (about 360 lines of Python) has no tests. Cover authentication, validation, workspace isolation,
     chunked bodies and restart recovery with a stubbed evaluator, and run them in the existing `unittest` CI step.
 11. Run PIT mutation testing on `retrieval`, `generation` and `preparation` instead of raising the coverage floor.
 12. Split `FrontendUserJourneyTest` (1,171 lines) into page objects per page.
