@@ -175,5 +175,41 @@
         <jacoco.haltOnFailure>false</jacoco.haltOnFailure>
       </properties>
     </profile>
+    <profile>
+      <!--
+        Opt-in mutation testing of the unit tests (never part of the default build or CI):
+        ./mvnw -Ppit -pl rag-services/rag-service -am test-compile org.pitest:pitest-maven:mutationCoverage
+              -DtargetClasses='com.begics.rag.retrieval.*' -DtargetTests='com.begics.rag.retrieval.*'
+        Mutation score shows how many injected faults the *Test classes detect; line coverage cannot.
+      -->
+      <id>pit</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.pitest</groupId>
+            <artifactId>pitest-maven</artifactId>
+            <version>1.31.1</version>
+            <configuration>
+              <outputFormats>
+                <outputFormat>HTML</outputFormat>
+                <outputFormat>XML</outputFormat>
+              </outputFormats>
+              <timestampedReports>false</timestampedReports>
+              <threads>4</threads>
+              <excludedTestClasses>
+                <param>*IT</param>
+              </excludedTestClasses>
+            </configuration>
+            <dependencies>
+              <dependency>
+                <groupId>org.pitest</groupId>
+                <artifactId>pitest-junit5-plugin</artifactId>
+                <version>1.2.3</version>
+              </dependency>
+            </dependencies>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
   </profiles>
 </project>
