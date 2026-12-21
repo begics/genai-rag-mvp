@@ -8,9 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.begics.rag.contract.ApiModels;
-import com.begics.rag.domain.RetrievedChunk;
-import com.begics.rag.retrieval.RetrievalResult;
-import com.begics.rag.retrieval.Retriever;
+import com.begics.rag.service.WorkspaceSearchService;
 import com.begics.rag.service.QueryCommand;
 import com.begics.rag.service.QueryCoordinator;
 import com.begics.rag.service.WorkspaceAccessService;
@@ -26,10 +24,10 @@ import tools.jackson.databind.json.JsonMapper;
 
 class McpControllerTest {
   private static final UUID WORKSPACE = UUID.randomUUID();
-  private final Retriever retriever = mock(Retriever.class);
+  private final WorkspaceSearchService searchService = mock(WorkspaceSearchService.class);
   private final QueryCoordinator coordinator = mock(QueryCoordinator.class);
   private final WorkspaceAccessService workspaces = mock(WorkspaceAccessService.class);
-  private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new McpController(retriever, coordinator,
+  private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new McpController(searchService, coordinator,
       new StaticListableBeanFactory().getBeanProvider(com.begics.rag.catalog.CatalogSearchService.class), workspaces,
       JsonMapper.builder().build())).setControllerAdvice(new ApiExceptionHandler()).build();
 
@@ -53,8 +51,8 @@ class McpControllerTest {
   @Test
   void searchWorkspaceReturnsPassagesFromTheCallersWorkspaceOnly() throws Exception {
     when(workspaces.resolve(any(), any())).thenReturn(WORKSPACE);
-    when(retriever.retrieve(any())).thenReturn(new RetrievalResult(List.of(
-        new RetrievedChunk("d1", "uploads/w/k/handbook.pdf", 2, "Starts on Sunday", 0.9, 3, "Starts on Sunday", "", "")), 1));
+    when(searchService.search(WORKSPACE, "maintenance", 5)).thenReturn(List.of(
+        new WorkspaceSearchService.Hit("d1", "handbook.pdf", 3, 3, 0.9, "Starts on Sunday")));
 
     rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"search_workspace\","
         + "\"arguments\":{\"query\":\"maintenance\"}}}")

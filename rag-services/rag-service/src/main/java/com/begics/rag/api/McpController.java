@@ -5,13 +5,11 @@ import com.begics.rag.catalog.CatalogQuery;
 import com.begics.rag.catalog.CatalogSearchService;
 import com.begics.rag.catalog.CatalogSource;
 import com.begics.rag.contract.ApiModels;
-import com.begics.rag.retrieval.RetrievalRequest;
-import com.begics.rag.retrieval.Retriever;
 import com.begics.rag.service.AnswerProgress;
 import com.begics.rag.service.QueryCommand;
 import com.begics.rag.service.QueryCoordinator;
 import com.begics.rag.service.WorkspaceAccessService;
-import com.begics.rag.store.DocumentStore;
+import com.begics.rag.service.WorkspaceSearchService;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -41,15 +39,15 @@ public class McpController {
   static final String PROTOCOL = "2025-06-18";
   private static final int MAX_RESULTS = 10;
 
-  private final Retriever retriever;
+  private final WorkspaceSearchService search;
   private final QueryCoordinator coordinator;
   private final ObjectProvider<CatalogSearchService> catalog;
   private final WorkspaceAccessService workspaces;
   private final ObjectMapper json;
 
-  public McpController(Retriever retriever, QueryCoordinator coordinator, ObjectProvider<CatalogSearchService> catalog,
+  public McpController(WorkspaceSearchService search, QueryCoordinator coordinator, ObjectProvider<CatalogSearchService> catalog,
       WorkspaceAccessService workspaces, ObjectMapper json) {
-    this.retriever = retriever;
+    this.search = search;
     this.coordinator = coordinator;
     this.catalog = catalog;
     this.workspaces = workspaces;
@@ -104,18 +102,16 @@ public class McpController {
   private String search(UUID workspaceId, JsonNode arguments) {
     String question = required(arguments, "query", 2_000);
     int limit = Math.min(MAX_RESULTS, Math.max(1, arguments.path("limit").asInt(5)));
-    var result = retriever.retrieve(new RetrievalRequest(question, List.of(question), workspaceId,
-        new DocumentStore.DocumentFilter(null, null), null));
     List<Map<String, Object>> hits = new ArrayList<>();
-    for (var chunk : result.chunks().stream().limit(limit).toList()) {
-      Map<String, Object> hit = new java.util.LinkedHashMap<>();
-      hit.put("documentId", chunk.documentId());
-      hit.put("source", chunk.source().substring(chunk.source().lastIndexOf('/') + 1));
-      hit.put("passage", chunk.chunk() + 1);
-      if (chunk.pageNumber() != null) hit.put("page", chunk.pageNumber());
-      hit.put("score", chunk.score());
-      hit.put("text", chunk.content());
-      hits.add(hit);
+    for (var hit : search.search(workspaceId, question, limit)) {
+      Map<String, Object> item = new java.util.LinkedHashMap<>();
+      item.put("documentId", hit.documentId());
+      item.put("source", hit.source());
+      item.put("passage", hit.passage());
+      if (hit.page() != null) item.put("page", hit.page());
+      item.put("score", hit.score());
+      item.put("text", hit.text());
+      hits.add(item);
     }
     return write(Map.of("results", hits));
   }
