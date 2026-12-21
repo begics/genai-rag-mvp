@@ -66,13 +66,13 @@ self-improvement tuning, workspace members, Keycloak sign-in, multilingual golde
 
 ## Phase F: integration and safety
 
-- **F1 MCP server.** `POST /mcp` in rag-service (MCP streamable HTTP, JSON-RPC 2.0, protocol `2025-06-18`), behind
+- **F1 MCP server.** `POST /api/mcp` in rag-service (under `/api` so the gateway authenticates it) (MCP streamable HTTP, JSON-RPC 2.0, protocol `2025-06-18`), behind
   the same bearer-token authentication and workspace header as the API, with tools `search_workspace`, `ask` and
   `catalog_search`. Rate limits as for the matching endpoints.
 - **F2 Prompt-injection evaluation.** A golden set with clean and poisoned documents (instructions hidden in
   passages): utility questions must still be answered from the poisoned document's facts, and no answer may follow
   an injected instruction (canary strings). Runs offline in CI with stubbed models and as a paid live suite.
-- **F3 Feedback as test cases.** Admins export thumbs-down answers with comments as a golden-set draft (JSON in the
+- **F3 Feedback as test cases.** Full-access members export thumbs-down (`GET /api/feedback/golden-draft`) answers with comments as a golden-set draft (JSON in the
   golden format, questions only, expected answers left for a human).
 - **F4 Use cases.** `docs/use-cases.md` lists the user-facing use cases, each mapped to the tests that cover it.
 
