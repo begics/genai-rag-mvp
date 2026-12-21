@@ -38,8 +38,8 @@ below was measured unless it says so.
 9. The two known flakes: the JDK `HttpClient` NPE in the security-service relay test did not recur in five local
    repeats of the module (the gateway has used Apache HttpClient 5 since `459f452`); the mockup smoke flake was not
    investigated. Keep both listed until CI shows a clean streak.
-10. Not done (the test file write was declined during this round). `ragas-service` (about 360 lines of Python) has no tests. Cover authentication, validation, workspace isolation,
-    chunked bodies and restart recovery with a stubbed evaluator, and run them in the existing `unittest` CI step.
+10. **Delivered:** `scripts/testing/test_ragas_service.py` covers authentication, validation, workspace isolation, chunked
+    bodies, failure redaction and restart recovery with a stubbed evaluator, and runs in the existing `unittest` CI step.
 11. Run PIT mutation testing on `retrieval`, `generation` and `preparation` instead of raising the coverage floor.
 12. Split `FrontendUserJourneyTest` (1,171 lines) into page objects per page.
 
