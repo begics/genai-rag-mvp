@@ -13,6 +13,13 @@ http:
         - websecure-internal
       service: keycloak
       tls: {}
+    agent-rag-mvp:
+      rule: Host(`rag.localhost`)
+      entryPoints:
+        - websecure
+        - websecure-internal
+      service: agent-rag-mvp
+      tls: {}
   services:
     frontend:
       loadBalancer:
@@ -22,6 +29,10 @@ http:
       loadBalancer:
         servers:
           - url: http://keycloak:8080
+    agent-rag-mvp:
+      loadBalancer:
+        servers:
+          - url: http://agent-rag-mvp-query-ui-1:8090
 tls:
   certificates:
     - certFile: /etc/traefik/certs/local.pem
