@@ -70,6 +70,23 @@ class PipelineInfoServiceTest {
   }
 
   @Test
+  void reportsLocalChatAndEmbeddingModelsSeparatelyFromTheOfflinePlanner() {
+    var environment = new MockEnvironment()
+        .withProperty("rag.provider", "local")
+        .withProperty("rag.local.chat-model", "mlx-chat")
+        .withProperty("rag.local.embedding-model", "local-embedder");
+
+    var result = new PipelineInfoService(environment).current();
+
+    assertThat(result.provider()).isEqualTo("Local OpenAI-compatible APIs");
+    assertThat(result.chatService()).isEqualTo("Local OpenAI-compatible Chat Completions API");
+    assertThat(result.chatModel()).isEqualTo("mlx-chat");
+    assertThat(result.embeddingModel()).isEqualTo("local-embedder");
+    assertThat(result.agentPlanner()).contains("Deterministic local single-query planner");
+    assertThat(result.transcriptionService()).isEqualTo("Unavailable in local model mode");
+  }
+
+  @Test
   void keepsTheOfflinePlannerDeterministicEvenWhenLegacyProviderSettingsArePresent() {
     var environment = new MockEnvironment()
         .withProperty("rag.provider", "offline")

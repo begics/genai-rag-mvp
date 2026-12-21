@@ -47,6 +47,24 @@ public class PipelineInfoService {
 
   private PipelineInfoResponse providerSettings() {
     String provider = environment.getProperty("rag.provider", "offline");
+    if ("local".equalsIgnoreCase(provider)) {
+      return new PipelineInfoResponse(
+          "Local OpenAI-compatible APIs",
+          "Local OpenAI-compatible Embeddings API",
+          environment.getProperty("rag.local.embedding-model", "Not configured"),
+          environment.getProperty("rag.embedding-dimensions", Integer.class, 800),
+          "No external reranker call",
+          "pass-through",
+          "Local OpenAI-compatible Chat Completions API",
+          environment.getProperty("rag.local.chat-model", "Not configured"),
+          "Deterministic local single-query planner · no provider calls",
+          "Workspace hybrid search",
+          3,
+          null,
+          null,
+          transcriptionService(provider),
+          List.of());
+    }
     if ("infomaniak".equalsIgnoreCase(provider)) {
       return new PipelineInfoResponse(
           "Infomaniak AI",
@@ -88,6 +106,9 @@ public class PipelineInfoService {
   private String transcriptionService(String provider) {
     if ("infomaniak".equalsIgnoreCase(provider)) {
       return "Infomaniak Whisper API";
+    }
+    if ("local".equalsIgnoreCase(provider)) {
+      return "Unavailable in local model mode";
     }
     return "Unavailable in offline mode";
   }

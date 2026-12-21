@@ -20,7 +20,11 @@ final class InfomaniakSdkTransport implements AutoCloseable {
   private final ClientOptions options;
 
   InfomaniakSdkTransport(String baseUrl, String apiKey, Duration timeout, int maxRetries) {
-    transport = SpringAiOpenAiHttpClient.builder().timeout(timeout).build();
+    this(baseUrl, apiKey, timeout, maxRetries, SpringAiOpenAiHttpClient.builder().timeout(timeout).build());
+  }
+
+  InfomaniakSdkTransport(String baseUrl, String apiKey, Duration timeout, int maxRetries, HttpClient transport) {
+    this.transport = transport;
     options = ClientOptions.builder().httpClient(transport).baseUrl(baseUrl).apiKey(apiKey)
         .timeout(timeout).maxRetries(maxRetries).putHeader("User-Agent", "spring-ai-openai").build();
   }

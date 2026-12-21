@@ -6,12 +6,25 @@ import tools.jackson.core.StreamReadFeature;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import org.springframework.boot.autoconfigure.condition.AnyNestedCondition;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
 
 @Component
-@ConditionalOnProperty(name = "rag.provider", havingValue = "infomaniak")
+@Conditional(InfomaniakGroundingVerifier.HostedOrLocal.class)
 final class InfomaniakGroundingVerifier implements GroundingVerifier {
+  static final class HostedOrLocal extends AnyNestedCondition {
+    HostedOrLocal() {
+      super(ConfigurationPhase.REGISTER_BEAN);
+    }
+
+    @ConditionalOnProperty(name = "rag.provider", havingValue = "infomaniak")
+    static class Hosted {}
+
+    @ConditionalOnProperty(name = "rag.provider", havingValue = "local")
+    static class Local {}
+  }
   private static final Set<String> FIELDS = Set.of("grounded");
   private static final String SCHEMA = """
       {"type":"object","properties":{

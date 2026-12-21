@@ -415,9 +415,11 @@ public class InfomaniakAiModels {
   }
 
   static float[] validateEmbeddingDimensions(float[] embedding, int expectedDimensions) {
-    if (embedding.length != expectedDimensions) {
+    if (embedding == null || embedding.length != expectedDimensions) {
+      String actualDimensions = embedding == null ? "null" : Integer.toString(embedding.length);
       throw new IllegalStateException(
-          "Infomaniak returned " + embedding.length + " embedding dimensions; RAG_EMBEDDING_DIMENSIONS is "
+          "Embedding provider returned " + actualDimensions
+              + " embedding dimensions; RAG_EMBEDDING_DIMENSIONS is "
               + expectedDimensions);
     }
     return embedding;

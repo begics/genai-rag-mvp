@@ -6,7 +6,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
-@ConditionalOnProperty(name = "rag.provider", havingValue = "offline", matchIfMissing = true)
+@ConditionalOnOfflineSupport
 class OfflineAgentPlannerConfiguration {
   @Bean
   @ConditionalOnProperty(

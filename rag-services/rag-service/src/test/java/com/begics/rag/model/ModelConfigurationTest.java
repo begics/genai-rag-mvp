@@ -17,8 +17,10 @@ import tools.jackson.databind.json.JsonMapper;
 class ModelConfigurationTest {
   private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
       .withUserConfiguration(
-          DeterministicModels.class, InfomaniakAiModels.class, InfomaniakSpeechTranscription.class,
-          InfomaniakGroundingVerifier.class, OfflineAgentPlannerConfiguration.class)
+          DeterministicModels.class, InfomaniakAiModels.class, LocalOpenAiModels.class,
+          InfomaniakSpeechTranscription.class, InfomaniakGroundingVerifier.class,
+          OfflineAgentPlannerConfiguration.class, DisabledSpeechTranscription.class,
+          DisabledDocumentRiskScreening.class)
       .withBean(ProviderUsageRecorder.class, () -> org.mockito.Mockito.mock(ProviderUsageRecorder.class))
       .withBean(tools.jackson.databind.ObjectMapper.class, () -> JsonMapper.builder().build());
 
@@ -32,6 +34,63 @@ class ModelConfigurationTest {
       assertThat(context).hasSingleBean(AgentPlanner.class);
       assertThat(context).hasSingleBean(GroundingVerifier.class);
     });
+  }
+
+  @Test
+  void configuresLocalChatAndEmbeddingsWithoutRegisteringOfflineModels() {
+    contextRunner.withPropertyValues(localWith()).run(context -> {
+      assertThat(context).hasNotFailed();
+      assertThat(context).hasSingleBean(EmbeddingModel.class);
+      assertThat(context).hasSingleBean(ChatModel.class);
+      assertThat(context).hasSingleBean(StructuredChatModel.class);
+      assertThat(context).hasSingleBean(GroundingVerifier.class);
+      assertThat(context).hasSingleBean(AgentPlanner.class);
+      assertThat(context).hasSingleBean(Reranker.class);
+      assertThat(context).hasSingleBean(com.begics.rag.domain.SpeechTranscription.class);
+      assertThat(context).hasSingleBean(DocumentRiskScreening.class);
+      assertThat(context.getBean(EmbeddingModel.class).modelId()).isEqualTo("local-embed");
+      assertThat(context.getBean(ChatModel.class).modelId()).isEqualTo("local-chat");
+      assertThat(context.getBean(AgentPlanner.class).modelId()).isEqualTo("offline-deterministic");
+    });
+  }
+
+  @Test
+  void retainsCaseInsensitiveProviderSelection() {
+    contextRunner.withPropertyValues("rag.provider=OFFLINE").run(context -> {
+      assertThat(context).hasNotFailed();
+      assertThat(context).hasSingleBean(Reranker.class);
+      assertThat(context).hasSingleBean(AgentPlanner.class);
+      assertThat(context).hasSingleBean(com.begics.rag.domain.SpeechTranscription.class);
+      assertThat(context).hasSingleBean(DocumentRiskScreening.class);
+    });
+    contextRunner.withPropertyValues(infomaniakWith("rag.provider=INFOMANIAK")).run(context -> {
+      assertThat(context).hasNotFailed();
+      assertThat(context).hasSingleBean(GroundingVerifier.class);
+    });
+    contextRunner.withPropertyValues(localWith("rag.provider=LOCAL")).run(context -> {
+      assertThat(context).hasNotFailed();
+      assertThat(context).hasSingleBean(GroundingVerifier.class);
+      assertThat(context).hasSingleBean(Reranker.class);
+    });
+  }
+
+  @Test
+  void requiresBothLocalEndpointsAndModelIdsWhenLocalProviderIsSelected() {
+    contextRunner.withPropertyValues("rag.provider=local").run(context -> {
+      assertThat(context).hasFailed();
+      assertThat(context.getStartupFailure()).hasRootCauseMessage(
+          "RAG_LOCAL_CHAT_BASE_URL is required when RAG_PROVIDER=local");
+    });
+  }
+
+  @Test
+  void rejectsNonLoopbackLocalModelEndpoints() {
+    contextRunner.withPropertyValues(localWith(
+        "rag.local.chat-base-url=https://api.example.com/v1")).run(context -> {
+          assertThat(context).hasFailed();
+          assertThat(context.getStartupFailure()).hasStackTraceContaining(
+              "RAG_LOCAL_CHAT_BASE_URL must be an HTTP(S) loopback base URL without credentials or query");
+        });
   }
 
   @Test
@@ -122,14 +181,18 @@ class ModelConfigurationTest {
       environment.getPropertySources().addLast(source);
     }
     assertThat(environment.getProperty("rag.provider-limits.max-concurrent-calls", Integer.class)).isEqualTo(20);
+    assertThat(environment.getProperty("rag.provider")).isEqualTo("infomaniak");
     environment.setProperty("RAG_PROVIDER_MAX_CONCURRENT_CALLS", "7");
     assertThat(environment.getProperty("rag.provider-limits.max-concurrent-calls", Integer.class)).isEqualTo(7);
+    environment.setProperty("RAG_PROVIDER", "local");
+    assertThat(environment.getProperty("rag.provider")).isEqualTo("local");
   }
 
   @Test
   void keepsInfomaniakModelsFixedToTheirDeploymentAssignments() {
     contextRunner.withPropertyValues(infomaniakWith()).run(context -> {
           assertThat(context).hasNotFailed();
+          assertThat(context).doesNotHaveBean(LocalOpenAiModels.LocalOpenAiProperties.class);
           StructuredChatModel chat = context.getBean(StructuredChatModel.class);
           assertThat(chat.modelId()).isEqualTo("test-chat");
           assertThat(context.getBean(AgentPlanner.class).modelId()).isEqualTo("google/gemma-4-31B-it");
@@ -144,6 +207,17 @@ class ModelConfigurationTest {
         "rag.infomaniak.chat-model=test-chat",
         "rag.infomaniak.embedding-model=test-embedding",
         "rag.infomaniak.rerank-model=test-reranker"));
+    values.addAll(java.util.List.of(extra));
+    return values.toArray(String[]::new);
+  }
+
+  private static String[] localWith(String... extra) {
+    var values = new java.util.ArrayList<>(java.util.List.of(
+        "rag.provider=local",
+        "rag.local.chat-base-url=http://127.0.0.1:8080/v1",
+        "rag.local.chat-model=local-chat",
+        "rag.local.embedding-base-url=http://127.0.0.1:8081/v1",
+        "rag.local.embedding-model=local-embed"));
     values.addAll(java.util.List.of(extra));
     return values.toArray(String[]::new);
   }

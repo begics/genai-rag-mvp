@@ -11,9 +11,9 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 
 @Configuration
-@ConditionalOnProperty(name = "rag.provider", havingValue = "offline", matchIfMissing = true)
 public class DeterministicModels {
   @Bean
+  @ConditionalOnProperty(name = "rag.provider", havingValue = "offline", matchIfMissing = true)
   EmbeddingModel embeddingModel(Environment environment) {
     int dimensions = EmbeddingDimensions.configured(environment);
     return text -> {
@@ -32,6 +32,7 @@ public class DeterministicModels {
   }
 
   @Bean
+  @ConditionalOnProperty(name = "rag.provider", havingValue = "offline", matchIfMissing = true)
   ChatModel chatModel() {
     return new ChatModel() {
       @Override
@@ -49,6 +50,7 @@ public class DeterministicModels {
   }
 
   @Bean
+  @ConditionalOnProperty(name = "rag.provider", havingValue = "offline", matchIfMissing = true)
   GroundingVerifier groundingVerifier() {
     String prefix = "Based on the indexed sources: ";
     return new GroundingVerifier() {
@@ -66,6 +68,7 @@ public class DeterministicModels {
   }
 
   @Bean
+  @ConditionalOnOfflineSupport
   Reranker reranker() {
     return (query, candidates, limit) -> candidates.stream().limit(limit).toList();
   }
