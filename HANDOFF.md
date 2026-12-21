@@ -29,6 +29,13 @@ only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- The VM was updated to `c3e0bac` (agent-rag-mvp parity phase G: hash-chained audit trail, kill switch, Studio memo
+  sections, Compare, draft check, dark theme, resizable side panel, one stored copy per file) on 2026-12-21 after CI
+  passed; it runs `integration-20261221-c3e0bac` with `integration-20261221-83ca86c` kept for rollback (`83ca86c` had
+  been deployed after the `76948be` entry below and was not recorded here). A database backup taken just before is at
+  `~/backups/genai-rag-mvp-before-c3e0bac.dump` on the VM (verified with `pg_restore -l`). Initializers exit 0,
+  `/api/limits`, `/api/operating-mode` and `/api/ops/audit` return the structured 401, the new assets are served,
+  Flyway V53, operating mode `NORMAL`, no error logs. `dev_test_2` was not updated; no paid suite was run.
 - Both were then updated to `76948be` (phases E, D and F: EPUB/RTF/HTML/JSON uploads, original PDF at the cited page,
   BibTeX, memo, suggested questions, 10 more catalogs with an automatic choice, open-text importers, MCP at `/api/mcp`,
   injection test set, feedback export) on 2026-12-21 after CI passed; the VM runs `integration-20261221-76948be` with
