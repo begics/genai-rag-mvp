@@ -1,12 +1,13 @@
 package com.begics.rag.service;
 
+import com.begics.rag.ablation.AblationSettings;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /** Deployment-scoped, opt-in switches for the paid retrieval ablation; disabled deployments keep normal defaults. */
 @Component
-public final class EvaluationAblation {
+public final class EvaluationAblation implements AblationSettings {
   private static final Set<String> ARMS = Set.of("A0", "A1", "A2", "A3", "A4");
 
   private final boolean enabled;
@@ -26,10 +27,12 @@ public final class EvaluationAblation {
     return enabled ? arm : "";
   }
 
+  @Override
   public boolean hypotheticalQueriesEnabled() {
     return enabled && arm.equals("A1");
   }
 
+  @Override
   public boolean correctiveEnabled(boolean configuredDefault) {
     if (!enabled) return configuredDefault;
     return switch (arm) {
@@ -40,6 +43,7 @@ public final class EvaluationAblation {
     };
   }
 
+  @Override
   public boolean groundingRetryEnabled(boolean configuredDefault) {
     if (!enabled) return configuredDefault;
     return switch (arm) {

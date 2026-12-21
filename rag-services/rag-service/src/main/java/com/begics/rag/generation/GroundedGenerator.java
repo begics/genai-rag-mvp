@@ -5,7 +5,7 @@ import com.begics.rag.contract.ApiModels;
 import com.begics.rag.domain.RetrievedChunk;
 import com.begics.rag.observability.QueryDiagnosticContext;
 import com.begics.rag.observability.TraceOperations;
-import com.begics.rag.service.EvaluationAblation;
+import com.begics.rag.ablation.AblationSettings;
 import com.begics.rag.store.DocumentStatisticsStore;
 import com.begics.rag.store.QueryDiagnosticsStore;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -75,7 +75,7 @@ public class GroundedGenerator implements Generator {
       ChatModel chat, GroundingVerifier groundingVerifier, RagQueryCache queryCache,
       AssistantPrompt assistantPrompt, OpenTelemetry openTelemetry, DocumentStatisticsStore statistics,
       QueryDiagnosticsStore diagnostics, tools.jackson.databind.ObjectMapper mapper, MeterRegistry meters,
-      EvaluationAblation ablation,
+      AblationSettings ablation,
       @org.springframework.beans.factory.annotation.Value("${rag.generation.grounding-retry:true}") boolean groundingRetry) {
     this(chat, groundingVerifier, queryCache, assistantPrompt, openTelemetry,
         (workspace, chunks) -> loadStatistics(statistics, workspace, chunks),

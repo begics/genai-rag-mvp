@@ -1,27 +1,29 @@
 package com.begics.rag.retrieval;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
-import static org.mockito.ArgumentMatchers.contains;
-import static org.mockito.ArgumentMatchers.anyString;
 
-import com.begics.rag.generation.ChatModel;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class HypotheticalQueryPreparationTest {
   @Test
   void returnsCleanModelGeneratedTextForEmbeddingAndFallsBackToTheRealQueryWhenBlank() {
-    ChatModel chat = mock(ChatModel.class);
-    when(chat.answer(anyString(), anyString())).thenReturn("A useful passage\u200B.", "  ");
-    var preparation = new HypotheticalQueryPreparation(chat);
+    List<String> prompts = new ArrayList<>();
+    Iterator<String> modelResponses = List.of("A useful passage\u200B.", "  ").iterator();
+    var preparation = new HypotheticalQueryPreparation((instruction, prompt) -> {
+      assertThat(instruction).contains("hypothetical passage");
+      prompts.add(prompt);
+      return modelResponses.next();
+    });
 
     assertThat(preparation.embeddingText("Original question", "keyword query"))
         .isEqualTo("A useful passage.");
     assertThat(preparation.embeddingText("Original question", "keyword query")).isEqualTo("keyword query");
 
-    verify(chat, times(2)).answer(anyString(), contains("Original question\nSearch query:\nkeyword query"));
+    assertThat(prompts).containsExactly(
+        "Original question:\nOriginal question\nSearch query:\nkeyword query",
+        "Original question:\nOriginal question\nSearch query:\nkeyword query");
   }
 }
