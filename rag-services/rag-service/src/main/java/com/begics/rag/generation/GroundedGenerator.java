@@ -5,6 +5,7 @@ import com.begics.rag.contract.ApiModels;
 import com.begics.rag.domain.RetrievedChunk;
 import com.begics.rag.observability.QueryDiagnosticContext;
 import com.begics.rag.observability.TraceOperations;
+import com.begics.rag.service.EvaluationAblation;
 import com.begics.rag.store.DocumentStatisticsStore;
 import com.begics.rag.store.QueryDiagnosticsStore;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -74,11 +75,12 @@ public class GroundedGenerator implements Generator {
       ChatModel chat, GroundingVerifier groundingVerifier, RagQueryCache queryCache,
       AssistantPrompt assistantPrompt, OpenTelemetry openTelemetry, DocumentStatisticsStore statistics,
       QueryDiagnosticsStore diagnostics, tools.jackson.databind.ObjectMapper mapper, MeterRegistry meters,
+      EvaluationAblation ablation,
       @org.springframework.beans.factory.annotation.Value("${rag.generation.grounding-retry:true}") boolean groundingRetry) {
     this(chat, groundingVerifier, queryCache, assistantPrompt, openTelemetry,
         (workspace, chunks) -> loadStatistics(statistics, workspace, chunks),
         record -> diagnostics.save(record.id(), record.workspaceId(), record.traceId(),
-            mapper.writeValueAsString(record)), meters, groundingRetry);
+            mapper.writeValueAsString(record)), meters, ablation.groundingRetryEnabled(groundingRetry));
   }
 
   public GroundedGenerator(
@@ -86,6 +88,17 @@ public class GroundedGenerator implements Generator {
       AssistantPrompt assistantPrompt, OpenTelemetry openTelemetry, DocumentStatisticsStore statistics) {
     this(chat, groundingVerifier, queryCache, assistantPrompt, openTelemetry,
         (workspace, chunks) -> loadStatistics(statistics, workspace, chunks), null);
+  }
+
+  public GroundedGenerator(
+      ChatModel chat, GroundingVerifier groundingVerifier, RagQueryCache queryCache,
+      AssistantPrompt assistantPrompt, OpenTelemetry openTelemetry, DocumentStatisticsStore statistics,
+      QueryDiagnosticsStore diagnostics, tools.jackson.databind.ObjectMapper mapper, MeterRegistry meters,
+      boolean groundingRetry) {
+    this(chat, groundingVerifier, queryCache, assistantPrompt, openTelemetry,
+        (workspace, chunks) -> loadStatistics(statistics, workspace, chunks),
+        record -> diagnostics.save(record.id(), record.workspaceId(), record.traceId(), mapper.writeValueAsString(record)),
+        meters, groundingRetry);
   }
 
   /**
@@ -228,7 +241,9 @@ public class GroundedGenerator implements Generator {
         span.setAttribute("rag.model_role", "answer");
         span.setAttribute("rag.answer.model", chat.modelId());
         span.setAttribute("rag.answer.source_count", sources.size());
-        return chat.answer(effectiveQuestion, context, onDraft);
+        // Model output cannot carry hidden characters to the reader, in the draft or the answer.
+        return com.begics.rag.domain.InvisibleText.strip(chat.answer(effectiveQuestion, context,
+            onDraft == null ? null : piece -> onDraft.accept(com.begics.rag.domain.InvisibleText.strip(piece))));
       });
     } finally {
       long answerNanos = System.nanoTime() - answerStarted;
@@ -253,7 +268,8 @@ public class GroundedGenerator implements Generator {
     }
     if (!grounded && groundingRetry) {
       // One more answer with a stricter instruction; its draft is not streamed, the first one already was.
-      String retryAnswer = timedAnswer(STRICT_RETRY + effectiveQuestion, context, sources.size(), attempt);
+      String retryAnswer = com.begics.rag.domain.InvisibleText.strip(
+          timedAnswer(STRICT_RETRY + effectiveQuestion, context, sources.size(), attempt));
       boolean retryGrounded = timedGrounding(request.question(), retryAnswer, context, sources.size(), attempt);
       meters.counter("rag.grounding.retries", "outcome", retryGrounded ? "accepted" : "rejected").increment();
       if (retryGrounded) {
@@ -363,12 +379,17 @@ public class GroundedGenerator implements Generator {
     return result;
   }
 
+  /** A passage for the model, without hidden characters; also covers documents indexed before they were removed. */
+  private static String passage(RetrievedChunk chunk) {
+    return com.begics.rag.domain.InvisibleText.strip(chunk.contextContent());
+  }
+
   private static String context(
       List<RetrievedChunk> matches, Map<String, ApiModels.DocumentStatisticsEvidence> statistics) {
     if (statistics.isEmpty()) {
       StringBuilder plain = new StringBuilder();
       for (int i = 0; i < matches.size(); i++) {
-        plain.append('[').append(i + 1).append("] ").append(matches.get(i).contextContent()).append('\n');
+        plain.append('[').append(i + 1).append("] ").append(passage(matches.get(i))).append('\n');
       }
       return plain.append(CITATION_RULE).toString();
     }
@@ -376,7 +397,7 @@ public class GroundedGenerator implements Generator {
     java.util.Set<String> described = new java.util.HashSet<>();
     int number = 0;
     for (RetrievedChunk chunk : matches) {
-      result.append('[').append(++number).append("] ").append(chunk.contextContent()).append("\nDocument ID: ").append(chunk.documentId()).append("\nFilename: ")
+      result.append('[').append(++number).append("] ").append(passage(chunk)).append("\nDocument ID: ").append(chunk.documentId()).append("\nFilename: ")
           .append(displayFilename(chunk.source()).replaceAll("[\\p{Cntrl}]", " ")).append('\n');
       if (chunk.pageNumber() != null) {
         result.append("Passage PDF page reported by converter: ").append(chunk.pageNumber()).append('\n');

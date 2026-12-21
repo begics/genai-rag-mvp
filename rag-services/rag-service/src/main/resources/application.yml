@@ -82,6 +82,10 @@ management.tracing.sampling.probability: ${RAG_TRACING_SAMPLING_PROBABILITY:1.0}
 management.otlp.metrics.export.enabled: false
 server.forward-headers-strategy: framework
 rag:
+  evaluation:
+    ablation:
+      enabled: ${RAG_EVALUATION_ABLATION_ENABLED:false}
+      arm: ${RAG_EVALUATION_ABLATION_ARM:}
   limits:
     file-bytes: ${RAG_LIMITS_FILE_BYTES:52428800}
     batch-files: ${RAG_LIMITS_BATCH_FILES:50}

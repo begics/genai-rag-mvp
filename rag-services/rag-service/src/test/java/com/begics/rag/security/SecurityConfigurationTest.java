@@ -68,7 +68,8 @@ import org.springframework.web.server.ResponseStatusException;
         com.begics.rag.api.OpsIncidentController.class, com.begics.rag.api.UserBudgetController.class
 })
 @Tag("security")
-@Import({SecurityConfiguration.class, CsrfController.class, com.begics.rag.service.OpsQueryRecorder.class})
+@Import({SecurityConfiguration.class, CsrfController.class, com.begics.rag.service.OpsQueryRecorder.class,
+        com.begics.rag.service.EvaluationAblation.class})
 class SecurityConfigurationTest {
     private static final UUID WORKSPACE_ID = UUID.fromString("37cbf0e2-8657-40f8-8933-8161f14a46e1");
 
@@ -131,6 +132,13 @@ class SecurityConfigurationTest {
     @MockitoBean
     private EmbeddingModel embeddingModel;
 
+
+    @Test
+    void omitsTheAblationArmWhenDisabled() throws Exception {
+        mvc.perform(get("/api/pipeline-info").with(oidcLogin()))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("X-Rag-Evaluation-Ablation-Arm"));
+    }
 
     @Test
     void rejectsUnauthenticatedApiRequests() throws Exception {

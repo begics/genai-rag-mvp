@@ -87,10 +87,12 @@ public class HybridRetriever implements Retriever {
     int maxResults = request.preset().passages() == null ? config.maxResults() : request.preset().passages();
     long searchStarted = System.nanoTime();
     List<String> searchQueries = queryPreparation.prepare(request.question(), request.searchQueries());
+    List<String> embeddingQueries = searchQueries.stream()
+        .map(query -> queryPreparation.embeddingText(request.question(), query)).toList();
     DocumentStore.DocumentFilter filter = request.filter();
     boolean filtered = isFiltered(filter);
     List<float[]> searchEmbeddings = queryCache.embeddings(
-        embeddings.modelId(), searchQueries, missing -> tracing.span("rag.embedding", span -> {
+        embeddings.modelId(), embeddingQueries, missing -> tracing.span("rag.embedding", span -> {
           span.setAttribute("rag.model", embeddings.modelId());
           span.setAttribute("rag.embedding.input_count", missing.size());
           return missing.size() == 1

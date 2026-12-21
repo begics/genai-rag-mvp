@@ -4,6 +4,7 @@ import com.begics.rag.contract.IndexingTarget;
 import com.begics.rag.contract.IndexingTarget.IndexingChunkArtifact;
 import com.begics.rag.domain.DocumentLayout;
 import com.begics.rag.domain.DocumentParser;
+import com.begics.rag.domain.InvisibleText;
 import com.begics.rag.model.DocumentRiskScreening;
 import com.begics.rag.model.ScreeningResponseException;
 import com.begics.rag.observability.JobContext;
@@ -144,15 +145,24 @@ public class IndexingJobWorker {
         chunksRef = job.chunksRef();
         String text = null;
         DocumentLayout layout = null;
+        int hiddenRemoved = 0;
         if (job.reviewedAt() == null || chunksRef == null) {
           if (contentRef != null && approvedTextObjects != null) {
             text = approvedTextObjects.readApprovedText(contentRef);
           } else if (job.content() != null) {
-            text = job.content();
+            InvisibleText.Cleaned cleaned = InvisibleText.clean(job.content());
+            text = cleaned.text();
+            hiddenRemoved = cleaned.removed();
           } else {
             DocumentParser.Result extraction = extractDocument(job, claim);
-            text = extraction.markdown();
-            layout = extraction.layout();
+            // Hidden characters can carry instructions a reviewer cannot see; they never reach screening or the index.
+            InvisibleText.Cleaned cleaned = InvisibleText.clean(extraction.markdown());
+            text = cleaned.text();
+            hiddenRemoved = cleaned.removed();
+            layout = afterRemovals(extraction.layout(), cleaned);
+          }
+          if (hiddenRemoved > 0) {
+            span.setAttribute("indexing.hidden_characters_removed", hiddenRemoved);
           }
           if (contentRef == null && (approvedTextObjects != null || job.screenedAt() == null)) {
             jobs.requireLease(claim);
@@ -168,7 +178,7 @@ public class IndexingJobWorker {
         }
         if (job.screenedAt() == null) {
           String screeningText = text;
-          screenAndAwaitApproval(claim, contentRef, screeningText);
+          screenAndAwaitApproval(claim, contentRef, screeningText, hiddenRemoved);
           awaitingApproval = true;
         } else {
           if (job.reviewedAt() == null) {
@@ -260,7 +270,7 @@ public class IndexingJobWorker {
     });
   }
 
-  private void screenAndAwaitApproval(Claim claim, String contentRef, String text) {
+  private void screenAndAwaitApproval(Claim claim, String contentRef, String text, int hiddenRemoved) {
     jobs.updateStage(claim, Stage.SCREENING);
     DocumentRiskScreening.ScreeningResult result = tracing.span("indexing.screening", screeningSpan -> {
       screeningSpan.setAttribute("indexing.screening.input_character_count", text.length());
@@ -271,13 +281,42 @@ public class IndexingJobWorker {
         }
       });
     });
+    java.util.List<DocumentRiskScreening.Finding> all = new java.util.ArrayList<>();
+    if (hiddenRemoved > 0) {
+      all.add(hiddenTextFinding(hiddenRemoved));
+    }
+    if (result != null && result.findings() != null) {
+      all.addAll(result.findings());
+    }
     String findings;
     try {
-      findings = objectMapper.writeValueAsString(result.findings());
+      findings = objectMapper.writeValueAsString(all);
     } catch (Exception exception) {
       throw new IllegalStateException("Could not serialize document screening findings", exception);
     }
     jobs.awaitApproval(claim, contentRef, findings);
+  }
+
+  static DocumentRiskScreening.Finding hiddenTextFinding(int removed) {
+    return new DocumentRiskScreening.Finding("HIDDEN_TEXT",
+        removed + (removed == 1 ? " invisible character was" : " invisible characters were")
+            + " removed before screening (Unicode tag, zero-width or text-direction characters). They can hide"
+            + " instructions from readers while a model still reads them.",
+        "Whole document", "Removed automatically. Check where the document came from before approving it.");
+  }
+
+  /** The converter's page spans and text hash moved to the cleaned text; a span that became empty is dropped. */
+  static DocumentLayout afterRemovals(DocumentLayout layout, InvisibleText.Cleaned cleaned) {
+    if (layout == null || cleaned.removed() == 0) return layout;
+    java.util.List<DocumentLayout.PageSpan> spans = new java.util.ArrayList<>();
+    for (DocumentLayout.PageSpan span : layout.pageSpans()) {
+      int start = cleaned.map(span.start());
+      int end = cleaned.map(span.end());
+      if (end > start) spans.add(new DocumentLayout.PageSpan(start, end, span.pageNumber()));
+    }
+    String hash = layout.pageTextHash() == null ? null : DocumentLayout.textHash(cleaned.text());
+    return new DocumentLayout(layout.physicalPages(), layout.detectedPictures(), layout.detectedTables(),
+        hash == null ? java.util.List.of() : spans, hash, layout.slideCount());
   }
 
   private String prepareApprovedChunks(

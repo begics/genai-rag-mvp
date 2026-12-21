@@ -81,6 +81,7 @@ final class RagEvaluationSession implements AutoCloseable {
           status: response.status,
           text: await response.text(),
           retryAfter: response.headers.get("Retry-After"),
+          ablationArm: response.headers.get("X-Rag-Evaluation-Ablation-Arm"),
           wwwAuthenticate: response.headers.get("WWW-Authenticate")
         });
       }
@@ -515,6 +516,12 @@ final class RagEvaluationSession implements AutoCloseable {
 
   JsonNode pipeline() {
     return api("GET", "/api/pipeline-info", null, null, null);
+  }
+
+  String activeAblationArm() {
+    JsonNode response = apiResponse("GET", "/api/pipeline-info", null, null, null);
+    Assertions.assertEquals(200, response.path("status").asInt(), "Could not verify the deployed ablation arm.");
+    return response.path("ablationArm").asText("");
   }
 
   Page page() {

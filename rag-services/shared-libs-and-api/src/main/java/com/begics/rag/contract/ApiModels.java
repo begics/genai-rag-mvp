@@ -53,7 +53,12 @@ public final class ApiModels {
   /** A text found by catalog search: the catalog ({@code GUTENBERG}, {@code EUR_LEX} …) and its identifier there. */
   public record CatalogTextImportRequest(@NotBlank @Size(max = 40) String source, @NotBlank @Size(max = 100) String id) {}
   /** One earlier turn of the current chat, sent by the browser so a follow-up question can be understood. */
-  public record ConversationTurn(@NotBlank @Size(max = 2_000) String question, @Size(max = 2_000) String answer) {}
+  public record ConversationTurn(@NotBlank @Size(max = 2_000) String question, @Size(max = 2_000) String answer) {
+    public ConversationTurn {
+      question = com.begics.rag.domain.InvisibleText.strip(question);
+      answer = com.begics.rag.domain.InvisibleText.strip(answer);
+    }
+  }
 
   /**
    * {@code history}: up to three earlier turns of the chat, oldest first; with them a follow-up question is rewritten
@@ -68,6 +73,10 @@ public final class ApiModels {
                              Boolean noCache,
                              @Size(max = 10) List<@Size(max = 500) String> sources,
                              @Size(max = 10) String preset) {
+    /** Invisible characters that could hide instructions are removed before anything reads the question. */
+    public QueryRequest {
+      question = com.begics.rag.domain.InvisibleText.strip(question);
+    }
     public QueryRequest(String question, String source, String documentType, String assistantMode,
                         String promptVersion, List<ConversationTurn> history, Boolean noCache) {
       this(question, source, documentType, assistantMode, promptVersion, history, noCache, null, null);
@@ -183,6 +192,9 @@ public final class ApiModels {
       Boolean noCache,
       @Size(max = 10) List<@Size(max = 500) String> sources,
       @Size(max = 10) String preset) {
+    public AgentQueryRequest {
+      question = com.begics.rag.domain.InvisibleText.strip(question);
+    }
     public AgentQueryRequest(String question, String source, String documentType, String assistantMode,
                              List<ConversationTurn> history, Boolean noCache) {
       this(question, source, documentType, assistantMode, history, noCache, null, null);

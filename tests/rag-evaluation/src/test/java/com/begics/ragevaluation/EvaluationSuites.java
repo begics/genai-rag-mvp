@@ -71,6 +71,8 @@ final class EvaluationSuites {
     RAG,
     AGENT,
     CORRECTIVE,
+    PAIRED_FAIRNESS,
+    ABLATION,
     RAGAS,
     EXTRACTION,
     BROWSER,

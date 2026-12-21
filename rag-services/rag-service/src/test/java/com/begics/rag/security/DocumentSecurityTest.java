@@ -6,6 +6,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -16,6 +17,7 @@ import com.begics.rag.api.WorkspaceController;
 import com.begics.rag.contract.ApiModels.PipelineInfoResponse;
 import com.begics.rag.document.IndexedDocumentService;
 import com.begics.rag.preparation.IndexingJobService;
+import com.begics.rag.service.EvaluationAblation;
 import com.begics.rag.service.PipelineInfoService;
 import com.begics.rag.preparation.StorageQuotaService;
 import com.begics.rag.service.WorkspaceAccessService;
@@ -40,8 +42,8 @@ import org.springframework.test.web.servlet.MockMvc;
 @WebMvcTest(controllers = {
         IndexingController.class, PipelineInfoController.class, WorkspaceController.class,
         com.begics.rag.api.DocumentOriginalController.class
-})
-@Import(SecurityConfiguration.class)
+}, properties = {"rag.evaluation.ablation.enabled=true", "rag.evaluation.ablation.arm=A1"})
+@Import({SecurityConfiguration.class, EvaluationAblation.class})
 @Tag("security")
 class DocumentSecurityTest {
     private static final UUID WORKSPACE_ID = UUID.randomUUID();
@@ -84,6 +86,13 @@ class DocumentSecurityTest {
         mvc.perform(get("/api/page-access").with(oidcLogin().authorities(
                         new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_FULL_ACCESS"))))
                 .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void reportsTheActiveAblationArmToAuthenticatedCallers() throws Exception {
+        mvc.perform(get("/api/pipeline-info").with(oidcLogin()))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Rag-Evaluation-Ablation-Arm", "A1"));
     }
 
     @Test

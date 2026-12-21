@@ -3,6 +3,8 @@ package com.begics.rag.retrieval;
 import com.begics.rag.model.QueryRewriter;
 import com.begics.rag.model.RetrievalGrader;
 import com.begics.rag.model.Reranker;
+import com.begics.rag.generation.ChatModel;
+import com.begics.rag.service.EvaluationAblation;
 import com.begics.rag.store.ImprovementStore;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.opentelemetry.api.OpenTelemetry;
@@ -20,6 +22,11 @@ import org.springframework.context.annotation.Primary;
 @Configuration(proxyBeanMethods = false)
 class CorrectiveRetrievalConfiguration {
   @Bean
+  QueryPreparation queryPreparation(ChatModel chat, EvaluationAblation ablation) {
+    return ablation.hypotheticalQueriesEnabled() ? new HypotheticalQueryPreparation(chat) : QueryPreparation.IDENTITY;
+  }
+
+  @Bean
   RetrievalEvaluator retrievalEvaluator(
       ObjectProvider<RetrievalGrader> grader,
       @Value("${rag.corrective.grader-enabled:true}") boolean graderEnabled,
@@ -33,8 +40,9 @@ class CorrectiveRetrievalConfiguration {
   Retriever correctiveRetriever(
       HybridRetriever hybrid, RetrievalEvaluator evaluator, ObjectProvider<QueryRewriter> rewriter, Reranker reranker,
       ImprovementStore improvementStore, OpenTelemetry openTelemetry, MeterRegistry meters,
-      @Value("${rag.corrective.enabled:true}") boolean enabled,
+      EvaluationAblation ablation, @Value("${rag.corrective.enabled:true}") boolean configuredEnabled,
       @Value("${rag.corrective.max-rounds:1}") int maxRounds) {
+    boolean enabled = ablation.correctiveEnabled(configuredEnabled);
     if (!enabled) {
       return hybrid::retrieve;
     }

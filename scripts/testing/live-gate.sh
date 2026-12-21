@@ -2,6 +2,8 @@
 # Runs live evaluation suites against an already-running Infomaniak environment.
 # May make paid Infomaniak calls. Deploy separately with the matching deploy script.
 # Run a subset with RAG_LIVE_SUITES="rag-live agent-live".
+# Opt into paired-fairness-live separately; it indexes and queries only synthetic matched pairs.
+# Opt into ablation-live separately and set RAG_EVALUATION_ABLATION_ARM in the evaluation deployment.
 # Explicitly set RAG_CONFIRM_PAID_EVALUATION=YES to authorize provider calls.
 set -eu
 

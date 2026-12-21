@@ -106,6 +106,38 @@ class HybridRetrieverTest {
   }
 
   @Test
+  void generatedHypotheticalTextIsEmbeddedButOriginalQuestionRemainsTheKeywordAndRerankQuery() {
+    List<String> rerankQueries = new ArrayList<>();
+    Reranker recordingReranker = (query, candidates, limit) -> {
+      rerankQueries.add(query);
+      return candidates;
+    };
+    QueryPreparation hypothetical = new QueryPreparation() {
+      @Override
+      public List<String> prepare(String question, List<String> searchQueries) {
+        return searchQueries;
+      }
+
+      @Override
+      public String embeddingText(String question, String searchQuery) {
+        return "Hypothetical answer passage.";
+      }
+    };
+    when(improvementStore.retrievalConfig(WORKSPACE)).thenReturn(RetrievalConfig.defaults());
+    when(search.search(eq(WORKSPACE), eq("original question"), any(), eq("test-model-v1"), anyInt()))
+        .thenReturn(List.of(new RetrievedChunk("doc-1", "a.txt", 0, "answer", 0.9)));
+    HybridRetriever retriever = new HybridRetriever(search, embeddings, recordingReranker,
+        new RagQueryCache(10, Duration.ofMinutes(1), new SimpleMeterRegistry()), improvementStore,
+        OpenTelemetry.noop(), hypothetical);
+
+    retriever.retrieve(new RetrievalRequest("original question", List.of("original question"), WORKSPACE, null));
+
+    assertThat(embedCalls).containsExactly("Hypothetical answer passage.");
+    assertThat(rerankQueries).containsExactly("original question");
+    verify(search).search(eq(WORKSPACE), eq("original question"), any(), eq("test-model-v1"), anyInt());
+  }
+
+  @Test
   void blankFilterFallsBackToUnfilteredSearch() {
     retriever(QueryPreparation.IDENTITY).retrieve(new RetrievalRequest(
         "q", List.of("q"), WORKSPACE, new DocumentStore.DocumentFilter(" ", "")));

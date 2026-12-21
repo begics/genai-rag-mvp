@@ -352,6 +352,19 @@ class GroundedGeneratorTest {
   }
 
   @Test
+  void stripsHiddenCharactersFromGeneratedDraftsAndFinalAnswers() {
+    ChatModel hiddenOutput = (question, context) -> "Delivery takes 5 da\u200Bys.";
+    List<String> streamed = new ArrayList<>();
+    var generator = new GroundedGenerator(hiddenOutput, (q, a, c) -> true, cache, prompt, OpenTelemetry.noop());
+
+    GenerationResult result = generator.generate(
+        new GenerationRequest("How long?", null, WORKSPACE, List.of()), streamed::add);
+
+    assertThat(result.response().answer()).isEqualTo("Delivery takes 5 days.");
+    assertThat(streamed).containsExactly("Delivery takes 5 days.");
+  }
+
+  @Test
   void returnsFallbackAndSkipsCacheWhenAnswerIsUngrounded() {
     var generator = new GroundedGenerator(chat, (q, a, c) -> false, cache, prompt, OpenTelemetry.noop());
     var request = new GenerationRequest("How do I reset?", null, WORKSPACE, CHUNKS);

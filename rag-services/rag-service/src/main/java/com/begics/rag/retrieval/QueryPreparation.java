@@ -11,4 +11,9 @@ public interface QueryPreparation {
   QueryPreparation IDENTITY = (question, searchQueries) -> searchQueries;
 
   List<String> prepare(String question, List<String> searchQueries);
+
+  /** Dense-vector input for one search query; keyword search and reranking keep using {@code searchQuery}. */
+  default String embeddingText(String question, String searchQuery) {
+    return searchQuery;
+  }
 }
