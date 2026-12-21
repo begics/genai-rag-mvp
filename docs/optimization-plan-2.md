@@ -23,6 +23,10 @@ below was measured unless it says so.
    to check hit rate, MRR and abstention. Re-record only when a model changes. This is what makes items 1 and 3 safe.
 3. **Full-text search uses the `simple` configuration** (V2, V39): no stemming, so German and French word forms match
    only exactly. Use item 2 to compare `simple`, `simple` plus `unaccent`, and a per-document language configuration.
+   **Checked, no decision possible yet:** the only multilingual golden set (`multilingual-grounding-v1.json`) has three
+   documents and about ten questions; every other set is English. That is too little to rank configurations, and the
+   vector side of the hybrid search already uses a multilingual model. Needed first: a multilingual set of at least
+   about 100 questions over real German and French documents.
 4. **Operations that need the owner.** Verify against the real `begic-ai` organization that a removed member is denied
    (the access boundary for provider-charged actions). Prove a backup restore into a scratch stack.
 
@@ -40,7 +44,12 @@ below was measured unless it says so.
    investigated. Keep both listed until CI shows a clean streak.
 10. **Delivered:** `scripts/testing/test_ragas_service.py` covers authentication, validation, workspace isolation, chunked
     bodies, failure redaction and restart recovery with a stubbed evaluator, and runs in the existing `unittest` CI step.
-11. Run PIT mutation testing on `retrieval`, `generation` and `preparation` instead of raising the coverage floor.
+11. **Delivered as an opt-in `pit` profile** (not in the default build or CI; command in the root `pom.xml`). PIT 1.20 cannot
+    read Java 27 class files; 1.31.1 can. Unit tests only (`*IT` excluded, so `StorageQuotaService` shows as uncovered).
+    First results: `retrieval` 82% of 184 mutants killed, `generation` 85% of 100 (most survivors are stage-timing
+    arithmetic), `preparation` 77% of 1,294. The weakest class was `TextChunker` (63%); `TextChunkerMarkdownBoundaryTest`
+    pins the heading and code-fence rules and raised it to 72%. The remaining survivors there are mostly page mapping.
+    Next candidates: `CorrectiveRetriever`, `HybridRetriever`, `IndexingJobWorker`, `DocumentUploadService`.
 12. Split `FrontendUserJourneyTest` (1,171 lines) into page objects per page.
 
 ## P3
