@@ -8,33 +8,68 @@ import org.junit.jupiter.api.Test;
 class EvaluationAblationTest {
   @Test
   void leavesConfiguredProductionDefaultsAloneUnlessExplicitlyEnabled() {
-    var disabled = new EvaluationAblation(false, "");
+    var disabled = new EvaluationAblation(false, "A0");
+    assertThat(disabled.activeArm()).isEmpty();
     assertThat(disabled.hypotheticalQueriesEnabled()).isFalse();
     assertThat(disabled.correctiveEnabled(true)).isTrue();
     assertThat(disabled.groundingRetryEnabled(true)).isTrue();
+    assertThat(disabled.neighbours(1)).isEqualTo(1);
+    assertThat(disabled.maxPerDocument(3)).isEqualTo(3);
+    assertThat(disabled.broadQuestions(true)).isTrue();
+    assertThat(disabled.quoteFirstRetry()).isFalse();
   }
 
   @Test
-  void selectsIsolatedAblationsAndPreservesTheAgentArmDefaults() {
-    for (String arm : new String[] {"A0", "A1", "A2", "A3", "A4"}) {
-      assertThat(new EvaluationAblation(true, arm).hypotheticalQueriesEnabled()).isEqualTo(arm.equals("A1"));
+  void theMainArmsAddOneStageAtATime() {
+    // arm: neighbours, maxPerDocument, broad, corrective, retry
+    record Expected(String arm, int neighbours, int perDocument, boolean broad, boolean corrective, boolean retry) {}
+    for (Expected e : new Expected[] {
+        new Expected("A0", 0, 0, false, false, false),
+        new Expected("A1", 1, 3, true, false, false),
+        new Expected("A2", 1, 3, true, true, false),
+        new Expected("A3", 1, 3, true, true, true)}) {
+      var arm = new EvaluationAblation(true, e.arm());
+      assertThat(arm.neighbours(1)).as(e.arm()).isEqualTo(e.neighbours());
+      assertThat(arm.maxPerDocument(3)).as(e.arm()).isEqualTo(e.perDocument());
+      assertThat(arm.broadQuestions(true)).as(e.arm()).isEqualTo(e.broad());
+      // The arm decides, whatever the deployment configured.
+      assertThat(arm.correctiveEnabled(!e.corrective())).as(e.arm()).isEqualTo(e.corrective());
+      assertThat(arm.groundingRetryEnabled(!e.retry())).as(e.arm()).isEqualTo(e.retry());
+      assertThat(arm.hypotheticalQueriesEnabled()).as(e.arm()).isFalse();
+      assertThat(arm.quoteFirstRetry()).as(e.arm()).isFalse();
     }
-    assertThat(new EvaluationAblation(true, "A0").correctiveEnabled(true)).isFalse();
-    assertThat(new EvaluationAblation(true, "A1").correctiveEnabled(true)).isFalse();
-    assertThat(new EvaluationAblation(true, "A2").correctiveEnabled(false)).isTrue();
-    assertThat(new EvaluationAblation(true, "A3").correctiveEnabled(true)).isFalse();
-    assertThat(new EvaluationAblation(true, "A4").correctiveEnabled(true)).isTrue();
-    assertThat(new EvaluationAblation(true, "A0").groundingRetryEnabled(true)).isFalse();
-    assertThat(new EvaluationAblation(true, "A1").groundingRetryEnabled(true)).isFalse();
-    assertThat(new EvaluationAblation(true, "A2").groundingRetryEnabled(true)).isFalse();
-    assertThat(new EvaluationAblation(true, "A3").groundingRetryEnabled(false)).isTrue();
-    assertThat(new EvaluationAblation(true, "A4").groundingRetryEnabled(true)).isTrue();
   }
 
   @Test
-  void refusesAnEnabledButUnselectedArm() {
-    assertThatThrownBy(() -> new EvaluationAblation(true, ""))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("RAG_EVALUATION_ABLATION_ARM");
+  void theAgentArmKeepsTheConfiguredDefaults() {
+    var agent = new EvaluationAblation(true, "a4");
+    assertThat(agent.activeArm()).isEqualTo("A4");
+    assertThat(agent.correctiveEnabled(true)).isTrue();
+    assertThat(agent.correctiveEnabled(false)).isFalse();
+    assertThat(agent.groundingRetryEnabled(false)).isFalse();
+    assertThat(agent.neighbours(2)).isEqualTo(2);
+  }
+
+  @Test
+  void theSideArmsChangeOneThingAgainstA3() {
+    var hyde = new EvaluationAblation(true, "H");
+    assertThat(hyde.hypotheticalQueriesEnabled()).isTrue();
+    assertThat(hyde.correctiveEnabled(false)).isTrue();
+    assertThat(hyde.groundingRetryEnabled(false)).isTrue();
+    assertThat(hyde.quoteFirstRetry()).isFalse();
+    var quote = new EvaluationAblation(true, "R");
+    assertThat(quote.quoteFirstRetry()).isTrue();
+    assertThat(quote.hypotheticalQueriesEnabled()).isFalse();
+    assertThat(quote.groundingRetryEnabled(false)).isTrue();
+    assertThat(quote.neighbours(1)).isEqualTo(1);
+  }
+
+  @Test
+  void refusesAnEnabledButUnknownOrUnselectedArm() {
+    for (String arm : new String[] {"", "A5", "hyde"}) {
+      assertThatThrownBy(() -> new EvaluationAblation(true, arm))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("RAG_EVALUATION_ABLATION_ARM");
+    }
   }
 }

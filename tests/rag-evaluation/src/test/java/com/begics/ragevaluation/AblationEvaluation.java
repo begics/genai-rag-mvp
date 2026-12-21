@@ -11,12 +11,17 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
-/** Exploratory one-arm-at-a-time report over the shared corrective fixture; no corrective pass threshold is applied. */
+/**
+ * Paid pipeline ablation, one arm per deployment (Transferarbeit RQ1). Every arm answers the same questions, those of
+ * the corrective-live datasets, anew (no answer cache), and writes a per-arm report; {@link AblationComparison} then
+ * compares the arms pairwise. Exploratory: no pass mark is applied here.
+ */
 final class AblationEvaluation {
   private static final ObjectMapper JSON = new ObjectMapper();
-  private static final String DATASET = "/golden/corrective-grounding-v1.json";
-  private static final List<String> ARMS = List.of("A0", "A1", "A2", "A3", "A4");
+  /** Main arms are cumulative (A0..A3) plus the agent (A4); H (HyDE) and R (quote-first retry) are side arms of A3. */
+  static final List<String> ARMS = List.of("A0", "A1", "A2", "A3", "A4", "H", "R");
 
   private AblationEvaluation() {}
 
@@ -27,24 +32,17 @@ final class AblationEvaluation {
     String arm = requireArm(session.setting("RAG_EVALUATION_ABLATION_ARM", ""));
     verifyDeploymentArm(arm, session.activeAblationArm());
     String endpoint = endpoint(arm);
-    JsonNode dataset;
-    try (var input = AblationEvaluation.class.getResourceAsStream(DATASET)) {
-      if (input == null) throw new IllegalStateException("Missing shared ablation dataset: " + DATASET);
-      dataset = JSON.readTree(input);
-    }
-    for (JsonNode document : dataset.path("documents")) {
-      session.indexText("ablation-" + document.path("id").asText() + ".txt", document.path("content").asText());
-    }
+    List<JsonNode> cases = CorrectiveEvaluation.indexDatasets(session);
 
     List<CorrectiveEvaluation.Outcome> outcomes = new ArrayList<>();
-    for (JsonNode item : dataset.path("cases")) {
+    for (JsonNode item : cases) {
       session.pauseBetweenQuestions(1_500);
       long started = System.nanoTime();
-      JsonNode response = session.query(endpoint, item.path("question").asText());
+      JsonNode response = session.query(endpoint, item.path("question").asText(), true);
       long millis = (System.nanoTime() - started) / 1_000_000;
       outcomes.add(CorrectiveEvaluation.outcome(item, response, millis));
     }
-    ObjectNode report = report(arm, endpoint, outcomes);
+    ObjectNode report = report(arm, endpoint, session.usageRunId(), outcomes);
     Path reportPath = reportPath(arm);
     Files.createDirectories(reportPath.getParent());
     Files.writeString(reportPath, JSON.writerWithDefaultPrettyPrinter().writeValueAsString(report));
@@ -54,7 +52,7 @@ final class AblationEvaluation {
   }
 
   static String requireArm(String arm) {
-    String normalized = arm == null ? "" : arm.strip().toUpperCase(java.util.Locale.ROOT);
+    String normalized = arm == null ? "" : arm.strip().toUpperCase(Locale.ROOT);
     if (!ARMS.contains(normalized)) {
       throw new IllegalArgumentException("RAG_EVALUATION_ABLATION_ARM must be one of " + ARMS + ".");
     }
@@ -76,11 +74,13 @@ final class AblationEvaluation {
     return Path.of("target", "ablation-" + requireArm(arm) + "-report.json");
   }
 
-  static ObjectNode report(String arm, String endpoint, List<CorrectiveEvaluation.Outcome> outcomes) {
+  static ObjectNode report(String arm, String endpoint, String usageRunId, List<CorrectiveEvaluation.Outcome> outcomes) {
     ObjectNode report = JSON.createObjectNode();
     report.put("arm", requireArm(arm));
     report.put("endpoint", endpoint);
-    report.put("dataset", "corrective-grounding-v1");
+    report.put("usageRunId", usageRunId);
+    ArrayNode datasets = report.putArray("datasets");
+    CorrectiveEvaluation.DATASETS.forEach(name -> datasets.add(name.replace("-grounding-v1.json", "")));
     ArrayNode cases = report.putArray("cases");
     outcomes.forEach(outcome -> cases.add(JSON.valueToTree(outcome)));
     ObjectNode summary = report.putObject("summary");
@@ -88,13 +88,9 @@ final class AblationEvaluation {
     summary.put("correct", outcomes.stream().filter(CorrectiveEvaluation.Outcome::correct).count());
     summary.put("abstained", outcomes.stream().filter(CorrectiveEvaluation.Outcome::abstained).count());
     summary.put("searchedAgain", outcomes.stream().filter(CorrectiveEvaluation.Outcome::searchedAgain).count());
-    summary.put("medianMillis", median(outcomes.stream().map(CorrectiveEvaluation.Outcome::millis).toList()));
+    List<Long> millis = outcomes.stream().map(CorrectiveEvaluation.Outcome::millis).toList();
+    summary.put("p50Millis", AblationComparison.percentile(millis, 50));
+    summary.put("p95Millis", AblationComparison.percentile(millis, 95));
     return report;
-  }
-
-  private static long median(List<Long> values) {
-    if (values.isEmpty()) return 0;
-    List<Long> sorted = values.stream().sorted().toList();
-    return sorted.get(sorted.size() / 2);
   }
 }

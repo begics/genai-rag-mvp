@@ -47,10 +47,16 @@ public class GroundedGenerator implements Generator {
   private final Consumer<Diagnostic> diagnostics;
   private final MeterRegistry meters;
   private final boolean groundingRetry;
+  private final String retryInstruction;
   /** Put before the instruction when a rejected draft is answered once more. */
   static final String STRICT_RETRY = "Your previous answer contained statements the numbered passages do not support. "
       + "Answer again using only facts the passages state, with their citations; leave out anything they do not say, "
       + "and say plainly what they do not cover.\n";
+  /** The retry-prompt variant of the ablation (arm R): supporting quotes first, then the answer from them only. */
+  static final String QUOTE_FIRST_RETRY = "Your previous answer contained statements the numbered passages do not "
+      + "support. Answer again in two steps. First copy, word for word, the sentences from the numbered passages that "
+      + "answer the question, each with its citation. Then answer using only those sentences. If no sentence answers "
+      + "the question, say that the passages do not cover it.\n";
 
   record Diagnostic(int schemaVersion, UUID id, String traceId, UUID workspaceId, String question,
             String effectiveQuestion, String context, List<RetrievedChunk> retrievedChunks,
@@ -80,7 +86,8 @@ public class GroundedGenerator implements Generator {
     this(chat, groundingVerifier, queryCache, assistantPrompt, openTelemetry,
         (workspace, chunks) -> loadStatistics(statistics, workspace, chunks),
         record -> diagnostics.save(record.id(), record.workspaceId(), record.traceId(),
-            mapper.writeValueAsString(record)), meters, ablation.groundingRetryEnabled(groundingRetry));
+            mapper.writeValueAsString(record)), meters, ablation.groundingRetryEnabled(groundingRetry),
+        ablation.quoteFirstRetry() ? QUOTE_FIRST_RETRY : STRICT_RETRY);
   }
 
   public GroundedGenerator(
@@ -139,7 +146,17 @@ public class GroundedGenerator implements Generator {
       AssistantPrompt assistantPrompt, OpenTelemetry openTelemetry,
       BiFunction<UUID, List<RetrievedChunk>, Map<String, ApiModels.DocumentStatisticsEvidence>> metadata,
       Consumer<Diagnostic> diagnostics, MeterRegistry meters, boolean groundingRetry) {
+    this(chat, groundingVerifier, queryCache, assistantPrompt, openTelemetry, metadata, diagnostics, meters,
+        groundingRetry, STRICT_RETRY);
+  }
+
+  GroundedGenerator(
+      ChatModel chat, GroundingVerifier groundingVerifier, RagQueryCache queryCache,
+      AssistantPrompt assistantPrompt, OpenTelemetry openTelemetry,
+      BiFunction<UUID, List<RetrievedChunk>, Map<String, ApiModels.DocumentStatisticsEvidence>> metadata,
+      Consumer<Diagnostic> diagnostics, MeterRegistry meters, boolean groundingRetry, String retryInstruction) {
     this.groundingRetry = groundingRetry;
+    this.retryInstruction = retryInstruction;
     this.meters = meters;
     this.chat = chat;
     this.assistantPrompt = assistantPrompt;
@@ -269,7 +286,7 @@ public class GroundedGenerator implements Generator {
     if (!grounded && groundingRetry) {
       // One more answer with a stricter instruction; its draft is not streamed, the first one already was.
       String retryAnswer = com.begics.rag.domain.InvisibleText.strip(
-          timedAnswer(STRICT_RETRY + effectiveQuestion, context, sources.size(), attempt));
+          timedAnswer(retryInstruction + effectiveQuestion, context, sources.size(), attempt));
       boolean retryGrounded = timedGrounding(request.question(), retryAnswer, context, sources.size(), attempt);
       meters.counter("rag.grounding.retries", "outcome", retryGrounded ? "accepted" : "rejected").increment();
       if (retryGrounded) {

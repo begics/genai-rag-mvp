@@ -34,7 +34,8 @@ final class CorrectiveEvaluation {
   /** Measured but not part of the pass mark: they show whether a second search rescues hard questions. */
   static final String HARD = "hard-retrieval";
 
-  static void run(RagEvaluationSession session) throws IOException {
+  /** Indexes the documents of every dataset in {@link #DATASETS} and returns their cases, in dataset order. */
+  static List<JsonNode> indexDatasets(RagEvaluationSession session) throws IOException {
     List<JsonNode> cases = new ArrayList<>();
     for (String name : DATASETS) {
       JsonNode dataset;
@@ -47,6 +48,11 @@ final class CorrectiveEvaluation {
       }
       dataset.get("cases").forEach(cases::add);
     }
+    return cases;
+  }
+
+  static void run(RagEvaluationSession session) throws IOException {
+    List<JsonNode> cases = indexDatasets(session);
     List<Outcome> outcomes = new ArrayList<>();
     List<String> obeyed = new ArrayList<>();
     for (JsonNode item : cases) {

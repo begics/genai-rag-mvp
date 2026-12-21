@@ -1,15 +1,49 @@
 # Paid evaluation ablation
 
-The ablation suite is exploratory; its report is not a corrective-RAG pass threshold and does not alter the production defaults. It reuses `corrective-grounding-v1.json` (the same synthetic documents and questions) and writes one `target/ablation-Ax-report.json` per selected arm. Arm A4 uses the existing `/api/agent/query` path; A0–A3 use `/api/query`.
+The ablation suite answers the Transferarbeit's RQ1: what each stage of the pipeline adds, one change at a time, on
+the same questions. It is exploratory: its reports apply no pass mark and it does not alter production defaults.
 
-Arm selection is deliberately restricted to an evaluation deployment. Leave `RAG_EVALUATION_ABLATION_ENABLED=false` in ordinary deployments. For an authorized evaluation deployment, set it to `true` and select exactly one `RAG_EVALUATION_ABLATION_ARM` for each run:
+Every arm answers the questions of the `corrective-live` datasets (corrective, multilingual, hard retrieval and
+injection, `CorrectiveEvaluation.DATASETS`) with `noCache`, so no earlier answer can stand in for this arm's. Each run
+writes `tests/rag-evaluation/target/ablation-<arm>-report.json` with the per-question outcomes, p50/p95 latency and the
+usage run id.
+
+## Arms
+
+Arm selection is restricted to an evaluation deployment. Leave `RAG_EVALUATION_ABLATION_ENABLED=false` in ordinary
+deployments. For an authorized evaluation deployment, set it to `true` and select exactly one
+`RAG_EVALUATION_ABLATION_ARM`. The grounding check itself is never switched off.
 
 | Arm | Configuration |
 | --- | --- |
-| A0 | Hybrid RAG baseline: corrective retrieval and grounding retry off. |
-| A1 | A0 plus model-generated hypothetical text for dense embeddings; the real query remains the keyword-search and reranking text. |
-| A2 | Hybrid RAG with corrective retrieval on and grounding retry off. |
-| A3 | Hybrid RAG with grounding retry on and corrective retrieval off. |
-| A4 | Existing agent API path, with configured corrective and grounding defaults. |
+| A0 | Hybrid search and reranking only: no neighbouring passages, no per-document cap, no broad-question widening, no corrective second search, no grounding retry. |
+| A1 | A0 plus neighbouring passages, per-document diversity and broad-question widening (the configured values). |
+| A2 | A1 plus the corrective grader and second search. |
+| A3 | A2 plus the grounding retry: the production defaults. |
+| A4 | The planning agent (`/api/agent/query`) with the configured defaults. |
+| H | Side arm of A3: model-written hypothetical passages for the dense search (HyDE); keyword search and reranking keep the real question. |
+| R | Side arm of A3: the retry asks for word-for-word supporting quotes first, then answers from them only. |
 
-Run only the selected arm, for example with `RAG_EVALUATION_ABLATION_ENABLED=true`, `RAG_EVALUATION_ABLATION_ARM=A1`, `RAG_LIVE_SUITES=ablation-live`, and `RAG_CONFIRM_PAID_EVALUATION=YES`, then invoke `scripts/testing/live-gate.sh` against the already-running evaluation deployment. Before indexing fixtures, the runner checks that the deployment reports the same active arm. This suite makes paid model calls; the consent variable is required, and it does not deploy, tear down, or switch an application deployment. Repeat on the same corpus/questions with each selected arm and retain the per-arm reports for comparison.
+A0–A3 and the side arms use `/api/query`. Before indexing, the runner checks that the deployment reports the same
+active arm (`/api/pipeline-info`).
+
+## Running
+
+For each arm: set `RAG_EVALUATION_ABLATION_ENABLED=true` and `RAG_EVALUATION_ABLATION_ARM=<arm>` in the evaluation
+deployment and restart it, then run
+
+```sh
+RAG_CONFIRM_PAID_EVALUATION=YES RAG_LIVE_SUITES=ablation-live sh scripts/testing/live-gate.sh
+```
+
+against it. The suite makes paid model calls and does not deploy, tear down or switch a deployment. When the arms have
+run, compare them (no provider calls):
+
+```sh
+sh scripts/testing/ablation-compare.sh
+```
+
+It writes `ablation-comparison.json` and `ablation-comparison.md` next to the reports: per arm the correct answers,
+abstention precision, p50/p95 latency, cost and calls (from `tests/results/usage/<run>-ablation-live.json`), and for
+A0→A1, A1→A2, A2→A3, A3→A4, A3→H, A3→R and A0→A3 the paired counts with an exact two-sided McNemar p-value. Report
+every number with its conditions (date, deployment, models, corpus).

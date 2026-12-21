@@ -136,6 +136,23 @@ class GroundedGeneratorTest {
   }
 
   @Test
+  void theRetryPromptVariantAsksForSupportingQuotesFirst() {
+    ChatModel twoDrafts = (question, context) -> {
+      prompts.add(question);
+      return prompts.size() == 1 ? "It was invented in 1850." : "Reset the pump [1].";
+    };
+    var generator = new GroundedGenerator(twoDrafts, (q, a, c) -> a.startsWith("Reset"), cache, prompt,
+        OpenTelemetry.noop(), (workspace, chunks) -> Map.of(), null, new SimpleMeterRegistry(), true,
+        GroundedGenerator.QUOTE_FIRST_RETRY);
+
+    var result = generator.generate(new GenerationRequest("How?", null, WORKSPACE, CHUNKS), piece -> { });
+
+    assertThat(result.response().answer()).isEqualTo("Reset the pump [1].");
+    assertThat(prompts.get(1)).startsWith(GroundedGenerator.QUOTE_FIRST_RETRY).endsWith(prompts.get(0));
+    assertThat(GroundedGenerator.QUOTE_FIRST_RETRY).contains("word for word").isNotEqualTo(GroundedGenerator.STRICT_RETRY);
+  }
+
+  @Test
   void aRetryThatIsAlsoRejectedAbstainsAndNothingIsCached() {
     var meters = new SimpleMeterRegistry();
     var generator = new GroundedGenerator(chat, (q, a, c) -> false, cache, prompt, OpenTelemetry.noop(),

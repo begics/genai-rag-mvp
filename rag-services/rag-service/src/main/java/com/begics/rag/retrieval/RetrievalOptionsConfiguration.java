@@ -11,7 +11,9 @@ class RetrievalOptionsConfiguration {
   RetrievalOptions retrievalOptions(
       @Value("${rag.retrieval.neighbours:1}") int neighbours,
       @Value("${rag.retrieval.max-per-document:3}") int maxPerDocument,
-      @Value("${rag.retrieval.broad-questions:true}") boolean broadQuestions) {
-    return new RetrievalOptions(neighbours, maxPerDocument, broadQuestions);
+      @Value("${rag.retrieval.broad-questions:true}") boolean broadQuestions,
+      com.begics.rag.ablation.AblationSettings ablation) {
+    return new RetrievalOptions(ablation.neighbours(neighbours), ablation.maxPerDocument(maxPerDocument),
+        ablation.broadQuestions(broadQuestions));
   }
 }

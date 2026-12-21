@@ -459,10 +459,21 @@ final class RagEvaluationSession implements AutoCloseable {
 
   /** Asks a question; when the provider or the service is busy (429 or 503) it waits and asks again, twice at most. */
   JsonNode query(String endpoint, String question) {
+    return query(endpoint, question, false);
+  }
+
+  /** {@code noCache}: answer anew, so an earlier answer to the same question cannot stand in for this one. */
+  JsonNode query(String endpoint, String question, boolean noCache) {
+    Map<String, Object> body = noCache ? Map.of("question", question, "noCache", true) : Map.of("question", question);
     JsonNode response = retryWhileBusy(
-        () -> apiResponse("POST", endpoint, workspaceId, json(Map.of("question", question)), null),
+        () -> apiResponse("POST", endpoint, workspaceId, json(body), null),
         BUSY_RETRIES, millis -> page.waitForTimeout(millis));
     return readSuccess(endpoint, response);
+  }
+
+  /** The usage run this session's provider calls are recorded under. */
+  String usageRunId() {
+    return usageRunId;
   }
 
   static final int BUSY_RETRIES = 2;
