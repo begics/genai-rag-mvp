@@ -11,7 +11,7 @@ Each use case names the tests that fail if it breaks. Browser tests are in `test
 | 4 | Scope a question with @mentions, presets and answer formats | `FrontendScopingTest` |
 | 5 | Check a source: passage in context, original PDF at its page | `FrontendSourcePanelTest`, `DocumentOriginalServiceTest`, `DocumentOriginalControllerTest` |
 | 6 | Get suggested follow-up questions | `FollowUpSuggestionsTest`, `StructuredFollowUpWriterTest`, `FrontendSuggestedQuestionsTest` |
-| 7 | Collect answers in a draft memo | `FrontendMemoTest` |
+| 7 | Collect answers in a draft memo; write a briefing, study guide or open questions into it | `FrontendMemoTest`, `FrontendMemoStudioTest` |
 | 8 | Search 28 public catalogs, by hand or "Automatic" | `CatalogConnectorsTest`, `FieldCatalogConnectorsTest`, `CatalogSearchServiceTest`, `CatalogControllerTest`, `FrontendCatalogSearchTest` |
 | 9 | Import an open paper or text (arXiv, DOI, Gutenberg, Internet Archive, studies, labels, EU acts) | `ScholarlyImportServiceTest`, `ScholarlyImportIT`, `OpenTextSourcesTest`, `FrontendPaperImportTest` |
 | 10 | Cite what was found: BibTeX per paper and for the workspace | `FrontendBibtexTest` |
@@ -19,3 +19,9 @@ Each use case names the tests that fail if it breaks. Browser tests are in `test
 | 12 | Hidden instructions in documents are not obeyed | `injection-grounding-v1.json` in `corrective-live`, `CorrectiveEvaluationTest` |
 | 13 | Turn not-helpful answers into a draft test set | `FeedbackGoldenDraftIT`, `SecurityConfigurationTest` |
 | 14 | Keep workspaces and accounts apart | `DocumentSecurityTest`, `WorkspaceScopedControllersTest`, `SecurityConfigurationIntegrationTest` |
+| 15 | Compare documents side by side, one grounded question per document and column; download CSV | `FrontendCompareTest` |
+| 16 | Check a draft claim by claim against the workspace, with copied wording flagged | `DraftVerificationServiceTest`, `FrontendMemoStudioTest`, `RateLimitFilterTest` |
+| 17 | Keep a tamper-evident record of every change and download (hash-chained audit trail) | `AuditTrailIT`, `AuditFilterTest`, `FrontendAuditTrailTest` |
+| 18 | Pause the service: warn, read-only or suspended (kill switch) | `OperatingModeFilterTest`, `OperatingModeStoreIT`, `IndexingJobServiceTest`, `FrontendOperatingModeTest` |
+| 19 | Upload the same file twice and have it stored once | `DocumentUploadServiceTest`, `FileWorkflowStoresIT`, `FrontendFilesSmokeTest` |
+| 20 | Read in a dark theme; widen the source panel | `FrontendDarkThemeTest`, `FrontendPanelResizeTest` |

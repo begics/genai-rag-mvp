@@ -5,6 +5,27 @@ complete restore has been tested. Deployment, downtime, backup scheduling,
 copying real data to a new destination, retention changes, and restoring over
 live data require separate approval.
 
+## Kill switch and audit trail
+
+**Operating mode** (Admin → Operating mode, or `PUT /api/ops/operating-mode` with `{"mode", "reason"}`; full access
+only). Takes effect on every rag-service instance within three seconds.
+
+| Mode | What still works | What is refused (503, `Retry-After: 300`) |
+|---|---|---|
+| Normal | everything | nothing |
+| Warn | everything; every page shows the reason | nothing |
+| Read-only | reading, questions, MCP, feedback, Admin | uploads, imports, catalog search, document changes, indexing requests, self-improvement |
+| Suspended | reading, feedback, Admin | every other write, including questions; the indexing retry loop pauses |
+
+Use Suspended when a provider misbehaves or costs run away, Read-only during an index rebuild or a storage incident.
+`/api/ops/**`, `/api/csrf` and `/api/feedback` are never refused, so an administrator can always switch back.
+
+**Audit trail** (Admin → Audit trail, or `GET /api/ops/audit?limit=`). Every signed-in non-GET call under `/api`
+(except `/api/csrf`) and every download of a document's original or text is recorded with actor, workspace, method,
+path and status. Rows are hash-chained (SHA-256 over the previous hash and the row) and a database trigger refuses
+UPDATE and DELETE on `audit_events`. The view recomputes the chain and names the first broken record; the download is
+the JSON the view shows. A broken chain means rows were changed outside the application: treat it as an incident.
+
 ## Advisory per-user API budgets
 
 The Files page shows the current UTC calendar month's recorded estimated CHF
