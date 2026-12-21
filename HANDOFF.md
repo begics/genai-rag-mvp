@@ -29,6 +29,12 @@ only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- Both were then updated to `76948be` (phases E, D and F: EPUB/RTF/HTML/JSON uploads, original PDF at the cited page,
+  BibTeX, memo, suggested questions, 10 more catalogs with an automatic choice, open-text importers, MCP at `/api/mcp`,
+  injection test set, feedback export) on 2026-12-21 after CI passed; the VM runs `integration-20261221-76948be` with
+  `integration-20261219-91b8e15` kept for rollback. Health, initializers (exit 0), structured 401, Flyway V49, no error
+  logs on both. The paid `corrective-live` suite passed on `dev_test_2` (33 of 33, including the 5 injection cases;
+  189 calls, known CHF 0.0087); it was not run on the VM.
 - `dev_test_2` was then updated to `b04127d` (temporary evaluation workspaces are deleted with their indexing jobs
   and documents) on 2026-12-20 after CI passed. Health, initializers (exit 0), structured 401, no error logs, Flyway V47;
   the two evaluation workspaces left behind earlier were removed by the first scheduled cleanup and its warnings stopped.
