@@ -370,6 +370,16 @@ class SecurityConfigurationTest {
     }
 
     @Test
+    void theFeedbackGoldenDraftNeedsFullAccess() throws Exception {
+        mvc.perform(get("/api/feedback/golden-draft")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/feedback/golden-draft").with(oidcLogin())).andExpect(status().isForbidden());
+        when(workspaces.resolve(any(), any())).thenReturn(WORKSPACE_ID);
+        when(answerFeedbackService.goldenDraft(WORKSPACE_ID, 50)).thenReturn(java.util.Map.of("version", 1));
+        mvc.perform(get("/api/feedback/golden-draft").with(fullAccessLogin()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1));
+    }
+
+    @Test
     void issuesCsrfTokensForAuthenticatedBrowsers() throws Exception {
         mvc.perform(get("/api/csrf").with(oidcLogin()))
                 .andExpect(status().isOk())

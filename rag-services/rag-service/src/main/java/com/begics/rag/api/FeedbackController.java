@@ -35,6 +35,14 @@ public class FeedbackController {
     feedback.save(request, workspaceId, authentication.getName());
   }
 
+  /** Not-helpful answers as a draft golden set. Full access only: it lists other members' questions and comments. */
+  @GetMapping("/feedback/golden-draft")
+  public java.util.Map<String, Object> goldenDraft(Authentication authentication,
+      @RequestHeader(name = "X-Workspace-ID", required = false) String workspace,
+      @org.springframework.web.bind.annotation.RequestParam(defaultValue = "50") int limit) {
+    return feedback.goldenDraft(workspaces.resolve(authentication, workspace), limit);
+  }
+
   @GetMapping("/feedback/summary")
   public ApiModels.AnswerFeedbackSummaryResponse summary(Authentication authentication,
       @RequestHeader(name = "X-Workspace-ID", required = false) String workspace) {
