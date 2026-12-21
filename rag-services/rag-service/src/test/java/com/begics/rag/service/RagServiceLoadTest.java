@@ -1,5 +1,6 @@
 package com.begics.rag.service;
 
+import com.begics.rag.testsupport.RagServices;
 import com.begics.rag.contract.ApiModels;
 import com.begics.rag.domain.RetrievedChunk;
 import com.begics.rag.model.EmbeddingModel;
@@ -64,7 +65,7 @@ class RagServiceLoadTest {
       rerankingCalls.incrementAndGet();
       return candidates.stream().limit(limit).toList();
     };
-    RagService service = new RagService(
+    RagService service = RagServices.of(
         store, embeddings,
         (question, context) -> {
           answerCalls.incrementAndGet();

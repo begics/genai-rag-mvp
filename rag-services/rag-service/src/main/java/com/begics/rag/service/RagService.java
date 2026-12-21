@@ -1,27 +1,19 @@
 package com.begics.rag.service;
 
-import com.begics.rag.cache.RagQueryCache;
 import com.begics.rag.contract.ApiModels;
 import com.begics.rag.generation.*;
-import com.begics.rag.model.EmbeddingModel;
-import com.begics.rag.model.Reranker;
 import com.begics.rag.observability.TraceOperations;
 import com.begics.rag.observability.QueryDiagnosticContext;
-import com.begics.rag.retrieval.HybridRetriever;
 import com.begics.rag.retrieval.RetrievalRequest;
 import com.begics.rag.retrieval.RetrievalResult;
 import com.begics.rag.retrieval.Retriever;
 import com.begics.rag.retrieval.RetrievalAssessment;
 import com.begics.rag.retrieval.RetrievalCorrection;
 import org.springframework.beans.factory.ObjectProvider;
-import com.begics.rag.store.DocumentStore;
-import com.begics.rag.store.ImprovementStore;
-import com.begics.rag.store.NoopImprovementStore;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.DistributionSummary;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.trace.Span;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -54,12 +46,6 @@ public class RagService {
     this(retriever, generator, requestGuardrails, openTelemetry, meters, paperSuggester.getIfAvailable());
   }
 
-  public RagService(
-      Retriever retriever, Generator generator, RequestGuardrails requestGuardrails,
-      OpenTelemetry openTelemetry, MeterRegistry meters) {
-    this(retriever, generator, requestGuardrails, openTelemetry, meters, (PaperSuggester) null);
-  }
-
   /** {@code paperSuggester} may be null: no paper suggestions are offered then. */
   public RagService(
       Retriever retriever, Generator generator, RequestGuardrails requestGuardrails,
@@ -83,55 +69,6 @@ public class RagService {
       queryDurationTimer(outcome.label());
     }
     queryDurationTimer("error");
-  }
-
-  public RagService(
-      Retriever retriever, Generator generator, RequestGuardrails requestGuardrails,
-      OpenTelemetry openTelemetry) {
-    this(retriever, generator, requestGuardrails, openTelemetry, new SimpleMeterRegistry());
-  }
-
-  public RagService(
-      Retriever retriever, ChatModel chat,
-      RequestGuardrails requestGuardrails, GroundingVerifier groundingVerifier,
-      RagQueryCache queryCache, OpenTelemetry openTelemetry, ImprovementStore improvementStore) {
-    this(retriever,
-        new GroundedGenerator(
-            chat, groundingVerifier, queryCache, new AssistantPrompt(improvementStore), openTelemetry),
-        requestGuardrails, openTelemetry);
-  }
-
-  public RagService(
-      DocumentStore store, EmbeddingModel embeddings, ChatModel chat,
-      Reranker reranker,
-      RequestGuardrails requestGuardrails, GroundingVerifier groundingVerifier,
-      RagQueryCache queryCache, OpenTelemetry openTelemetry, ImprovementStore improvementStore) {
-    this(new HybridRetriever(store, embeddings, reranker, queryCache, improvementStore, openTelemetry),
-        chat, requestGuardrails, groundingVerifier, queryCache, openTelemetry, improvementStore);
-  }
-
-  public RagService(
-      DocumentStore store, EmbeddingModel embeddings, ChatModel chat,
-      Reranker reranker,
-      RequestGuardrails requestGuardrails, GroundingVerifier groundingVerifier, RagQueryCache queryCache) {
-    this(store, embeddings, chat, reranker, requestGuardrails, groundingVerifier,
-        queryCache, OpenTelemetry.noop(), new NoopImprovementStore());
-  }
-
-  public RagService(DocumentStore store, EmbeddingModel embeddings, ChatModel chat,
-           Reranker reranker,
-           RequestGuardrails requestGuardrails, GroundingVerifier groundingVerifier) {
-    this(store, embeddings, chat, reranker, requestGuardrails, groundingVerifier,
-        new RagQueryCache(1_000, Duration.ofMinutes(5), new SimpleMeterRegistry()),
-        OpenTelemetry.noop(), new NoopImprovementStore());
-  }
-
-  public RagService(DocumentStore store, EmbeddingModel embeddings, ChatModel chat,
-           Reranker reranker) {
-    this(store, embeddings, chat, reranker,
-        new RequestGuardrails(""), (question, answer, context) -> true,
-        new RagQueryCache(1_000, Duration.ofMinutes(5), new SimpleMeterRegistry()),
-        OpenTelemetry.noop(), new NoopImprovementStore());
   }
 
   ApiModels.QueryResponse query(ApiModels.QueryRequest request, UUID workspaceId) {

@@ -1,5 +1,6 @@
 package com.begics.rag.service;
 
+import com.begics.rag.testsupport.RagServices;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.begics.rag.contract.ApiModels;
@@ -27,7 +28,7 @@ class QueryCoordinatorFollowUpTest {
       List.of(new ApiModels.ConversationTurn("What is Helios?", "A satellite programme."));
 
   private QueryCoordinator coordinator(boolean rewriterWorks) {
-    var rag = new RagService(request -> {
+    var rag = RagServices.of(request -> {
       searches.add(request);
       return new RetrievalResult(List.of(new RetrievedChunk("00000000-0000-0000-0000-000000000001", "a.txt", 0,
           "Launch in October.", 1.0)), 1);

@@ -1,5 +1,6 @@
 package com.begics.rag.model;
 
+import com.begics.rag.testsupport.RagServices;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -62,7 +63,7 @@ class AgentPlanningFlowTest {
   private final AgentPlanner planner =
       new StructuredAgentPlanner(plannerChat, JsonMapper.builder().build());
   private final RagService rag =
-      new RagService(retriever, generator, new RequestGuardrails(""), OpenTelemetry.noop());
+      RagServices.of(retriever, generator, new RequestGuardrails(""), OpenTelemetry.noop());
   private final AgentService agent = new AgentService(planner, documents, OpenTelemetry.noop());
   private final QueryCoordinator coordinator = new QueryCoordinator(rag, agent, OpenTelemetry.noop());
   private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new AgentController(coordinator, workspaces,
@@ -106,7 +107,7 @@ class AgentPlanningFlowTest {
     };
     var service = new AgentService(configuredPlanner, documents);
     var coordinator = new QueryCoordinator(
-        new RagService(retriever, generator, new RequestGuardrails(""), OpenTelemetry.noop()),
+        RagServices.of(retriever, generator, new RequestGuardrails(""), OpenTelemetry.noop()),
         service, OpenTelemetry.noop());
     try (var ignored = QueryDiagnosticContext.open()) {
       coordinator.agentQuery(new ApiModels.AgentQueryRequest("How do I set this up?", null, null, null),
@@ -131,7 +132,7 @@ class AgentPlanningFlowTest {
             new ApiModels.ExecutionMetadata("answer-model", null, "grounding-model", false, null, null, "SUPPORTED")),
         GenerationResult.Outcome.ANSWERED));
     var coordinator = new QueryCoordinator(
-        new RagService(retriever, generator, new RequestGuardrails(""), OpenTelemetry.noop()),
+        RagServices.of(retriever, generator, new RequestGuardrails(""), OpenTelemetry.noop()),
         new AgentService(planner, documents), OpenTelemetry.noop());
 
     var response = coordinator.agentQuery(new ApiModels.AgentQueryRequest("How do I set this up?", null, null, null),
@@ -160,7 +161,7 @@ class AgentPlanningFlowTest {
             new ApiModels.ExecutionMetadata("answer-model", null, "grounding-model", false, null, null, "SUPPORTED")),
         GenerationResult.Outcome.ANSWERED));
     var coordinator = new QueryCoordinator(
-        new RagService(retriever, generator, new RequestGuardrails(""), OpenTelemetry.noop()),
+        RagServices.of(retriever, generator, new RequestGuardrails(""), OpenTelemetry.noop()),
         new AgentService(planner, documents), OpenTelemetry.noop());
 
     var response = coordinator.agentQuery(new ApiModels.AgentQueryRequest("How do I set this up?", null, null, null),
@@ -188,7 +189,7 @@ class AgentPlanningFlowTest {
     when(generator.generate(any(), any())).thenReturn(new GenerationResult(
         new ApiModels.QueryResponse("Install it [1].", List.of()), GenerationResult.Outcome.ANSWERED));
     var coordinator = new QueryCoordinator(
-        new RagService(retriever, generator, new RequestGuardrails(""), OpenTelemetry.noop()),
+        RagServices.of(retriever, generator, new RequestGuardrails(""), OpenTelemetry.noop()),
         new AgentService(planner, documents), OpenTelemetry.noop());
     var response = coordinator.agentQuery(new ApiModels.AgentQueryRequest("How do I set this up?", null, null, null),
         WORKSPACE_ID, com.begics.rag.service.AnswerProgress.NONE);

@@ -1,5 +1,6 @@
 package com.begics.rag.service;
 
+import com.begics.rag.testsupport.RagServices;
 import com.begics.rag.MigratedDatabase;
 import com.begics.rag.cache.RagQueryCache;
 import com.begics.rag.contract.ApiModels;
@@ -96,7 +97,7 @@ class RagStageProfileIT {
         cache, new AssistantPrompt(new NoopImprovementStore()), OpenTelemetry.noop(),
         new DocumentStatisticsStore(jdbc), new QueryDiagnosticsStore(jdbc),
         tools.jackson.databind.json.JsonMapper.builder().build(), meters, false);
-    var service = new RagService(retriever, generator, new RequestGuardrails(""), OpenTelemetry.noop(), meters);
+    var service = RagServices.of(retriever, generator, new RequestGuardrails(""), OpenTelemetry.noop(), meters);
 
     String label = documents * chunksPerDocument + " chunks";
     report(label + " · cold (cache miss)", meters, () -> run(service, workspace, QUERIES));

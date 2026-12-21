@@ -1,5 +1,6 @@
 package com.begics.rag.service;
 
+import com.begics.rag.testsupport.RagServices;
 import com.begics.rag.cache.RagQueryCache;
 
 import com.begics.rag.contract.ApiModels;
@@ -50,7 +51,7 @@ class RagServiceTest {
   };
   private final ChatModel chat = (question, context) -> "answer";
   private final Reranker reranker = (query, candidates, limit) -> candidates.stream().limit(limit).toList();
-  private final RagService service = new RagService(store, embeddings, chat, reranker);
+  private final RagService service = RagServices.of(store, embeddings, chat, reranker);
 
   @Test
   void queryContractsDoNotExposeRequestScopedModelSelection() {
@@ -68,7 +69,7 @@ class RagServiceTest {
     SimpleMeterRegistry meters = new SimpleMeterRegistry();
     RetrievedChunk chunk = new RetrievedChunk("doc", "a.txt", 0, "evidence", 1.0);
     AtomicInteger calls = new AtomicInteger();
-    RagService service = new RagService(
+    RagService service = RagServices.of(
         request -> calls.getAndIncrement() == 0
             ? new RetrievalResult(List.of(chunk), 1, 30L, 12L) : new RetrievalResult(List.of(chunk), 1),
         (request, onDraft) -> new GenerationResult(
@@ -154,7 +155,7 @@ class RagServiceTest {
 
   @Test
   void withoutAnEvidenceCheckTheResponseIsUnchanged() {
-    RagService service = new RagService(request -> new RetrievalResult(List.of(), 1),
+    RagService service = RagServices.of(request -> new RetrievalResult(List.of(), 1),
         (request, onDraft) -> { throw new AssertionError("must not generate"); },
         new RequestGuardrails(""), OpenTelemetry.noop(), new SimpleMeterRegistry());
     assertThat(service.query(new ApiModels.QueryRequest("q"), WORKSPACE).executionMetadata()).isNull();
@@ -165,7 +166,7 @@ class RagServiceTest {
     SimpleMeterRegistry meters = new SimpleMeterRegistry();
     RetrievedChunk chunk = new RetrievedChunk("doc", "a.txt", 0, "evidence", 1.0);
     AtomicInteger retrievals = new AtomicInteger();
-    RagService counted = new RagService(
+    RagService counted = RagServices.of(
         request -> new RetrievalResult(retrievals.getAndIncrement() == 0 ? List.of() : List.of(chunk), 1),
         (request, onDraft) -> new GenerationResult(
             new ApiModels.QueryResponse("unverified", List.of()), GenerationResult.Outcome.UNGROUNDED),
@@ -188,7 +189,7 @@ class RagServiceTest {
   @Test
   void recordsQueryErrorsWithoutCallingThemAnswerQualityFailures() {
     var meters = new SimpleMeterRegistry();
-    var counted = new RagService(request -> { throw new IllegalStateException("retrieval failed"); },
+    var counted = RagServices.of(request -> { throw new IllegalStateException("retrieval failed"); },
         (request, onDraft) -> { throw new AssertionError("must not generate"); },
         new RequestGuardrails(""), OpenTelemetry.noop(), meters);
     try (var context = QueryDiagnosticContext.open()) {
@@ -219,7 +220,7 @@ class RagServiceTest {
   void passesSelectedPromptVersionToGeneration() {
     var generatedRequest = new AtomicReference<GenerationRequest>();
     RetrievedChunk chunk = new RetrievedChunk("doc", "source.txt", 0, "evidence", 1.0);
-    RagService selectedPromptService = new RagService(
+    RagService selectedPromptService = RagServices.of(
         request -> new RetrievalResult(List.of(chunk), 1, 123L, 45L),
         (request, onDraft) -> {
           generatedRequest.set(request);
@@ -239,7 +240,7 @@ class RagServiceTest {
   @Test
   void rejectsAConfiguredTopicBeforeEmbeddingOrSearching() {
     RequestGuardrails guardrails = new RequestGuardrails("synthetic blocked marker");
-    RagService guarded = new RagService(store, embeddings, chat, reranker,
+    RagService guarded = RagServices.of(store, embeddings, chat, reranker,
         guardrails, (question, answer, context) -> true);
 
     org.assertj.core.api.Assertions.assertThatThrownBy(
@@ -255,7 +256,7 @@ class RagServiceTest {
         new RetrievedChunk("doc-1", "source.txt", 0, "source passage", 0.9)));
     AtomicInteger chatCalls = new AtomicInteger();
     AtomicInteger groundingCalls = new AtomicInteger();
-    RagService guarded = new RagService(store, embeddings,
+    RagService guarded = RagServices.of(store, embeddings,
         (question, context) -> {
           chatCalls.incrementAndGet();
           return "unverified answer";
@@ -306,7 +307,7 @@ class RagServiceTest {
     };
     AtomicInteger chatCalls = new AtomicInteger();
     AtomicInteger groundingCalls = new AtomicInteger();
-    RagService cachingService = new RagService(store, countingEmbeddings,
+    RagService cachingService = RagServices.of(store, countingEmbeddings,
         (question, context) -> "answer-" + chatCalls.incrementAndGet(), reranker,
         new RequestGuardrails(""),
         (question, answer, context) -> {
@@ -344,7 +345,7 @@ class RagServiceTest {
         .thenAnswer(invocation -> invocation.getArgument(1).equals("setup overview")
             ? List.of(shared) : List.of(shared, focused));
     List<RetrievedChunk> rerankedCandidates = new java.util.ArrayList<>();
-    RagService multiQueryService = new RagService(store, embeddings,
+    RagService multiQueryService = RagServices.of(store, embeddings,
         (question, context) -> context, (query, candidates, limit) -> {
           rerankedCandidates.addAll(candidates);
           return candidates;
@@ -387,7 +388,7 @@ class RagServiceTest {
         return "test-model-v1";
       }
     };
-    RagService batchingService = new RagService(store, batchingEmbeddings,
+    RagService batchingService = RagServices.of(store, batchingEmbeddings,
         (question, context) -> "answer", reranker);
 
     batchingService.execute(new QueryCommand(
@@ -417,7 +418,7 @@ class RagServiceTest {
     when(store.search(any(UUID.class), anyString(), any(), anyString(), any(Integer.class)))
         .thenReturn(List.of(chunk));
     List<String> suppliedQuestions = new java.util.ArrayList<>();
-    RagService profiledService = new RagService(store, embeddings,
+    RagService profiledService = RagServices.of(store, embeddings,
         (question, context) -> {
           suppliedQuestions.add(question);
           return "answer";
@@ -454,7 +455,7 @@ class RagServiceTest {
       return List.of(moreRelevant);
     };
     List<String> suppliedContext = new java.util.ArrayList<>();
-    RagService rerankedService = new RagService(store, embeddings,
+    RagService rerankedService = RagServices.of(store, embeddings,
         (question, context) -> {
           suppliedContext.add(context);
           return "answer";
@@ -472,7 +473,7 @@ class RagServiceTest {
   @Test
   void abstainsWithoutCallingTheChatModelWhenRetrievalIsEmpty() {
     when(store.search(any(UUID.class), anyString(), any(), anyString(), any(Integer.class))).thenReturn(List.of());
-    RagService noMatchService = new RagService(store, embeddings,
+    RagService noMatchService = RagServices.of(store, embeddings,
         (question, context) -> { throw new AssertionError("chat model must not be called"); },
         reranker);
     ApiModels.QueryResponse response = noMatchService.query(new ApiModels.QueryRequest("question"), WORKSPACE);
@@ -493,7 +494,7 @@ class RagServiceTest {
     when(store.search(any(UUID.class), anyString(), any(), anyString(), any(Integer.class))).thenReturn(List.of(
         new RetrievedChunk("doc-1", "source.txt", 0, "retrieved text", 0.9)));
     AtomicInteger chatCalls = new AtomicInteger();
-    RagService failingProviderService = new RagService(store, embeddings,
+    RagService failingProviderService = RagServices.of(store, embeddings,
         (question, context) -> {
           chatCalls.incrementAndGet();
           throw new IllegalStateException("provider unavailable");
@@ -516,7 +517,7 @@ class RagServiceTest {
       throw new IllegalStateException("reranker unavailable");
     };
     RagService failingService =
-        new RagService(store, embeddings, chat, failingReranker);
+        RagServices.of(store, embeddings, chat, failingReranker);
 
     org.assertj.core.api.Assertions.assertThatThrownBy(
         () -> failingService.query(new ApiModels.QueryRequest("question"), WORKSPACE))
@@ -530,7 +531,7 @@ class RagServiceTest {
         new RetrievedChunk("doc-1", "source.txt", 0, "retrieved text", 0.9)));
     AtomicInteger answerCalls = new AtomicInteger();
     AtomicInteger verificationCalls = new AtomicInteger();
-    RagService failingService = new RagService(store, embeddings,
+    RagService failingService = RagServices.of(store, embeddings,
         (question, context) -> "answer-" + answerCalls.incrementAndGet(), reranker,
         new RequestGuardrails(""),
         (question, answer, context) -> {
