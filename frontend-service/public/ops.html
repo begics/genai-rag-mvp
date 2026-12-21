@@ -21,6 +21,7 @@
   <script src="/ops-incidents.js" defer></script>
   <script src="/ops-ragas.js" defer></script>
   <script src="/ops.js" defer></script>
+  <script src="/ops-audit.js" defer></script>
   <script src="/admin-budget.js" defer></script>
   <script src="/chat-store.js" defer></script>
   <script src="/app-shell.js" defer></script>
@@ -220,6 +221,22 @@
         <h3>Prompt versions</h3><ul id="ops-prompts"></ul>
         <h3>Recent improvement events</h3><ul id="ops-events"></ul>
       </div>
+    </section>
+
+    <section class="ops-records admin-section" id="audit" data-section-label="Audit trail" aria-labelledby="audit-title">
+      <h2 id="audit-title">Audit trail</h2>
+      <p>Every change through the API and every read of an original or a passage, with who, which workspace and the
+        result. Each record is chained to the one before it by a hash, and records cannot be changed or removed. Question
+        text and document content are never recorded.</p>
+      <p id="audit-status" role="status" aria-live="polite">Loading the audit trail…</p>
+      <div class="audit-actions"><button type="button" class="button secondary" id="audit-refresh">Check again</button>
+        <button type="button" class="button secondary" id="audit-download" disabled>Download JSON</button></div>
+      <div class="table-scroll"><table id="audit-table" hidden>
+        <caption class="visually-hidden">Latest audit records, newest first</caption>
+        <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">Workspace</th>
+          <th scope="col">Request</th><th scope="col">Result</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
     </section>
 
     <p class="author-credit">Author: Slaven Begic · <a href="mailto:slaven@begic.ai">slaven@begic.ai</a></p>

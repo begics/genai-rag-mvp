@@ -423,6 +423,8 @@ abstract class FrontendSmokeSupport {
           "{\"state\":\"HEALTHY\",\"checkedAt\":\"2026-01-08T00:00:00Z\"}");
       case "GET /api/ops/signals", "GET /api/ops/incidents" -> json(exchange, 200, "[]");
       case "GET /api/ops/ragas/jobs" -> json(exchange, 200, "[]");
+      case "GET /api/ops/audit" -> json(exchange, 200,
+          "{\"verification\":{\"valid\":true,\"checked\":0,\"firstBrokenId\":null},\"events\":[]}");
       case "GET /api/ops/evaluations/datasets" -> json(exchange, 200,
           "[{\"id\":\"synthetic-ragas\",\"description\":\"Synthetic RAGAS\","
               + "\"mode\":\"RAGAS\",\"documentCount\":0,\"questionCount\":2,\"available\":true},"
