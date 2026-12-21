@@ -198,6 +198,25 @@
     showOperatingMode();
   }
 
+  // Colour theme (theme.js): one button in the rail foot cycles System, Light and Dark.
+  if (window.RagTheme) {
+    const names = { system: "System", light: "Light", dark: "Dark" };
+    const theme = document.createElement("button");
+    theme.type = "button";
+    theme.className = "account-button theme-toggle";
+    const label = () => {
+      theme.textContent = `Theme: ${names[RagTheme.choice()]}`;
+    };
+    theme.addEventListener("click", () => {
+      const order = RagTheme.CHOICES;
+      RagTheme.set(order[(order.indexOf(RagTheme.choice()) + 1) % order.length]);
+      label();
+    });
+    window.addEventListener("rag-theme", label);
+    label();
+    body.querySelector(".rail-foot")?.prepend(theme);
+  }
+
   // The operator's kill switch: any mode but normal shows a banner at the top of every page, once signed in.
   let modeChecked = false;
   async function showOperatingMode() {

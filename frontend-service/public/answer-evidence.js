@@ -322,6 +322,7 @@
         }
       }));
     panel.append(header, position, body, actions);
+    window.RagPanelResize?.attach(panel);
     document.body.append(panel);
     document.addEventListener("keydown", event => {
       if (event.key === "Escape" && !panel.hidden) closePanel();

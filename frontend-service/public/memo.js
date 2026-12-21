@@ -149,6 +149,7 @@
     live.className = "memo-status";
     live.setAttribute("role", "status");
     panel.append(header, note, studio, label, text, live, actions, check);
+    window.RagPanelResize?.attach(panel);
     document.body.append(panel);
     document.addEventListener("keydown", event => {
       if (event.key === "Escape" && !panel.hidden) close();

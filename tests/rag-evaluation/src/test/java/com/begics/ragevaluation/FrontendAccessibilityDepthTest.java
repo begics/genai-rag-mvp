@@ -16,7 +16,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
  */
 @Tag("frontend")
 class FrontendAccessibilityDepthTest extends FrontendSmokeSupport {
-  private static final String CONTRAST = """
+  static final String CONTRAST = """
       () => {
         const parse = value => {
           const m = value.match(/rgba?\\(([^)]+)\\)/);

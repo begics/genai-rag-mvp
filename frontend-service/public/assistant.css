@@ -520,7 +520,7 @@
 
 /* Source panel (answer-evidence.js): beside the answer on wide screens, a sheet from the bottom on phones. */
 .source-panel { position: fixed; z-index: 40; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 10px;
-  width: min(420px, 38vw); padding: 16px; overflow-y: auto; border-left: 1px solid #dfe5ef; background: #fff;
+  width: var(--source-panel-width, min(420px, 38vw)); padding: 16px; overflow-y: auto; border-left: 1px solid #dfe5ef; background: #fff;
   box-shadow: -8px 0 24px #1e35511a; }
 .source-panel[hidden] { display: none; }
 .source-panel-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
@@ -537,7 +537,7 @@
   font-size: .84rem; cursor: pointer; }
 .source-panel button:disabled { opacity: .5; cursor: default; }
 @media (min-width: 1024px) {
-  body.has-source-panel > main { padding-right: calc(min(420px, 38vw) + 16px); }
+  body.has-source-panel > main { padding-right: calc(var(--source-panel-width, min(420px, 38vw)) + 16px); }
 }
 @media (max-width: 1023px) {
   .source-panel { top: auto; left: 0; width: auto; max-height: 55vh; border-top: 1px solid #dfe5ef; border-left: 0;
@@ -620,3 +620,15 @@
   overflow-wrap: anywhere; min-width: 140px; }
 .compare-table thead th { background: #f3f6fb; position: sticky; top: 0; }
 .compare-table td.pending { color: #7a879a; }
+
+/* Resizing the side panels (panel-resize.js); only where the panel sits beside the page. */
+.panel-resizer { display: none; }
+@media (min-width: 1024px) {
+  .panel-resizer { display: block; position: absolute; top: 0; bottom: 0; left: -4px; width: 10px; cursor: col-resize;
+    touch-action: none; }
+  .panel-resizer::after { content: ""; position: absolute; top: 50%; left: 3px; width: 4px; height: 48px;
+    margin-top: -24px; border-radius: 4px; background: #c7d0de; }
+  .panel-resizer:hover::after, .panel-resizer:focus-visible::after { background: #315ee8; }
+  .panel-resizer:focus-visible { outline: 2px solid #315ee8; outline-offset: -2px; }
+  body.is-resizing-panel { cursor: col-resize; user-select: none; }
+}
