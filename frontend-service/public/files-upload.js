@@ -104,6 +104,7 @@ async function uploadSelectedFiles() {
   renderUploadQueue();
   showNotice(`Uploading ${files.length} files (${formatUploadBytes(files.reduce((total, file) => total + file.size, 0))})…`);
   let uploadedFiles = 0;
+  const duplicates = [];
   try {
     const batches = uploadRequestBatches(files);
     for (const [index, batch] of batches.entries()) {
@@ -113,11 +114,15 @@ async function uploadSelectedFiles() {
         form.append("relativePaths", file.webkitRelativePath || "");
       }
       showNotice(`Uploading request ${index + 1} of ${batches.length} · ${uploadedFiles} of ${files.length} files confirmed…`);
-      await apiRequest("/api/uploads/batch", {
+      const stored = await apiRequest("/api/uploads/batch", {
         method: "POST",
         headers: { "Idempotency-Key": uploadRequestIdempotencyKey(batch) },
         body: form
       });
+      // Files whose bytes are already in the workspace are not stored again; the server names the existing file.
+      for (const upload of Array.isArray(stored) ? stored : []) {
+        if (upload?.duplicateOf) duplicates.push(`${upload.filename} (already here as ${upload.duplicateOf})`);
+      }
       uploadedFiles += batch.length;
     }
   } catch (error) {
@@ -137,9 +142,16 @@ async function uploadSelectedFiles() {
   }
   fileInput.value = "";
   folderInput.value = "";
-  showNotice(`${files.length} file${files.length === 1 ? "" : "s"} uploaded. Choose “Screen” on a supported file to start review.`);
+  const added = files.length - duplicates.length;
+  const outcome = duplicates.length
+    ? `${added} file${added === 1 ? "" : "s"} uploaded. Not stored again because the same file is already in this workspace: `
+      + `${duplicates.slice(0, 5).join(", ")}${duplicates.length > 5 ? ` and ${duplicates.length - 5} more` : ""}.`
+    : `${files.length} file${files.length === 1 ? "" : "s"} uploaded. Choose “Screen” on a supported file to start review.`;
+  showNotice(outcome);
   try {
     await refreshData();
+    // The refresh reports the file count; the upload's outcome is what the person needs to read now.
+    showNotice(outcome);
   } catch (error) {
     showNotice(`Uploads completed, but the library could not be refreshed: ${error.message}`, true);
   }

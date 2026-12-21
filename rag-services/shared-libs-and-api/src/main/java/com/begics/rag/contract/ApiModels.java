@@ -46,8 +46,13 @@ public final class ApiModels {
           null, null, null, null, null, null, null, null, 0, null);
     }
   }
+  /** {@code duplicateOf}: set when the same file is already in the workspace; it names that file, and nothing new was stored. */
   public record UploadResponse(String key, String filename, String contentType, long sizeBytes,
-                               boolean indexable) {}
+                               boolean indexable, String duplicateOf) {
+    public UploadResponse(String key, String filename, String contentType, long sizeBytes, boolean indexable) {
+      this(key, filename, contentType, sizeBytes, indexable, null);
+    }
+  }
   public record ArxivImportRequest(@NotBlank @Size(max = 200) String arxivId) {}
   public record DoiImportRequest(@NotBlank @Size(max = 400) String doi) {}
   /** A text found by catalog search: the catalog ({@code GUTENBERG}, {@code EUR_LEX} …) and its identifier there. */

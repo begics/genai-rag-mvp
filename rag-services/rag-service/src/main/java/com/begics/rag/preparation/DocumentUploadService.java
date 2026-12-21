@@ -114,7 +114,8 @@ public class DocumentUploadService {
 
   public ApiModels.UploadResponse upload(
       MultipartFile file, UUID workspaceId, String subject, String relativePath, String idempotencyKey) {
-    Prepared prepared = prepare(file, workspaceId, subject, relativePath, idempotencyKey);
+    Prepared prepared = withoutDuplicates(List.of(prepare(file, workspaceId, subject, relativePath, idempotencyKey)))
+        .getFirst();
     if (prepared.existing() != null) {
       return prepared.existing();
     }
@@ -164,7 +165,34 @@ public class DocumentUploadService {
           ? null : IdempotencyKeys.fingerprint("UPLOAD_BATCH", idempotencyKey, Integer.toString(i));
       prepared.add(prepare(files.get(i), workspaceId, subject, relativePath, fileIdempotencyKey));
     }
-    return storePrepared(prepared);
+    return storePrepared(withoutDuplicates(prepared));
+  }
+
+  /**
+   * Runs once every file is validated. A file whose bytes are already in the workspace, or earlier in the same batch,
+   * points at that file instead of being stored, screened and indexed a second time.
+   */
+  private List<Prepared> withoutDuplicates(List<Prepared> prepared) {
+    List<Prepared> result = new ArrayList<>(prepared.size());
+    java.util.Map<String, Prepared> firstByContent = new java.util.HashMap<>();
+    for (Prepared item : prepared) {
+      if (item.existing() != null) {
+        result.add(item);
+        continue;
+      }
+      var stored = uploadedObjects.findByContent(item.workspaceId(), item.contentSha256());
+      Prepared first = firstByContent.putIfAbsent(item.contentSha256(), item);
+      if (stored.isPresent()) {
+        result.add(item.answeredBy(duplicateResponse(stored.get(), item.filename(), item.fileType(),
+            item.file().getSize())));
+      } else if (first != null) {
+        result.add(item.answeredBy(duplicateResponse(first.key(), item.filename(), item.fileType(),
+            item.file().getSize(), first.filename())));
+      } else {
+        result.add(item);
+      }
+    }
+    return result;
   }
 
   private List<ApiModels.UploadResponse> storePrepared(List<Prepared> prepared) {
@@ -230,8 +258,9 @@ public class DocumentUploadService {
     } catch (IllegalArgumentException exception) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage(), exception);
     }
+    String contentSha256 = contentHash(file);
     String fingerprint = keyHash == null ? null : IdempotencyKeys.fingerprint(
-        subject, filename, fileType.contentType(), objectPath, Long.toString(file.getSize()), contentHash(file));
+        subject, filename, fileType.contentType(), objectPath, Long.toString(file.getSize()), contentSha256);
     ApiModels.UploadResponse existingResponse = null;
     if (keyHash != null) {
       var existing = uploadedObjects.findIdempotent(workspaceId, subject, keyHash);
@@ -247,7 +276,7 @@ public class DocumentUploadService {
         : "uploads/" + workspaceId + "/" + IdempotencyKeys.fingerprint(subject) + "/"
             + keyHash + "/" + UUID.randomUUID() + "/" + objectPath;
     return new Prepared(file, workspaceId, subject, filename, fileType, key, keyHash, fingerprint,
-        existingResponse);
+        contentSha256, existingResponse);
   }
 
   // Runs inside the transaction after the batch quota check, which holds the user's advisory lock,
@@ -277,8 +306,8 @@ public class DocumentUploadService {
     }
     try {
       if (keyHash == null) {
-        uploadedObjects.record(key, workspaceId, subject);
-      } else if (!uploadedObjects.record(key, workspaceId, subject, keyHash, fingerprint)) {
+        uploadedObjects.record(key, workspaceId, subject, prepared.contentSha256());
+      } else if (!uploadedObjects.record(key, workspaceId, subject, keyHash, fingerprint, prepared.contentSha256())) {
         var existing = uploadedObjects.findIdempotent(workspaceId, subject, keyHash)
             .orElseThrow(() -> new IllegalStateException("Idempotent upload could not be loaded"));
         if (!fingerprint.equals(existing.fingerprint())) {
@@ -302,6 +331,16 @@ public class DocumentUploadService {
       throw exception;
     }
     return uploadResponse(key, filename, fileType, file.getSize());
+  }
+
+  private ApiModels.UploadResponse duplicateResponse(String existingKey, String filename, FileType fileType, long size) {
+    return duplicateResponse(existingKey, filename, fileType, size, existingKey.substring(existingKey.lastIndexOf('/') + 1));
+  }
+
+  private ApiModels.UploadResponse duplicateResponse(
+      String existingKey, String filename, FileType fileType, long size, String existingName) {
+    return new ApiModels.UploadResponse(existingKey, filename, fileType.contentType(), size,
+        fileType.indexable() || (fileType.transcribable() && transcription.available()), existingName);
   }
 
   private ApiModels.UploadResponse uploadResponse(String key, String filename, FileType fileType, long size) {
@@ -499,7 +538,12 @@ public class DocumentUploadService {
 
   private record Prepared(
       MultipartFile file, UUID workspaceId, String subject, String filename, FileType fileType,
-      String key, String keyHash, String fingerprint, ApiModels.UploadResponse existing) {}
+      String key, String keyHash, String fingerprint, String contentSha256, ApiModels.UploadResponse existing) {
+    Prepared answeredBy(ApiModels.UploadResponse response) {
+      return new Prepared(file, workspaceId, subject, filename, fileType, key, keyHash, fingerprint, contentSha256,
+          response);
+    }
+  }
 
   private record FileType(String contentType, boolean indexable, boolean transcribable) {
     FileType(String contentType, boolean indexable) {

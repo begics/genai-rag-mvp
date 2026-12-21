@@ -205,6 +205,22 @@ class FileWorkflowStoresIT {
   }
 
   @Test
+  void findsTheOldestUploadWithTheSameBytesOnlyInItsOwnWorkspace() {
+    UUID workspaceId = createWorkspace("Content workspace");
+    UUID otherWorkspace = createWorkspace("Other content workspace");
+    String hash = "d".repeat(64);
+    uploadedObjects.record("uploads/" + workspaceId + "/a/first.txt", workspaceId, "owner", hash);
+    jdbc.update("update uploaded_objects set uploaded_at = now() - interval '1 hour' where object_key = ?",
+        "uploads/" + workspaceId + "/a/first.txt");
+    uploadedObjects.record("uploads/" + workspaceId + "/b/second.txt", workspaceId, "owner", hash);
+    uploadedObjects.record("uploads/" + workspaceId + "/c/legacy.txt", workspaceId, "owner");
+
+    assertThat(uploadedObjects.findByContent(workspaceId, hash)).contains("uploads/" + workspaceId + "/a/first.txt");
+    assertThat(uploadedObjects.findByContent(otherWorkspace, hash)).isEmpty();
+    assertThat(uploadedObjects.findByContent(workspaceId, "e".repeat(64))).isEmpty();
+  }
+
+  @Test
   void persistsTheReviewApprovalAndCompletionLifecycleWithinItsWorkspace() {
     UUID workspaceId = createWorkspace("Review workspace");
     UUID otherWorkspace = createWorkspace("Other workspace");

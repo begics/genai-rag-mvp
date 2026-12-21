@@ -50,21 +50,39 @@ public class UploadedObjectStore {
   }
 
   public void record(String key, UUID workspaceId, String uploadedBy) {
+    record(key, workspaceId, uploadedBy, (String) null);
+  }
+
+  public void record(String key, UUID workspaceId, String uploadedBy, String contentSha256) {
     jdbc.update("""
-        insert into uploaded_objects(object_key, workspace_id, uploaded_by)
-        values (?, ?, ?)
-        """, key, workspaceId, uploadedBy);
+        insert into uploaded_objects(object_key, workspace_id, uploaded_by, content_sha256)
+        values (?, ?, ?, ?)
+        """, key, workspaceId, uploadedBy, contentSha256);
   }
 
   public boolean record(
       String key, UUID workspaceId, String uploadedBy, String idempotencyKeyHash, String fingerprint) {
+    return record(key, workspaceId, uploadedBy, idempotencyKeyHash, fingerprint, null);
+  }
+
+  public boolean record(String key, UUID workspaceId, String uploadedBy, String idempotencyKeyHash,
+      String fingerprint, String contentSha256) {
     return jdbc.update("""
         insert into uploaded_objects(
-          object_key, workspace_id, uploaded_by, idempotency_key_hash, request_fingerprint)
-        values (?, ?, ?, ?, ?)
+          object_key, workspace_id, uploaded_by, idempotency_key_hash, request_fingerprint, content_sha256)
+        values (?, ?, ?, ?, ?, ?)
         on conflict (workspace_id, uploaded_by, idempotency_key_hash)
           where idempotency_key_hash is not null do nothing
-        """, key, workspaceId, uploadedBy, idempotencyKeyHash, fingerprint) == 1;
+        """, key, workspaceId, uploadedBy, idempotencyKeyHash, fingerprint, contentSha256) == 1;
+  }
+
+  /** The oldest object in the workspace with exactly these bytes, if any. */
+  public java.util.Optional<String> findByContent(UUID workspaceId, String contentSha256) {
+    return jdbc.queryForList("""
+        select object_key from uploaded_objects
+         where workspace_id = ? and content_sha256 = ?
+         order by uploaded_at, object_key limit 1
+        """, String.class, workspaceId, contentSha256).stream().findFirst();
   }
 
   public java.util.Optional<IdempotentUpload> findIdempotent(

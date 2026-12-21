@@ -39,7 +39,7 @@ class DocumentUploadServiceTest {
           org.springframework.transaction.support.TransactionOperations.withoutTransaction());
 
   @Test
-  void uploadsTextAndPdfAsIndexableFiles() {
+  void uploadsTextAndPdfAsIndexableFiles() throws Exception {
     for (String filename : new String[] {"notes.txt", "manual.PDF", "data.csv"}) {
       MockMultipartFile file = new MockMultipartFile("file", filename, "application/octet-stream",
           (filename.endsWith(".PDF") ? "%PDF-1.7 content" : "content").getBytes(StandardCharsets.UTF_8));
@@ -51,7 +51,7 @@ class DocumentUploadServiceTest {
       assertThat(uploaded.key()).startsWith("uploads/");
       verify(objectWriter).write(uploaded.key(), uploaded.contentType(), file);
       verify(uploadedObjects).record(
-          uploaded.key(), WORKSPACE, SUBJECT);
+          uploaded.key(), WORKSPACE, SUBJECT, sha256(file.getBytes()));
     }
     verify(storageQuota, times(3)).checkS3Upload(eq(SUBJECT),
         eq(WORKSPACE), anyLong());
@@ -228,7 +228,8 @@ class DocumentUploadServiceTest {
     var second = new MockMultipartFile("files", "two.txt", "text/plain", "two".getBytes(StandardCharsets.UTF_8));
     org.mockito.Mockito.when(uploadedObjects.record(
         org.mockito.ArgumentMatchers.anyString(), eq(WORKSPACE),
-        eq("subject"), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
+        eq("subject"), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
+        org.mockito.ArgumentMatchers.anyString()))
         .thenReturn(true);
 
     var uploaded = service.uploadBatch(
@@ -366,7 +367,7 @@ class DocumentUploadServiceTest {
     org.mockito.Mockito.doThrow(new IllegalStateException("database unavailable"))
         .when(uploadedObjects).record(
             org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
-            org.mockito.ArgumentMatchers.anyString());
+            org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString());
 
     assertThatThrownBy(() -> service.upload(file, WORKSPACE, SUBJECT))
         .isInstanceOf(IllegalStateException.class)
@@ -403,7 +404,8 @@ class DocumentUploadServiceTest {
         .thenAnswer(invocation -> java.util.Optional.ofNullable(existing.get()));
     org.mockito.Mockito.when(uploadedObjects.record(
         org.mockito.ArgumentMatchers.anyString(), eq(WORKSPACE),
-        eq("owner"), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
+        eq("owner"), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
+        org.mockito.ArgumentMatchers.anyString()))
         .thenAnswer(invocation -> {
           if (existing.get() != null) return false;
           existing.set(new UploadedObjectStore.IdempotentUpload(
@@ -432,7 +434,8 @@ class DocumentUploadServiceTest {
         .thenAnswer(invocation -> java.util.Optional.ofNullable(existing.get()));
     org.mockito.Mockito.when(uploadedObjects.record(
         org.mockito.ArgumentMatchers.anyString(), eq(WORKSPACE),
-        eq("owner"), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
+        eq("owner"), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
+        org.mockito.ArgumentMatchers.anyString()))
         .thenAnswer(invocation -> {
           existing.set(new UploadedObjectStore.IdempotentUpload(
               invocation.getArgument(0), invocation.getArgument(4)));
@@ -496,7 +499,8 @@ class DocumentUploadServiceTest {
         .thenAnswer(invocation -> java.util.Optional.ofNullable(winner.get()));
     org.mockito.Mockito.when(uploadedObjects.record(
         org.mockito.ArgumentMatchers.anyString(), eq(WORKSPACE),
-        eq("owner"), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
+        eq("owner"), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
+        org.mockito.ArgumentMatchers.anyString()))
         .thenAnswer(invocation -> {
           winner.set(new UploadedObjectStore.IdempotentUpload(
               invocation.getArgument(0), invocation.getArgument(4)));
@@ -520,7 +524,8 @@ class DocumentUploadServiceTest {
             new UploadedObjectStore.IdempotentUpload("uploads/other/notes.txt", "f".repeat(64))));
     org.mockito.Mockito.when(uploadedObjects.record(
         org.mockito.ArgumentMatchers.anyString(), eq(WORKSPACE),
-        eq("owner"), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
+        eq("owner"), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
+        org.mockito.ArgumentMatchers.anyString()))
         .thenReturn(false);
 
     assertThatThrownBy(() -> service.upload(
@@ -594,5 +599,47 @@ class DocumentUploadServiceTest {
       throw new IllegalStateException(exception);
     }
     return file;
+  }
+
+  @Test
+  void theSameBytesAlreadyInTheWorkspaceAreNotStoredAgain() throws Exception {
+    var copy = new MockMultipartFile("file", "copy of report.txt", "text/plain",
+        "quarterly report".getBytes(StandardCharsets.UTF_8));
+    String existing = "uploads/" + WORKSPACE + "/1111/report.txt";
+    when(uploadedObjects.findByContent(WORKSPACE, sha256(copy.getBytes()))).thenReturn(java.util.Optional.of(existing));
+
+    var uploaded = service.upload(copy, WORKSPACE, SUBJECT);
+
+    assertThat(uploaded.key()).isEqualTo(existing);
+    assertThat(uploaded.filename()).isEqualTo("copy of report.txt");
+    assertThat(uploaded.duplicateOf()).isEqualTo("report.txt");
+    verify(objectWriter, never()).write(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
+        org.mockito.ArgumentMatchers.any());
+    verify(storageQuota, never()).checkS3Upload(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
+        anyLong());
+  }
+
+  @Test
+  void theSameFileTwiceInOneBatchIsStoredOnce() throws Exception {
+    var first = new MockMultipartFile("files", "a.txt", "text/plain", "same".getBytes(StandardCharsets.UTF_8));
+    var second = new MockMultipartFile("files", "b.txt", "text/plain", "same".getBytes(StandardCharsets.UTF_8));
+    var other = new MockMultipartFile("files", "c.txt", "text/plain", "other".getBytes(StandardCharsets.UTF_8));
+
+    var uploaded = service.uploadBatch(List.of(first, second, other), null, WORKSPACE, SUBJECT, null);
+
+    assertThat(uploaded).hasSize(3);
+    assertThat(uploaded.get(0).duplicateOf()).isNull();
+    assertThat(uploaded.get(1).key()).isEqualTo(uploaded.get(0).key());
+    assertThat(uploaded.get(1).filename()).isEqualTo("b.txt");
+    assertThat(uploaded.get(1).duplicateOf()).isEqualTo("a.txt");
+    assertThat(uploaded.get(2).duplicateOf()).isNull();
+    verify(objectWriter, times(2)).write(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
+        org.mockito.ArgumentMatchers.any());
+    verify(storageQuota).checkS3Upload(SUBJECT, WORKSPACE, 9L);
+    verify(uploadedObjects).record(uploaded.get(0).key(), WORKSPACE, SUBJECT, sha256(first.getBytes()));
+  }
+
+  private static String sha256(byte[] bytes) throws Exception {
+    return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
   }
 }

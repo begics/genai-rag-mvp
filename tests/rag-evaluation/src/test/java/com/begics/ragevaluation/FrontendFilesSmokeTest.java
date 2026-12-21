@@ -240,6 +240,31 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
   }
 
   @Test
+  void filesAlreadyInTheWorkspaceAreNamedAndNotCountedAsUploaded() {
+    page.route("**/api/uploads/batch", route -> route.fulfill(new com.microsoft.playwright.Route.FulfillOptions()
+        .setStatus(201).setContentType("application/json").setBody("""
+            [{"key":"uploads/w/1/a.txt","filename":"a.txt","contentType":"text/plain","sizeBytes":1,"indexable":true,
+              "duplicateOf":null},
+             {"key":"uploads/w/0/report.txt","filename":"<b>copy</b>.txt","contentType":"text/plain","sizeBytes":1,
+              "indexable":true,"duplicateOf":"report.txt"}]""")));
+    page.navigate(baseUrl + "/files");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage");
+    page.evaluate("""
+        () => {
+          const files = ["a.txt", "copy.txt"].map(name => new File(["x"], name, {type: "text/plain"}));
+          Object.defineProperty(document.getElementById("file-input"), "files", {configurable: true, value: files});
+          renderUploadQueue();
+        }
+        """);
+
+    page.locator("#upload-button").click();
+    page.waitForFunction("() => !isUploading");
+
+    assertThat(page.getByText("1 file uploaded. Not stored again because the same file is already in this "
+        + "workspace: <b>copy</b>.txt (already here as report.txt).")).isVisible();
+  }
+
+  @Test
   void nextStorageMetersUseTheReportedQuotaRatherThanTheDefault() {
     page.route("**/api/storage", route -> route.fulfill(
         new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
