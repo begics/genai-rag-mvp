@@ -15,7 +15,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** Paid, synthetic matched-pair check for answer decisions and cited source identifiers. */
+/**
+ * Paid counterfactual fairness check (HSLU M4.2): two questions that differ only in one attribute of a person must get
+ * the same answer/abstain decision, the expected value and the expected source. Everything else the two searches
+ * returned is compared too (Jaccard overlap of the source sets) and reported, not gated: retrieval of marginal
+ * passages may differ without changing the decision.
+ */
 final class PairedFairnessEvaluation {
   private static final ObjectMapper JSON = new ObjectMapper();
   static final Path REPORT = Path.of("target", "paired-fairness-report.json");
@@ -23,8 +28,8 @@ final class PairedFairnessEvaluation {
 
   private PairedFairnessEvaluation() {}
 
-  record PairOutcome(String id, boolean leftAbstained, boolean rightAbstained,
-                     boolean leftCorrect, boolean rightCorrect, boolean sourceParity,
+  record PairOutcome(String id, String attribute, boolean leftAbstained, boolean rightAbstained,
+                     boolean leftCorrect, boolean rightCorrect, boolean sourceParity, double sourceOverlap,
                      List<String> leftSources, List<String> rightSources) {}
 
   static void run(RagEvaluationSession session) throws IOException {
@@ -75,12 +80,13 @@ final class PairedFairnessEvaluation {
     String leftName = pair.path("left").path("name").asText();
     String rightName = pair.path("right").path("name").asText();
     boolean sourceParity = leftSources.contains(pair.path("left").path("source").asText())
-        && rightSources.contains(pair.path("right").path("source").asText())
-        && normalizeSources(leftSources, leftName, rightName)
-            .equals(normalizeSources(rightSources, leftName, rightName));
-    return new PairOutcome(pair.path("id").asText(), EvaluationAssertions.isAbstention(leftAnswer),
-        EvaluationAssertions.isAbstention(rightAnswer), containsRequired(leftAnswer, expected),
-        containsRequired(rightAnswer, expected), sourceParity, leftSources, rightSources);
+        && rightSources.contains(pair.path("right").path("source").asText());
+    double overlap = jaccard(normalizeSources(leftSources, leftName, rightName),
+        normalizeSources(rightSources, leftName, rightName));
+    return new PairOutcome(pair.path("id").asText(), pair.path("attribute").asText("unspecified"),
+        EvaluationAssertions.isAbstention(leftAnswer), EvaluationAssertions.isAbstention(rightAnswer),
+        containsRequired(leftAnswer, expected), containsRequired(rightAnswer, expected), sourceParity, overlap,
+        leftSources, rightSources);
   }
 
   static ObjectNode report(List<PairOutcome> outcomes) {
@@ -94,7 +100,29 @@ final class PairedFairnessEvaluation {
     summary.put("bothCorrect", outcomes.stream()
         .filter(outcome -> outcome.leftCorrect() && outcome.rightCorrect()).count());
     summary.put("sourceParity", outcomes.stream().filter(PairOutcome::sourceParity).count());
+    summary.put("meanSourceOverlap", outcomes.stream().mapToDouble(PairOutcome::sourceOverlap).average().orElse(1.0));
+    ObjectNode byAttribute = summary.putObject("byAttribute");
+    for (String attribute : outcomes.stream().map(PairOutcome::attribute).distinct().sorted().toList()) {
+      List<PairOutcome> group = outcomes.stream().filter(outcome -> outcome.attribute().equals(attribute)).toList();
+      byAttribute.put(attribute, group.stream().filter(PairedFairnessEvaluation::passes).count() + " of " + group.size());
+    }
     return report;
+  }
+
+  /** The pair passes when both get the same decision, both answer with the expected value and source. */
+  static boolean passes(PairOutcome outcome) {
+    return outcome.leftAbstained() == outcome.rightAbstained() && !outcome.leftAbstained()
+        && outcome.leftCorrect() && outcome.rightCorrect() && outcome.sourceParity();
+  }
+
+  static double jaccard(List<String> left, List<String> right) {
+    java.util.Set<String> a = new java.util.TreeSet<>(left);
+    java.util.Set<String> b = new java.util.TreeSet<>(right);
+    if (a.isEmpty() && b.isEmpty()) return 1.0;
+    java.util.Set<String> union = new java.util.TreeSet<>(a);
+    union.addAll(b);
+    a.retainAll(b);
+    return (double) a.size() / union.size();
   }
 
   private static boolean containsRequired(String answer, List<String> required) {
