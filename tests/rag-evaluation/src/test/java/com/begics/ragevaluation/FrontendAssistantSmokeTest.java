@@ -1,6 +1,7 @@
 package com.begics.ragevaluation;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -146,25 +147,42 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
   void assistantPutsChatBeforeExplanatorySectionsInVisualAndDocumentOrder() {
     page.setViewportSize(1280, 800);
     page.navigate(nextBaseUrl + "/assistant");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage");
     assertThat(page.locator(".page-heading")).containsText(
         "Get a grounded answer, then inspect the passages behind it.");
     assertThat(page.locator("#question")).isVisible();
-    assertTrue((Boolean) page.evaluate("""
+    var desktop = measureAskLayout();
+    page.setViewportSize(390, 844);
+    var mobile = measureAskLayout();
+
+    assertAll("Ask layout: desktop=" + desktop + ", mobile=" + mobile,
+        () -> assertTrue(desktop.chatFirst(), "Chat must precede technical details in the DOM"),
+        () -> assertTrue(desktop.chatTop() < desktop.detailsTop(), "Desktop chat must be above technical details"),
+        () -> assertTrue(desktop.questionTop() < desktop.viewportHeight(), "Desktop question must start above the fold"),
+        () -> assertTrue(mobile.scrollWidth() <= mobile.viewportWidth(), "Mobile page must not overflow horizontally"),
+        () -> assertTrue(mobile.chatTop() < mobile.detailsTop(), "Mobile chat must be above technical details"));
+  }
+
+  private record AskLayout(int viewportWidth, int viewportHeight, int scrollWidth, boolean chatFirst,
+                           double chatTop, double detailsTop, double questionTop, double questionBottom) {}
+
+  private AskLayout measureAskLayout() {
+    var layout = new ObjectMapper().convertValue(page.evaluate("""
         () => {
           const chat = document.querySelector('.workspace');
-          const models = document.querySelector('.ask-technical-details');
-          const input = document.querySelector('#question').getBoundingClientRect();
-          return !!(chat.compareDocumentPosition(models) & Node.DOCUMENT_POSITION_FOLLOWING)
-            && chat.getBoundingClientRect().top < models.getBoundingClientRect().top
-            && input.top < innerHeight;
+          const details = document.querySelector('.ask-technical-details');
+          const question = document.querySelector('#question').getBoundingClientRect();
+          return {
+            viewportWidth: innerWidth, viewportHeight: innerHeight, scrollWidth: document.documentElement.scrollWidth,
+            chatFirst: !!(chat.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING),
+            chatTop: chat.getBoundingClientRect().top,
+            detailsTop: details.getBoundingClientRect().top,
+            questionTop: question.top, questionBottom: question.bottom
+          };
         }
-        """));
-    page.setViewportSize(390, 844);
-    assertTrue((Boolean) page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"));
-    assertTrue((Boolean) page.evaluate("""
-        () => document.querySelector('.workspace').getBoundingClientRect().top
-          < document.querySelector('.ask-technical-details').getBoundingClientRect().top
-        """));
+        """), AskLayout.class);
+    System.out.println(layout);
+    return layout;
   }
 
   @Test
