@@ -1,4 +1,4 @@
-FROM node:24-alpine AS mockup-views
+FROM node:26-alpine AS mockup-views
 WORKDIR /generator
 COPY frontend-service/public/index.html ./index.html
 COPY frontend-service/public/files.html ./files.html
