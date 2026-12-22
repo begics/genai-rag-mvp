@@ -79,6 +79,10 @@
     .text-button:hover { color: var(--ink); background: #f3f5f9; }
     .chat-log { flex: 1; min-height: 310px; max-height: 56vh; overflow-y: auto; padding: 24px clamp(18px, 4vw, 48px); display: flex; flex-direction: column; gap: 20px; scroll-behavior: smooth; }
     .empty-state { margin: auto; max-width: 470px; padding: 24px 8px; text-align: center; }
+    #chat-log:has(#empty-state) { flex: 0 0 auto; min-height: 0; max-height: none; padding-block: 8px; gap: 8px; }
+    #chat-log:has(#empty-state) .empty-state { margin: 0 auto; padding: 8px; }
+    #chat-log:has(#empty-state) .empty-icon { width: 40px; height: 40px; margin-bottom: 8px; border-radius: 12px; }
+    #chat-log:has(#empty-state) .empty-state p { margin-bottom: 0; line-height: 1.4; }
     .empty-icon { width: 54px; height: 54px; margin: 0 auto 17px; display: grid; place-items: center; border-radius: 17px; color: var(--blue); background: #eef2ff; font-size: 1.5rem; }
     .empty-state h3 { margin: 0 0 8px; font-size: 1.14rem; letter-spacing: -.025em; }
     .empty-state p { margin: 0 auto 21px; max-width: 390px; color: var(--muted); font-size: .9rem; line-height: 1.6; }

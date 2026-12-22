@@ -89,6 +89,36 @@
           </div>
         </div>
         <div class="composer-wrap">
+          <form class="ask" id="ask-form">
+            <textarea id="question" name="question" rows="2" maxlength="10000" placeholder="Ask about your files… (use @ to name one)" aria-label="Your question" required></textarea>
+            <button class="stop-button" id="stop-button" type="button" hidden>Stop</button>
+            <button class="send-button" id="ask-button" type="submit" aria-label="Send message" title="Send message">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 19V5m0 0L6 11m6-6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </form>
+          <ul class="mention-menu" id="mention-menu" role="listbox" aria-label="Documents to search in" hidden></ul>
+          <div class="composer-scope">
+            <details class="source-picker" id="source-picker">
+              <summary id="source-picker-summary"><span class="source-picker-label">Sources</span><span id="source-picker-status">Loading searchable files…</span></summary>
+              <div class="source-picker-content">
+                <label class="sr-only" for="source-picker-search">Find a searchable file</label>
+                <input id="source-picker-search" type="search" maxlength="300" placeholder="Find a file…" autocomplete="off">
+                <p class="source-picker-help">Choose files to search only within them. With none selected, Ask searches all searchable files.</p>
+                <div id="source-picker-options" role="group" aria-label="Searchable files"></div>
+                <p id="source-picker-note" class="source-picker-note" role="status" aria-live="polite"></p>
+              </div>
+            </details>
+            <div class="presets" role="group" aria-label="Answer depth">
+              <button type="button" class="preset" data-preset="fast" aria-pressed="false" title="3 passages, no second search">Fast</button>
+              <button type="button" class="preset" data-preset="balanced" aria-pressed="true" title="The workspace's settings">Balanced</button>
+              <button type="button" class="preset" data-preset="deep" aria-pressed="false" title="Agent mode, 8 passages, more surrounding text">Deep</button>
+            </div>
+            <p class="agent-effective-note" id="effective-research" role="status"></p>
+            <div class="mention-chips" id="mention-chips" aria-live="polite" hidden></div>
+          </div>
+          <p class="scope-summary" id="scope-summary" role="status" aria-live="polite">Loading the active search scope…</p>
+          <div class="composer-hint"><span>Enter to send · Shift + Enter for a new line</span><span>Evidence is grouped below each answer.</span></div>
+          <p class="chat-status" id="chat-status" role="status" aria-live="polite"></p>
           <details class="advanced-settings">
             <summary>Filters and answer style</summary>
             <div class="advanced-options">
@@ -132,36 +162,6 @@
               </div>
             </div>
           </details>
-          <div class="composer-scope">
-            <details class="source-picker" id="source-picker">
-              <summary id="source-picker-summary"><span class="source-picker-label">Sources</span><span id="source-picker-status">Loading searchable files…</span></summary>
-              <div class="source-picker-content">
-                <label class="sr-only" for="source-picker-search">Find a searchable file</label>
-                <input id="source-picker-search" type="search" maxlength="300" placeholder="Find a file…" autocomplete="off">
-                <p class="source-picker-help">Choose files to search only within them. With none selected, Ask searches all searchable files.</p>
-                <div id="source-picker-options" role="group" aria-label="Searchable files"></div>
-                <p id="source-picker-note" class="source-picker-note" role="status" aria-live="polite"></p>
-              </div>
-            </details>
-            <div class="presets" role="group" aria-label="Answer depth">
-              <button type="button" class="preset" data-preset="fast" aria-pressed="false" title="3 passages, no second search">Fast</button>
-              <button type="button" class="preset" data-preset="balanced" aria-pressed="true" title="The workspace's settings">Balanced</button>
-              <button type="button" class="preset" data-preset="deep" aria-pressed="false" title="Agent mode, 8 passages, more surrounding text">Deep</button>
-            </div>
-            <p class="agent-effective-note" id="effective-research" role="status"></p>
-            <div class="mention-chips" id="mention-chips" aria-live="polite" hidden></div>
-          </div>
-          <p class="scope-summary" id="scope-summary" role="status" aria-live="polite">Loading the active search scope…</p>
-          <ul class="mention-menu" id="mention-menu" role="listbox" aria-label="Documents to search in" hidden></ul>
-          <form class="ask" id="ask-form">
-            <textarea id="question" name="question" rows="2" maxlength="10000" placeholder="Ask about your files… (use @ to name one)" aria-label="Your question" required></textarea>
-            <button class="stop-button" id="stop-button" type="button" hidden>Stop</button>
-            <button class="send-button" id="ask-button" type="submit" aria-label="Send message" title="Send message">
-              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 19V5m0 0L6 11m6-6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </button>
-          </form>
-          <div class="composer-hint"><span>Enter to send · Shift + Enter for a new line</span><span>Evidence is grouped below each answer.</span></div>
-          <p class="chat-status" id="chat-status" role="status" aria-live="polite"></p>
         </div>
       </section>
       <aside class="panel side-panel" id="answers-panel" aria-labelledby="answers-title" hidden>
