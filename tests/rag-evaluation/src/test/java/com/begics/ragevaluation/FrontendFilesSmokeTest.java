@@ -60,7 +60,7 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
     assertThat(ask).isVisible();
     ask.click();
 
-    page.waitForFunction("() => location.pathname === '/assistant' && !!currentStorage");
+    page.waitForURL(baseUrl + "/assistant");
     assertThat(page.locator("#mention-chips .mention-chip")).hasText("handbook.pdf ×");
     assertEquals(List.of(UPLOADS + "handbook.pdf"), page.evaluate("() => AskScope.sources()"));
   }
