@@ -7,6 +7,7 @@ import static com.begics.rag.catalog.CatalogSource.CROSSREF;
 import static com.begics.rag.catalog.CatalogSource.DOAJ;
 import static com.begics.rag.catalog.CatalogSource.EUROPE_PMC;
 import static com.begics.rag.catalog.CatalogSource.EUR_LEX;
+import static com.begics.rag.catalog.CatalogSource.FEDLEX;
 import static com.begics.rag.catalog.CatalogSource.GITHUB;
 import static com.begics.rag.catalog.CatalogSource.HACKER_NEWS;
 import static com.begics.rag.catalog.CatalogSource.HAL_THESES;
@@ -35,9 +36,9 @@ public enum CatalogRoute {
       + "|proxy statement|nasdaq|nyse|geschäftsbericht|jahresbericht",
       List.of(SEC_EDGAR, WIKIPEDIA, INTERNET_ARCHIVE)),
   LEGAL("Legal", "court|lawsuit|docket|subpoena|deposition|statute|indictment|verdict|plaintiff|defendant"
-      + "|litigation|gdpr|eur-lex|celex|directive|regulation|cjeu|ai act|case law|urteil|gericht|verordnung"
-      + "|richtlinie|gesetz|dsgvo|règlement|directive",
-      List.of(EUR_LEX, COURTLISTENER, WIKIPEDIA, INTERNET_ARCHIVE)),
+      + "|litigation|gdpr|eur-lex|celex|fedlex|revdsg|fadp|dsg|directive|regulation|cjeu|ai act|case law|urteil"
+      + "|gericht|verordnung|richtlinie|gesetz|dsgvo|règlement|directive",
+      List.of(EUR_LEX, FEDLEX, COURTLISTENER, WIKIPEDIA, INTERNET_ARCHIVE)),
   SECURITY("Security", "cve|vulnerability|vulnerabilities|exploit|cvss|nvd|rce|xss|sqli|advisory|zero-day|malware"
       + "|log4j|openssl|sicherheitslücke|schwachstelle",
       List.of(NVD, GITHUB, STACK_OVERFLOW, ARXIV)),

@@ -73,6 +73,7 @@ final class EvaluationSuites {
     CORRECTIVE,
     PAIRED_FAIRNESS,
     ABLATION,
+    MCP,
     RAGAS,
     EXTRACTION,
     BROWSER,

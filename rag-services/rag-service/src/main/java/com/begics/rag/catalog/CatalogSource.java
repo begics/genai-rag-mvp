@@ -29,6 +29,7 @@ public enum CatalogSource {
   MAVEN_CENTRAL("Maven Central", Group.CODE, false),
   HACKER_NEWS("Hacker News", Group.CODE, false),
   EUR_LEX("EUR-Lex", Group.LEGAL, true),
+  FEDLEX("Fedlex", Group.LEGAL, true),
   COURTLISTENER("CourtListener", Group.LEGAL, false),
   CLINICAL_TRIALS("ClinicalTrials.gov", Group.BIOMED, true),
   OPENFDA("openFDA drug labels", Group.BIOMED, true),

@@ -471,6 +471,13 @@ final class RagEvaluationSession implements AutoCloseable {
     return readSuccess(endpoint, response);
   }
 
+  /** Sends a JSON-RPC request or notification to the MCP endpoint in the active workspace. */
+  JsonNode postMcp(JsonNode payload) {
+    return retryWhileBusy(
+        () -> apiResponse("POST", "/api/mcp", workspaceId, payload, null),
+        BUSY_RETRIES, millis -> page.waitForTimeout(millis));
+  }
+
   /** The usage run this session's provider calls are recorded under. */
   String usageRunId() {
     return usageRunId;

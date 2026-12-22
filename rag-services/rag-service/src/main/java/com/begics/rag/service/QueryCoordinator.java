@@ -2,12 +2,15 @@ package com.begics.rag.service;
 
 import com.begics.rag.contract.ApiModels;
 import com.begics.rag.observability.TraceOperations;
+import com.begics.rag.retrieval.AnswerPreset;
+import com.begics.rag.retrieval.DifficultyRouter;
 import com.begics.rag.store.DocumentStore;
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.trace.Span;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -18,23 +21,41 @@ public class QueryCoordinator {
   private final AgentService agent;
   private final TraceOperations tracing;
   private final FollowUpResolver followUps;
+  private final DifficultyRouter router;
 
   public QueryCoordinator(RagService rag, AgentService agent, OpenTelemetry openTelemetry) {
-    this(rag, agent, openTelemetry, null);
+    this(rag, agent, openTelemetry, null, DifficultyRouter.disabled());
+  }
+
+  public QueryCoordinator(RagService rag, AgentService agent, OpenTelemetry openTelemetry, FollowUpResolver followUps) {
+    this(rag, agent, openTelemetry, followUps, DifficultyRouter.disabled());
   }
 
   @org.springframework.beans.factory.annotation.Autowired
-  public QueryCoordinator(RagService rag, AgentService agent, OpenTelemetry openTelemetry, FollowUpResolver followUps) {
+  public QueryCoordinator(RagService rag, AgentService agent, OpenTelemetry openTelemetry, FollowUpResolver followUps,
+      ObjectProvider<DifficultyRouter> router) {
+    this(rag, agent, openTelemetry, followUps, router == null ? DifficultyRouter.disabled()
+        : router.getIfAvailable(DifficultyRouter::disabled));
+  }
+
+  public QueryCoordinator(RagService rag, AgentService agent, OpenTelemetry openTelemetry, FollowUpResolver followUps,
+      DifficultyRouter router) {
     this.rag = rag;
     this.agent = agent;
     this.tracing = new TraceOperations(openTelemetry);
     this.followUps = followUps;
+    this.router = router == null ? DifficultyRouter.disabled() : router;
   }
 
   /** Answers a question; a follow-up with earlier turns is first rewritten into a standalone question. */
   public ApiModels.QueryResponse answer(QueryCommand command) {
     String standalone = standalone(command.question(), command.history());
-    ApiModels.QueryResponse response = rag.answer(command.standalone(standalone));
+    QueryCommand resolved = command.standalone(standalone);
+    if (!resolved.presetExplicit()) {
+      DifficultyRouter.RoutingResult routed = router.resolve(standalone);
+      resolved = resolved.withPreset(routed.preset());
+    }
+    ApiModels.QueryResponse response = rag.answer(resolved);
     return withStandalone(response, command.question(), standalone);
   }
 
@@ -68,8 +89,22 @@ public class QueryCoordinator {
       ApiModels.AgentQueryRequest request, UUID workspaceId, AnswerProgress progress, boolean mayImportPapers,
       Span agentSpan) {
     rag.validateQuestion(request.question());
-    com.begics.rag.retrieval.AnswerPreset preset = QueryCommand.preset(request.preset());
+    boolean explicitPreset = !DifficultyRouter.isAutoOrBlank(request.preset());
+    AnswerPreset preset = explicitPreset ? QueryCommand.preset(request.preset()) : AnswerPreset.BALANCED;
     String question = standalone(request.question(), request.history());
+    if (!explicitPreset) {
+      DifficultyRouter.RoutingResult routed = router.resolve(question);
+      preset = routed.preset();
+      agentSpan.setAttribute("rag.router.source", routed.source());
+      agentSpan.setAttribute("rag.router.preset", preset.name());
+      if (routed.decision() != null) {
+        agentSpan.setAttribute("rag.router.classifier", routed.decision().classifier());
+        agentSpan.setAttribute("rag.router.confidence", routed.decision().confidence());
+      }
+    } else {
+      agentSpan.setAttribute("rag.router.source", "explicit");
+      agentSpan.setAttribute("rag.router.preset", preset.name());
+    }
     long planningStarted = System.nanoTime();
     AgentService.PlanningResult plan = agent.plan(question, workspaceId);
     List<String> queries = plan.searchQueries();

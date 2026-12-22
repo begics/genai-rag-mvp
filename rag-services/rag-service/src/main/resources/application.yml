@@ -117,6 +117,14 @@ rag:
     neighbours: ${RAG_RETRIEVAL_NEIGHBOURS:1}
     max-per-document: ${RAG_RETRIEVAL_MAX_PER_DOCUMENT:3}
     broad-questions: ${RAG_RETRIEVAL_BROAD_QUESTIONS:true}
+  # Optional local difficulty router selecting FAST/BALANCED/DEEP when no explicit preset is requested.
+  # mode=heuristic runs offline in-process; mode=http posts {"question":"..."} to a loopback classifier endpoint.
+  router:
+    enabled: ${RAG_ROUTER_ENABLED:false}
+    mode: ${RAG_ROUTER_MODE:heuristic}
+    endpoint: ${RAG_ROUTER_ENDPOINT:}
+    timeout-ms: ${RAG_ROUTER_TIMEOUT_MS:1500}
+    min-confidence: ${RAG_ROUTER_MIN_CONFIDENCE:0.55}
   generation:
     # One more answer with a stricter instruction when the grounding check rejects the first.
     grounding-retry: ${RAG_GENERATION_GROUNDING_RETRY:true}

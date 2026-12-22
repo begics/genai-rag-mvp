@@ -49,6 +49,7 @@ class CatalogConfiguration {
         new MavenCentralConnector(http, URI.create("https://central.sonatype.com/solrsearch/select")),
         new HackerNewsConnector(http, URI.create("https://hn.algolia.com/api/v1/search")),
         new EurLexConnector(http, URI.create("https://publications.europa.eu/webapi/rdf/sparql")),
+        new FedlexConnector(http, URI.create("https://fedlex.data.admin.ch/sparqlendpoint")),
         new ClinicalTrialsConnector(http, URI.create("https://clinicaltrials.gov/api/v2/studies")),
         new OpenFdaConnector(http, URI.create("https://api.fda.gov/drug/label.json")),
         new SecEdgarConnector(http, URI.create("https://efts.sec.gov/LATEST/search-index")),

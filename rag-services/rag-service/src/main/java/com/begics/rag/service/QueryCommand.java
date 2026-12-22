@@ -20,7 +20,16 @@ public record QueryCommand(
     boolean mayImportPapers,
     List<ApiModels.ConversationTurn> history,
     boolean noCache,
-    com.begics.rag.retrieval.AnswerPreset preset) {
+    com.begics.rag.retrieval.AnswerPreset preset,
+    boolean presetExplicit) {
+  public QueryCommand(
+      String question, List<String> searchQueries, UUID workspaceId, DocumentStore.DocumentFilter filter,
+      String assistantMode, AnswerProgress progress, String promptVersion, boolean mayImportPapers,
+      List<ApiModels.ConversationTurn> history, boolean noCache, com.begics.rag.retrieval.AnswerPreset preset) {
+    this(question, searchQueries, workspaceId, filter, assistantMode, progress, promptVersion, mayImportPapers,
+        history, noCache, preset, true);
+  }
+
   public QueryCommand(
       String question, List<String> searchQueries, UUID workspaceId, DocumentStore.DocumentFilter filter,
       String assistantMode, AnswerProgress progress, String promptVersion, boolean mayImportPapers,
@@ -57,10 +66,13 @@ public record QueryCommand(
   /** {@code mayImportPapers}: the caller may import papers, so paper suggestions may be offered. */
   public static QueryCommand direct(
       ApiModels.QueryRequest request, UUID workspaceId, AnswerProgress progress, boolean mayImportPapers) {
+    boolean explicit = !com.begics.rag.retrieval.DifficultyRouter.isAutoOrBlank(request.preset());
+    com.begics.rag.retrieval.AnswerPreset preset = explicit
+        ? preset(request.preset()) : com.begics.rag.retrieval.AnswerPreset.BALANCED;
     return new QueryCommand(request.question(), List.of(request.question()), workspaceId,
         new DocumentStore.DocumentFilter(request.source(), request.documentType(), request.sources()),
         request.assistantMode(), progress, request.promptVersion(), mayImportPapers,
-        request.history(), Boolean.TRUE.equals(request.noCache()), preset(request.preset()));
+        request.history(), Boolean.TRUE.equals(request.noCache()), preset, explicit);
   }
 
   /** The named preset, or a 400 answer for an unknown name. */
@@ -73,10 +85,16 @@ public record QueryCommand(
     }
   }
 
+  /** Returns a copy with the selected preset marked explicit so it is not routed again. */
+  public QueryCommand withPreset(com.begics.rag.retrieval.AnswerPreset selected) {
+    return new QueryCommand(question, searchQueries, workspaceId, filter, assistantMode, progress, promptVersion,
+        mayImportPapers, history, noCache, selected, true);
+  }
+
   /** The same operation for a standalone question: searched and answered as that question, without history. */
   public QueryCommand standalone(String standaloneQuestion) {
     List<String> queries = searchQueries.equals(List.of(question)) ? List.of(standaloneQuestion) : searchQueries;
     return new QueryCommand(standaloneQuestion, queries, workspaceId, filter, assistantMode, progress, promptVersion,
-        mayImportPapers, List.of(), noCache, preset);
+        mayImportPapers, List.of(), noCache, preset, presetExplicit);
   }
 }

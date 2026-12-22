@@ -1,10 +1,13 @@
 package com.begics.rag.cache;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
+import org.springframework.data.redis.core.Cursor;
+import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import tools.jackson.core.JacksonException;
 
@@ -57,6 +60,25 @@ final class SharedCacheTier {
       log.warn("Could not serialize shared RAG cache entry for cache={}", cacheName);
     } catch (DataAccessException exception) {
       recordFailure(recordError, "write");
+    }
+  }
+
+  void deleteByPrefix(String cacheName, String prefix, Runnable recordError) {
+    if (redis == null) {
+      return;
+    }
+    String pattern = redisKey(cacheName, prefix) + "*";
+    ScanOptions options = ScanOptions.scanOptions().match(pattern).count(100).build();
+    try (Cursor<byte[]> cursor = redis.executeWithStickyConnection(
+        connection -> connection.keyCommands().scan(options))) {
+      if (cursor == null) {
+        return;
+      }
+      while (cursor.hasNext()) {
+        redis.delete(new String(cursor.next(), StandardCharsets.UTF_8));
+      }
+    } catch (DataAccessException exception) {
+      recordFailure(recordError, "delete");
     }
   }
 

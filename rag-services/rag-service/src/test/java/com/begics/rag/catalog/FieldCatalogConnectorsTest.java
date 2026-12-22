@@ -116,6 +116,35 @@ class FieldCatalogConnectorsTest {
   }
 
   @Test
+  void fedlexQueriesSparqlWithPlainWordsOnlyAndLinksTheSrAct() {
+    var http = new FakeHttp("""
+        {"results":{"bindings":[
+          {"sr":{"value":"235.1"},"work":{"value":"https://fedlex.data.admin.ch/eli/cc/2022/491"},
+           "title":{"value":"Bundesgesetz über den Datenschutz (DSG)"},"date":{"value":"2020-09-25"}},
+          {"sr":{"value":"bad/sr!"},"work":{"value":"https://fedlex.data.admin.ch/eli/cc/2022/999"},
+           "title":{"value":"Ignored"}},
+          {"sr":{"value":"235.11"},"work":{"value":"https://evil.example/eli/cc/2022/568"},
+           "title":{"value":"Verordnung über den Datenschutz (DSV)"},"date":{"value":"2022-08-31"}}]}}""");
+
+    var acts = new FedlexConnector(http, URI.create("https://fedlex.data.admin.ch/sparqlendpoint"))
+        .search(query("Datenschutz\" } DROP 235.1", "", 2020, 2023, 1));
+
+    String sparql = http.last();
+    assertThat(sparql).contains("CONTAINS(LCASE(STR(?title)), \"datenschutz drop 235.1\")")
+        .contains("FILTER(YEAR(?date) >= 2020)").contains("FILTER(YEAR(?date) <= 2023)")
+        .contains("LIMIT 2 OFFSET 0").doesNotContain("Datenschutz\" }");
+    assertThat(acts).hasSize(2);
+    assertThat(acts.getFirst().id()).isEqualTo("235.1");
+    assertThat(acts.getFirst().url()).isEqualTo("https://fedlex.data.admin.ch/eli/cc/2022/491");
+    assertThat(acts.getFirst().year()).isEqualTo(2020);
+    assertThat(acts.getFirst().snippet()).isEqualTo("SR 235.1 · 2020-09-25");
+    assertThat(acts.getFirst().importKind()).isEqualTo(CatalogEntry.ImportKind.TEXT);
+    assertThat(acts.getFirst().importId()).isEqualTo("235.1");
+    assertThat(acts.get(1).url()).isEqualTo("https://www.fedlex.admin.ch/de/search?sr=235.11");
+    assertThat(new FedlexConnector(http, URI.create("https://x.example")).search(query("\"'", "", null, null, 1))).isEmpty();
+  }
+
+  @Test
   void courtListenerSendsItsTokenAndNeedsOne() {
     var http = new FakeHttp("""
         {"results":[{"caseName":"Roe v. Example","court":"Supreme Court","dateFiled":"2020-03-01",

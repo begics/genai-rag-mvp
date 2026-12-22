@@ -100,7 +100,7 @@ class ScholarlyImportIT {
     var licenses = new LicensePolicy(LicensePolicy.DEFAULT_ALLOWED);
     var openTexts = new OpenTextSources(fetcher, tools.jackson.databind.json.JsonMapper.builder().build(),
         new OpenTextSources.Endpoints(server.uri("/gutendex/"), "127.0.0.1", server.uri("/archive/"),
-            server.uri("/ct/"), server.uri("/fda"), server.uri("/eurlex")));
+            server.uri("/ct/"), server.uri("/fda"), server.uri("/eurlex"), server.uri("/fedlex"), "127.0.0.1"));
     return new ScholarlyImportService(true, arxiv, mock(UnpaywallClient.class), fetcher, licenses, sources, uploads,
         transactions, limits, openTexts);
   }
@@ -308,7 +308,7 @@ class ScholarlyImportIT {
 
   @Test
   void theDatabaseOnlyAcceptsKnownImportSources() {
-    for (String type : new String[] {"GUTENBERG", "INTERNET_ARCHIVE", "CLINICAL_TRIALS", "OPENFDA", "EUR_LEX"}) {
+    for (String type : new String[] {"GUTENBERG", "INTERNET_ARCHIVE", "CLINICAL_TRIALS", "OPENFDA", "EUR_LEX", "FEDLEX"}) {
       assertThat(sources.claim(workspace, type, "x", "alice", Duration.ofMinutes(10)))
           .isInstanceOf(ScholarlySourceStore.Claim.Claimed.class);
     }

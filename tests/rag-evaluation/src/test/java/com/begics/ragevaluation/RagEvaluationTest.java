@@ -42,6 +42,7 @@ class RagEvaluationTest {
         case CORRECTIVE -> CorrectiveEvaluation.run(session);
         case PAIRED_FAIRNESS -> PairedFairnessEvaluation.run(session);
         case ABLATION -> AblationEvaluation.run(session);
+        case MCP -> McpEvaluation.run(session);
         case EXTRACTION -> GroundedAnswerEvaluation.runExtractionEvaluation(session);
         case RAGAS -> GroundedAnswerEvaluation.runHsluEvaluation(session, true);
         default -> throw new IllegalStateException("Suite handler requires no workspace: " + suite.handler());

@@ -180,16 +180,17 @@ class CatalogSearchServiceTest {
     assertThat(CatalogSource.forChoice(null)).allMatch(s -> s.group() == CatalogSource.Group.SCIENTIFIC).hasSize(8)
         .contains(CatalogSource.ZENODO);
     assertThat(CatalogSource.forChoice("theses")).containsExactly(CatalogSource.OPENALEX_THESES, CatalogSource.HAL_THESES);
-    assertThat(CatalogSource.forChoice("legal")).containsExactly(CatalogSource.EUR_LEX, CatalogSource.COURTLISTENER);
+    assertThat(CatalogSource.forChoice("legal")).containsExactly(CatalogSource.EUR_LEX, CatalogSource.FEDLEX,
+        CatalogSource.COURTLISTENER);
     assertThat(CatalogSource.forChoice("biomed")).containsExactly(CatalogSource.CLINICAL_TRIALS, CatalogSource.OPENFDA);
     assertThat(CatalogSource.forChoice("finance")).containsExactly(CatalogSource.SEC_EDGAR);
     assertThat(CatalogSource.forChoice("security")).containsExactly(CatalogSource.NVD);
     assertThat(CatalogSource.forChoice("code")).containsExactly(CatalogSource.GITHUB, CatalogSource.STACK_OVERFLOW,
         CatalogSource.MAVEN_CENTRAL, CatalogSource.HACKER_NEWS);
-    assertThat(CatalogSource.forChoice("all")).hasSize(27).doesNotContain(CatalogSource.WEBPAGE);
+    assertThat(CatalogSource.forChoice("all")).hasSize(28).doesNotContain(CatalogSource.WEBPAGE);
     assertThat(CatalogSource.forChoice("gutenberg")).containsExactly(CatalogSource.GUTENBERG);
     assertThat(CatalogSource.forChoice("hacker_news")).containsExactly(CatalogSource.HACKER_NEWS);
-    assertThat(CatalogSource.values()).hasSize(28);
+    assertThat(CatalogSource.values()).hasSize(29);
     assertThatThrownBy(() -> CatalogSource.forChoice("everything")).isInstanceOf(IllegalArgumentException.class);
   }
 
@@ -200,6 +201,7 @@ class CatalogSearchServiceTest {
     assertThat(route.apply("Tesla 10-K annual report revenue")).isEqualTo(CatalogRoute.FINANCE);
     assertThat(route.apply("GDPR fines by the CJEU")).isEqualTo(CatalogRoute.LEGAL);
     assertThat(route.apply("Urteil zur DSGVO")).isEqualTo(CatalogRoute.LEGAL);
+    assertThat(route.apply("revDSG Datenschutz")).isEqualTo(CatalogRoute.LEGAL);
     assertThat(route.apply("log4j remote code CVE")).isEqualTo(CatalogRoute.SECURITY);
     assertThat(route.apply("PhD dissertation on glaciers")).isEqualTo(CatalogRoute.THESES);
     assertThat(route.apply("Spring Boot exception in Kubernetes")).isEqualTo(CatalogRoute.CODE);
@@ -207,7 +209,8 @@ class CatalogSearchServiceTest {
     assertThat(route.apply("attention in neural networks")).isEqualTo(CatalogRoute.SCIENTIFIC);
     // Whole words only: "secure" is not "sec", "courtesy" is not "court".
     assertThat(route.apply("secure courtesy messages")).isEqualTo(CatalogRoute.SCIENTIFIC);
-    assertThat(CatalogRoute.LEGAL.sources()).contains(CatalogSource.EUR_LEX, CatalogSource.COURTLISTENER);
+    assertThat(CatalogRoute.LEGAL.sources()).contains(CatalogSource.EUR_LEX, CatalogSource.FEDLEX,
+        CatalogSource.COURTLISTENER);
     assertThat(CatalogRoute.SCIENTIFIC.sources()).contains(CatalogSource.ZENODO).doesNotContain(CatalogSource.WEBPAGE);
     assertThat(CatalogRoute.BIOMED.label()).isEqualTo("Biomedical");
   }

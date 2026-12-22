@@ -191,7 +191,7 @@ public class GroundedGenerator implements Generator {
     recordStage("prompt", System.nanoTime() - promptStarted);
     // Regenerate asks for a new answer: the cache is skipped for the lookup, and the new answer replaces the old one.
     var cachedAnswer = request.noCache() ? java.util.Optional.<ApiModels.QueryResponse>empty()
-        : timed("answer_cache", () -> queryCache.answer(answerCacheKey));
+        : timed("answer_cache", () -> queryCache.answer(request.workspaceId().toString(), answerCacheKey));
     if (cachedAnswer.isPresent()) {
       ApiModels.QueryResponse cached = cachedAnswer.get();
       ApiModels.ExecutionMetadata cachedMetadata = cached.executionMetadata();
@@ -213,7 +213,7 @@ public class GroundedGenerator implements Generator {
           request, onDraft, sources, context, effectiveQuestion, diagnosticId, traceId, attempt);
       recordDecision(diagnosticId, traceId, request, effectiveQuestion, context, decision);
       if (decision.result().outcome() == GenerationResult.Outcome.ANSWERED) {
-        queryCache.cacheAnswer(answerCacheKey, decision.result().response());
+        queryCache.cacheAnswer(request.workspaceId().toString(), answerCacheKey, decision.result().response());
       }
       return decision.result();
     } catch (RuntimeException | Error failure) {

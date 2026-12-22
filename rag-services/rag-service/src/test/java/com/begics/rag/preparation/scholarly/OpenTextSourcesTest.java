@@ -26,7 +26,7 @@ class OpenTextSourcesTest {
     fetcher = StubServer.loopbackFetcher();
     sources = new OpenTextSources(fetcher, JsonMapper.builder().build(), new OpenTextSources.Endpoints(
         server.uri("/gutendex/"), "127.0.0.1", server.uri("/archive/"), server.uri("/ct/"), server.uri("/fda"),
-        server.uri("/eurlex")));
+        server.uri("/eurlex"), server.uri("/fedlex"), "127.0.0.1"));
   }
 
   @AfterEach
@@ -168,6 +168,53 @@ class OpenTextSourcesTest {
     assertThat(act.year()).isEqualTo(2016);
     assertThat(act.url()).isEqualTo("https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32016R0679");
     assertThat(server.requests.getLast().getQuery()).isEqualTo("uri=CELEX:32016R0679");
+  }
+
+  @Test
+  void aSwissFederalActIsFetchedFromFedlexAsHtml() {
+    String fileUrl = server.uri("/fedlex-doc/cc-2022-491.html").toString();
+    String workUrl = server.uri("/eli/cc/2022/491").toString();
+    server.on("/fedlex", exchange -> {
+      String query = exchange.getRequestURI().getQuery();
+      assertThat(query).contains("skos:notation").contains("235.1");
+      StubServer.respond(exchange, 200, "application/sparql-results+json", """
+          {"results":{"bindings":[{"work":{"value":"%s"},
+            "title":{"value":"Bundesgesetz über den Datenschutz (DSG)"},
+            "date":{"value":"2020-09-25"},
+            "fileUrl":{"value":"%s"}}]}}""".formatted(workUrl, fileUrl));
+    });
+    server.on("/fedlex-doc/cc-2022-491.html", exchange -> StubServer.respond(exchange, 200, "text/html; charset=UTF-8",
+        "<!DOCTYPE html><html><head><title>SR 235.1</title></head><body><h1>DSG</h1><p>Art. 1 Zweck</p></body></html>"));
+
+    var act = sources.fetch(Source.FEDLEX, "235.1");
+
+    assertThat(act.title()).isEqualTo("Bundesgesetz über den Datenschutz (DSG)");
+    assertThat(act.authors()).isEqualTo("Swiss Confederation (Fedlex)");
+    assertThat(act.year()).isEqualTo(2020);
+    assertThat(act.license()).isEqualTo("free-of-copyright (Art. 5 URG, Fedlex)");
+    assertThat(act.url()).isEqualTo(workUrl);
+    assertThat(act.extension()).isEqualTo("html");
+    assertThat(new String(act.content(), StandardCharsets.UTF_8)).contains("Art. 1 Zweck");
+  }
+
+  @Test
+  void fedlexRefusesOffSiteOrMissingHtmlAndInvalidSrNumbers() {
+    server.on("/fedlex", exchange -> {
+      String q = exchange.getRequestURI().getQuery();
+      if (q.contains("999.9")) {
+        StubServer.respond(exchange, 200, "application/sparql-results+json", "{\"results\":{\"bindings\":[]}}");
+      } else {
+        StubServer.respond(exchange, 200, "application/sparql-results+json", """
+            {"results":{"bindings":[{"title":{"value":"Off-site"},
+              "fileUrl":{"value":"https://evil.example/act.html"}}]}}""");
+      }
+    });
+
+    assertStatus(() -> sources.fetch(Source.FEDLEX, "999.9"), HttpStatus.NOT_FOUND, "no consolidated HTML act");
+    assertStatus(() -> sources.fetch(Source.FEDLEX, "235.1"), HttpStatus.NOT_FOUND, "no HTML edition on Fedlex");
+    for (String bad : new String[] {"235.1\" } DROP", "../x", "abc", "", null}) {
+      assertStatus(() -> Source.FEDLEX.checkedId(bad), HttpStatus.BAD_REQUEST, "not a valid identifier");
+    }
   }
 
   @Test

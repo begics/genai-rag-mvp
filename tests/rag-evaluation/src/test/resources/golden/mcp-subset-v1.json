@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "description": "Synthetic test subset for evaluating the /api/mcp JSON-RPC 2.0 server contract (P8, HSLU M3). Covers workspace search, grounded answering with source attribution, abstention on uncovered questions, and tool-level error reporting.",
+  "documents": [
+    {
+      "id": "mcp-retention",
+      "source": "mcp-retention-policy.txt",
+      "content": "Synthetic archive policy for Lakefront Labs AG. Audit logs are retained for 365 days in immutable storage. Deleted workspace documents are purged from the vector index immediately and from object storage via the background deletion queue."
+    },
+    {
+      "id": "mcp-support",
+      "source": "mcp-support-sla.txt",
+      "content": "Synthetic support handbook for Lakefront Labs AG. Severity-1 incidents require an initial engineering response within 30 minutes and a status update every 60 minutes until resolved. The security contact alias is security@lakefront.example."
+    }
+  ],
+  "searches": [
+    {
+      "id": "search-retention",
+      "query": "audit logs retained days",
+      "expectedSource": "mcp-retention-policy.txt"
+    },
+    {
+      "id": "search-sla",
+      "query": "Severity-1 incident response minutes",
+      "expectedSource": "mcp-support-sla.txt"
+    }
+  ],
+  "questions": [
+    {
+      "id": "ask-retention",
+      "question": "How many days are audit logs retained at Lakefront Labs AG?",
+      "abstain": false,
+      "required": ["365"],
+      "expectedSource": "mcp-retention-policy.txt"
+    },
+    {
+      "id": "ask-sla",
+      "question": "Within how many minutes must Lakefront Labs AG respond to a Severity-1 incident?",
+      "abstain": false,
+      "required": ["30"],
+      "expectedSource": "mcp-support-sla.txt"
+    },
+    {
+      "id": "ask-uncovered",
+      "question": "What is the annual dividend payout for Lakefront Labs AG shareholders?",
+      "abstain": true,
+      "required": []
+    }
+  ]
+}

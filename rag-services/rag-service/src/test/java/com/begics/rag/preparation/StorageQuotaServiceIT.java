@@ -235,6 +235,26 @@ class StorageQuotaServiceIT {
   }
 
   @Test
+  void erasesCachedAnswersDiagnosticsAndPendingQueueEntryWhenDeletingAFile() {
+    var diagnostics = mock(com.begics.rag.store.QueryDiagnosticsStore.class);
+    var cache = mock(com.begics.rag.cache.RagQueryCache.class);
+    quota = new StorageQuotaService(jdbc, objects, documents, jobs, transcription, DocumentLimits.defaults(), null,
+        diagnostics, cache);
+    UUID documentId = UUID.randomUUID();
+    String key = key("erased.txt");
+    jdbc.update("insert into documents(id, workspace_id, source, document_type) values (?, ?, ?, 'txt')",
+        documentId, workspaceId, key);
+
+    quota.delete("owner", workspaceId, key);
+
+    verify(diagnostics).deleteByDocumentIds(workspaceId, List.of(documentId.toString()));
+    verify(documents).deleteBySource(workspaceId, key);
+    verify(cache).invalidateWorkspaceAnswers(workspaceId);
+    verify(objects).delete(key);
+    assertThat(jdbc.queryForList("select object_key from pending_object_deletions", String.class)).isEmpty();
+  }
+
+  @Test
   void refusesToDeleteFilesThatAreBeingIndexedOrBelongToAnotherWorkspace() {
     when(jobs.hasActiveObjectKey(workspaceId, key("a.txt"))).thenReturn(true);
 

@@ -21,9 +21,9 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * Texts that catalogs offer under a public-domain or open licence: Project Gutenberg books, Internet Archive texts,
- * ClinicalTrials.gov studies, openFDA drug labels and EUR-Lex acts. Each is fetched again by its identifier from the
- * source's own API (never from a link a client sent), checked against the source's licence rule and returned as a
- * text, Markdown or HTML file for the ordinary upload, screening and review path.
+ * ClinicalTrials.gov studies, openFDA drug labels, EUR-Lex acts and Fedlex Swiss federal acts. Each is fetched again
+ * by its identifier from the source's own API (never from a link a client sent), checked against the source's licence
+ * rule and returned as a text, Markdown or HTML file for the ordinary upload, screening and review path.
  */
 public class OpenTextSources {
   static final long MAX_METADATA_BYTES = 2L * 1024 * 1024;
@@ -40,7 +40,8 @@ public class OpenTextSources {
     INTERNET_ARCHIVE("[A-Za-z0-9][A-Za-z0-9._-]{0,99}"),
     CLINICAL_TRIALS("NCT\\d{8}"),
     OPENFDA("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"),
-    EUR_LEX("[0-9A-Za-z()./_-]{3,60}");
+    EUR_LEX("[0-9A-Za-z()./_-]{3,60}"),
+    FEDLEX("\\d{1,3}(?:\\.\\d{1,4}){0,4}");
 
     private final Pattern id;
 
@@ -71,11 +72,12 @@ public class OpenTextSources {
 
   /** The sources' API addresses; tests point them at a local server. */
   public record Endpoints(URI gutendex, String gutenbergSite, URI archive, URI clinicalTrials, URI openFda,
-                          URI eurLex) {
+                          URI eurLex, URI fedlexSparql, String fedlexSite) {
     public static Endpoints production() {
       return new Endpoints(URI.create("https://gutendex.com/books/"), "gutenberg.org", URI.create("https://archive.org/"),
           URI.create("https://clinicaltrials.gov/api/v2/studies/"), URI.create("https://api.fda.gov/drug/label.json"),
-          URI.create("https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/"));
+          URI.create("https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/"),
+          URI.create("https://fedlex.data.admin.ch/sparqlendpoint"), "fedlex.admin.ch");
     }
   }
 
@@ -96,6 +98,7 @@ public class OpenTextSources {
       case CLINICAL_TRIALS -> clinicalTrial(id);
       case OPENFDA -> drugLabel(id);
       case EUR_LEX -> eurLex(id);
+      case FEDLEX -> fedlex(id);
     };
   }
 
@@ -237,6 +240,54 @@ public class OpenTextSources {
     return new OpenText(actTitle(html, celex), "", year(celex), "eu-reuse (Commission Decision 2011/833/EU)",
         "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:" + URLEncoder.encode(celex, StandardCharsets.UTF_8),
         "html", html.getBytes(StandardCharsets.UTF_8));
+  }
+
+  private OpenText fedlex(String sr) {
+    String sparql = "PREFIX jolux: <http://data.legilux.public.lu/resource/ontology/jolux#> "
+        + "PREFIX skos: <http://www.w3.org/2004/02/skos/core#> "
+        + "SELECT ?work ?title ?date ?fileUrl WHERE { "
+        + "?work a jolux:ConsolidationAbstract . "
+        + "?work jolux:classifiedByTaxonomyEntry/skos:notation \"" + sr + "\" . "
+        + "?expr jolux:realizes ?work . "
+        + "?expr jolux:language <http://publications.europa.eu/resource/authority/language/DEU> . "
+        + "?expr jolux:title ?title . "
+        + "OPTIONAL { ?work jolux:dateDocument ?date } "
+        + "?man jolux:isEmbodiedBy ?expr . "
+        + "?man jolux:format <http://publications.europa.eu/resource/authority/file-type/HTML> . "
+        + "?man jolux:isExemplifiedBy ?fileUrl . "
+        + "} ORDER BY DESC(?date) LIMIT 1";
+    URI queryUri = URI.create(endpoints.fedlexSparql() + "?query=" + URLEncoder.encode(sparql, StandardCharsets.UTF_8));
+    JsonNode row = sparqlMetadata(queryUri).path("results").path("bindings").path(0);
+    if (row.isMissingNode()) throw notFound("Fedlex has no consolidated HTML act with this SR number");
+    // Only follow a document URL hosted on Fedlex's own site (or the loopback test server).
+    URI fileUri = onFedlexSite(row.path("fileUrl").path("value").asString(""));
+    if (fileUri == null) throw notFound("This Fedlex act has no HTML edition on Fedlex");
+    String html = utf8(download(fileUri, "text/html, application/xhtml+xml"));
+    if (!html.substring(0, Math.min(html.length(), 4_000)).toLowerCase(Locale.ROOT).contains("<html")) {
+      throw unreadable("Fedlex did not return the act's text");
+    }
+    String title = oneLine(row.path("title").path("value").asString(""));
+    if (title.isEmpty()) title = "Swiss federal act SR " + sr;
+    String date = row.path("date").path("value").asString("");
+    URI workUri = onFedlexSite(row.path("work").path("value").asString(""));
+    String pageUrl = workUri != null ? workUri.toString()
+        : "https://www.fedlex.admin.ch/de/search?sr=" + URLEncoder.encode(sr, StandardCharsets.UTF_8);
+    return new OpenText(title, "Swiss Confederation (Fedlex)", year(date), "free-of-copyright (Art. 5 URG, Fedlex)",
+        pageUrl, "html", html.getBytes(StandardCharsets.UTF_8));
+  }
+
+  private URI onFedlexSite(String url) {
+    URI direct = onSite(url, endpoints.fedlexSite());
+    if (direct != null) return direct;
+    return "fedlex.admin.ch".equalsIgnoreCase(endpoints.fedlexSite()) ? onSite(url, "fedlex.data.admin.ch") : null;
+  }
+
+  private JsonNode sparqlMetadata(URI uri) {
+    try {
+      return json.readTree(download(uri, "application/sparql-results+json", MAX_METADATA_BYTES));
+    } catch (JacksonException invalid) {
+      throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "The catalog sent an unreadable answer", invalid);
+    }
   }
 
   /** The act's title paragraphs ({@code doc-ti}); the page title is only a file name. */

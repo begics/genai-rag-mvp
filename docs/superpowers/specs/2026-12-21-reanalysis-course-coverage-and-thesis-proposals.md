@@ -211,14 +211,14 @@ page or less.
 |---|---|---|---|---|
 | P1 | Unicode tag and invisible-character stripping (ingestion, questions, answers) + smuggling cases | Small | RQ3 | Implemented and covered offline, including contextual preservation of single variation selectors on eligible base characters. |
 | P2 | Counterfactual fairness suite in the live gate | Small | RQ3 | Implemented with synthetic matched pairs and non-vacuous checks; paid live validation has not run. |
-| P3 | Audit trail and erasure across object storage, index, caches, logs and traces | Medium | RQ3, M2 Trustworthy | The audit trail exists; end-to-end erasure across all listed stores still needs verification. |
+| P3 | Audit trail and erasure across object storage, index, caches, logs and traces | Medium | RQ3, M2 Trustworthy | Implemented and verified offline (`docs/erasure-and-audit.md`): hash-chained audit trail excludes content; file delete now also erases `query_diagnostics` references, workspace-scoped Caffeine/Redis answer cache entries, and completed `pending_object_deletions` rows. |
 | P4 | Evaluation arm switches (A0–A4, retry prompt variant, real HyDE) for the live suites | Small–medium | RQ1 | A0–A4, HyDE (H) and the quote-first retry (R) are implemented. The [ablation guide](../../evaluation-ablation.md) defines the paired A3 vs. R comparison; live results are still needed. |
-| P5 | Difficulty router: preset selection with pluggable classifier, served locally | Medium | RQ4 | Open |
+| P5 | Difficulty router: preset selection with pluggable classifier, served locally | Medium | RQ4 | Implemented and verified offline (`DifficultyRouter`, `HeuristicDifficultyClassifier`, loopback-only `HttpDifficultyClassifier`, `DifficultyRouterConfiguration`); disabled by default (`rag.router.enabled=false`). |
 | P6 | Local OpenAI-compatible endpoint for chat and embeddings (MLX, llama.cpp or Ollama) as a configuration | Small–medium | RQ4 | Implemented and verified offline; no live model benchmark has run. |
-| P7 | ANN, truncation and permission-filter measurement script (extends the multi-workspace check) | Small | M2 Production | Open |
-| P8 | MCP evaluation client for a test subset | Small | M3 | Open |
-| P9 | Provider-incident replay (fault injection for 429 and outage) | Small | M6 LLMOps | Open |
-| P10 | Fedlex connector and importer (revDSG texts) | Small | Data | Open |
+| P7 | ANN, truncation and permission-filter measurement script (extends the multi-workspace check) | Small | M2 Production | Implemented (`VectorSearchBenchmark`, extended `MultiWorkspaceVectorSearchIT`, `scripts/testing/vector-benchmark.sh`, `VectorSearchBenchmarkTest`); local Testcontainers pgvector run on 2026-12-23 (30 workspaces × 600 chunks, 800 dims, synthetic vectors): 0 permission leaks in every configuration; filtered recall@10 for on-topic queries 0.78 / 0.97 / 1.00 / 1.00 and for off-topic queries 0.60 / 0.71 / 0.70 / 1.00 at `ef_search` 10 / 40 / 100 / 200; truncation figures are not representative because the synthetic vectors are not Matryoshka-trained. |
+| P8 | MCP evaluation client for a test subset | Small | M3 | Implemented as opt-in `mcp-live` suite and verified offline; live run requires spending approval. |
+| P9 | Provider-incident replay (fault injection for 429 and outage) | Small | M6 LLMOps | Implemented as offline test-scope loopback replay (`ProviderIncidentReplay` / `ProviderIncidentReplayTest`) writing `target/provider-incident-replay-report.json`. |
+| P10 | Fedlex connector and importer (revDSG texts) | Small | Data | Implemented (`FedlexConnector`, `OpenTextSources.Source.FEDLEX`, `V54__allow_fedlex_import_source.sql`, Library labels) and verified offline. |
 
 **Alternative B (trustworthiness angle)** remains possible: *Trustworthy knowledge systems in practice*, built on
 P1–P3; it would need the same module table to cover everything.
@@ -252,7 +252,8 @@ module adds a dimension to the same guarantee rather than a separate project.
 The original build order is no longer current. Remaining work and validation gaps are:
 
 1. With explicit deployment and spending approval, run the P2 fairness gate and compare P4 arms A3 and R on the same fixtures. Record the paired results to show whether the quote-first prompt changes outcomes.
-2. Implement **P8, P9, P10**, then verify **P3** erasure across object storage, the index, caches, logs and traces. Record any retained copies and address the gaps. **P5**, **P7** and P6's live-model benchmark also remain open.
+2. P1–P10 are implemented. Still open: P6's live-model benchmark, P8's live `mcp-live` run and live validation
+   of the P5 router (it is off by default). See [`docs/erasure-and-audit.md`](../../erasure-and-audit.md) for the P3 erasure inventory and known TTL/multi-instance caveats.
 3. Docs: README feature overview, `docs/HOWTO.md` (user, MCP integrator, operator), docs index, architecture
    refresh, use cases in UC format.
 4. Catalogs: OpenReview, Hugging Face datasets, swisscovery and the "RAG and IR research" group (Fedlex is P10).

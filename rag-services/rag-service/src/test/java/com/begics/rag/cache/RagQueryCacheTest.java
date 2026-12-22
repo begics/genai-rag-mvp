@@ -14,6 +14,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.data.redis.connection.RedisKeyCommands;
+import org.springframework.data.redis.core.Cursor;
+import org.springframework.data.redis.core.RedisCallback;
+import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import tools.jackson.databind.ObjectMapper;
@@ -172,6 +176,55 @@ class RagQueryCacheTest {
         .containsExactly(0.5f, 1.5f, -2.0f);
   }
 
+  @Test
+  void invalidatesOnlyTheDeletedWorkspaceAnswersAcrossLocalAndSharedTiers() {
+    Map<String, String> sharedEntries = new ConcurrentHashMap<>();
+    StringRedisTemplate redis = sharedRedis(sharedEntries);
+    RagQueryCache firstInstance =
+        new RagQueryCache(10, Duration.ofMinutes(5), new SimpleMeterRegistry(), redis, new ObjectMapper());
+    RagQueryCache secondInstance =
+        new RagQueryCache(10, Duration.ofMinutes(5), new SimpleMeterRegistry(), redis, new ObjectMapper());
+    ApiModels.SourceReference docA = new ApiModels.SourceReference("doc-a", "a.txt", 0, "alpha");
+    ApiModels.SourceReference docB = new ApiModels.SourceReference("doc-b", "b.txt", 0, "beta");
+    String keyA = firstInstance.answerKey("ws-a", "question", List.of(docA));
+    String keyB = firstInstance.answerKey("ws-b", "question", List.of(docB));
+    firstInstance.cacheAnswer("ws-a", keyA, new ApiModels.QueryResponse("answer a", List.of(docA)));
+    firstInstance.cacheAnswer("ws-b", keyB, new ApiModels.QueryResponse("answer b", List.of(docB)));
+
+    assertThat(secondInstance.answer("ws-a", keyA)).isPresent();
+    assertThat(secondInstance.answer("ws-b", keyB)).isPresent();
+
+    firstInstance.invalidateWorkspaceAnswers("ws-a");
+
+    RagQueryCache freshReader =
+        new RagQueryCache(10, Duration.ofMinutes(5), new SimpleMeterRegistry(), redis, new ObjectMapper());
+    assertThat(firstInstance.answer("ws-a", keyA)).isEmpty();
+    assertThat(freshReader.answer("ws-a", keyA)).isEmpty();
+    assertThat(sharedEntries.keySet()).noneMatch(key -> key.startsWith("rag:query-cache:answer:ws-a:"));
+    assertThat(firstInstance.answer("ws-b", keyB)).isPresent();
+    assertThat(freshReader.answer("ws-b", keyB)).isPresent();
+  }
+
+  @Test
+  void keepsLocalInvalidationWorkingWhenSharedRedisScanFails() {
+    StringRedisTemplate redis = mock(StringRedisTemplate.class);
+    @SuppressWarnings("unchecked")
+    ValueOperations<String, String> values = mock(ValueOperations.class);
+    when(redis.opsForValue()).thenReturn(values);
+    when(redis.executeWithStickyConnection(any()))
+        .thenThrow(new RedisConnectionFailureException("scan unavailable"));
+    SimpleMeterRegistry meters = new SimpleMeterRegistry();
+    RagQueryCache cache = new RagQueryCache(10, Duration.ofMinutes(5), meters, redis, new ObjectMapper());
+    String key = cache.answerKey("ws-1", "q", List.of());
+    cache.cacheAnswer("ws-1", key, new ApiModels.QueryResponse("cached", List.of()));
+
+    cache.invalidateWorkspaceAnswers("ws-1");
+
+    assertThat(cache.answer("ws-1", key)).isEmpty();
+    assertThat(meters.get("rag.cache.errors").tag("cache", "answer").tag("tier", "shared").counter().count())
+        .isEqualTo(1);
+  }
+
   private static StringRedisTemplate sharedRedis(Map<String, String> entries) {
     StringRedisTemplate redis = mock(StringRedisTemplate.class);
     @SuppressWarnings("unchecked")
@@ -182,6 +235,28 @@ class RagQueryCacheTest {
       entries.put(invocation.getArgument(0), invocation.getArgument(1));
       return null;
     }).when(values).set(anyString(), anyString(), any(Duration.class));
+    when(redis.delete(anyString())).thenAnswer(invocation -> entries.remove(invocation.getArgument(0)) != null);
+    when(redis.executeWithStickyConnection(any())).thenAnswer(invocation -> {
+      @SuppressWarnings("unchecked")
+      RedisCallback<Cursor<byte[]>> callback = invocation.getArgument(0);
+      var connection = mock(org.springframework.data.redis.connection.RedisConnection.class);
+      RedisKeyCommands keyCommands = mock(RedisKeyCommands.class);
+      when(connection.keyCommands()).thenReturn(keyCommands);
+      when(keyCommands.scan(any(ScanOptions.class))).thenAnswer(scanInvocation -> {
+        ScanOptions options = scanInvocation.getArgument(0);
+        String prefix = options.getPattern().replace("*", "");
+        var iterator = entries.keySet().stream()
+            .filter(key -> key.startsWith(prefix))
+            .map(key -> key.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+            .toList().iterator();
+        @SuppressWarnings("unchecked")
+        Cursor<byte[]> cursor = mock(Cursor.class);
+        when(cursor.hasNext()).thenAnswer(ignored -> iterator.hasNext());
+        when(cursor.next()).thenAnswer(ignored -> iterator.next());
+        return cursor;
+      });
+      return callback.doInRedis(connection);
+    });
     return redis;
   }
 }

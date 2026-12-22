@@ -142,7 +142,7 @@ function renderDetail(file) {
 const paperSourceTypes = {
   ARXIV: "arXiv", UNPAYWALL_OA: "DOI (open access, found through Unpaywall)", GUTENBERG: "Project Gutenberg book",
   INTERNET_ARCHIVE: "Internet Archive text", CLINICAL_TRIALS: "ClinicalTrials.gov study", OPENFDA: "openFDA drug label",
-  EUR_LEX: "EUR-Lex act"
+  EUR_LEX: "EUR-Lex act", FEDLEX: "Fedlex (Swiss federal law)"
 };
 
 function paperSourceFor(file) {

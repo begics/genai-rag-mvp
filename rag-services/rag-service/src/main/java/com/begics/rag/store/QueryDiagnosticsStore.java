@@ -36,4 +36,22 @@ public class QueryDiagnosticsStore {
   public int deleteExpired() {
     return jdbc.update("delete from query_diagnostics where created_at < now() - interval '7 days'");
   }
+
+  public int deleteByDocumentIds(UUID workspace, java.util.Collection<String> documentIds) {
+    if (documentIds == null || documentIds.isEmpty()) {
+      return 0;
+    }
+    return jdbc.update(connection -> {
+      var statement = connection.prepareStatement("""
+          delete from query_diagnostics
+           where workspace_id = ?
+             and exists (
+               select 1 from jsonb_array_elements(coalesce(detail->'response'->'sources', '[]'::jsonb)) as src
+                where src->>'documentId' = any(?))
+          """);
+      statement.setObject(1, workspace);
+      statement.setArray(2, connection.createArrayOf("text", documentIds.toArray(String[]::new)));
+      return statement;
+    });
+  }
 }

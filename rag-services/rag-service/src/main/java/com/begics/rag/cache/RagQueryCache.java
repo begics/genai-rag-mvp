@@ -132,14 +132,22 @@ public final class RagQueryCache {
   }
 
   public Optional<ApiModels.QueryResponse> answer(String key) {
-    Optional<ApiModels.QueryResponse> cached = answers.get(key);
+    return lookupAnswer(key);
+  }
+
+  public Optional<ApiModels.QueryResponse> answer(String workspaceId, String key) {
+    return lookupAnswer(scopedKey(workspaceId, key));
+  }
+
+  private Optional<ApiModels.QueryResponse> lookupAnswer(String storageKey) {
+    Optional<ApiModels.QueryResponse> cached = answers.get(storageKey);
     if (cached.isPresent()) {
       return cached;
     }
-    Optional<ApiModels.QueryResponse> sharedAnswer = sharedGetAnswer(key);
+    Optional<ApiModels.QueryResponse> sharedAnswer = sharedGetAnswer(storageKey);
     if (sharedAnswer.isPresent()) {
       ApiModels.QueryResponse copy = copyResponse(sharedAnswer.get());
-      answers.put(key, copy);
+      answers.put(storageKey, copy);
       answers.recordSharedHit();
       return Optional.of(copy);
     }
@@ -148,9 +156,36 @@ public final class RagQueryCache {
   }
 
   public void cacheAnswer(String key, ApiModels.QueryResponse response) {
+    storeAnswer(key, response);
+  }
+
+  public void cacheAnswer(String workspaceId, String key, ApiModels.QueryResponse response) {
+    storeAnswer(scopedKey(workspaceId, key), response);
+  }
+
+  private void storeAnswer(String storageKey, ApiModels.QueryResponse response) {
     ApiModels.QueryResponse copy = copyResponse(response);
-    answers.put(key, copy);
-    sharedPutAnswer(key, copy);
+    answers.put(storageKey, copy);
+    sharedPutAnswer(storageKey, copy);
+  }
+
+  public void invalidateWorkspaceAnswers(java.util.UUID workspaceId) {
+    if (workspaceId != null) {
+      invalidateWorkspaceAnswers(workspaceId.toString());
+    }
+  }
+
+  public void invalidateWorkspaceAnswers(String workspaceId) {
+    if (workspaceId == null || workspaceId.isBlank()) {
+      return;
+    }
+    String prefix = workspaceId + ":";
+    answers.invalidatePrefix(prefix);
+    shared.deleteByPrefix("answer", prefix, answers::recordSharedError);
+  }
+
+  private static String scopedKey(String workspaceId, String key) {
+    return Objects.requireNonNull(workspaceId, "workspaceId") + ":" + Objects.requireNonNull(key, "key");
   }
 
   public void purgeExpired() {
@@ -291,6 +326,11 @@ public final class RagQueryCache {
     }
 
     void cleanUp() {
+      cache.cleanUp();
+    }
+
+    void invalidatePrefix(String prefix) {
+      cache.asMap().keySet().removeIf(key -> key instanceof String text && text.startsWith(prefix));
       cache.cleanUp();
     }
 

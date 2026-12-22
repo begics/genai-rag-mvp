@@ -2,6 +2,7 @@ package com.begics.rag.preparation;
 
 import com.begics.rag.service.WorkspaceAccessService;
 
+import com.begics.rag.cache.RagQueryCache;
 import com.begics.rag.contract.ApiModels.PaperSourceResponse;
 import com.begics.rag.contract.ApiModels.StorageFileResponse;
 import com.begics.rag.contract.ApiModels.StorageUsageResponse;
@@ -11,6 +12,7 @@ import com.begics.rag.failure.DocumentLimits;
 import com.begics.rag.domain.SpeechTranscription;
 import com.begics.rag.storage.S3ObjectWriter;
 import com.begics.rag.store.IndexingJobStore;
+import com.begics.rag.store.QueryDiagnosticsStore;
 import com.begics.rag.store.ScholarlySourceStore;
 import java.util.HashMap;
 import java.util.List;
@@ -33,11 +35,14 @@ public class StorageQuotaService {
   private final SpeechTranscription transcription;
   private final DocumentLimits limits;
   private final ScholarlySourceStore paperSources;
+  private final QueryDiagnosticsStore diagnostics;
+  private final RagQueryCache queryCache;
 
   @org.springframework.beans.factory.annotation.Autowired
   public StorageQuotaService(
       JdbcTemplate jdbc, S3ObjectWriter objects, FileWorkflowDocumentAccess documents, IndexingJobStore jobs,
-      SpeechTranscription transcription, DocumentLimits limits, ScholarlySourceStore paperSources) {
+      SpeechTranscription transcription, DocumentLimits limits, ScholarlySourceStore paperSources,
+      QueryDiagnosticsStore diagnostics, RagQueryCache queryCache) {
     this.jdbc = jdbc;
     this.objects = objects;
     this.documents = documents;
@@ -45,6 +50,14 @@ public class StorageQuotaService {
     this.transcription = transcription;
     this.limits = limits;
     this.paperSources = paperSources;
+    this.diagnostics = diagnostics;
+    this.queryCache = queryCache;
+  }
+
+  public StorageQuotaService(
+      JdbcTemplate jdbc, S3ObjectWriter objects, FileWorkflowDocumentAccess documents, IndexingJobStore jobs,
+      SpeechTranscription transcription, DocumentLimits limits, ScholarlySourceStore paperSources) {
+    this(jdbc, objects, documents, jobs, transcription, limits, paperSources, null, null);
   }
 
   public StorageQuotaService(
@@ -148,6 +161,11 @@ public class StorageQuotaService {
       throw new ResponseStatusException(HttpStatus.CONFLICT,
           "This file is currently being indexed. Wait for the job to finish, then delete it.");
     }
+    if (diagnostics != null) {
+      List<String> documentIds = jdbc.queryForList(
+          "select id::text from documents where workspace_id=? and source=?", String.class, workspaceId, key);
+      diagnostics.deleteByDocumentIds(workspaceId, documentIds);
+    }
     documents.deleteBySource(workspaceId, key);
     jdbc.update("delete from uploaded_objects where workspace_id=? and object_key=?", workspaceId, key);
     jdbc.update("insert into pending_object_deletions(object_key) values (?) on conflict do nothing", key);
@@ -155,10 +173,17 @@ public class StorageQuotaService {
       TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
         @Override
         public void afterCommit() {
+          if (queryCache != null) {
+            queryCache.invalidateWorkspaceAnswers(workspaceId);
+          }
           objects.delete(key);
+          jdbc.update("delete from pending_object_deletions where object_key=?", key);
         }
       });
     } else {
+      if (queryCache != null) {
+        queryCache.invalidateWorkspaceAnswers(workspaceId);
+      }
       objects.delete(key);
       jdbc.update("delete from pending_object_deletions where object_key=?", key);
     }
