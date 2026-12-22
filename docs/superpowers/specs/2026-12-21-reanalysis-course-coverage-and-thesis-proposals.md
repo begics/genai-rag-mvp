@@ -209,7 +209,7 @@ page or less.
 
 | # | Prerequisite | Size | Needed for | Status (2026-12-21) |
 |---|---|---|---|---|
-| P1 | Unicode tag and invisible-character stripping (ingestion, questions, answers) + smuggling cases | Small | RQ3 | Implemented and covered offline; preserving variation selectors used in meaningful text remains a follow-up. |
+| P1 | Unicode tag and invisible-character stripping (ingestion, questions, answers) + smuggling cases | Small | RQ3 | Implemented and covered offline, including contextual preservation of single variation selectors on eligible base characters. |
 | P2 | Counterfactual fairness suite in the live gate | Small | RQ3 | Implemented with synthetic matched pairs and non-vacuous checks; paid live validation has not run. |
 | P3 | Audit trail and erasure across object storage, index, caches, logs and traces | Medium | RQ3, M2 Trustworthy | The audit trail exists; end-to-end erasure across all listed stores still needs verification. |
 | P4 | Evaluation arm switches (A0–A4, retry prompt variant, real HyDE) for the live suites | Small–medium | RQ1 | A0–A4, HyDE (H) and the quote-first retry (R) are implemented. The [ablation guide](../../evaluation-ablation.md) defines the paired A3 vs. R comparison; live results are still needed. |
@@ -251,10 +251,9 @@ module adds a dimension to the same guarantee rather than a separate project.
 
 The original build order is no longer current. Remaining work and validation gaps are:
 
-1. Fix the P1 variation-selector preservation follow-up.
-2. With explicit deployment and spending approval, run the P2 fairness gate and compare P4 arms A3 and R on the same fixtures. Record the paired results to show whether the quote-first prompt changes outcomes.
-3. Implement **P8, P9, P10**, then verify **P3** erasure across object storage, the index, caches, logs and traces. Record any retained copies and address the gaps. **P5**, **P7** and P6's live-model benchmark also remain open.
-4. Docs: README feature overview, `docs/HOWTO.md` (user, MCP integrator, operator), docs index, architecture
+1. With explicit deployment and spending approval, run the P2 fairness gate and compare P4 arms A3 and R on the same fixtures. Record the paired results to show whether the quote-first prompt changes outcomes.
+2. Implement **P8, P9, P10**, then verify **P3** erasure across object storage, the index, caches, logs and traces. Record any retained copies and address the gaps. **P5**, **P7** and P6's live-model benchmark also remain open.
+3. Docs: README feature overview, `docs/HOWTO.md` (user, MCP integrator, operator), docs index, architecture
    refresh, use cases in UC format.
-5. Catalogs: OpenReview, Hugging Face datasets, swisscovery and the "RAG and IR research" group (Fedlex is P10).
-6. Fill the HSLU Themeneingabe from §5 once the advisor confirms the breadth.
+4. Catalogs: OpenReview, Hugging Face datasets, swisscovery and the "RAG and IR research" group (Fedlex is P10).
+5. Fill the HSLU Themeneingabe from §5 once the advisor confirms the breadth.

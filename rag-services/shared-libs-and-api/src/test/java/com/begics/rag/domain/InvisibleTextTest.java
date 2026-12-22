@@ -34,6 +34,51 @@ class InvisibleTextTest {
   }
 
   @Test
+  void keepsSingleVariationSelectorsOnEligibleBaseCharacters() {
+    String cjkIvs = "葛\uDB40\uDD01城";   // U+845B U+E0101 (IVS on Han ideograph)
+    String cjkSvs = "辺\uFE00境";         // U+8FBA U+FE00 (SVS on Han ideograph)
+    String mathSvs = "\u2269\uFE00";      // U+2269 U+FE00 (SVS on math symbol)
+    String combined = cjkIvs + " " + cjkSvs + " " + mathSvs;
+
+    var cleaned = InvisibleText.clean(combined);
+    assertThat(cleaned.text()).isSameAs(combined);
+    assertThat(cleaned.removed()).isZero();
+    assertThat(InvisibleText.hidden(0xFE00)).isFalse();
+    assertThat(InvisibleText.hidden(0xE0101)).isFalse();
+    assertThat(InvisibleText.hidden(0xE0041)).isTrue();
+    assertThat(InvisibleText.hidden(0x200B)).isTrue();
+  }
+
+  @Test
+  void removesVariationSelectorSmugglingAndInvalidRuns() {
+    // Run of variation selectors on a Han ideograph (smuggling, not a single IVS).
+    assertThat(InvisibleText.strip("葛\uDB40\uDD01\uDB40\uDD02\uDB40\uDD03山")).isEqualTo("葛山");
+    // Run of BMP selectors on a Han ideograph.
+    assertThat(InvisibleText.strip("辺\uFE00\uFE01境")).isEqualTo("辺境");
+    // Single selector on ASCII, leading, whitespace, or non-Han supplement selector.
+    assertThat(InvisibleText.strip("P\uDB40\uDD01")).isEqualTo("P");
+    assertThat(InvisibleText.strip("\uFE00a")).isEqualTo("a");
+    assertThat(InvisibleText.strip(" \uFE00b")).isEqualTo(" b");
+    assertThat(InvisibleText.strip("é\uDB40\uDD01c")).isEqualTo("éc");
+    // Hidden character breaks base-to-selector attachment.
+    var broken = InvisibleText.clean("葛\u200B\uDB40\uDD01");
+    assertThat(broken.text()).isEqualTo("葛");
+    assertThat(broken.removed()).isEqualTo(2);
+  }
+
+  @Test
+  void mapsOffsetsCorrectlyAroundPreservedAndRemovedSelectors() {
+    String original = "葛\uDB40\uDD01" + "a\u200Bb" + "P\uDB40\uDD42\uDB40\uDD55" + "Z";
+    var cleaned = InvisibleText.clean(original);
+
+    assertThat(cleaned.text()).isEqualTo("葛\uDB40\uDD01abPZ");
+    assertThat(cleaned.removed()).isEqualTo(3);
+    assertThat(cleaned.map(original.indexOf('a'))).isEqualTo(cleaned.text().indexOf('a'));
+    assertThat(cleaned.map(original.indexOf('b'))).isEqualTo(cleaned.text().indexOf('b'));
+    assertThat(cleaned.map(original.indexOf('Z'))).isEqualTo(cleaned.text().indexOf('Z'));
+  }
+
+  @Test
   void removesLoneSurrogatesLeftBySplitStreams() {
     assertThat(InvisibleText.strip("a\uDB40b\uDC41c")).isEqualTo("abc");
   }
