@@ -154,15 +154,23 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
     var desktop = measureAskLayout();
     page.setViewportSize(390, 844);
     var mobile = measureAskLayout();
+    page.setViewportSize(360, 800);
+    var narrowMobile = measureAskLayout();
 
-    assertAll("Ask layout: desktop=" + desktop + ", mobile=" + mobile,
+    assertAll("Ask layout: desktop=" + desktop + ", mobile=" + mobile + ", narrowMobile=" + narrowMobile,
         () -> assertTrue(desktop.chatFirst(), "Chat must precede technical details in the DOM"),
         () -> assertTrue(desktop.chatTop() < desktop.detailsTop(), "Desktop chat must be above technical details"),
         () -> assertTrue(desktop.questionTop() < desktop.viewportHeight(), "Desktop question must start above the fold"),
         () -> assertTrue(desktop.questionBottom() <= desktop.viewportHeight(), "Desktop question must fit above the fold"),
         () -> assertTrue(mobile.scrollWidth() <= mobile.viewportWidth(), "Mobile page must not overflow horizontally"),
         () -> assertTrue(mobile.chatTop() < mobile.detailsTop(), "Mobile chat must be above technical details"),
-        () -> assertTrue(mobile.questionBottom() <= mobile.viewportHeight(), "Mobile question must fit above the fold"));
+        () -> assertTrue(mobile.questionBottom() <= mobile.viewportHeight(), "Mobile question must fit above the fold"),
+        () -> assertTrue(narrowMobile.scrollWidth() <= narrowMobile.viewportWidth(),
+            "Narrow mobile page must not overflow horizontally"),
+        () -> assertTrue(narrowMobile.chatTop() < narrowMobile.detailsTop(),
+            "Narrow mobile chat must be above technical details"),
+        () -> assertTrue(narrowMobile.questionBottom() <= narrowMobile.viewportHeight(),
+            "Narrow mobile question must fit above the fold"));
   }
 
   private record AskLayout(int viewportWidth, int viewportHeight, int scrollWidth, boolean chatFirst,

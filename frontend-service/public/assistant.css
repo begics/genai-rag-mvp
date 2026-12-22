@@ -436,9 +436,15 @@
       .workspace-controls .workspace-select { flex-basis: 100%; }
       .workspace-controls .workspace-create,
       .workspace-controls .primary-link { flex: 1 1 auto; }
-      .chat-header { flex-wrap: wrap; }
-      .chat-title { flex: 1 1 100%; }
+      .chat-header { flex-wrap: wrap; min-height: 0; padding: 8px 12px; gap: 6px 10px; }
+      .chat-title { flex: 1 1 auto; min-width: 0; }
+      .chat-title p { margin-top: 2px; }
       .chat-header .text-button { flex: 1 1 auto; }
+      #chat-log:has(#empty-state) { padding: 4px 12px; gap: 4px; }
+      #chat-log:has(#empty-state) .empty-state { padding: 4px 0; }
+      #chat-log:has(#empty-state) .empty-icon { display: none; }
+      #chat-log:has(#empty-state) .empty-state h3 { margin-bottom: 4px; }
+      #chat-log:has(#empty-state) .suggestions { gap: 6px; }
       .preparation-panel { padding: 16px; }
       .preparation-steps li { padding-inline: 1px; font-size: .66rem; }
       .wizard-actions { display: grid; grid-template-columns: 1fr; }
