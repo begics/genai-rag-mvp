@@ -26,7 +26,7 @@
   <properties>
     <java.version>27</java.version>
     <spring-ai.version>2.1.0</spring-ai.version>
-    <spring-cloud.version>2026.0.0</spring-cloud.version>
+    <spring-cloud.version>2026.0.1</spring-cloud.version>
     <postgresql.version>42.7.15</postgresql.version>
     <!--
       Test lanes are chosen by class name, not by tag:
