@@ -2,6 +2,7 @@ package com.begics.ragevaluation;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.microsoft.playwright.Route;
@@ -41,6 +42,7 @@ class FrontendAskWithoutWizardTest extends FrontendSmokeSupport {
   void askShowsTheChatAtOnceWithNoUploadOrApprovalControlsAndPointsToTheLibrary() {
     storage(0, false);
     open();
+    page.waitForFunction("() => !!currentStorage && currentStorage.files.length === 0");
     assertThat(page.locator("#workspace")).hasAttribute("data-view", "ask");
     assertThat(page.locator("#chat-panel")).isVisible();
     assertThat(page.locator("#question")).isVisible();
@@ -49,9 +51,9 @@ class FrontendAskWithoutWizardTest extends FrontendSmokeSupport {
       assertThat(page.locator(gone)).hasCount(0);
     }
     var link = page.locator("#prepare-document");
-    assertThat(link).hasText("Add documents in the Library");
-    assertThat(link).hasAttribute("href", "/files");
-    assertThat(link).isVisible();
+    assertThat(link).isHidden();
+    assertThat(page.locator("#empty-state .empty-link")).hasText("Add your first document");
+    assertThat(page.locator("#empty-state .empty-link")).hasAttribute("href", "/files#upload-panel");
   }
 
   @Test
@@ -59,21 +61,42 @@ class FrontendAskWithoutWizardTest extends FrontendSmokeSupport {
     storage(0, false);
     open();
     assertThat(page.locator("#empty-state h3")).hasText("Start with a file");
-    assertThat(page.locator("#empty-state .empty-link")).hasAttribute("href", "/files");
+    assertThat(page.locator("#empty-state .empty-link")).hasText("Add your first document");
+    assertThat(page.locator("#empty-state .empty-link")).hasAttribute("href", "/files#upload-panel");
+    assertThat(page.locator("#prepare-document")).isHidden();
+    assertThat(page.locator("#answers-panel")).isHidden();
+    assertTrue((Boolean) page.evaluate("() => document.getElementById('workspace').classList.contains('is-empty-workspace')"));
+    assertThat(page.locator("#open-compare")).isHidden();
+    assertThat(page.locator("#open-memo")).isHidden();
     assertThat(page.locator("#suggestions")).isHidden();
     page.unroute("**/api/storage");
 
     storage(3, false);
     open();
-    assertThat(page.locator("#empty-state h3")).hasText("Your files are not searchable yet");
-    assertThat(page.locator("#empty-state .empty-link")).hasText("Open the Library");
+    assertThat(page.locator("#empty-state h3")).hasText("Your uploads need review");
+    assertThat(page.locator("#empty-description")).containsText("screen");
+    assertThat(page.locator("#empty-description")).containsText("approve");
+    assertThat(page.locator("#empty-state .empty-link")).hasText("Review uploaded files");
+    assertThat(page.locator("#empty-state .empty-link")).hasAttribute("href", "/files");
+    assertThat(page.locator("#answers-panel")).isHidden();
     page.unroute("**/api/storage");
 
     storage(3, true);
     open();
     assertThat(page.locator("#empty-state h3")).hasText("Ask about your documents");
     assertThat(page.locator("#empty-state .empty-link")).hasCount(0);
+    assertThat(page.locator("#answers-panel")).isVisible();
     assertThat(page.locator("#suggestions")).isVisible();
+  }
+
+  @Test
+  void aPendingSourceFromAnotherWorkspaceIsNotSelected() {
+    storage(3, true);
+    page.addInitScript("() => sessionStorage.setItem('rag-pending-source-selection', JSON.stringify({"
+        + "workspaceId: 'another-workspace', key: '" + UPLOADS + "file-0000.txt'}))");
+    open();
+    assertThat(page.locator("#mention-chips .mention-chip")).hasCount(0);
+    assertNull(page.evaluate("() => sessionStorage.getItem('rag-pending-source-selection')"));
   }
 
   @Test

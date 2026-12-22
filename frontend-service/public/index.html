@@ -59,7 +59,7 @@
         <option>Sign in to load workspaces</option>
       </select>
       <button class="workspace-create" id="workspace-create" type="button" disabled>New workspace</button>
-      <a class="primary-link" id="prepare-document" href="/files">Add documents in the Library</a>
+      <a class="primary-link" id="prepare-document" href="/files#upload-panel" hidden>Add documents in the Library</a>
     </div>
     <div class="workspace" id="workspace" data-view="ask">
       <section class="panel chat-panel" id="chat-panel" aria-labelledby="chat-title">
@@ -71,8 +71,8 @@
             </div>
           </div>
           <div class="chat-header-actions">
-            <button class="text-button" id="open-compare" type="button" aria-haspopup="dialog">Compare</button>
-            <button class="text-button" id="open-memo" type="button" aria-controls="memo-panel">Memo</button>
+            <button class="text-button" id="open-compare" type="button" aria-haspopup="dialog" hidden>Compare</button>
+            <button class="text-button" id="open-memo" type="button" aria-controls="memo-panel" hidden>Memo</button>
             <button class="text-button" id="clear-chat" type="button">New chat</button>
           </div>
         </div>
@@ -90,7 +90,7 @@
         </div>
         <div class="composer-wrap">
           <details class="advanced-settings">
-            <summary>Search options</summary>
+            <summary>Filters and answer style</summary>
             <div class="advanced-options">
               <p class="pipeline-note">Answer and planning models are fixed by deployment configuration.</p>
               <div class="retrieval-filters" role="group" aria-label="Retrieval filters">
@@ -112,10 +112,10 @@
                   <option value="media">Audio/video</option>
                 </select>
               </div>
-              <div class="retrieval-filters">
+              <div class="retrieval-filters agent-research-control" id="agent-balanced-control">
                 <label class="agent-toggle" for="agentic-enabled">
                   <input id="agentic-enabled" type="checkbox" checked>
-                  <span><strong>Agent-assisted research</strong>On by default. Plans focused searches; read-only, up to 3 searches.</span>
+                  <span><strong>Agent-assisted research</strong><span id="agent-balanced-description">On for this question. Plans focused, read-only searches.</span></span>
                 </label>
               </div>
               <div class="retrieval-filters">
@@ -133,16 +133,28 @@
             </div>
           </details>
           <div class="composer-scope">
+            <details class="source-picker" id="source-picker">
+              <summary id="source-picker-summary"><span class="source-picker-label">Sources</span><span id="source-picker-status">Loading searchable files…</span></summary>
+              <div class="source-picker-content">
+                <label class="sr-only" for="source-picker-search">Find a searchable file</label>
+                <input id="source-picker-search" type="search" maxlength="300" placeholder="Find a file…" autocomplete="off">
+                <p class="source-picker-help">Choose files to search only within them. With none selected, Ask searches all searchable files.</p>
+                <div id="source-picker-options" role="group" aria-label="Searchable files"></div>
+                <p id="source-picker-note" class="source-picker-note" role="status" aria-live="polite"></p>
+              </div>
+            </details>
             <div class="presets" role="group" aria-label="Answer depth">
               <button type="button" class="preset" data-preset="fast" aria-pressed="false" title="3 passages, no second search">Fast</button>
               <button type="button" class="preset" data-preset="balanced" aria-pressed="true" title="The workspace's settings">Balanced</button>
               <button type="button" class="preset" data-preset="deep" aria-pressed="false" title="Agent mode, 8 passages, more surrounding text">Deep</button>
             </div>
+            <p class="agent-effective-note" id="effective-research" role="status"></p>
             <div class="mention-chips" id="mention-chips" aria-live="polite" hidden></div>
           </div>
+          <p class="scope-summary" id="scope-summary" role="status" aria-live="polite">Loading the active search scope…</p>
           <ul class="mention-menu" id="mention-menu" role="listbox" aria-label="Documents to search in" hidden></ul>
           <form class="ask" id="ask-form">
-            <textarea id="question" name="question" rows="2" maxlength="10000" placeholder="Ask about your files… (@ to name documents)" aria-label="Your question" required></textarea>
+            <textarea id="question" name="question" rows="2" maxlength="10000" placeholder="Ask about your files… (use @ to name one)" aria-label="Your question" required></textarea>
             <button class="stop-button" id="stop-button" type="button" hidden>Stop</button>
             <button class="send-button" id="ask-button" type="submit" aria-label="Send message" title="Send message">
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 19V5m0 0L6 11m6-6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -152,14 +164,14 @@
           <p class="chat-status" id="chat-status" role="status" aria-live="polite"></p>
         </div>
       </section>
-      <aside class="panel side-panel" id="answers-panel" aria-labelledby="answers-title">
+      <aside class="panel side-panel" id="answers-panel" aria-labelledby="answers-title" hidden>
         <div class="side-heading">
           <div>
             <div class="eyebrow">Your documents</div>
             <h2 id="answers-title">Add and manage documents in the Library</h2>
           </div>
         </div>
-        <p class="library-pointer"><a class="button primary" href="/files">Open the Library</a></p>
+        <p class="library-pointer"><a class="button primary" href="/files#upload-panel">Add files</a></p>
         <p class="feedback-summary" id="feedback-summary" role="status">Answer feedback · loading…</p>
         <details class="privacy-disclosure">
           <summary>Privacy and file screening</summary>

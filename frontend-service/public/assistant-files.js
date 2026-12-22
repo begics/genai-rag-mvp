@@ -1,14 +1,20 @@
 // Ask page: whether this workspace has searchable documents, and what the empty chat says about it. Adding, screening
 // and approving documents happens in the Library.
     function updateEmptyState(files) {
+      const indexedCount = files.filter(file => file.indexed).length;
+      const hasSearchableFiles = indexedCount > 0;
+      document.getElementById("prepare-document").hidden = !hasSearchableFiles;
+      document.getElementById("open-compare").hidden = !hasSearchableFiles;
+      document.getElementById("open-memo").hidden = !hasSearchableFiles;
+      document.getElementById("answers-panel").hidden = !hasSearchableFiles;
+      document.getElementById("workspace")?.classList.toggle("is-empty-workspace", !hasSearchableFiles);
       const emptyState = document.getElementById("empty-state");
       if (!emptyState) return;
-      const indexedCount = files.filter(file => file.indexed).length;
       const title = emptyState.querySelector("h3");
       const description = emptyState.querySelector("#empty-description");
       const suggestions = emptyState.querySelector("#suggestions");
       let pointer = emptyState.querySelector(".empty-link");
-      if (indexedCount > 0) {
+      if (hasSearchableFiles) {
         title.textContent = "Ask about your documents";
         description.textContent = "Follow-up questions use the last turns of this chat. Check the source passages to verify an answer.";
         suggestions.hidden = false;
@@ -17,18 +23,32 @@
       }
       suggestions.hidden = true;
       if (files.length > 0) {
-        title.textContent = "Your files are not searchable yet";
-        description.textContent = "Screen and approve a file in the Library to add it to search.";
+        title.textContent = "Your uploads need review";
+        description.textContent = "Files must be screened and approved before they become searchable. Review pending files in the Library.";
       } else {
         title.textContent = "Start with a file";
-        description.textContent = "Add a document in the Library, then screen and approve it before asking questions.";
+        description.textContent = "Upload a document in the Library. It will be screened, then wait for your review and approval before it becomes searchable.";
       }
       if (!pointer) {
         pointer = document.createElement("a");
         pointer.className = "empty-link";
-        pointer.href = "/files";
-        pointer.textContent = "Open the Library";
         emptyState.append(pointer);
+      }
+      pointer.href = files.length ? "/files" : "/files#upload-panel";
+      pointer.textContent = files.length ? "Review uploaded files" : "Add your first document";
+    }
+
+    function applyPendingSource(storage) {
+      const key = "rag-pending-source-selection";
+      const value = sessionStorage.getItem(key);
+      if (!value) return;
+      sessionStorage.removeItem(key);
+      try {
+        const pending = JSON.parse(value);
+        if (pending?.workspaceId !== activeWorkspaceId || typeof pending.key !== "string") return;
+        if (storage.files.some(file => file.key === pending.key && file.indexed)) AskScope.select(pending.key);
+      } catch {
+        // A malformed one-time handoff must not affect the active workspace.
       }
     }
 
@@ -40,6 +60,8 @@
         if (workspaceId !== activeWorkspaceId) return;
         currentStorage = storage;
         workspaceHasSearchableDocuments = storage.files.some(file => file.indexed);
+        AskScope.refresh();
+        applyPendingSource(storage);
         updateEmptyState(storage.files);
       } catch (error) {
         if (workspaceId !== activeWorkspaceId) return;

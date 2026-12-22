@@ -57,6 +57,7 @@
     .page-heading h1 { margin: 7px 0 5px; font-size: clamp(1.55rem, 3vw, 2rem); letter-spacing: -.045em; }
     .page-heading p { margin: 0; color: var(--muted); font-size: .94rem; }
     .workspace { order: 2; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: stretch; }
+    .workspace.is-empty-workspace { grid-template-columns: minmax(0, 1fr); }
     .current-models { order: 3; }
     .rag-overview { order: 4; }
     .pipeline-disclosure { order: 5; }
@@ -144,6 +145,7 @@
     .agent-toggle { display: flex; align-items: flex-start; gap: 9px; padding: 9px 11px; border: 1px solid #dce5f5; border-radius: 9px; color: #354359; background: #f7f9ff; font-size: .74rem; line-height: 1.45; }
     .agent-toggle input { margin-top: 2px; accent-color: var(--blue); }
     .agent-toggle strong { display: block; color: #283b66; }
+    .agent-effective-note { flex: 1 1 100%; margin: 0; padding: 9px 11px; border: 1px solid #d8d2c4; border-radius: 9px; color: #514c40; background: #faf8f2; font-size: .74rem; line-height: 1.45; }
     .agent-trace { margin: 10px 0 2px; padding: 10px 12px; border: 1px solid #dce5f5; border-radius: 9px; background: #f8faff; font-size: .72rem; }
     .agent-trace summary { color: #354359; font-weight: 700; cursor: pointer; }
     .agent-summary { margin: 10px 0; color: #526174; line-height: 1.5; }
@@ -587,6 +589,23 @@
 .mention-label { color: #6f6a5f; font-size: .75rem; }
 .mention-chip { min-height: 32px; padding: 2px 10px; border: 1px solid #c9d8e8; border-radius: 999px; background: #eef4fb;
   color: #1f3f6e; font: inherit; font-size: .75rem; cursor: pointer; overflow-wrap: anywhere; }
+.scope-summary { min-height: 1.2em; margin: 0 2px 7px; color: #6f6a5f; font-size: .72rem; line-height: 1.45; overflow-wrap: anywhere; }
+.source-picker { flex: 1 1 230px; min-width: 0; }
+.source-picker > summary { min-height: 36px; display: flex; align-items: center; gap: 9px; padding: 5px 11px;
+  border: 1px solid #d5dce8; border-radius: 999px; color: #514c40; background: #fffdf8; cursor: pointer; list-style: none; font-size: .78rem; }
+.source-picker > summary::-webkit-details-marker { display: none; }
+.source-picker > summary::after { content: "⌄"; margin-left: auto; color: #4d7048; font-size: 1rem; }
+.source-picker[open] > summary { border-radius: 12px 12px 0 0; }
+.source-picker-label { flex: 0 0 auto; color: #6f6a5f; font-weight: 650; }
+#source-picker-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-picker-content { display: grid; gap: 7px; padding: 10px; border: 1px solid #d5dce8; border-top: 0; border-radius: 0 0 12px 12px; background: #fffdf8; }
+#source-picker-search { width: 100%; min-width: 0; min-height: 36px; padding: 6px 9px; border: 1px solid #d5dce8; border-radius: 8px; color: #394a61; background: #fff; font-size: .78rem; }
+.source-picker-help, .source-picker-note { margin: 0; color: #6f6a5f; font-size: .7rem; line-height: 1.45; }
+#source-picker-options { display: grid; gap: 3px; max-height: 200px; overflow: auto; }
+.source-picker-option { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 38px; padding: 5px 7px; border-radius: 7px; color: #394a61; font-size: .78rem; cursor: pointer; }
+.source-picker-option:hover { background: #f0f3e9; }
+.source-picker-option input { flex: 0 0 auto; accent-color: #4d7048; }
+.source-picker-option span { min-width: 0; overflow-wrap: anywhere; }
 .mention-menu { display: grid; gap: 2px; max-height: 240px; margin: 0 0 6px; padding: 4px; overflow-y: auto; list-style: none;
   border: 1px solid #e5ddce; border-radius: 10px; background: #fffdf8; box-shadow: 0 8px 24px #4e482b1f; }
 .mention-menu[hidden] { display: none; }
@@ -595,6 +614,9 @@
 .mention-empty { padding: 8px 10px; color: #6f6a5f; font-size: .8rem; }
 @media (max-width: 560px) {
   .preset, .mention-chip { min-height: 44px; }
+  .source-picker { flex-basis: 100%; }
+  .source-picker > summary { min-height: 44px; }
+  #source-picker-search { min-height: 44px; font-size: 16px; }
   .mention-option { min-height: 44px; display: flex; align-items: center; }
 }
 

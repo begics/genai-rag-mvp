@@ -85,12 +85,50 @@ function showNotice(message, isError = false) {
   pageStatus.classList.toggle("error", isError);
 }
 
-function arrangeFilesLanding() {
+function askAboutFile(file) {
+  if (!activeWorkspaceId || !file?.indexed) return;
+  sessionStorage.setItem("rag-workspace-id", activeWorkspaceId);
+  sessionStorage.setItem("rag-pending-source-selection", JSON.stringify({ workspaceId: activeWorkspaceId, key: file.key }));
+  window.location.assign("/assistant");
+}
+
+let uploadAnchorHandled = false;
+
+function arrangeFilesLanding(storage = currentStorage) {
   const library = document.querySelector(".library-layout");
   const upload = document.getElementById("upload-panel");
   const summary = document.querySelector(".summary-grid");
   const usage = document.querySelector(".usage-grid");
-  actionPanel.after(library, upload, summary, usage);
+  const headingAction = document.querySelector(".page-heading .primary-link");
+  const libraryDescription = document.getElementById("library-description");
+  const uploadHeading = document.getElementById("upload-heading");
+  const uploadDescription = document.getElementById("upload-description");
+  if (!mainContent || !actionPanel || !library || !upload || !summary || !usage) return;
+  if (!headingAction || !libraryDescription || !uploadHeading || !uploadDescription) {
+    actionPanel.after(library, upload, summary, usage);
+    return;
+  }
+  const empty = Boolean(storage && storage.files.length === 0);
+  mainContent.classList.toggle("is-empty-library", empty);
+  library.hidden = empty;
+  summary.hidden = empty;
+  usage.hidden = empty;
+  headingAction.hidden = empty;
+  libraryDescription.textContent = empty
+    ? "Add a document to begin. It will be screened and reviewed before it becomes searchable."
+    : "Review pending approvals first, then manage the rest of your workspace files.";
+  uploadHeading.textContent = empty ? "Add your first document" : "Add knowledge sources";
+  uploadDescription.textContent = empty
+    ? "Upload a document, review its screening, and approve it before it becomes searchable in Ask."
+    : "Upload files once, then review and approve them before they can be searched.";
+  actionPanel.after(...(empty ? [upload, library, summary, usage] : [library, upload, summary, usage]));
+  if (storage && location.hash === "#upload-panel" && !uploadAnchorHandled) {
+    uploadAnchorHandled = true;
+    requestAnimationFrame(() => {
+      upload.scrollIntoView({ block: "start" });
+      uploadHeading.focus({ preventScroll: true });
+    });
+  }
 }
 
 function updateMobileReviewView() {
@@ -313,6 +351,7 @@ async function refreshData() {
     currentStorage = storage;
     currentJobs = jobs;
     currentDocuments = documents;
+    arrangeFilesLanding(storage);
     updateDefaultLibraryView();
     if (!unchanged) {
       renderStats(storage);
@@ -406,6 +445,7 @@ workspaceSelect.addEventListener("change", () => {
   activeWorkspaceId = workspaceSelect.value;
   sessionStorage.setItem("rag-workspace-id", activeWorkspaceId);
   currentStorage = undefined;
+  arrangeFilesLanding();
   currentJobs = [];
   renderLiveProgress([]);
   currentDocuments = [];

@@ -475,6 +475,11 @@ function buildFileRow(file, status, job) {
   actionsCell.className = "actions-cell";
   const actions = document.createElement("div");
   actions.className = "row-actions";
+  if (file.indexed) {
+    const ask = makeButton("Ask about this file", "row-action ask-file-action", () => askAboutFile(file));
+    ask.setAttribute("aria-label", `Ask about ${file.filename}`);
+    actions.append(ask);
+  }
   actions.append(makeButton("Details", "row-action", () => selectFile(file.key)));
   actionsCell.append(actions);
   row.append(actionsCell);

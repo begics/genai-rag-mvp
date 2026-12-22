@@ -136,6 +136,7 @@
       }
       emptyState.append(icon, title, description, suggestions);
       chatLog.append(emptyState);
+      updateEmptyState(currentStorage?.files || []);
       chatStatus.textContent = "";
       chatStatus.classList.remove("error");
     }
@@ -145,6 +146,8 @@
       sessionStorage.setItem("rag-workspace-id", activeWorkspaceId);
       currentStorage = undefined;
       workspaceHasSearchableDocuments = false;
+      document.getElementById("source-filter").value = "";
+      document.getElementById("document-type-filter").value = "";
       AskScope.reset();
       RagMemo.refresh();
       loadStorage();

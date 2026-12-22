@@ -2,6 +2,7 @@ package com.begics.ragevaluation;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonObject;
@@ -88,6 +89,33 @@ class FrontendScopingTest extends FrontendSmokeSupport {
   }
 
   @Test
+  void theVisibleSourcePickerAndFilterSummaryMatchTheSubmittedScope() {
+    open();
+    assertThat(page.locator("#source-picker-summary")).containsText("All 3 searchable files");
+    page.locator("#source-picker-summary").click();
+    page.locator("#source-picker-search").fill("handbook");
+    var handbook = page.getByRole(com.microsoft.playwright.options.AriaRole.CHECKBOX,
+        new com.microsoft.playwright.Page.GetByRoleOptions().setName("Search only in handbook.pdf"));
+    assertThat(handbook).isVisible();
+    handbook.check();
+    assertThat(page.locator("#mention-chips .mention-chip")).hasText("handbook.pdf ×");
+
+    page.locator(".advanced-settings > summary").click();
+    page.locator("#source-filter").fill("handbook.pdf");
+    page.locator("#document-type-filter").selectOption("pdf");
+    page.locator(".advanced-settings > summary").click();
+    assertThat(page.locator("#scope-summary")).containsText("1 selected");
+    assertThat(page.locator("#scope-summary")).containsText("handbook.pdf");
+    assertThat(page.locator("#scope-summary")).containsText("PDF");
+
+    send("Summarize this file");
+    JsonObject request = bodies.getLast();
+    assertEquals(UPLOADS + "handbook.pdf", request.getAsJsonArray("sources").get(0).getAsString());
+    assertEquals("handbook.pdf", request.get("source").getAsString());
+    assertEquals("pdf", request.get("documentType").getAsString());
+  }
+
+  @Test
   void theMenuSaysWhenNothingMatchesClosesWithEscapeAndNamesAreText() {
     open();
     var box = page.locator("#question");
@@ -105,28 +133,54 @@ class FrontendScopingTest extends FrontendSmokeSupport {
   @Test
   void presetsChooseTheDepthAndDeepAndFastOverrideTheAgentSwitch() {
     open();
+    page.locator(".advanced-settings > summary").click();
+    var agentToggle = page.locator("#agentic-enabled");
     assertThat(page.locator("[data-preset=balanced]")).hasAttribute("aria-pressed", "true");
+    assertThat(agentToggle).isEnabled();
+    assertThat(agentToggle).isChecked();
+    assertThat(page.locator("#effective-research")).isVisible();
+    assertThat(page.locator("#effective-research")).containsText("on");
     send("Balanced question");
     assertEquals("balanced", bodies.getLast().get("preset").getAsString());
     assertEquals("agent/query/stream", endpoints.getLast(), "Balanced follows the Agent switch, which is on");
 
+    agentToggle.uncheck();
+    assertThat(page.locator("#agent-balanced-description")).containsText("Off");
+    assertThat(page.locator("#effective-research")).containsText("off");
     page.locator("[data-preset=fast]").click();
     assertThat(page.locator("[data-preset=fast]")).hasAttribute("aria-pressed", "true");
     assertThat(page.locator("[data-preset=balanced]")).hasAttribute("aria-pressed", "false");
+    assertThat(agentToggle).isDisabled();
+    assertFalse((Boolean) page.evaluate("() => document.getElementById('agentic-enabled').checked"));
+    assertThat(page.locator("#effective-research")).isVisible();
+    assertThat(page.locator("#effective-research")).containsText("off");
     send("Fast question");
     assertEquals("fast", bodies.getLast().get("preset").getAsString());
     assertEquals("query/stream", endpoints.getLast(), "Fast never uses Agent mode");
 
-    page.evaluate("() => { document.getElementById('agentic-enabled').checked = false; }");
     page.locator("[data-preset=deep]").click();
+    assertThat(agentToggle).isDisabled();
+    assertFalse((Boolean) page.evaluate("() => document.getElementById('agentic-enabled').checked"));
+    assertThat(page.locator("#effective-research")).isVisible();
+    assertThat(page.locator("#effective-research")).containsText("on");
     send("Deep question");
     assertEquals("deep", bodies.getLast().get("preset").getAsString());
     assertEquals("agent/query/stream", endpoints.getLast(), "Deep always uses Agent mode");
 
+    page.locator("[data-preset=balanced]").click();
+    assertThat(agentToggle).isEnabled();
+    assertFalse((Boolean) page.evaluate("() => document.getElementById('agentic-enabled').checked"));
+    assertThat(page.locator("#agent-balanced-description")).containsText("Off");
+    assertThat(page.locator("#effective-research")).containsText("off");
+    send("Balanced without agent");
+    assertEquals("query/stream", endpoints.getLast());
+
+    page.locator("[data-preset=deep]").click();
     page.reload();
     assertThat(page.locator("#account-name")).hasText("smoke-user");
     page.waitForLoadState(LoadState.NETWORKIDLE);
     assertThat(page.locator("[data-preset=deep]")).hasAttribute("aria-pressed", "true");
+    assertThat(page.locator("#effective-research")).containsText("on");
   }
 
   @Test
@@ -142,17 +196,25 @@ class FrontendScopingTest extends FrontendSmokeSupport {
 
   @Test
   void onAPhoneTheScopeControlsAreTouchSized() {
-    page.setViewportSize(375, 812);
+    page.setViewportSize(320, 812);
     open();
+    page.locator("#source-picker-summary").click();
+    assertThat(page.locator("#source-picker-search")).isVisible();
+    assertTrue((Boolean) page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"));
+    page.locator("#source-picker-summary").click();
     page.locator("#question").fill("@hand");
     page.locator("#question").press("Enter");
     assertThat(page.locator("#mention-chips .mention-chip")).hasCount(1);
-    Object small = page.evaluate("""
-        () => [...document.querySelectorAll('.composer-scope button, #mention-menu [role=option]')]
-          .filter(el => el.offsetParent !== null && el.getBoundingClientRect().height < 44)
-          .map(el => el.textContent + ':' + Math.round(el.getBoundingClientRect().height))
-        """);
-    assertEquals(List.of(), small);
-    assertTrue((Boolean) page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"));
+    for (int width : List.of(320, 390)) {
+      page.setViewportSize(width, 812);
+      Object small = page.evaluate("""
+          () => [...document.querySelectorAll('.composer-scope summary, .composer-scope button, #source-picker-search, #source-picker-options label, #mention-menu [role=option]')]
+            .filter(el => el.offsetParent !== null && el.getBoundingClientRect().height < 44)
+            .map(el => el.textContent + ':' + Math.round(el.getBoundingClientRect().height))
+          """);
+      assertEquals(List.of(), small, "Visible Ask controls are touch-sized at " + width + "px");
+      assertTrue((Boolean) page.evaluate("expectedWidth => document.documentElement.scrollWidth <= expectedWidth", width),
+          "Ask page exceeds " + width + "px viewport");
+    }
   }
 }

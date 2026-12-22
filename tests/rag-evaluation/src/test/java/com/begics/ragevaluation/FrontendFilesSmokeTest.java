@@ -26,6 +26,46 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
   }
 
   @Test
+  void anEmptyLibraryLeadsWithTheUploadStep() {
+    page.route("**/api/storage", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("{\"s3UsedBytes\":0,\"s3LimitBytes\":1000000000,\"indexUsedBytes\":0,"
+                + "\"indexLimitBytes\":1000000000,\"files\":[]}")));
+    page.navigate(baseUrl + "/files#upload-panel");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage && currentStorage.files.length === 0");
+    page.waitForFunction("() => document.activeElement?.id === 'upload-heading'");
+
+    assertThat(page.locator("#upload-panel")).isVisible();
+    assertThat(page.locator(".library-layout")).isHidden();
+    assertThat(page.locator(".summary-grid")).isHidden();
+    assertThat(page.locator(".usage-grid")).isHidden();
+    assertTrue((Boolean) page.evaluate("() => document.querySelector('main').classList.contains('is-empty-library')"));
+    assertTrue((Boolean) page.evaluate("() => (document.querySelector('#upload-panel').compareDocumentPosition("
+        + "document.querySelector('.library-layout')) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0"));
+  }
+
+  @Test
+  void anIndexedFileOffersAskAndArrivesInAskAsTheOnlySelectedSource() {
+    page.route("**/api/storage", route -> route.fulfill(
+        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
+            .setBody("{\"s3UsedBytes\":100,\"s3LimitBytes\":1000000000,\"indexUsedBytes\":100,"
+                + "\"indexLimitBytes\":1000000000,\"files\":[{\"key\":\"" + UPLOADS + "handbook.pdf\","
+                + "\"filename\":\"handbook.pdf\",\"sizeBytes\":100,\"indexed\":true,\"indexable\":true,"
+                + "\"chunks\":1,\"indexedBytes\":100,\"status\":\"COMPLETED\",\"stage\":\"COMPLETED\","
+                + "\"errorMessage\":null}]}")));
+    page.navigate(baseUrl + "/files");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage && currentStorage.files.length === 1 && !refreshInProgress");
+    var ask = page.getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+        new Page.GetByRoleOptions().setName("Ask about handbook.pdf"));
+    assertThat(ask).isVisible();
+    ask.click();
+
+    page.waitForFunction("() => location.pathname === '/assistant' && !!currentStorage");
+    assertThat(page.locator("#mention-chips .mention-chip")).hasText("handbook.pdf ×");
+    assertEquals(List.of(UPLOADS + "handbook.pdf"), page.evaluate("() => AskScope.sources()"));
+  }
+
+  @Test
   void anUnchangedRefreshKeepsTheRenderedRows() {
     page.navigate(baseUrl + "/files");
     page.waitForFunction("() => isAuthenticated && !!currentStorage && fileRows.children.length > 0");
