@@ -70,4 +70,54 @@ class FrontendNavigationShellTest extends FrontendSmokeSupport {
       assertTrue((Boolean) page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"), path);
     }
   }
+
+  @Test
+  void theLibraryKeepsItsWorkspaceUploadAndRowActionsReachableOnNarrowPhones() {
+    for (int width : List.of(320, 390)) {
+      page.setViewportSize(width, 844);
+      page.navigate(nextBaseUrl + "/files");
+      page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+
+      var menu = page.locator("#rail-menu");
+      assertThat(menu).isVisible();
+      assertThat(page.locator("#app-rail-body")).isHidden();
+      assertTrue((Boolean) page.evaluate("expectedWidth => document.documentElement.scrollWidth <= expectedWidth"
+          + " && document.documentElement.clientWidth <= expectedWidth", width),
+          "Library page exceeds " + width + "px viewport");
+      assertThat(page.locator("#workspace-select option:checked")).hasText("Personal workspace");
+      assertThat(page.locator(".page-heading .primary-link")).hasText("Add files");
+      assertThat(page.locator(".page-heading .primary-link")).isVisible();
+      assertTrue((Boolean) page.evaluate("""
+          () => ['#workspace-select', '.page-heading .primary-link'].every(selector => {
+            const bounds = document.querySelector(selector).getBoundingClientRect();
+            return bounds.left >= 0 && bounds.right <= innerWidth;
+          })
+          """), "Workspace or upload shortcut is outside the viewport at " + width + "px");
+      if (width <= 360) {
+        assertTrue((Boolean) page.evaluate("""
+            () => Array.from(document.querySelectorAll('.filter-field select'))
+              .every(select => select.getBoundingClientRect().width >= innerWidth * 0.6)
+            """), "Library filters are too narrow at " + width + "px");
+      }
+
+      menu.click();
+      assertThat(page.locator(".app-nav a[href='/files']:visible")).hasText("Library");
+      page.keyboard().press("Escape");
+      assertThat(menu).hasAttribute("aria-expanded", "false");
+
+      page.locator("[data-library-view='all']").click();
+      var screenAction = page.locator("#file-rows tr").filter(
+          new com.microsoft.playwright.Locator.FilterOptions().setHasText("notes.txt"))
+          .getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+              new com.microsoft.playwright.Locator.GetByRoleOptions().setName("Screen").setExact(true));
+      assertThat(screenAction).isVisible();
+      assertTrue((Boolean) page.evaluate("""
+          () => {
+            const main = document.querySelector('main').getBoundingClientRect();
+            const row = document.querySelector('#file-rows tr').getBoundingClientRect();
+            return main.left >= 0 && main.right <= innerWidth && row.left >= 0 && row.right <= innerWidth;
+          }
+          """), "Library content or file row exceeds " + width + "px viewport");
+    }
+  }
 }
