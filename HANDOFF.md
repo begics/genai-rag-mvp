@@ -29,12 +29,16 @@ only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- The VM was then updated in place to `12fdbaa` (Fedlex importer and catalog queries that match Fedlex's real data,
+  Library anchor focus that survives a browser blur, ablation arm D, `RAG_ROUTER_*` passed through Compose with the
+  router off) on 2026-12-23 after CI passed. No migration (Flyway stays at V54), so no backup was taken. It runs
+  `integration-20261223-12fdbaa` with `integration-20261223-8e78e20` kept for rollback. Initializers exit 0, structured
+  401 on the three APIs, the new `files.js` served, ablation and router off, no error logs. No paid suite was run.
 - Paid evaluations on `dev_test_2` on 2026-12-23, recorded in
   [docs/evaluation-results-2026-12-23.md](docs/evaluation-results-2026-12-23.md): `paired-fairness-live` failed on one
   of 14 pairs (`name-holiday`, CHF 0.0080); `ablation-live` arms A3, R and D all 36 of 36 (CHF 0.0097, 0.0096 and
   0.0092). `dev_test_2` was switched to each arm and then redeployed without ablation (`e01b81b`; ablation and router
-  off). The VM still runs `integration-20261223-8e78e20`, without the Fedlex query fix (`2bb3c99`) and the Library
-  focus fixes.
+  off).
 - Both were then updated in place to `8e78e20` (Library keeps keyboard focus when a refresh rearranges the page;
   aimed at the flaky `anEmptyLibraryLeadsWithTheUploadStep` smoke test, which still failed on CI until `e01b81b`) on 2026-12-23 after CI passed. Frontend only, no
   migration, so no backup was taken. The VM runs `integration-20261223-8e78e20` with `integration-20261223-7150a91`
