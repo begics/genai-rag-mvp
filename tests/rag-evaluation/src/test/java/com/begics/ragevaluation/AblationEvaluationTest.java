@@ -26,6 +26,9 @@ class AblationEvaluationTest {
     assertEquals("/api/agent/query", AblationEvaluation.endpoint("A4"));
     assertEquals("A1", AblationEvaluation.requireArm(" a1 "));
     assertEquals("ablation-A1-report.json", AblationEvaluation.reportPath("A1").getFileName().toString());
+    assertEquals("ablation-A1-report.json", AblationEvaluation.reportPath("A1", "").getFileName().toString());
+    assertEquals("ablation-D-r2-report.json", AblationEvaluation.reportPath("d", "2").getFileName().toString());
+    assertThrows(IllegalArgumentException.class, () -> AblationEvaluation.runLabel("../x"));
   }
 
   @Test

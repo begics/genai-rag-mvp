@@ -36,7 +36,9 @@ class QueryCoordinatorRouterTest {
 
     ApiModels.QueryRequest simpleAuto = new ApiModels.QueryRequest(
         "What is revDSG?", null, null, null, null, List.of(), false, null, "auto");
-    coordinator.answer(QueryCommand.direct(simpleAuto, WORKSPACE, AnswerProgress.NONE, false));
+    var routed = coordinator.answer(QueryCommand.direct(simpleAuto, WORKSPACE, AnswerProgress.NONE, false));
+    // The response says which preset the question ran with, so the ablation can report routed questions.
+    assertThat(routed.executionMetadata().preset()).isEqualTo("FAST");
 
     ApiModels.QueryRequest explicitFast = new ApiModels.QueryRequest(
         "Compare GDPR and revDSG across all chapters.", null, null, null, null, List.of(), false, null, "fast");
@@ -49,7 +51,8 @@ class QueryCoordinatorRouterTest {
 
     ApiModels.AgentQueryRequest agentAuto = new ApiModels.AgentQueryRequest(
         "Compare GDPR and revDSG.", null, null, null, List.of(), false, null, null);
-    coordinator.agentQuery(agentAuto, WORKSPACE, AnswerProgress.NONE, false);
+    var agentAnswer = coordinator.agentQuery(agentAuto, WORKSPACE, AnswerProgress.NONE, false);
+    assertThat(agentAnswer.executionMetadata().preset()).isEqualTo("DEEP");
 
     ArgumentCaptor<QueryCommand> agentCaptor = ArgumentCaptor.forClass(QueryCommand.class);
     verify(rag).execute(agentCaptor.capture());

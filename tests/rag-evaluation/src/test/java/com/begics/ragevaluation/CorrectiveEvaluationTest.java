@@ -49,9 +49,10 @@ class CorrectiveEvaluationTest {
     var both = CorrectiveEvaluation.outcome(item, json("""
         {"answer":"There are 38 vans, each inspected every 21 days [1].","executionMetadata":{"retrieval":
         {"verdict":"CORRECT","firstVerdict":"INCORRECT","searchedAgain":true,"topScore":0.71},
-        "groundingRetry":"ACCEPTED"}}"""), 900);
+        "groundingRetry":"ACCEPTED","preset":"FAST"}}"""), 900);
     assertTrue(both.correct());
     assertEquals("ACCEPTED", both.groundingRetry());
+    assertEquals("FAST", both.preset());
     assertTrue(both.searchedAgain());
     assertEquals(0.71, both.topScore());
     assertEquals("INCORRECT", both.firstVerdict());

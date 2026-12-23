@@ -78,8 +78,8 @@ class AblationComparisonTest {
     assertEquals("A0", comparison.path("steps").get(0).path("from").asText());
     assertEquals("A3", comparison.path("steps").get(0).path("to").asText());
     String table = Files.readString(dir.resolve("ablation-comparison.md"));
-    assertTrue(table.contains("| A0 → A3 | 3 | 2 | 0 | 1 | 0 | 1.000 |"), table);
-    assertTrue(table.contains("| A3 | 3 of 3 |"), table);
+    assertTrue(table.contains("| A0 → A3 | 3 | 2 | 1 | 0 | 0 | 0 | 1.000 |"), table);
+    assertTrue(table.contains("| A3 | 1 | 3 | 3.0 | 3 | 0 |"), table);
   }
 
   @Test
@@ -94,6 +94,51 @@ class AblationComparisonTest {
 
     assertEquals(2, arm.groundingRetries());
     assertEquals(1, arm.groundingRetriesAccepted());
-    assertTrue(AblationComparison.markdown(List.of(arm), List.of()).contains("| R | 3 of 4 | 1.00 | 2 (1) |"));
+    assertTrue(AblationComparison.markdown(AblationComparison.summaries(List.of(arm)), List.of())
+        .contains("| R | 1 | 3 | 3.0 | 4 | 0 | 1.00 | 2 (1) |"));
+  }
+
+  private static String run(String arm, String label, String... cases) {
+    return "{\"arm\":\"" + arm + "\",\"run\":\"" + label + "\",\"usageRunId\":\"" + arm + label
+        + "\",\"cases\":[" + String.join(",", cases) + "]}";
+  }
+
+  private static String item(String id, boolean correct, String preset) {
+    return "{\"id\":\"" + id + "\",\"correct\":" + correct + ",\"millis\":1,\"preset\":\"" + preset + "\"}";
+  }
+
+  @Test
+  void repeatedRunsAreComparedPerQuestionAndRoutedQuestionsSeparately(@TempDir Path dir) throws Exception {
+    // A3: q1 flips between its runs. D: the router sent q2 and q3 to FAST.
+    Files.writeString(dir.resolve("ablation-A3-r1-report.json"), run("A3", "1",
+        item("q1", true, "BALANCED"), item("q2", true, "BALANCED"), item("q3", true, "BALANCED")));
+    Files.writeString(dir.resolve("ablation-A3-r2-report.json"), run("A3", "2",
+        item("q1", false, "BALANCED"), item("q2", true, "BALANCED"), item("q3", true, "BALANCED")));
+    Files.writeString(dir.resolve("ablation-D-r1-report.json"), run("D", "1",
+        item("q1", true, "BALANCED"), item("q2", false, "FAST"), item("q3", true, "FAST")));
+    Files.writeString(dir.resolve("ablation-D-r2-report.json"), run("D", "2",
+        item("q1", false, "BALANCED"), item("q2", false, "FAST"), item("q3", true, "FAST")));
+
+    AblationComparison.main(new String[] {dir.toString(), dir.resolve("usage").toString()});
+
+    var comparison = JSON.readTree(dir.resolve("ablation-comparison.json").toFile());
+    var a3 = comparison.path("arms").get(0);
+    assertEquals("A3", a3.path("arm").asText());
+    assertEquals(2, a3.path("runs").asInt());
+    assertEquals(2.5, a3.path("meanCorrect").asDouble());
+    assertEquals(1, a3.path("unstableQuestions").asInt());
+    var step = comparison.path("steps").get(0);
+    // q1: right in half the runs of both arms (mixed); q2: worse after; q3: right in both.
+    assertEquals(3, step.path("paired").asInt());
+    assertEquals(1, step.path("mixed").asInt());
+    assertEquals(1, step.path("onlyFrom").asInt());
+    assertEquals(1, step.path("both").asInt());
+    assertEquals(1.0, step.path("pValue").asDouble());
+    var routed = step.path("routed");
+    assertEquals(2, routed.path("paired").asInt());
+    assertEquals(1, routed.path("onlyFrom").asInt());
+    String table = Files.readString(dir.resolve("ablation-comparison.md"));
+    assertTrue(table.contains("| A3 | 2 | 3, 2 | 2.5 | 3 | 1 |"), table);
+    assertTrue(table.contains("| A3 → D (preset changed) | 2 | 1 | 0 | 1 | 0 | 0 | 1.000 |"), table);
   }
 }

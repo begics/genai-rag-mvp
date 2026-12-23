@@ -120,11 +120,21 @@ public final class ApiModels {
    * {@code NOT_SUPPORTED} when the check withheld it, {@code REUSED} for an earlier checked answer; null if unknown.
    * {@code groundingRetry}: null when the first answer was accepted or no retry was allowed; {@code ACCEPTED} or
    * {@code REJECTED} when the check rejected the first answer and a stricter second answer was checked.
+   * {@code preset}: the answer preset this question ran with ({@code FAST}, {@code BALANCED} or {@code DEEP}), whether
+   * requested or chosen by the difficulty router; null if unknown.
    */
   public record ExecutionMetadata(
       String answerModelId, String plannerModelId, String groundingModelId, Boolean answerCacheHit,
       UUID diagnosticId, String traceId, String grounding, RetrievalCheck retrieval, String standaloneQuestion,
-      String groundingRetry) {
+      String groundingRetry, String preset) {
+    public ExecutionMetadata(
+        String answerModelId, String plannerModelId, String groundingModelId, Boolean answerCacheHit,
+        UUID diagnosticId, String traceId, String grounding, RetrievalCheck retrieval, String standaloneQuestion,
+        String groundingRetry) {
+      this(answerModelId, plannerModelId, groundingModelId, answerCacheHit, diagnosticId, traceId, grounding,
+          retrieval, standaloneQuestion, groundingRetry, null);
+    }
+
     public ExecutionMetadata(
         String answerModelId, String plannerModelId, String groundingModelId, Boolean answerCacheHit,
         UUID diagnosticId, String traceId, String grounding, RetrievalCheck retrieval, String standaloneQuestion) {
@@ -147,19 +157,25 @@ public final class ApiModels {
 
     public ExecutionMetadata withRetrieval(RetrievalCheck check) {
       return new ExecutionMetadata(answerModelId, plannerModelId, groundingModelId, answerCacheHit, diagnosticId,
-          traceId, grounding, check, standaloneQuestion, groundingRetry);
+          traceId, grounding, check, standaloneQuestion, groundingRetry, preset);
     }
 
     /** The question as it was searched and answered, when a follow-up was rewritten into a standalone question. */
     public ExecutionMetadata withStandaloneQuestion(String question) {
       return new ExecutionMetadata(answerModelId, plannerModelId, groundingModelId, answerCacheHit, diagnosticId,
-          traceId, grounding, retrieval, question, groundingRetry);
+          traceId, grounding, retrieval, question, groundingRetry, preset);
+    }
+
+    /** The answer preset the question ran with. */
+    public ExecutionMetadata withPreset(String answerPreset) {
+      return new ExecutionMetadata(answerModelId, plannerModelId, groundingModelId, answerCacheHit, diagnosticId,
+          traceId, grounding, retrieval, standaloneQuestion, groundingRetry, answerPreset);
     }
 
     /** The outcome of the stricter second answer after the grounding check rejected the first one. */
     public ExecutionMetadata withGroundingRetry(String outcome) {
       return new ExecutionMetadata(answerModelId, plannerModelId, groundingModelId, answerCacheHit, diagnosticId,
-          traceId, grounding, retrieval, standaloneQuestion, outcome);
+          traceId, grounding, retrieval, standaloneQuestion, outcome, preset);
     }
 
     public ExecutionMetadata(

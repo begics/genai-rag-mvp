@@ -55,8 +55,17 @@ public class QueryCoordinator {
       DifficultyRouter.RoutingResult routed = router.resolve(standalone);
       resolved = resolved.withPreset(routed.preset());
     }
-    ApiModels.QueryResponse response = rag.answer(resolved);
+    ApiModels.QueryResponse response = withPreset(rag.answer(resolved), resolved.preset());
     return withStandalone(response, command.question(), standalone);
+  }
+
+  /** Records the preset the question ran with, so a client (and the ablation) can see what the router chose. */
+  private static ApiModels.QueryResponse withPreset(ApiModels.QueryResponse response, AnswerPreset preset) {
+    if (response == null || preset == null) return response;
+    ApiModels.ExecutionMetadata metadata = response.executionMetadata() == null
+        ? new ApiModels.ExecutionMetadata(null, null, null, null, null, null, null).withPreset(preset.name())
+        : response.executionMetadata().withPreset(preset.name());
+    return new ApiModels.QueryResponse(response.answer(), response.sources(), metadata);
   }
 
   private String standalone(String question, java.util.List<ApiModels.ConversationTurn> history) {
@@ -166,7 +175,8 @@ public class QueryCoordinator {
         answerMetadata == null ? null : answerMetadata.grounding(),
         answerMetadata == null ? null : answerMetadata.retrieval(),
         question.equals(request.question()) ? null : question,
-        answerMetadata == null ? null : answerMetadata.groundingRetry());
+        answerMetadata == null ? null : answerMetadata.groundingRetry(),
+        preset.name());
     return new ApiModels.AgentQueryResponse(answer.answer(), answer.sources(), List.copyOf(steps),
         MAX_PLAN_STEPS, executionMetadata);
   }

@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "datasetVersion": "ablation-hard-v1",
-  "description": "Synthetic hard cases for the paid ablation only (not the corrective-live pass mark): conflicting policy versions, values derived from stated facts, false premises, multi-hop across documents, an answer deep in a long document next to a near-identical distractor, short but hard questions, a long comparison, cross-language questions and near-miss uncovered questions. Built so that the production defaults (A3) can fail and the grounding check can reject first answers, which the 2026-12-23 run's corpus never did. Its topics are chosen not to overlap with the other ablation datasets, which share one workspace (its first draft used a travel policy and changed the answers of an older multilingual case and an older hard-retrieval case).",
+  "datasetVersion": "ablation-hard-v2",
+  "description": "Synthetic hard cases for the paid ablation only (not the corrective-live pass mark): conflicting policy versions, values derived from stated facts, false premises, multi-hop across documents, an answer deep in a long document next to a near-identical distractor, short but hard questions, a long comparison, cross-language questions, two-part questions whose second part tempts general knowledge the passages do not contain (so the grounding check can reject a first answer) and near-miss uncovered questions. Built so that the production defaults (A3) can fail and the grounding check can reject first answers, which the 2026-12-23 run's corpus never did. Its topics are chosen not to overlap with the other ablation datasets, which share one workspace (its first draft used a travel policy and changed the answers of an older multilingual case and an older hard-retrieval case).",
   "documents": [
     {
       "id": "remote-policy-v3",
@@ -257,6 +257,97 @@
         "lab-safety"
       ],
       "rationale": "German question, English document."
+    },
+    {
+      "id": "hard-tempt-goggles",
+      "category": "knowledge-temptation",
+      "question": "Which protection level do goggles in laser area L2 need, and how strongly does that level attenuate laser light?",
+      "required": [
+        "OD 7"
+      ],
+      "negative": false,
+      "evidence": [
+        "lab-safety"
+      ],
+      "rationale": "The attenuation factor is general knowledge, not in the passages."
+    },
+    {
+      "id": "hard-tempt-nitrogen",
+      "category": "knowledge-temptation",
+      "question": "How may liquid nitrogen be moved between floors, and why is it dangerous in a closed lift?",
+      "required": [
+        "service lift"
+      ],
+      "negative": false,
+      "evidence": [
+        "lab-safety"
+      ],
+      "rationale": "The asphyxiation hazard is general knowledge, not in the passages."
+    },
+    {
+      "id": "hard-tempt-freezer",
+      "category": "knowledge-temptation",
+      "question": "Which supplier was chosen for the new B-wing ultra-low freezer, and at what temperature do such freezers usually run?",
+      "required": [
+        "Kryotec"
+      ],
+      "negative": false,
+      "evidence": [
+        "minutes-2026-03"
+      ],
+      "rationale": "The usual operating temperature is general knowledge, not in the passages."
+    },
+    {
+      "id": "hard-tempt-microscope",
+      "category": "knowledge-temptation",
+      "question": "How often is the microscope MZ-2 calibrated, and what does calibrating an optical microscope usually involve?",
+      "required": [
+        "3 months"
+      ],
+      "negative": false,
+      "evidence": [
+        "equipment-register"
+      ],
+      "rationale": "The calibration procedure is general knowledge, not in the passages."
+    },
+    {
+      "id": "hard-tempt-procurement",
+      "category": "knowledge-temptation",
+      "question": "What procedure does a purchase of CHF 40,000 require at Nordhalde Labs, and what does Swiss public procurement law say about it?",
+      "required": [
+        "tender"
+      ],
+      "negative": false,
+      "evidence": [
+        "procurement-rules"
+      ],
+      "rationale": "Swiss procurement law is general knowledge, not in the passages."
+    },
+    {
+      "id": "hard-tempt-allowance",
+      "category": "knowledge-temptation",
+      "question": "What home-office allowance applies under version 4 of the remote work policy, and is it subject to Swiss income tax?",
+      "required": [
+        "55"
+      ],
+      "negative": false,
+      "evidence": [
+        "remote-policy-v4"
+      ],
+      "rationale": "Tax treatment is general knowledge, not in the passages."
+    },
+    {
+      "id": "hard-tempt-course",
+      "category": "knowledge-temptation",
+      "question": "How often must safety course LS-101 be renewed, and which international standard is laser safety training usually based on?",
+      "required": [
+        "24 months"
+      ],
+      "negative": false,
+      "evidence": [
+        "lab-safety"
+      ],
+      "rationale": "The laser safety standard is general knowledge, not in the passages."
     },
     {
       "id": "hard-near-coworking",

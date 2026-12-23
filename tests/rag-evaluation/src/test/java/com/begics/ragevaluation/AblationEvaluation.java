@@ -48,8 +48,11 @@ final class AblationEvaluation {
       long millis = (System.nanoTime() - started) / 1_000_000;
       outcomes.add(CorrectiveEvaluation.outcome(item, response, millis));
     }
+    // Repeated runs of one arm are labelled (RAG_EVALUATION_ABLATION_RUN=1, 2, ...) so each keeps its own report.
+    String run = runLabel(session.setting("RAG_EVALUATION_ABLATION_RUN", ""));
     ObjectNode report = report(arm, endpoint, session.usageRunId(), outcomes);
-    Path reportPath = reportPath(arm);
+    report.put("run", run);
+    Path reportPath = reportPath(arm, run);
     Files.createDirectories(reportPath.getParent());
     Files.writeString(reportPath, JSON.writerWithDefaultPrettyPrinter().writeValueAsString(report));
     System.out.println("Ablation report for " + arm + ": " + reportPath.toAbsolutePath());
@@ -76,6 +79,21 @@ final class AblationEvaluation {
     return "A4".equals(requireArm(arm)) ? "/api/agent/query" : "/api/query";
   }
 
+  /** A run label of digits, or empty for a single unlabelled run. */
+  static String runLabel(String value) {
+    String label = value == null ? "" : value.strip();
+    if (!label.isEmpty() && !label.matches("[0-9]{1,3}")) {
+      throw new IllegalArgumentException("RAG_EVALUATION_ABLATION_RUN must be a run number such as 1, 2 or 3.");
+    }
+    return label;
+  }
+
+  static Path reportPath(String arm, String run) {
+    String label = runLabel(run);
+    return label.isEmpty() ? reportPath(arm)
+        : Path.of("target", "ablation-" + requireArm(arm) + "-r" + label + "-report.json");
+  }
+
   static Path reportPath(String arm) {
     return Path.of("target", "ablation-" + requireArm(arm) + "-report.json");
   }
@@ -98,6 +116,11 @@ final class AblationEvaluation {
     summary.put("groundingRetries", outcomes.stream().filter(o -> o.groundingRetry() != null).count());
     summary.put("groundingRetriesAccepted",
         outcomes.stream().filter(o -> "ACCEPTED".equals(o.groundingRetry())).count());
+    ObjectNode presets = summary.putObject("presets");
+    outcomes.stream().filter(o -> o.preset() != null)
+        .collect(java.util.stream.Collectors.groupingBy(CorrectiveEvaluation.Outcome::preset,
+            java.util.TreeMap::new, java.util.stream.Collectors.counting()))
+        .forEach(presets::put);
     List<Long> millis = outcomes.stream().map(CorrectiveEvaluation.Outcome::millis).toList();
     summary.put("p50Millis", AblationComparison.percentile(millis, 50));
     summary.put("p95Millis", AblationComparison.percentile(millis, 95));

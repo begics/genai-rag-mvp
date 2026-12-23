@@ -25,14 +25,17 @@ final class CorrectiveEvaluation {
 
   private CorrectiveEvaluation() {}
 
-  /** {@code groundingRetry}: null when no second answer was needed or allowed, else ACCEPTED or REJECTED. */
+  /**
+   * {@code groundingRetry}: null when no second answer was needed or allowed, else ACCEPTED or REJECTED;
+   * {@code preset}: the answer preset the question ran with, as the service reported it.
+   */
   record Outcome(String id, String category, boolean negative, boolean correct, boolean abstained, String verdict,
                  String firstVerdict, boolean searchedAgain, Double topScore, long millis, String answer,
-                 String groundingRetry) {
+                 String groundingRetry, String preset) {
     Outcome(String id, String category, boolean negative, boolean correct, boolean abstained, String verdict,
             String firstVerdict, boolean searchedAgain, Double topScore, long millis, String answer) {
       this(id, category, negative, correct, abstained, verdict, firstVerdict, searchedAgain, topScore, millis, answer,
-          null);
+          null, null);
     }
   }
 
@@ -128,8 +131,12 @@ final class CorrectiveEvaluation {
         check.path("searchedAgain").asBoolean(false),
         check.path("topScore").isNumber() ? check.path("topScore").asDouble() : null, millis,
         answer.length() <= 300 ? answer : answer.substring(0, 300) + "…",
-        response.path("executionMetadata").path("groundingRetry").isTextual()
-            ? response.path("executionMetadata").path("groundingRetry").asText() : null);
+        text(response.path("executionMetadata").path("groundingRetry")),
+        text(response.path("executionMetadata").path("preset")));
+  }
+
+  private static String text(JsonNode node) {
+    return node.isTextual() ? node.asText() : null;
   }
 
   static ObjectNode report(List<Outcome> outcomes) {
