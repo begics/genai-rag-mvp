@@ -37,8 +37,9 @@ only access boundary for actions that incur provider charges.
   `~/.local/share/genai-rag-mvp-backups/dev-test-2-before-7150a91.dump` on the workstation (both verified with
   `pg_restore -l`). On both: initializers exit 0, structured 401 on `/api/limits`, `/api/operating-mode` and
   `/api/ops/audit`, Fedlex assets served, Flyway V54, no error logs. The local P7 benchmark
-  (`scripts/testing/vector-benchmark.sh`) passed with 0 permission leaks. No paid suite completed: an `mcp-live` run on
-  `dev_test_2` was stopped by the owner shortly after it started, so P8 is still unvalidated live.
+  (`scripts/testing/vector-benchmark.sh`) passed with 0 permission leaks. The paid `mcp-live` suite then passed on `dev_test_2`
+  on 2026-12-23 (protocol, tools list, tool error, 2 searches, 2 answers and 1 abstention; 22 calls, known
+  CHF 0.00077); it was not run on the VM.
 - The VM was updated to `c3e0bac` (agent-rag-mvp parity phase G: hash-chained audit trail, kill switch, Studio memo
   sections, Compare, draft check, dark theme, resizable side panel, one stored copy per file) on 2026-12-21 after CI
   passed; it runs `integration-20261221-c3e0bac` with `integration-20261221-83ca86c` kept for rollback (`83ca86c` had

@@ -216,7 +216,7 @@ page or less.
 | P5 | Difficulty router: preset selection with pluggable classifier, served locally | Medium | RQ4 | Implemented and verified offline (`DifficultyRouter`, `HeuristicDifficultyClassifier`, loopback-only `HttpDifficultyClassifier`, `DifficultyRouterConfiguration`); disabled by default (`rag.router.enabled=false`). |
 | P6 | Local OpenAI-compatible endpoint for chat and embeddings (MLX, llama.cpp or Ollama) as a configuration | Small–medium | RQ4 | Implemented and verified offline; no live model benchmark has run. |
 | P7 | ANN, truncation and permission-filter measurement script (extends the multi-workspace check) | Small | M2 Production | Implemented (`VectorSearchBenchmark`, extended `MultiWorkspaceVectorSearchIT`, `scripts/testing/vector-benchmark.sh`, `VectorSearchBenchmarkTest`); local Testcontainers pgvector run on 2026-12-23 (30 workspaces × 600 chunks, 800 dims, synthetic vectors): 0 permission leaks in every configuration; filtered recall@10 for on-topic queries 0.78 / 0.97 / 1.00 / 1.00 and for off-topic queries 0.60 / 0.71 / 0.70 / 1.00 at `ef_search` 10 / 40 / 100 / 200; truncation figures are not representative because the synthetic vectors are not Matryoshka-trained. |
-| P8 | MCP evaluation client for a test subset | Small | M3 | Implemented as opt-in `mcp-live` suite and verified offline; live run requires spending approval. |
+| P8 | MCP evaluation client for a test subset | Small | M3 | Implemented as opt-in `mcp-live` suite; passed live on `dev_test_2` on 2026-12-23 (22 calls, known CHF 0.00077). |
 | P9 | Provider-incident replay (fault injection for 429 and outage) | Small | M6 LLMOps | Implemented as offline test-scope loopback replay (`ProviderIncidentReplay` / `ProviderIncidentReplayTest`) writing `target/provider-incident-replay-report.json`. |
 | P10 | Fedlex connector and importer (revDSG texts) | Small | Data | Implemented (`FedlexConnector`, `OpenTextSources.Source.FEDLEX`, `V54__allow_fedlex_import_source.sql`, Library labels) and verified offline. |
 
@@ -252,7 +252,7 @@ module adds a dimension to the same guarantee rather than a separate project.
 The original build order is no longer current. Remaining work and validation gaps are:
 
 1. With explicit deployment and spending approval, run the P2 fairness gate and compare P4 arms A3 and R on the same fixtures. Record the paired results to show whether the quote-first prompt changes outcomes.
-2. P1–P10 are implemented. Still open: P6's live-model benchmark, P8's live `mcp-live` run and live validation
+2. P1–P10 are implemented. Still open: P6's live-model benchmark and live validation
    of the P5 router (it is off by default). See [`docs/erasure-and-audit.md`](../../erasure-and-audit.md) for the P3 erasure inventory and known TTL/multi-instance caveats.
 3. Docs: README feature overview, `docs/HOWTO.md` (user, MCP integrator, operator), docs index, architecture
    refresh, use cases in UC format.
