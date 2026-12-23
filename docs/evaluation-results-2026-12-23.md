@@ -86,12 +86,45 @@ What this run supports:
   router sends to BALANCED, the A3 setting, so they show run-to-run variation. D made 22 fewer calls (7 %) and cost
   5 % less; its lower latency remains within the spread between A3 and R, which ran the same path.
 
+## P4 and P5, third run: revised hard set (`ablation-live`, 23:19–23:46)
+
+Same deployment and procedure as the second run (each arm on a recreated `rag-service`, `rag:query-cache:*` deleted
+before it), on `6ac6e9d` with the revised hard set (remote-work policy, no overlap with the other datasets). 56
+questions, 11 of which must be refused. Total known cost CHF 0.084.
+
+| Arm | Correct | New set (20) | Refused of 11 | Grounding retries (accepted) | Second searches | p50 ms | p95 ms | Calls | CHF |
+|---|---|---|---|---|---|---|---|---|---|
+| A3 | 54 of 56 | 18 | 11 | 1 (1) | 10 | 4421 | 12429 | 312 | 0.0285 |
+| R | 56 of 56 | 20 | 11 | 0 (0) | 10 | 3948 | 9342 | 310 | 0.0284 |
+| D | 53 of 56 | 17 | 11 | 1 (1) | 5 | 3980 | 9057 | 291 | 0.0271 |
+
+Paired: A3 → R 54 right in both, 2 right only in R, McNemar p = 0.500; A3 → D 53 right in both, 1 right only in A3,
+p = 1.000. The two older cases the draft had disturbed are right again in every arm, and every arm refused all 11
+uncovered questions.
+
+What this run supports:
+
+- **No arm differs measurably.** Neither step is significant.
+- **R's two extra answers are not the quote-first prompt.** R ran no grounding retry, so it took A3's path; its two
+  extra correct answers (`hard-derived-allowance-year`, `hard-de-mobile`) are run-to-run variation. On this corpus a
+  single run can move by two questions without any change to the pipeline.
+- **The retry ran, but on its own case.** A3 and D each ran one retry, both on `hard-derived-allowance-year`, both
+  accepted, and both answers were still wrong (they described both policy versions instead of the current yearly
+  total). The grounding check accepts an answer it can trace to the passages; it does not check the arithmetic.
+- **Routing changed six questions.** The router sent 4 of the 20 new questions to FAST and 2 to DEEP; on the whole set
+  D halved the corrective second searches (10 → 5) and made 7 % fewer calls. Its one extra miss,
+  `hard-derived-calibration` (FAST), found the right passage but left the date uncalculated ("6 months after
+  14 February 2026"), which one run cannot attribute to routing. D's and R's p95 are close to each other and both below
+  A3's, so latency still shows no routing effect.
+- **Consistent failure.** `hard-de-mobile` (German question, current versus superseded policy) was wrong in A3 and D and
+  in all three arms of the second run's equivalent question; only R answered it in this run.
+
 ## Next measurements
 
 - Repeat P2 several times and report the flip rate for each pair.
-- Run A3, R and D again on the hard set as it is now (remote-work policy, no overlap with the other datasets).
-- For R: the grounding check rejected no first answer on either corpus, so R cannot be judged by asking more questions
-  of this kind. It needs cases built to fail the check (for example passages that support only part of a tempting
-  answer), or a measurement of the retry prompt on first answers that a stricter verifier rejects.
-- For D and latency: several runs per arm, interleaved, so run-to-run variation can be told apart from the routing
-  effect; the router changes only the questions it sends to FAST or DEEP, so report those separately.
+- Several runs per arm (A3, R, D), interleaved, on the revised hard set: one run can move by two questions, so the
+  arms can only be told apart against that spread.
+- For R: the grounding check rejected a first answer once per run at most, so R cannot be judged by asking more
+  questions of this kind. It needs cases built to fail the check (for example passages that support only part of a
+  tempting answer), or a measurement of the retry prompt on first answers that a stricter verifier rejects.
+- For D: report the FAST- and DEEP-routed questions separately; the other questions run A3's settings.

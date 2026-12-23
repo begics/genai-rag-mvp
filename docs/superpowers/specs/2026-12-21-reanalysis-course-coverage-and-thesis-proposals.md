@@ -251,10 +251,10 @@ module adds a dimension to the same guarantee rather than a separate project.
 
 The original build order is no longer current. Remaining work and validation gaps are:
 
-1. P1–P10 are implemented and have run live once (the P2 gate and the P4/P5 arms A3, R and D on 2026-12-23). Still open: repeated P2 runs for the `name-holiday` split; a
-   second run on the hard set as revised after its first run (which overlapped with older datasets); cases that make the
-   grounding check reject first answers, since R ran no retry on either corpus; several interleaved runs per arm for
-   latency and routing. See [the 2026-12-23 results](../../evaluation-results-2026-12-23.md). See
+1. P1–P10 are implemented and have run live once (the P2 gate and the P4/P5 arms A3, R and D on 2026-12-23). Still open: repeated P2 runs for the `name-holiday` split; several
+   interleaved runs per arm on the revised hard set (single runs differ by up to two of 56 questions without any
+   pipeline change, and no A3 → R or A3 → D step was significant); cases that make the grounding check reject first
+   answers, since R ran no retry in any run. See [the 2026-12-23 results](../../evaluation-results-2026-12-23.md). See
    [the 2026-12-23 results](../../evaluation-results-2026-12-23.md). See [`docs/erasure-and-audit.md`](../../erasure-and-audit.md) for the P3 erasure inventory and known TTL/multi-instance caveats.
 2. Docs: README feature overview, `docs/HOWTO.md` (user, MCP integrator, operator), docs index, architecture
    refresh, use cases in UC format.

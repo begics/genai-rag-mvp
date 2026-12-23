@@ -29,6 +29,10 @@ only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- A third, clean paid `ablation-live` run (A3, R, D) on `dev_test_2` on 2026-12-23 with the revised hard set: 54 / 56 /
+  53 of 56, all 11 uncovered questions refused, no significant step, CHF 0.084, recorded in
+  [docs/evaluation-results-2026-12-23.md](docs/evaluation-results-2026-12-23.md). `dev_test_2` was redeployed without
+  ablation at the end.
 - A second paid `ablation-live` run (A3, R, D) on `dev_test_2` on 2026-12-23 with the extended corpus, embedding cache
   cleared before each arm: 53 / 53 / 52 of 56, CHF 0.087 in total, recorded in
   [docs/evaluation-results-2026-12-23.md](docs/evaluation-results-2026-12-23.md). The hard set's first draft overlapped
