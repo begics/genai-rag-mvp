@@ -176,7 +176,7 @@ class OpenTextSourcesTest {
     String workUrl = server.uri("/eli/cc/2022/491").toString();
     server.on("/fedlex", exchange -> {
       String query = exchange.getRequestURI().getQuery();
-      assertThat(query).contains("skos:notation").contains("235.1");
+      assertThat(query).contains("\"235.1\"^^<https://fedlex.data.admin.ch/vocabulary/notation-type/id-systematique>");
       StubServer.respond(exchange, 200, "application/sparql-results+json", """
           {"results":{"bindings":[{"work":{"value":"%s"},
             "title":{"value":"Bundesgesetz über den Datenschutz (DSG)"},
@@ -195,6 +195,26 @@ class OpenTextSourcesTest {
     assertThat(act.url()).isEqualTo(workUrl);
     assertThat(act.extension()).isEqualTo("html");
     assertThat(new String(act.content(), StandardCharsets.UTF_8)).contains("Art. 1 Zweck");
+  }
+
+  @Test
+  void theFedlexQueryFollowsFedlexsRealDataModel() {
+    String query = OpenTextSources.fedlexQuery("235.1", java.time.LocalDate.of(2026, 12, 23));
+
+    // The SR number is a typed literal; a plain "235.1" matches nothing in Fedlex.
+    assertThat(query).contains(
+        "skos:notation \"235.1\"^^<https://fedlex.data.admin.ch/vocabulary/notation-type/id-systematique>");
+    // Act → expressions is isRealizedBy; the text is on dated versions that are members of the act.
+    assertThat(query).contains("?work a jolux:ConsolidationAbstract ; jolux:inForceStatus ?status ; "
+            + "jolux:isRealizedBy ?workExpr")
+        .contains("?version jolux:isMemberOf ?work ; jolux:dateApplicability ?applicable ; jolux:isRealizedBy ?expr")
+        .contains("?expr jolux:language <http://publications.europa.eu/resource/authority/language/DEU> ; "
+            + "jolux:isEmbodiedBy ?man")
+        .doesNotContain("jolux:realizes ");
+    // No version that only applies later, and the act in force before a repealed one under the same SR number.
+    assertThat(query).contains("FILTER(?applicable <= \"2026-12-23\"^^<http://www.w3.org/2001/XMLSchema#date>)")
+        .contains("ORDER BY DESC(?status = <https://fedlex.data.admin.ch/vocabulary/enforcement-status/0>) "
+            + "DESC(?applicable) LIMIT 1");
   }
 
   @Test

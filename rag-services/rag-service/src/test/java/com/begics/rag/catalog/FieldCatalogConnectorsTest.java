@@ -132,7 +132,11 @@ class FieldCatalogConnectorsTest {
     String sparql = http.last();
     assertThat(sparql).contains("CONTAINS(LCASE(STR(?title)), \"datenschutz drop 235.1\")")
         .contains("FILTER(YEAR(?date) >= 2020)").contains("FILTER(YEAR(?date) <= 2023)")
-        .contains("LIMIT 2 OFFSET 0").doesNotContain("Datenschutz\" }");
+        .contains("LIMIT 2 OFFSET 0").doesNotContain("Datenschutz\" }")
+        // Fedlex links an act to its expressions with isRealizedBy (there is no realizes triple) and lists repealed
+        // acts too; only acts in force can be imported by SR number.
+        .contains("?work jolux:isRealizedBy ?expr").doesNotContain("jolux:realizes ")
+        .contains("?work jolux:inForceStatus <https://fedlex.data.admin.ch/vocabulary/enforcement-status/0>");
     assertThat(acts).hasSize(2);
     assertThat(acts.getFirst().id()).isEqualTo("235.1");
     assertThat(acts.getFirst().url()).isEqualTo("https://fedlex.data.admin.ch/eli/cc/2022/491");

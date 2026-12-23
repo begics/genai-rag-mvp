@@ -242,20 +242,33 @@ public class OpenTextSources {
         "html", html.getBytes(StandardCharsets.UTF_8));
   }
 
-  private OpenText fedlex(String sr) {
-    String sparql = "PREFIX jolux: <http://data.legilux.public.lu/resource/ontology/jolux#> "
+  /**
+   * Fedlex query for the German HTML of the act filed under an SR number. An SR number can hold both the act in force
+   * and a repealed predecessor (235.1: the revDSG and the 1992 DSG), so the act in force comes first. Its text lives on
+   * dated versions ({@code jolux:isMemberOf} the act); the newest one already applicable on {@code today} is used.
+   * The SR number is a typed literal in Fedlex, and the caller has checked it against {@link Source#FEDLEX}.
+   */
+  static String fedlexQuery(String sr, java.time.LocalDate today) {
+    String german = "<http://publications.europa.eu/resource/authority/language/DEU>";
+    return "PREFIX jolux: <http://data.legilux.public.lu/resource/ontology/jolux#> "
         + "PREFIX skos: <http://www.w3.org/2004/02/skos/core#> "
         + "SELECT ?work ?title ?date ?fileUrl WHERE { "
-        + "?work a jolux:ConsolidationAbstract . "
-        + "?work jolux:classifiedByTaxonomyEntry/skos:notation \"" + sr + "\" . "
-        + "?expr jolux:realizes ?work . "
-        + "?expr jolux:language <http://publications.europa.eu/resource/authority/language/DEU> . "
-        + "?expr jolux:title ?title . "
+        + "?work jolux:classifiedByTaxonomyEntry/skos:notation \"" + sr + "\""
+        + "^^<https://fedlex.data.admin.ch/vocabulary/notation-type/id-systematique> . "
+        + "?work a jolux:ConsolidationAbstract ; jolux:inForceStatus ?status ; jolux:isRealizedBy ?workExpr . "
+        + "?workExpr jolux:language " + german + " ; jolux:title ?title . "
         + "OPTIONAL { ?work jolux:dateDocument ?date } "
-        + "?man jolux:isEmbodiedBy ?expr . "
-        + "?man jolux:format <http://publications.europa.eu/resource/authority/file-type/HTML> . "
-        + "?man jolux:isExemplifiedBy ?fileUrl . "
-        + "} ORDER BY DESC(?date) LIMIT 1";
+        + "?version jolux:isMemberOf ?work ; jolux:dateApplicability ?applicable ; jolux:isRealizedBy ?expr . "
+        + "FILTER(?applicable <= \"" + today + "\"^^<http://www.w3.org/2001/XMLSchema#date>) "
+        + "?expr jolux:language " + german + " ; jolux:isEmbodiedBy ?man . "
+        + "?man jolux:format <http://publications.europa.eu/resource/authority/file-type/HTML> ; "
+        + "jolux:isExemplifiedBy ?fileUrl . "
+        + "} ORDER BY DESC(?status = <https://fedlex.data.admin.ch/vocabulary/enforcement-status/0>) "
+        + "DESC(?applicable) LIMIT 1";
+  }
+
+  private OpenText fedlex(String sr) {
+    String sparql = fedlexQuery(sr, java.time.LocalDate.now(java.time.ZoneId.of("Europe/Zurich")));
     URI queryUri = URI.create(endpoints.fedlexSparql() + "?query=" + URLEncoder.encode(sparql, StandardCharsets.UTF_8));
     JsonNode row = sparqlMetadata(queryUri).path("results").path("bindings").path(0);
     if (row.isMissingNode()) throw notFound("Fedlex has no consolidated HTML act with this SR number");

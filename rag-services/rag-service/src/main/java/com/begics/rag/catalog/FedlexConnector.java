@@ -15,6 +15,7 @@ import tools.jackson.databind.JsonNode;
 final class FedlexConnector implements CatalogConnector {
   static final Pattern SR_NUMBER = Pattern.compile("\\d{1,3}(?:\\.\\d{1,4}){0,4}");
   private static final String GERMAN = "<http://publications.europa.eu/resource/authority/language/DEU>";
+  private static final String IN_FORCE = "<https://fedlex.data.admin.ch/vocabulary/enforcement-status/0>";
   private final CatalogHttp http;
   private final URI base;
 
@@ -46,8 +47,10 @@ final class FedlexConnector implements CatalogConnector {
         + "PREFIX skos: <http://www.w3.org/2004/02/skos/core#> "
         + "SELECT DISTINCT ?sr ?work ?title ?date WHERE { "
         + "?work a jolux:ConsolidationAbstract . "
+        // Only acts in force: an import by SR number fetches the act in force, so a repealed one could not be imported.
+        + "?work jolux:inForceStatus " + IN_FORCE + " . "
         + "?work jolux:classifiedByTaxonomyEntry/skos:notation ?sr . "
-        + "?expr jolux:realizes ?work . "
+        + "?work jolux:isRealizedBy ?expr . "
         + "?expr jolux:language " + GERMAN + " . "
         + "?expr jolux:title ?title . "
         + "OPTIONAL { ?work jolux:dateDocument ?date }"
