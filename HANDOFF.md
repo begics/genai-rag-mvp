@@ -29,6 +29,11 @@ only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- Both were then updated in place to `8e78e20` (Library keeps keyboard focus when a refresh rearranges the page;
+  fixes the flaky `anEmptyLibraryLeadsWithTheUploadStep` smoke test) on 2026-12-23 after CI passed. Frontend only, no
+  migration, so no backup was taken. The VM runs `integration-20261223-8e78e20` with `integration-20261223-7150a91`
+  kept for rollback. On both: initializers exit 0, structured 401 on the three APIs, the new `files.js` served,
+  Flyway V54, no error logs. No paid suite was run.
 - Both were updated in place to `7150a91` (thesis proposals P3 erasure across diagnostics and answer caches, P5
   difficulty router off by default, P7 vector benchmark, P8 `mcp-live` suite, P9 provider-incident replay, P10 Fedlex
   connector and importer) on 2026-12-23 after CI passed. The VM runs `integration-20261223-7150a91` with
