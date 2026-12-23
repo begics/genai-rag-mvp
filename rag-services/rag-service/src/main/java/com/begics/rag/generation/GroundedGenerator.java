@@ -283,24 +283,26 @@ public class GroundedGenerator implements Generator {
       recordStage("grounding", groundingNanos);
       attempt.groundingDurationMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(groundingNanos);
     }
+    String retryOutcome = null;
     if (!grounded && groundingRetry) {
       // One more answer with a stricter instruction; its draft is not streamed, the first one already was.
       String retryAnswer = com.begics.rag.domain.InvisibleText.strip(
           timedAnswer(retryInstruction + effectiveQuestion, context, sources.size(), attempt));
       boolean retryGrounded = timedGrounding(request.question(), retryAnswer, context, sources.size(), attempt);
       meters.counter("rag.grounding.retries", "outcome", retryGrounded ? "accepted" : "rejected").increment();
+      retryOutcome = retryGrounded ? "ACCEPTED" : "REJECTED";
       if (retryGrounded) {
         attempt.draft = retryAnswer;
         ApiModels.QueryResponse response = new ApiModels.QueryResponse(retryAnswer, sources,
-            executionMetadata(chat, false, diagnosticId, traceId, "SUPPORTED"));
+            executionMetadata(chat, false, diagnosticId, traceId, "SUPPORTED").withGroundingRetry(retryOutcome));
         return new GenerationDecision(new GenerationResult(response, GenerationResult.Outcome.ANSWERED),
             retryAnswer, "ACCEPTED_AFTER_RETRY_NOT_PROOF_OF_CORRECTNESS", attempt.answerDurationMs,
             attempt.groundingDurationMs);
       }
     }
     if (!grounded) {
-      ApiModels.QueryResponse response = new ApiModels.QueryResponse(
-          UNGROUNDED_ANSWER, sources, executionMetadata(chat, false, diagnosticId, traceId, "NOT_SUPPORTED"));
+      ApiModels.QueryResponse response = new ApiModels.QueryResponse(UNGROUNDED_ANSWER, sources,
+          executionMetadata(chat, false, diagnosticId, traceId, "NOT_SUPPORTED").withGroundingRetry(retryOutcome));
       return new GenerationDecision(new GenerationResult(response, GenerationResult.Outcome.UNGROUNDED),
           answer, "REJECTED", attempt.answerDurationMs, attempt.groundingDurationMs);
     }

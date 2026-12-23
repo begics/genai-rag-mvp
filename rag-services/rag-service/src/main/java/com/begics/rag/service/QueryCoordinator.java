@@ -165,7 +165,8 @@ public class QueryCoordinator {
         answerMetadata == null ? null : answerMetadata.traceId(),
         answerMetadata == null ? null : answerMetadata.grounding(),
         answerMetadata == null ? null : answerMetadata.retrieval(),
-        question.equals(request.question()) ? null : question);
+        question.equals(request.question()) ? null : question,
+        answerMetadata == null ? null : answerMetadata.groundingRetry());
     return new ApiModels.AgentQueryResponse(answer.answer(), answer.sources(), List.copyOf(steps),
         MAX_PLAN_STEPS, executionMetadata);
   }

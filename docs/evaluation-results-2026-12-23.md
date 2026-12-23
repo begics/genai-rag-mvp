@@ -55,6 +55,10 @@ What this run supports:
 
 ## Next measurements
 
+Since this run, the ablation also asks `golden/ablation-hard-grounding-v1.json` (20 cases) and records per question
+whether a grounding retry ran (`groundingRetry`), which covers the corpus and retry-record parts of the R and D
+points below; the runs themselves are still to do.
+
 - Repeat P2 several times and report the flip rate for each pair.
 - For R: questions whose first answer the grounding check rejects, so the retry runs at all, and a per-question record
   of whether it ran.

@@ -81,4 +81,19 @@ class AblationComparisonTest {
     assertTrue(table.contains("| A0 → A3 | 3 | 2 | 0 | 1 | 0 | 1.000 |"), table);
     assertTrue(table.contains("| A3 | 3 of 3 |"), table);
   }
+
+  @Test
+  void countsTheGroundingRetriesEachArmRan(@TempDir Path dir) throws Exception {
+    String report = "{\"arm\":\"R\",\"usageRunId\":\"r\",\"cases\":["
+        + "{\"id\":\"q0\",\"correct\":true,\"millis\":1,\"groundingRetry\":\"ACCEPTED\"},"
+        + "{\"id\":\"q1\",\"correct\":false,\"millis\":1,\"groundingRetry\":\"REJECTED\"},"
+        + "{\"id\":\"q2\",\"correct\":true,\"millis\":1,\"groundingRetry\":null},"
+        + "{\"id\":\"q3\",\"correct\":true,\"millis\":1}]}";
+
+    var arm = AblationComparison.arm(JSON.readTree(report), dir);
+
+    assertEquals(2, arm.groundingRetries());
+    assertEquals(1, arm.groundingRetriesAccepted());
+    assertTrue(AblationComparison.markdown(List.of(arm), List.of()).contains("| R | 3 of 4 | 1.00 | 2 (1) |"));
+  }
 }

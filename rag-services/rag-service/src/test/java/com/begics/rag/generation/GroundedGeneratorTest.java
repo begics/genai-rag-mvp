@@ -125,6 +125,7 @@ class GroundedGeneratorTest {
     assertThat(result.outcome()).isEqualTo(GenerationResult.Outcome.ANSWERED);
     assertThat(result.response().answer()).isEqualTo("Reset the pump [1].");
     assertThat(result.response().executionMetadata().grounding()).isEqualTo("SUPPORTED");
+    assertThat(result.response().executionMetadata().groundingRetry()).isEqualTo("ACCEPTED");
     assertThat(prompts.get(1)).startsWith(GroundedGenerator.STRICT_RETRY).endsWith(prompts.get(0));
     assertThat(checked).containsExactly("It was invented in 1850.", "Reset the pump [1].");
     assertThat(streamed).containsExactly("It was invented in 1850.");
@@ -160,6 +161,7 @@ class GroundedGeneratorTest {
     var request = new GenerationRequest("How?", null, WORKSPACE, CHUNKS);
     var result = generator.generate(request);
     assertThat(result.outcome()).isEqualTo(GenerationResult.Outcome.UNGROUNDED);
+    assertThat(result.response().executionMetadata().groundingRetry()).isEqualTo("REJECTED");
     assertThat(prompts).hasSize(2);
     assertThat(meters.counter("rag.grounding.retries", "outcome", "rejected").count()).isEqualTo(1.0);
     assertThat(generator.generate(request).outcome()).isEqualTo(GenerationResult.Outcome.UNGROUNDED);
@@ -170,8 +172,9 @@ class GroundedGeneratorTest {
   void withoutTheRetrySettingARejectedDraftAbstainsAtOnce() {
     var generator = new GroundedGenerator(chat, (q, a, c) -> false, cache, prompt, OpenTelemetry.noop(),
         (workspace, chunks) -> Map.of(), null, new SimpleMeterRegistry(), false);
-    assertThat(generator.generate(new GenerationRequest("How?", null, WORKSPACE, CHUNKS)).outcome())
-        .isEqualTo(GenerationResult.Outcome.UNGROUNDED);
+    var result = generator.generate(new GenerationRequest("How?", null, WORKSPACE, CHUNKS));
+    assertThat(result.outcome()).isEqualTo(GenerationResult.Outcome.UNGROUNDED);
+    assertThat(result.response().executionMetadata().groundingRetry()).isNull();
     assertThat(prompts).hasSize(1);
   }
 
@@ -331,6 +334,7 @@ class GroundedGeneratorTest {
     assertThat(contexts).containsExactly(
         "[1] Reset the pump.\n[2] Check the fuse.\n" + GroundedGenerator.CITATION_RULE);
     assertThat(first.response().executionMetadata().grounding()).isEqualTo("SUPPORTED");
+    assertThat(first.response().executionMetadata().groundingRetry()).isNull();
     assertThat(second.outcome()).isEqualTo(GenerationResult.Outcome.CACHED);
     assertThat(second.response().answer()).isEqualTo(first.response().answer());
     assertThat(second.response().sources()).isEqualTo(first.response().sources());

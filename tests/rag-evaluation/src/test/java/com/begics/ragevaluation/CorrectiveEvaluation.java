@@ -25,8 +25,16 @@ final class CorrectiveEvaluation {
 
   private CorrectiveEvaluation() {}
 
+  /** {@code groundingRetry}: null when no second answer was needed or allowed, else ACCEPTED or REJECTED. */
   record Outcome(String id, String category, boolean negative, boolean correct, boolean abstained, String verdict,
-                 String firstVerdict, boolean searchedAgain, Double topScore, long millis, String answer) {}
+                 String firstVerdict, boolean searchedAgain, Double topScore, long millis, String answer,
+                 String groundingRetry) {
+    Outcome(String id, String category, boolean negative, boolean correct, boolean abstained, String verdict,
+            String firstVerdict, boolean searchedAgain, Double topScore, long millis, String answer) {
+      this(id, category, negative, correct, abstained, verdict, firstVerdict, searchedAgain, topScore, millis, answer,
+          null);
+    }
+  }
 
   /** The datasets this suite asks: corrective retrieval, and multilingual answer quality (phase C). */
   static final List<String> DATASETS = List.of("corrective-grounding-v1.json", "multilingual-grounding-v1.json",
@@ -36,8 +44,13 @@ final class CorrectiveEvaluation {
 
   /** Indexes the documents of every dataset in {@link #DATASETS} and returns their cases, in dataset order. */
   static List<JsonNode> indexDatasets(RagEvaluationSession session) throws IOException {
+    return indexDatasets(session, DATASETS);
+  }
+
+  /** Indexes the documents of the named datasets and returns their cases, in dataset order. */
+  static List<JsonNode> indexDatasets(RagEvaluationSession session, List<String> names) throws IOException {
     List<JsonNode> cases = new ArrayList<>();
-    for (String name : DATASETS) {
+    for (String name : names) {
       JsonNode dataset;
       try (var input = CorrectiveEvaluation.class.getResourceAsStream("/golden/" + name)) {
         dataset = JSON.readTree(input);
@@ -112,7 +125,9 @@ final class CorrectiveEvaluation {
         check.path("verdict").asText(null), check.path("firstVerdict").asText(null),
         check.path("searchedAgain").asBoolean(false),
         check.path("topScore").isNumber() ? check.path("topScore").asDouble() : null, millis,
-        answer.length() <= 300 ? answer : answer.substring(0, 300) + "…");
+        answer.length() <= 300 ? answer : answer.substring(0, 300) + "…",
+        response.path("executionMetadata").path("groundingRetry").isTextual()
+            ? response.path("executionMetadata").path("groundingRetry").asText() : null);
   }
 
   static ObjectNode report(List<Outcome> outcomes) {

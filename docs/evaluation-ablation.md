@@ -4,9 +4,16 @@ The ablation suite answers the Transferarbeit's RQ1: what each stage of the pipe
 the same questions. It is exploratory: its reports apply no pass mark and it does not alter production defaults.
 
 Every arm answers the questions of the `corrective-live` datasets (corrective, multilingual, hard retrieval and
-injection, `CorrectiveEvaluation.DATASETS`) with `noCache`, so no earlier answer can stand in for this arm's. Each run
-writes `tests/rag-evaluation/target/ablation-<arm>-report.json` with the per-question outcomes, p50/p95 latency and the
-usage run id.
+injection, `CorrectiveEvaluation.DATASETS`) plus `golden/ablation-hard-grounding-v1.json`
+(`AblationEvaluation.DATASETS`) with `noCache`, so no earlier answer can stand in for this arm's. The hard set is asked
+by the ablation only: on the `corrective-live` sets alone every arm scored 36 of 36 on 2026-12-23 and no first answer
+was rejected, so they could not separate the arms. It adds conflicting policy versions, values derived from stated
+facts, false premises, multi-hop questions, an answer deep in a long document next to a near-identical distractor,
+short but hard questions, a long comparison, cross-language questions and near-miss questions that must be refused.
+
+Each run writes `tests/rag-evaluation/target/ablation-<arm>-report.json` with the per-question outcomes (including
+`groundingRetry`: null, `ACCEPTED` or `REJECTED`), p50/p95 latency, the number of grounding retries and the usage run
+id. Arm R differs from A3 only where a retry runs, so read A3 → R together with the retry counts.
 
 ## Arms
 

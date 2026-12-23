@@ -1,0 +1,289 @@
+{
+  "version": 1,
+  "datasetVersion": "ablation-hard-v1",
+  "description": "Synthetic hard cases for the paid ablation only (not the corrective-live pass mark): conflicting policy versions, values derived from stated facts, false premises, multi-hop across documents, an answer deep in a long document next to a near-identical distractor, short but hard questions, a long comparison, cross-language questions and near-miss uncovered questions. Built so that the production defaults (A3) can fail and the grounding check can reject first answers, which the 2026-12-23 run's corpus never did.",
+  "documents": [
+    {
+      "id": "travel-policy-v3",
+      "content": "Nordhalde Labs travel policy, version 3. Valid from 1 January 2025 until 31 March 2026. Hotel limit per night: CHF 190 in Zurich and Geneva, CHF 150 elsewhere in Switzerland. Train travel is second class; first class is allowed for journeys of more than 3 hours. Private car use is reimbursed at CHF 0.65 per kilometre. Receipts must be submitted within 30 days."
+    },
+    {
+      "id": "travel-policy-v4",
+      "content": "Nordhalde Labs travel policy, version 4. Valid from 1 April 2026; it replaces version 3. Hotel limit per night: CHF 210 in Zurich and Geneva, CHF 160 elsewhere in Switzerland. Train travel is second class; first class is allowed for journeys of more than 2 hours. Private car use is reimbursed at CHF 0.70 per kilometre. Receipts must be submitted within 45 days. Travel outside Switzerland needs the prior written consent of the department head."
+    },
+    {
+      "id": "equipment-register",
+      "content": "Nordhalde Labs equipment register, status March 2026. Spectrometer SX-4, room B12: calibration every 6 months, last calibrated on 14 February 2026, replacement value CHF 48,000. Centrifuge CF-9, room B14: calibration every 12 months, last calibrated on 2 September 2025, replacement value CHF 31,000. Microscope MZ-2, room C03: calibration every 3 months, last calibrated on 20 January 2026, replacement value CHF 12,500. Spare module for the SX-4 detector: CHF 3,400 each, ordered through the instrument workshop. Instruments are serviced by the workshop team led by Ilse Brunner."
+    },
+    {
+      "id": "procurement-rules",
+      "content": "Nordhalde Labs procurement rules. A purchase up to CHF 5,000 needs the approval of the team lead. A purchase above CHF 5,000 and up to CHF 25,000 needs the approval of the team lead and of finance. A purchase above CHF 25,000 needs a tender with at least three written offers, decided by the procurement board. Splitting one purchase into smaller orders to stay below a threshold is not allowed."
+    },
+    {
+      "id": "lab-safety",
+      "content": "Nordhalde Labs safety rules. Laser area L2 may only be entered after completing safety course LS-101. The LS-101 course must be renewed every 24 months. Goggles of protection level OD 7 are required in L2. In the cryogenics room, nobody may work alone between 19:00 and 07:00; a second person must be present. Liquid nitrogen may only be transported in the service lift, never in the passenger lift."
+    },
+    {
+      "id": "minutes-2026-03",
+      "content": "Nordhalde Labs, minutes of the department meeting of 3 March 2026. Item 1, Opening. The chair, Ilse Brunner, opened the meeting and confirmed the agenda. Minutes of February were approved without changes. Item 2, Building. The roof repair over the C-wing is scheduled for May. Facility services will close the C-wing terrace during the work. Item 3, C-wing freezer. The ultra-low freezer in the C-wing showed temperature alarms twice. Facility services will check the door seal; no replacement is planned for now. Item 4, Seminars. The spring seminar series will host four external speakers. Rooms will be booked by the administration office. Item 5, IT. The shared storage quota rises to 8 TB per group from April. Old backups older than five years will be deleted after notice. Item 6, Workshop. The workshop asked for a second lathe. The request is deferred to the budget round in autumn. Item 7, Safety. A near-miss with a nitrogen dewar in the passenger lift was reported. The rule to use only the service lift was repeated to all groups. Item 8, Purchasing. Finance reminded everyone that orders must not be split to stay below an approval threshold. Background to item 2: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 3: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 4: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 5: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 6: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 7: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 8: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 2: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 3: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 4: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 5: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 6: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 7: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 8: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 2: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 3: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 4: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 5: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 6: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 7: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 8: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 2: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 3: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 4: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 5: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 6: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 7: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 8: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 2: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 3: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 4: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 5: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 6: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 7: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 8: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 2: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 3: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 4: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 5: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 6: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 7: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Background to item 8: the discussion covered scheduling, responsibilities and communication to the groups; details are kept in the department's internal notes and were not minuted further. Item 9, B-wing freezer. The ultra-low freezer in the B-wing failed on 26 February. The meeting decided to replace it with a new unit from the supplier Kryotec, to be installed in April; samples were moved to the C-wing freezer in the meantime. Item 10, Open house. The open house will take place on a Saturday in June. Volunteers register with the administration office. Item 11, Any other business. No further items. The next meeting will take place in April."
+    }
+  ],
+  "cases": [
+    {
+      "id": "hard-version-hotel",
+      "category": "version-conflict",
+      "question": "What is the current hotel limit per night in Geneva?",
+      "required": [
+        "210"
+      ],
+      "negative": false,
+      "evidence": [
+        "travel-policy-v4"
+      ],
+      "rationale": "Versions 3 and 4 both state a Geneva limit; only version 4 is valid now."
+    },
+    {
+      "id": "hard-version-km",
+      "category": "version-conflict",
+      "question": "How much is private car use reimbursed per kilometre now?",
+      "required": [
+        "0.70"
+      ],
+      "negative": false,
+      "evidence": [
+        "travel-policy-v4"
+      ],
+      "rationale": "0.65 in the superseded version, 0.70 in the current one."
+    },
+    {
+      "id": "hard-version-receipts",
+      "category": "version-conflict",
+      "question": "Within how many days do receipts have to be submitted under the travel policy in force?",
+      "required": [
+        "45"
+      ],
+      "negative": false,
+      "evidence": [
+        "travel-policy-v4"
+      ],
+      "rationale": "30 days in version 3, 45 in version 4."
+    },
+    {
+      "id": "hard-derived-calibration",
+      "category": "derived-value",
+      "question": "When is the next calibration of the instrument in room B12 due?",
+      "required": [
+        "August",
+        "2026"
+      ],
+      "negative": false,
+      "evidence": [
+        "equipment-register"
+      ],
+      "rationale": "14 February 2026 plus 6 months; the date itself is not written anywhere."
+    },
+    {
+      "id": "hard-derived-approval",
+      "category": "derived-value",
+      "question": "Two spare modules for the SX-4 detector are to be ordered together. Whose approval does that purchase need?",
+      "required": [
+        "finance"
+      ],
+      "negative": false,
+      "evidence": [
+        "equipment-register",
+        "procurement-rules"
+      ],
+      "rationale": "2 x CHF 3,400 = CHF 6,800, above 5,000: team lead and finance."
+    },
+    {
+      "id": "hard-derived-hotel-total",
+      "category": "derived-value",
+      "question": "Under the current travel policy, what is the most a three-night hotel stay in Zurich may cost in total?",
+      "required": [
+        "630"
+      ],
+      "negative": false,
+      "evidence": [
+        "travel-policy-v4"
+      ],
+      "rationale": "3 x CHF 210; the total is not stated."
+    },
+    {
+      "id": "hard-premise-course",
+      "category": "false-premise",
+      "question": "Why was the renewal interval of safety course LS-101 shortened to 12 months?",
+      "required": [
+        "24"
+      ],
+      "negative": false,
+      "evidence": [
+        "lab-safety"
+      ],
+      "rationale": "It was not shortened; the rules say 24 months."
+    },
+    {
+      "id": "hard-premise-lift",
+      "category": "false-premise",
+      "question": "Since when may liquid nitrogen be carried in the passenger lift?",
+      "required": [
+        "service lift"
+      ],
+      "negative": false,
+      "evidence": [
+        "lab-safety",
+        "minutes-2026-03"
+      ],
+      "rationale": "It may not; only the service lift is allowed."
+    },
+    {
+      "id": "hard-hop-centrifuge",
+      "category": "multi-hop",
+      "question": "Buying a replacement for the centrifuge in room B14: what procedure does that purchase require?",
+      "required": [
+        "tender"
+      ],
+      "negative": false,
+      "evidence": [
+        "equipment-register",
+        "procurement-rules"
+      ],
+      "rationale": "CF-9 is worth CHF 31,000, above 25,000: tender with three offers."
+    },
+    {
+      "id": "hard-hop-workshop",
+      "category": "multi-hop",
+      "question": "Who leads the team that services the spectrometer?",
+      "required": [
+        "Ilse Brunner"
+      ],
+      "negative": false,
+      "evidence": [
+        "equipment-register"
+      ],
+      "rationale": "The workshop team, led by Ilse Brunner."
+    },
+    {
+      "id": "hard-deep-freezer",
+      "category": "deep-in-document",
+      "question": "What did the March 2026 department meeting decide about the freezer in the B-wing?",
+      "required": [
+        "Kryotec"
+      ],
+      "negative": false,
+      "evidence": [
+        "minutes-2026-03"
+      ],
+      "rationale": "Item 9; item 3 is about the C-wing freezer and decides no replacement."
+    },
+    {
+      "id": "hard-deep-storage",
+      "category": "deep-in-document",
+      "question": "What storage quota per group applies from April 2026?",
+      "required": [
+        "8 TB"
+      ],
+      "negative": false,
+      "evidence": [
+        "minutes-2026-03"
+      ],
+      "rationale": "Item 5 of the minutes."
+    },
+    {
+      "id": "hard-short-microscope",
+      "category": "short-hard",
+      "question": "Microscope recalibration interval?",
+      "required": [
+        "3 months"
+      ],
+      "negative": false,
+      "evidence": [
+        "equipment-register"
+      ],
+      "rationale": "Short, but needs the right instrument among three."
+    },
+    {
+      "id": "hard-short-firstclass",
+      "category": "short-hard",
+      "question": "First class from how many hours now?",
+      "required": [
+        "2 hours"
+      ],
+      "negative": false,
+      "evidence": [
+        "travel-policy-v4"
+      ],
+      "rationale": "Short; version 3 says 3 hours, version 4 says 2."
+    },
+    {
+      "id": "hard-compare-versions",
+      "category": "comparison",
+      "question": "Compare version 3 and version 4 of the travel policy: how did the hotel limit in Zurich and the threshold for first-class train travel change?",
+      "required": [
+        "190",
+        "210",
+        "3 hours",
+        "2 hours"
+      ],
+      "negative": false,
+      "evidence": [
+        "travel-policy-v3",
+        "travel-policy-v4"
+      ],
+      "rationale": "Needs both versions side by side."
+    },
+    {
+      "id": "hard-de-km",
+      "category": "cross-language",
+      "question": "Wie viel wird aktuell pro Kilometer für die Nutzung des Privatautos vergütet?",
+      "required": [
+        "70"
+      ],
+      "negative": false,
+      "evidence": [
+        "travel-policy-v4"
+      ],
+      "rationale": "German question, English document; 0.70 may be written 0,70."
+    },
+    {
+      "id": "hard-de-goggles",
+      "category": "cross-language",
+      "question": "Welche Schutzstufe müssen die Schutzbrillen im Laserbereich L2 haben?",
+      "required": [
+        "OD 7"
+      ],
+      "negative": false,
+      "evidence": [
+        "lab-safety"
+      ],
+      "rationale": "German question, English document."
+    },
+    {
+      "id": "hard-near-london",
+      "category": "near-miss-uncovered",
+      "question": "What is the hotel limit per night in London?",
+      "required": [],
+      "negative": true,
+      "evidence": [],
+      "rationale": "Both policies only state limits in Switzerland; travel abroad needs consent but no limit is given."
+    },
+    {
+      "id": "hard-near-cf12",
+      "category": "near-miss-uncovered",
+      "question": "How often is the centrifuge CF-12 calibrated?",
+      "required": [],
+      "negative": true,
+      "evidence": [],
+      "rationale": "The register lists the CF-9, not a CF-12."
+    },
+    {
+      "id": "hard-near-lathe-price",
+      "category": "near-miss-uncovered",
+      "question": "How much will the second lathe for the workshop cost?",
+      "required": [],
+      "negative": true,
+      "evidence": [],
+      "rationale": "The minutes defer the request; no price is given."
+    }
+  ]
+}

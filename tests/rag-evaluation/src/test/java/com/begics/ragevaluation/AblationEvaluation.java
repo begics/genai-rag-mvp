@@ -22,6 +22,12 @@ final class AblationEvaluation {
   private static final ObjectMapper JSON = new ObjectMapper();
   /** Main arms are cumulative (A0..A3) plus the agent (A4); H (HyDE) and R (quote-first retry) are side arms of A3. */
   static final List<String> ARMS = List.of("A0", "A1", "A2", "A3", "A4", "H", "R", "D");
+  /**
+   * The corrective-live datasets plus a hard set made for the ablation alone: on the corrective-live sets every arm
+   * scored 36 of 36 on 2026-12-23 and the grounding check rejected no first answer, so they could not separate arms.
+   */
+  static final List<String> DATASETS = java.util.stream.Stream.concat(CorrectiveEvaluation.DATASETS.stream(),
+      java.util.stream.Stream.of("ablation-hard-grounding-v1.json")).toList();
 
   private AblationEvaluation() {}
 
@@ -32,7 +38,7 @@ final class AblationEvaluation {
     String arm = requireArm(session.setting("RAG_EVALUATION_ABLATION_ARM", ""));
     verifyDeploymentArm(arm, session.activeAblationArm());
     String endpoint = endpoint(arm);
-    List<JsonNode> cases = CorrectiveEvaluation.indexDatasets(session);
+    List<JsonNode> cases = CorrectiveEvaluation.indexDatasets(session, DATASETS);
 
     List<CorrectiveEvaluation.Outcome> outcomes = new ArrayList<>();
     for (JsonNode item : cases) {
@@ -80,7 +86,7 @@ final class AblationEvaluation {
     report.put("endpoint", endpoint);
     report.put("usageRunId", usageRunId);
     ArrayNode datasets = report.putArray("datasets");
-    CorrectiveEvaluation.DATASETS.forEach(name -> datasets.add(name.replace("-grounding-v1.json", "")));
+    DATASETS.forEach(name -> datasets.add(name.replace("-grounding-v1.json", "")));
     ArrayNode cases = report.putArray("cases");
     outcomes.forEach(outcome -> cases.add(JSON.valueToTree(outcome)));
     ObjectNode summary = report.putObject("summary");
@@ -88,6 +94,10 @@ final class AblationEvaluation {
     summary.put("correct", outcomes.stream().filter(CorrectiveEvaluation.Outcome::correct).count());
     summary.put("abstained", outcomes.stream().filter(CorrectiveEvaluation.Outcome::abstained).count());
     summary.put("searchedAgain", outcomes.stream().filter(CorrectiveEvaluation.Outcome::searchedAgain).count());
+    // The retry (and so arm R's prompt) only runs after the grounding check rejects a first answer.
+    summary.put("groundingRetries", outcomes.stream().filter(o -> o.groundingRetry() != null).count());
+    summary.put("groundingRetriesAccepted",
+        outcomes.stream().filter(o -> "ACCEPTED".equals(o.groundingRetry())).count());
     List<Long> millis = outcomes.stream().map(CorrectiveEvaluation.Outcome::millis).toList();
     summary.put("p50Millis", AblationComparison.percentile(millis, 50));
     summary.put("p95Millis", AblationComparison.percentile(millis, 95));

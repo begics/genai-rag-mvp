@@ -1,9 +1,17 @@
 package com.begics.ragevaluation;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class AblationEvaluationTest {
@@ -45,12 +53,60 @@ class AblationEvaluationTest {
 
     assertEquals("A2", report.path("arm").asText());
     assertEquals("run-1", report.path("usageRunId").asText());
-    assertEquals(CorrectiveEvaluation.DATASETS.size(), report.path("datasets").size());
+    assertEquals(AblationEvaluation.DATASETS.size(), report.path("datasets").size());
     assertEquals("corrective", report.path("datasets").get(0).asText());
     assertEquals(2, report.path("summary").path("questions").asInt());
     assertEquals(2, report.path("summary").path("correct").asInt());
     assertEquals(1, report.path("summary").path("searchedAgain").asInt());
     assertEquals(250, report.path("summary").path("p50Millis").asLong());
     assertEquals(4_000, report.path("summary").path("p95Millis").asLong());
+  }
+
+  @Test
+  void theHardSetIsAskedByTheAblationOnlyAndEveryCaseCanBeScoredFairly() throws Exception {
+    assertTrue(AblationEvaluation.DATASETS.containsAll(CorrectiveEvaluation.DATASETS));
+    assertTrue(AblationEvaluation.DATASETS.contains("ablation-hard-grounding-v1.json"));
+    assertFalse(CorrectiveEvaluation.DATASETS.contains("ablation-hard-grounding-v1.json"),
+        "The hard set must not change the corrective-live pass mark.");
+    JsonNode dataset;
+    try (var input = getClass().getResourceAsStream("/golden/ablation-hard-grounding-v1.json")) {
+      dataset = new ObjectMapper().readTree(input);
+    }
+    Map<String, String> documents = new HashMap<>();
+    dataset.get("documents").forEach(d -> documents.put(d.get("id").asText(),
+        d.get("content").asText().toLowerCase(Locale.ROOT)));
+    String corpus = String.join(" ", documents.values());
+    var ids = new HashSet<String>();
+    int negatives = 0;
+    for (JsonNode item : dataset.get("cases")) {
+      String id = item.get("id").asText();
+      assertTrue(ids.add(id), "Duplicate case id " + id);
+      String question = item.get("question").asText().toLowerCase(Locale.ROOT);
+      if (item.get("negative").asBoolean()) {
+        negatives++;
+        assertTrue(item.get("required").isEmpty() && item.get("evidence").isEmpty(), id);
+        continue;
+      }
+      assertFalse(item.get("required").isEmpty(), id + " needs required values");
+      for (JsonNode evidence : item.get("evidence")) {
+        assertTrue(documents.containsKey(evidence.asText()), id + " names unknown evidence " + evidence);
+      }
+      for (JsonNode required : item.get("required")) {
+        String value = required.asText().toLowerCase(Locale.ROOT);
+        // A value the question already contains would be scored correct for any answer that repeats the question.
+        assertFalse(question.contains(value), id + ": required '" + value + "' is in the question");
+        if (!"derived-value".equals(item.get("category").asText())) {
+          assertTrue(item.get("evidence").valueStream()
+              .anyMatch(evidence -> documents.get(evidence.asText()).contains(value)),
+              id + ": required '" + value + "' is in none of its evidence documents");
+        }
+      }
+    }
+    assertTrue(negatives >= 3, "The hard set needs near-miss questions that must be refused");
+    // The near misses are really uncovered.
+    assertFalse(corpus.contains("london") || corpus.contains("cf-12"));
+    // The deep answer comes after its near-identical distractor, several thousand characters in.
+    String minutes = documents.get("minutes-2026-03");
+    assertTrue(minutes.indexOf("c-wing freezer") < minutes.indexOf("kryotec") && minutes.indexOf("kryotec") > 6_000);
   }
 }

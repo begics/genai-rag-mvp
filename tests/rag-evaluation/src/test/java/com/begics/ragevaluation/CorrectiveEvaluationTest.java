@@ -48,14 +48,17 @@ class CorrectiveEvaluationTest {
     JsonNode item = json("{\"id\":\"m\",\"category\":\"multi-part\",\"negative\":false,\"required\":[\"38\",\"21\"]}");
     var both = CorrectiveEvaluation.outcome(item, json("""
         {"answer":"There are 38 vans, each inspected every 21 days [1].","executionMetadata":{"retrieval":
-        {"verdict":"CORRECT","firstVerdict":"INCORRECT","searchedAgain":true,"topScore":0.71}}}"""), 900);
+        {"verdict":"CORRECT","firstVerdict":"INCORRECT","searchedAgain":true,"topScore":0.71},
+        "groundingRetry":"ACCEPTED"}}"""), 900);
     assertTrue(both.correct());
+    assertEquals("ACCEPTED", both.groundingRetry());
     assertTrue(both.searchedAgain());
     assertEquals(0.71, both.topScore());
     assertEquals("INCORRECT", both.firstVerdict());
     var one = CorrectiveEvaluation.outcome(item, json("{\"answer\":\"There are 38 vans.\"}"), 10);
     assertFalse(one.correct());
     assertEquals(null, one.verdict());
+    assertEquals(null, one.groundingRetry());
   }
 
   @Test

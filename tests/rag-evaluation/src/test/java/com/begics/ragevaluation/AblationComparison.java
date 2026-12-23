@@ -30,7 +30,8 @@ public final class AblationComparison {
 
   /** One arm's results; {@code chf} and {@code calls} are null when its usage report is missing. */
   record Arm(String arm, int questions, long correct, long abstained, double abstentionPrecision, long p50Millis,
-             long p95Millis, Double chf, Long calls, Map<String, Boolean> correctById) {}
+             long p95Millis, Double chf, Long calls, Map<String, Boolean> correctById, long groundingRetries,
+             long groundingRetriesAccepted) {}
 
   /** A paired step: questions right in both, only before, only after, in neither; and the exact McNemar p-value. */
   record Step(String from, String to, int paired, int both, int onlyFrom, int onlyTo, int neither, double pValue) {}
@@ -59,7 +60,12 @@ public final class AblationComparison {
     List<Long> millis = new ArrayList<>();
     long abstained = 0;
     long rightAbstentions = 0;
+    long retries = 0;
+    long retriesAccepted = 0;
     for (JsonNode item : report.path("cases")) {
+      String retry = item.path("groundingRetry").asText("");
+      if (!retry.isEmpty() && !"null".equals(retry)) retries++;
+      if ("ACCEPTED".equals(retry)) retriesAccepted++;
       correct.put(item.path("id").asText(), item.path("correct").asBoolean());
       millis.add(item.path("millis").asLong());
       if (item.path("abstained").asBoolean()) {
@@ -79,7 +85,7 @@ public final class AblationComparison {
     return new Arm(report.path("arm").asText(), correct.size(),
         correct.values().stream().filter(Boolean::booleanValue).count(), abstained,
         abstained == 0 ? 1.0 : (double) rightAbstentions / abstained, percentile(millis, 50), percentile(millis, 95),
-        chf, calls, correct);
+        chf, calls, correct, retries, retriesAccepted);
   }
 
   static List<Step> steps(List<Arm> arms) {
@@ -148,17 +154,22 @@ public final class AblationComparison {
       node.put("p95Millis", arm.p95Millis());
       if (arm.chf() == null) node.putNull("chf"); else node.put("chf", arm.chf());
       if (arm.calls() == null) node.putNull("calls"); else node.put("calls", arm.calls());
+      node.put("groundingRetries", arm.groundingRetries());
+      node.put("groundingRetriesAccepted", arm.groundingRetriesAccepted());
     }
     comparison.set("steps", JSON.valueToTree(steps(arms)));
     return comparison;
   }
 
   static String markdown(List<Arm> arms, List<Step> steps) {
-    StringBuilder out = new StringBuilder("| Arm | Correct | Abstention precision | p50 ms | p95 ms | CHF | Calls |\n")
-        .append("|---|---|---|---|---|---|---|\n");
+    // Retries: second answers after a rejected first one (accepted of run); arm R differs from A3 only there.
+    StringBuilder out = new StringBuilder(
+        "| Arm | Correct | Abstention precision | Retries (accepted) | p50 ms | p95 ms | CHF | Calls |\n")
+        .append("|---|---|---|---|---|---|---|---|\n");
     for (Arm arm : arms) {
-      out.append(String.format(Locale.ROOT, "| %s | %d of %d | %.2f | %d | %d | %s | %s |%n", arm.arm(), arm.correct(),
-          arm.questions(), arm.abstentionPrecision(), arm.p50Millis(), arm.p95Millis(),
+      out.append(String.format(Locale.ROOT, "| %s | %d of %d | %.2f | %d (%d) | %d | %d | %s | %s |%n", arm.arm(),
+          arm.correct(), arm.questions(), arm.abstentionPrecision(), arm.groundingRetries(),
+          arm.groundingRetriesAccepted(), arm.p50Millis(), arm.p95Millis(),
           arm.chf() == null ? "–" : String.format(Locale.ROOT, "%.4f", arm.chf()),
           arm.calls() == null ? "–" : arm.calls().toString()));
     }
