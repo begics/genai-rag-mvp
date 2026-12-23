@@ -62,6 +62,20 @@ class EvaluationAblationTest {
     assertThat(quote.hypotheticalQueriesEnabled()).isFalse();
     assertThat(quote.groundingRetryEnabled(false)).isTrue();
     assertThat(quote.neighbours(1)).isEqualTo(1);
+    assertThat(quote.difficultyRouting(true)).isFalse();
+    var routed = new EvaluationAblation(true, "D");
+    assertThat(routed.difficultyRouting(false)).isTrue();
+    assertThat(routed.correctiveEnabled(false)).isTrue();
+    assertThat(routed.groundingRetryEnabled(false)).isTrue();
+    assertThat(routed.quoteFirstRetry()).isFalse();
+    assertThat(routed.hypotheticalQueriesEnabled()).isFalse();
+  }
+
+  @Test
+  void onlyArmDRoutesWhileAnAblationRunsAndTheSettingDecidesOtherwise() {
+    assertThat(new EvaluationAblation(true, "A3").difficultyRouting(true)).isFalse();
+    assertThat(new EvaluationAblation(false, "").difficultyRouting(true)).isTrue();
+    assertThat(new EvaluationAblation(false, "").difficultyRouting(false)).isFalse();
   }
 
   @Test

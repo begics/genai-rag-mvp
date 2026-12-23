@@ -1,5 +1,6 @@
 package com.begics.rag.retrieval;
 
+import com.begics.rag.ablation.AblationSettings;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
 import java.time.Duration;
@@ -18,13 +19,16 @@ import tools.jackson.databind.ObjectMapper;
 public class DifficultyRouterConfiguration {
   @Bean
   DifficultyRouter difficultyRouter(
-      @Value("${rag.router.enabled:false}") boolean enabled,
+      @Value("${rag.router.enabled:false}") boolean configuredEnabled,
       @Value("${rag.router.mode:heuristic}") String mode,
       @Value("${rag.router.endpoint:}") String endpoint,
       @Value("${rag.router.timeout-ms:1500}") long timeoutMs,
       @Value("${rag.router.min-confidence:0.55}") double minConfidence,
       ObjectProvider<MeterRegistry> meterRegistry,
-      ObjectMapper objectMapper) {
+      ObjectMapper objectMapper,
+      AblationSettings ablation) {
+    // An evaluation ablation decides routing for its arms (only side arm D routes); otherwise the setting does.
+    boolean enabled = ablation.difficultyRouting(configuredEnabled);
     HeuristicDifficultyClassifier heuristic = new HeuristicDifficultyClassifier();
     DifficultyClassifier primary = heuristic;
     DifficultyClassifier fallback = null;

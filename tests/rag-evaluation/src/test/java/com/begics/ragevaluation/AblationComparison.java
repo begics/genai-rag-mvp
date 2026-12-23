@@ -23,7 +23,8 @@ public final class AblationComparison {
   private static final ObjectMapper JSON = new ObjectMapper();
   /** Each main step, the side arms against A3, and the whole pipeline against the baseline. */
   static final List<List<String>> STEPS = List.of(List.of("A0", "A1"), List.of("A1", "A2"), List.of("A2", "A3"),
-      List.of("A3", "A4"), List.of("A3", "H"), List.of("A3", "R"), List.of("A0", "A3"));
+      List.of("A3", "A4"), List.of("A3", "H"), List.of("A3", "R"), List.of("A3", "D"),
+      List.of("A0", "A3"));
 
   private AblationComparison() {}
 

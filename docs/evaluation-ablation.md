@@ -23,6 +23,7 @@ deployments. For an authorized evaluation deployment, set it to `true` and selec
 | A4 | The planning agent (`/api/agent/query`) with the configured defaults. |
 | H | Side arm of A3: model-written hypothetical passages for the dense search (HyDE); keyword search and reranking keep the real question. |
 | R | Side arm of A3: the retry asks for word-for-word supporting quotes first, then answers from them only. |
+| D | Side arm of A3: the difficulty router (`rag.router`, heuristic classifier unless configured otherwise) picks FAST, BALANCED or DEEP for each question instead of BALANCED. Every other arm runs with the router off. |
 
 A0–A3 and the side arms use `/api/query`. Before indexing, the runner checks that the deployment reports the same
 active arm (`/api/pipeline-info`).
@@ -45,5 +46,5 @@ sh scripts/testing/ablation-compare.sh
 
 It writes `ablation-comparison.json` and `ablation-comparison.md` next to the reports: per arm the correct answers,
 abstention precision, p50/p95 latency, cost and calls (from `tests/results/usage/<run>-ablation-live.json`), and for
-A0→A1, A1→A2, A2→A3, A3→A4, A3→H, A3→R and A0→A3 the paired counts with an exact two-sided McNemar p-value. Report
+A0→A1, A1→A2, A2→A3, A3→A4, A3→H, A3→R, A3→D and A0→A3 the paired counts with an exact two-sided McNemar p-value. Report
 every number with its conditions (date, deployment, models, corpus).

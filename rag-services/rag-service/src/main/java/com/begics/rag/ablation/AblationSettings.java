@@ -30,4 +30,9 @@ public interface AblationSettings {
   default boolean quoteFirstRetry() {
     return false;
   }
+
+  /** The difficulty router picks each question's preset when the request names none. */
+  default boolean difficultyRouting(boolean configured) {
+    return configured;
+  }
 }

@@ -18,11 +18,12 @@ import org.springframework.stereotype.Component;
  *   <li>A4 — the planning agent with the configured defaults (the runner uses the agent endpoint).</li>
  * </ul>
  * Side arms change one thing against A3: H adds model-written hypothetical passages for the dense search (HyDE), R uses
- * the quote-first retry prompt. The grounding check itself is never switched off.
+ * the quote-first retry prompt, D lets the difficulty router pick each question's preset (FAST, BALANCED or DEEP)
+ * instead of BALANCED. The grounding check itself is never switched off.
  */
 @Component
 public final class EvaluationAblation implements AblationSettings {
-  static final List<String> ARMS = List.of("A0", "A1", "A2", "A3", "A4", "H", "R");
+  static final List<String> ARMS = List.of("A0", "A1", "A2", "A3", "A4", "H", "R", "D");
 
   private final boolean enabled;
   private final String arm;
@@ -80,5 +81,11 @@ public final class EvaluationAblation implements AblationSettings {
   @Override
   public boolean quoteFirstRetry() {
     return is("R");
+  }
+
+  /** Arm D turns the router on and every other arm turns it off, so only D differs from A3 in routing. */
+  @Override
+  public boolean difficultyRouting(boolean configured) {
+    return enabled ? is("D") : configured;
   }
 }

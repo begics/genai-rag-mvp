@@ -12,7 +12,7 @@ class AblationEvaluationTest {
     var suite = EvaluationSuites.require("ablation-live");
     assertEquals(EvaluationSuites.Handler.ABLATION, suite.handler());
     assertEquals(EvaluationSuites.Cost.PAID, suite.cost());
-    for (String arm : List.of("A0", "A1", "A2", "A3", "H", "R")) {
+    for (String arm : List.of("A0", "A1", "A2", "A3", "H", "R", "D")) {
       assertEquals("/api/query", AblationEvaluation.endpoint(arm));
     }
     assertEquals("/api/agent/query", AblationEvaluation.endpoint("A4"));

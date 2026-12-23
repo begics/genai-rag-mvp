@@ -21,7 +21,7 @@ import java.util.Locale;
 final class AblationEvaluation {
   private static final ObjectMapper JSON = new ObjectMapper();
   /** Main arms are cumulative (A0..A3) plus the agent (A4); H (HyDE) and R (quote-first retry) are side arms of A3. */
-  static final List<String> ARMS = List.of("A0", "A1", "A2", "A3", "A4", "H", "R");
+  static final List<String> ARMS = List.of("A0", "A1", "A2", "A3", "A4", "H", "R", "D");
 
   private AblationEvaluation() {}
 
