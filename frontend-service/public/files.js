@@ -121,14 +121,21 @@ function arrangeFilesLanding(storage = currentStorage) {
   uploadDescription.textContent = empty
     ? "Upload a document, review its screening, and approve it before it becomes searchable in Ask."
     : "Upload files once, then review and approve them before they can be searched.";
-  actionPanel.after(...(empty ? [upload, library, summary, usage] : [library, upload, summary, usage]));
+  placeAfterActionPanel(empty ? [upload, library, summary, usage] : [library, upload, summary, usage]);
   if (storage && location.hash === "#upload-panel" && !uploadAnchorHandled) {
-    uploadAnchorHandled = true;
-    requestAnimationFrame(() => {
-      upload.scrollIntoView({ block: "start" });
-      uploadHeading.focus({ preventScroll: true });
-    });
+    uploadHeading.focus({ preventScroll: true });
+    // Only a focus that landed counts; otherwise the next arrangement tries again.
+    uploadAnchorHandled = document.activeElement === uploadHeading;
+    if (uploadAnchorHandled) requestAnimationFrame(() => upload.scrollIntoView({ block: "start" }));
   }
+}
+
+// Moving a node blurs whatever is focused inside it, and every refresh arranges the page again, so the sections
+// are moved only when their order changes.
+function placeAfterActionPanel(sections) {
+  const inOrder = sections.every((section, index) =>
+    section.previousElementSibling === (index === 0 ? actionPanel : sections[index - 1]));
+  if (!inOrder) actionPanel.after(...sections);
 }
 
 function updateMobileReviewView() {

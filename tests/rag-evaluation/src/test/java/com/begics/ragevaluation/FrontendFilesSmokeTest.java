@@ -34,6 +34,9 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
     page.navigate(baseUrl + "/files#upload-panel");
     page.waitForFunction("() => isAuthenticated && !!currentStorage && currentStorage.files.length === 0");
     page.waitForFunction("() => document.activeElement?.id === 'upload-heading'");
+    // A later refresh arranges the page again; that must not move the sections and drop the focus.
+    page.evaluate("() => refreshData()");
+    assertEquals("upload-heading", page.evaluate("() => document.activeElement?.id"));
 
     assertThat(page.locator("#upload-panel")).isVisible();
     assertThat(page.locator(".library-layout")).isHidden();
