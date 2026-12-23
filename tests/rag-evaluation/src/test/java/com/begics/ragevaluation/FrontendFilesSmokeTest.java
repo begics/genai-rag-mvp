@@ -28,13 +28,23 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
   @Test
   void anEmptyLibraryLeadsWithTheUploadStep() {
     // Records every focus change, with the code that blurred, for the failure message below.
+    // Also records the load, readyState changes and class/hidden/style/inert changes on the heading or its ancestors.
     page.addInitScript("""
         window.__focusLog = [];
+        const log = text => window.__focusLog.push(performance.now().toFixed(0) + ' ' + text);
         const label = element => element?.id || element?.tagName || String(element);
-        document.addEventListener('focusin', event => window.__focusLog.push('in ' + label(event.target)), true);
-        document.addEventListener('focusout', event => window.__focusLog.push('out ' + label(event.target)
+        document.addEventListener('focusin', event => log('in ' + label(event.target)), true);
+        document.addEventListener('focusout', event => log('out ' + label(event.target)
             + ' to ' + label(event.relatedTarget) + ' at ' + new Error().stack.split('\\n').slice(2, 5).join(' < ')),
             true);
+        document.addEventListener('readystatechange', () => log('readyState ' + document.readyState));
+        window.addEventListener('load', () => log('load'));
+        new MutationObserver(changes => changes.forEach(change => {
+          const heading = document.getElementById('upload-heading');
+          if (heading && change.target.contains(heading)) {
+            log('attr ' + label(change.target) + '.' + change.attributeName + '=' + change.target.getAttribute(change.attributeName));
+          }
+        })).observe(document, {subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'style', 'inert']});
         """);
     page.route("**/api/storage", route -> route.fulfill(
         new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")

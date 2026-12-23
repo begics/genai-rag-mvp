@@ -134,6 +134,7 @@ function focusUploadAnchor(upload, heading, framesLeft) {
   heading.focus({ preventScroll: true });
   if (document.activeElement === heading) {
     requestAnimationFrame(() => upload.scrollIntoView({ block: "start" }));
+    keepUploadAnchorFocus(heading);
     return;
   }
   if (framesLeft > 0) {
@@ -143,6 +144,26 @@ function focusUploadAnchor(upload, heading, framesLeft) {
       focusUploadAnchor(upload, heading, framesLeft - 1);
     });
   }
+}
+
+// While the page settles the browser itself can drop the new focus to <body> (seen on slow CI runners, with no script
+// involved). For a short while, until the person clicks or types, put it back; a person moving focus never lands on body.
+function keepUploadAnchorFocus(heading) {
+  let restoresLeft = 3;
+  const stop = () => {
+    heading.removeEventListener("blur", onBlur);
+    document.removeEventListener("pointerdown", stop, true);
+    document.removeEventListener("keydown", stop, true);
+  };
+  const onBlur = () => requestAnimationFrame(() => {
+    if (document.activeElement !== document.body || restoresLeft === 0) return;
+    restoresLeft -= 1;
+    heading.focus({ preventScroll: true });
+  });
+  heading.addEventListener("blur", onBlur);
+  document.addEventListener("pointerdown", stop, true);
+  document.addEventListener("keydown", stop, true);
+  setTimeout(stop, 2_000);
 }
 
 // Moving a node blurs whatever is focused inside it, and every refresh arranges the page again, so the sections
