@@ -123,10 +123,25 @@ function arrangeFilesLanding(storage = currentStorage) {
     : "Upload files once, then review and approve them before they can be searched.";
   placeAfterActionPanel(empty ? [upload, library, summary, usage] : [library, upload, summary, usage]);
   if (storage && location.hash === "#upload-panel" && !uploadAnchorHandled) {
-    uploadHeading.focus({ preventScroll: true });
-    // Only a focus that landed counts; otherwise the next arrangement tries again.
-    uploadAnchorHandled = document.activeElement === uploadHeading;
-    if (uploadAnchorHandled) requestAnimationFrame(() => upload.scrollIntoView({ block: "start" }));
+    uploadAnchorHandled = true;
+    focusUploadAnchor(upload, uploadHeading, 60);
+  }
+}
+
+// The heading may not take focus at once (the page can still be settling); try again on the next frames, but never
+// take focus back from something the person has chosen in the meantime.
+function focusUploadAnchor(upload, heading, framesLeft) {
+  heading.focus({ preventScroll: true });
+  if (document.activeElement === heading) {
+    requestAnimationFrame(() => upload.scrollIntoView({ block: "start" }));
+    return;
+  }
+  if (framesLeft > 0) {
+    requestAnimationFrame(() => {
+      const current = document.activeElement;
+      if (current && current !== document.body && current !== heading) return;
+      focusUploadAnchor(upload, heading, framesLeft - 1);
+    });
   }
 }
 

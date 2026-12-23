@@ -27,13 +27,31 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void anEmptyLibraryLeadsWithTheUploadStep() {
+    // Records every focus change, with the code that blurred, for the failure message below.
+    page.addInitScript("""
+        window.__focusLog = [];
+        const label = element => element?.id || element?.tagName || String(element);
+        document.addEventListener('focusin', event => window.__focusLog.push('in ' + label(event.target)), true);
+        document.addEventListener('focusout', event => window.__focusLog.push('out ' + label(event.target)
+            + ' to ' + label(event.relatedTarget) + ' at ' + new Error().stack.split('\\n').slice(2, 5).join(' < ')),
+            true);
+        """);
     page.route("**/api/storage", route -> route.fulfill(
         new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
             .setBody("{\"s3UsedBytes\":0,\"s3LimitBytes\":1000000000,\"indexUsedBytes\":0,"
                 + "\"indexLimitBytes\":1000000000,\"files\":[]}")));
     page.navigate(baseUrl + "/files#upload-panel");
     page.waitForFunction("() => isAuthenticated && !!currentStorage && currentStorage.files.length === 0");
-    page.waitForFunction("() => document.activeElement?.id === 'upload-heading'");
+    try {
+      page.waitForFunction("() => document.activeElement?.id === 'upload-heading'", null,
+          new Page.WaitForFunctionOptions().setTimeout(15_000));
+    } catch (com.microsoft.playwright.TimeoutError timeout) {
+      throw new AssertionError("The upload heading never kept focus: " + page.evaluate("""
+          () => JSON.stringify({active: document.activeElement?.id || document.activeElement?.tagName,
+            handled: uploadAnchorHandled, hash: location.hash, hasFocus: document.hasFocus(),
+            visibility: document.visibilityState, headingVisible: !!document.getElementById('upload-heading')
+              ?.checkVisibility(), log: window.__focusLog})"""), timeout);
+    }
     // A later refresh arranges the page again; that must not move the sections and drop the focus.
     page.evaluate("() => refreshData()");
     assertEquals("upload-heading", page.evaluate("() => document.activeElement?.id"));
