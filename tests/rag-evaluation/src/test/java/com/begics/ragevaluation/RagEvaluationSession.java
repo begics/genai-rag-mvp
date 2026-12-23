@@ -387,6 +387,11 @@ final class RagEvaluationSession implements AutoCloseable {
     waitForIndexing(job.path("id").asText(), source, Duration.ofMinutes(15));
   }
 
+  /** Imports an open text from a catalog (for example a Fedlex act) into the active workspace; returns the upload. */
+  JsonNode importCatalogText(String source, String id) {
+    return api("POST", "/api/uploads/catalog-text", workspaceId, json(Map.of("source", source, "id", id)), null);
+  }
+
   void indexUploadedKey(String key, String source) {
     JsonNode job = api("POST", "/api/indexing-jobs/s3", workspaceId, json(Map.of("key", key)), null);
     createdJobs.add(job.path("id").asText());

@@ -5,6 +5,7 @@ corrective-live     CORRECTIVE    INFOMANIAK        PAID
 paired-fairness-live PAIRED_FAIRNESS INFOMANIAK      PAID
 ablation-live       ABLATION      INFOMANIAK        PAID
 mcp-live            MCP           INFOMANIAK        PAID
+fedlex-live         FEDLEX        INFOMANIAK        PAID
 ragas-live          RAGAS         INFOMANIAK        PAID
 extraction-live     EXTRACTION    INFOMANIAK        PAID
 browser-live        BROWSER       INFOMANIAK        PAID

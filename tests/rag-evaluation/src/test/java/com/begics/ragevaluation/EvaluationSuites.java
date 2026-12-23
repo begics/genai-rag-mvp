@@ -74,6 +74,7 @@ final class EvaluationSuites {
     PAIRED_FAIRNESS,
     ABLATION,
     MCP,
+    FEDLEX,
     RAGAS,
     EXTRACTION,
     BROWSER,

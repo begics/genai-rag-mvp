@@ -5,6 +5,7 @@
 # Opt into paired-fairness-live separately; it indexes and queries only synthetic matched pairs.
 # Opt into ablation-live separately and set RAG_EVALUATION_ABLATION_ARM in the evaluation deployment.
 # Opt into mcp-live separately; it exercises /api/mcp over JSON-RPC 2.0 on a synthetic test subset.
+# Opt into fedlex-live separately; it imports SR 235.1 from the real Fedlex and asks about it.
 # Explicitly set RAG_CONFIRM_PAID_EVALUATION=YES to authorize provider calls.
 set -eu
 
