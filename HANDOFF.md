@@ -29,6 +29,16 @@ only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- Both were updated in place to `7150a91` (thesis proposals P3 erasure across diagnostics and answer caches, P5
+  difficulty router off by default, P7 vector benchmark, P8 `mcp-live` suite, P9 provider-incident replay, P10 Fedlex
+  connector and importer) on 2026-12-23 after CI passed. The VM runs `integration-20261223-7150a91` with
+  `integration-20261222-13794b9` kept for rollback. Database backups taken just before:
+  `~/backups/genai-rag-mvp-before-7150a91.dump` on the VM and
+  `~/.local/share/genai-rag-mvp-backups/dev-test-2-before-7150a91.dump` on the workstation (both verified with
+  `pg_restore -l`). On both: initializers exit 0, structured 401 on `/api/limits`, `/api/operating-mode` and
+  `/api/ops/audit`, Fedlex assets served, Flyway V54, no error logs. The local P7 benchmark
+  (`scripts/testing/vector-benchmark.sh`) passed with 0 permission leaks. No paid suite completed: an `mcp-live` run on
+  `dev_test_2` was stopped by the owner shortly after it started, so P8 is still unvalidated live.
 - The VM was updated to `c3e0bac` (agent-rag-mvp parity phase G: hash-chained audit trail, kill switch, Studio memo
   sections, Compare, draft check, dark theme, resizable side panel, one stored copy per file) on 2026-12-21 after CI
   passed; it runs `integration-20261221-c3e0bac` with `integration-20261221-83ca86c` kept for rollback (`83ca86c` had
