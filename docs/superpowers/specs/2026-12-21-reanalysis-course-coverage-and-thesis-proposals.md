@@ -251,12 +251,11 @@ module adds a dimension to the same guarantee rather than a separate project.
 
 The original build order is no longer current. Remaining work and validation gaps are:
 
-1. With explicit deployment and spending approval, run the P2 fairness gate and compare P4 arms A3 and R on the same fixtures. Record the paired results to show whether the quote-first prompt changes outcomes.
-2. P1–P10 are implemented and have run live once. Still open: repeated P2 runs for the `name-holiday` split; a
+1. P1–P10 are implemented and have run live once (the P2 gate and the P4/P5 arms A3, R and D on 2026-12-23). Still open: repeated P2 runs for the `name-holiday` split; a
    harder corpus (one where A3 does not score 36 of 36 and the grounding check rejects first answers) for R and D;
    repeated or interleaved runs with the embedding cache cleared for latency. See
    [the 2026-12-23 results](../../evaluation-results-2026-12-23.md). See [`docs/erasure-and-audit.md`](../../erasure-and-audit.md) for the P3 erasure inventory and known TTL/multi-instance caveats.
-3. Docs: README feature overview, `docs/HOWTO.md` (user, MCP integrator, operator), docs index, architecture
+2. Docs: README feature overview, `docs/HOWTO.md` (user, MCP integrator, operator), docs index, architecture
    refresh, use cases in UC format.
-4. Catalogs: OpenReview, Hugging Face datasets, swisscovery and the "RAG and IR research" group (Fedlex is P10).
-5. Fill the HSLU Themeneingabe from §5 once the advisor confirms the breadth.
+3. Catalogs: OpenReview, Hugging Face datasets, swisscovery and the "RAG and IR research" group (Fedlex is P10).
+4. Fill the HSLU Themeneingabe from §5 once the advisor confirms the breadth.
