@@ -104,7 +104,12 @@ class AblationEvaluationTest {
     }
     assertTrue(negatives >= 3, "The hard set needs near-miss questions that must be refused");
     // The near misses are really uncovered.
-    assertFalse(corpus.contains("london") || corpus.contains("cf-12"));
+    assertFalse(corpus.contains("co-working") || corpus.contains("cf-12"));
+    // All ablation datasets share one workspace: a first draft with a travel policy changed the answers of the
+    // multilingual and hard-retrieval cases about hotels, trains and receipts.
+    for (String topic : List.of("hotel", "train", "bahn", "receipt", "travel", "phone")) {
+      assertFalse(corpus.contains(topic), "The hard set must not cover '" + topic + "', which other datasets ask about");
+    }
     // The deep answer comes after its near-identical distractor, several thousand characters in.
     String minutes = documents.get("minutes-2026-03");
     assertTrue(minutes.indexOf("c-wing freezer") < minutes.indexOf("kryotec") && minutes.indexOf("kryotec") > 6_000);

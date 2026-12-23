@@ -29,6 +29,11 @@ only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- A second paid `ablation-live` run (A3, R, D) on `dev_test_2` on 2026-12-23 with the extended corpus, embedding cache
+  cleared before each arm: 53 / 53 / 52 of 56, CHF 0.087 in total, recorded in
+  [docs/evaluation-results-2026-12-23.md](docs/evaluation-results-2026-12-23.md). The hard set's first draft overlapped
+  with older datasets and was revised afterwards. `dev_test_2` was redeployed without ablation at the end (ablation and
+  router off).
 - The VM was then updated in place to `12fdbaa` (Fedlex importer and catalog queries that match Fedlex's real data,
   Library anchor focus that survives a browser blur, ablation arm D, `RAG_ROUTER_*` passed through Compose with the
   router off) on 2026-12-23 after CI passed. No migration (Flyway stays at V54), so no backup was taken. It runs

@@ -53,14 +53,45 @@ What this run supports:
 - **D's embedding count is confounded.** D started a few minutes after R indexed the same documents, inside the
   5-minute embedding cache, so the drop from 57 to 16 embedding calls is mostly cache hits, not routing.
 
+## P4 and P5, second run: extended corpus (`ablation-live`, 22:41–23:07)
+
+Same deployment, backend at `59d7a91`. Corpus: the four `corrective-live` datasets plus a first draft of
+`golden/ablation-hard-grounding-v1.json` (20 cases), 56 questions, 11 of which must be refused. Arms ran in the order
+A3, R, D; before each, `rag-service` was recreated with the arm and the `rag:query-cache:*` keys in Redis were deleted,
+so no embedding came from an earlier arm. Total known cost CHF 0.087.
+
+| Arm | Correct | Refused of 11 | Grounding retries (accepted) | p50 ms | p95 ms | Calls | CHF |
+|---|---|---|---|---|---|---|---|
+| A3 | 53 of 56 | 10 | 0 (0) | 4346 | 11610 | 311 | 0.0297 |
+| R | 53 of 56 | 10 | 0 (0) | 3782 | 10600 | 311 | 0.0293 |
+| D | 52 of 56 | 10 | 1 (1) | 3503 | 9672 | 289 | 0.0281 |
+
+Paired: A3 → R 53 right in both, none discordant; A3 → D 52 right in both, 1 right only in A3; McNemar p = 1.000 for
+both. The comparison table printed abstention precision 0.91 / 0.91 / 0.83 because the scorer counted answers that
+correct a false premise ("the text does not state that …") as refusals; with that fixed (an answer containing every
+expected value is not an abstention), precision is 1.00 in all three arms.
+
+What this run supports:
+
+- **The draft corpus interfered with two older cases.** Its travel policy (hotel limits, train classes) gave every arm
+  an answer to `de-missing-bahn`, which must be refused, and replaced the hotel limit in `hard-three-part`. Both
+  failures come from the corpus, not the arms. The hard set now uses a remote-work and IT-equipment policy instead, and
+  a test keeps it off the other datasets' topics; its questions on that policy differ from the ones run here.
+- **The new questions separate a little.** Of the 20, A3 and R answered 19, D 18. All three arms answered the German
+  version-conflict question with the superseded value (CHF 0.65 instead of 0.70 per kilometre): a consistent failure.
+- **R was still not exercised, now measured.** A3 and R ran no grounding retry at all. Values derived from stated facts
+  and false premises did not make the check reject a first answer; the one retry (D, `hard-derived-approval`,
+  accepted) was a one-off.
+- **D's differences are not routing.** D's extra failure (`hard-version-km`) and its one retry were on questions the
+  router sends to BALANCED, the A3 setting, so they show run-to-run variation. D made 22 fewer calls (7 %) and cost
+  5 % less; its lower latency remains within the spread between A3 and R, which ran the same path.
+
 ## Next measurements
 
-Since this run, the ablation also asks `golden/ablation-hard-grounding-v1.json` (20 cases) and records per question
-whether a grounding retry ran (`groundingRetry`), which covers the corpus and retry-record parts of the R and D
-points below; the runs themselves are still to do.
-
 - Repeat P2 several times and report the flip rate for each pair.
-- For R: questions whose first answer the grounding check rejects, so the retry runs at all, and a per-question record
-  of whether it ran.
-- For D and latency: a harder corpus, interleaved or repeated runs, and the embedding cache cleared (or a TTL shorter
-  than the gap) between arms.
+- Run A3, R and D again on the hard set as it is now (remote-work policy, no overlap with the other datasets).
+- For R: the grounding check rejected no first answer on either corpus, so R cannot be judged by asking more questions
+  of this kind. It needs cases built to fail the check (for example passages that support only part of a tempting
+  answer), or a measurement of the retry prompt on first answers that a stricter verifier rejects.
+- For D and latency: several runs per arm, interleaved, so run-to-run variation can be told apart from the routing
+  effect; the router changes only the questions it sends to FAST or DEEP, so report those separately.

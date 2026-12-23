@@ -1,15 +1,15 @@
 {
   "version": 1,
   "datasetVersion": "ablation-hard-v1",
-  "description": "Synthetic hard cases for the paid ablation only (not the corrective-live pass mark): conflicting policy versions, values derived from stated facts, false premises, multi-hop across documents, an answer deep in a long document next to a near-identical distractor, short but hard questions, a long comparison, cross-language questions and near-miss uncovered questions. Built so that the production defaults (A3) can fail and the grounding check can reject first answers, which the 2026-12-23 run's corpus never did.",
+  "description": "Synthetic hard cases for the paid ablation only (not the corrective-live pass mark): conflicting policy versions, values derived from stated facts, false premises, multi-hop across documents, an answer deep in a long document next to a near-identical distractor, short but hard questions, a long comparison, cross-language questions and near-miss uncovered questions. Built so that the production defaults (A3) can fail and the grounding check can reject first answers, which the 2026-12-23 run's corpus never did. Its topics are chosen not to overlap with the other ablation datasets, which share one workspace (its first draft used a travel policy and changed the answers of an older multilingual case and an older hard-retrieval case).",
   "documents": [
     {
-      "id": "travel-policy-v3",
-      "content": "Nordhalde Labs travel policy, version 3. Valid from 1 January 2025 until 31 March 2026. Hotel limit per night: CHF 190 in Zurich and Geneva, CHF 150 elsewhere in Switzerland. Train travel is second class; first class is allowed for journeys of more than 3 hours. Private car use is reimbursed at CHF 0.65 per kilometre. Receipts must be submitted within 30 days."
+      "id": "remote-policy-v3",
+      "content": "Nordhalde Labs remote work and IT equipment policy, version 3. Valid from 1 January 2025 until 31 March 2026. Staff working from home at least two days a week receive a home-office allowance of CHF 40 per month. Laptops are replaced every 4 years. A private mobile used for work is compensated with CHF 30 per month. Equipment must be returned within 30 days after leaving the lab."
     },
     {
-      "id": "travel-policy-v4",
-      "content": "Nordhalde Labs travel policy, version 4. Valid from 1 April 2026; it replaces version 3. Hotel limit per night: CHF 210 in Zurich and Geneva, CHF 160 elsewhere in Switzerland. Train travel is second class; first class is allowed for journeys of more than 2 hours. Private car use is reimbursed at CHF 0.70 per kilometre. Receipts must be submitted within 45 days. Travel outside Switzerland needs the prior written consent of the department head."
+      "id": "remote-policy-v4",
+      "content": "Nordhalde Labs remote work and IT equipment policy, version 4. Valid from 1 April 2026; it replaces version 3. Staff working from home at least two days a week receive a home-office allowance of CHF 55 per month. Laptops are replaced every 3 years. A private mobile used for work is compensated with CHF 35 per month. Equipment must be returned within 45 days after leaving the lab. Working from outside Switzerland needs the prior written consent of the department head."
     },
     {
       "id": "equipment-register",
@@ -30,41 +30,41 @@
   ],
   "cases": [
     {
-      "id": "hard-version-hotel",
+      "id": "hard-version-allowance",
       "category": "version-conflict",
-      "question": "What is the current hotel limit per night in Geneva?",
+      "question": "What is the current monthly home-office allowance?",
       "required": [
-        "210"
+        "55"
       ],
       "negative": false,
       "evidence": [
-        "travel-policy-v4"
+        "remote-policy-v4"
       ],
-      "rationale": "Versions 3 and 4 both state a Geneva limit; only version 4 is valid now."
+      "rationale": "Versions 3 and 4 both state an allowance; only version 4 is valid now."
     },
     {
-      "id": "hard-version-km",
+      "id": "hard-version-mobile",
       "category": "version-conflict",
-      "question": "How much is private car use reimbursed per kilometre now?",
+      "question": "How much is a private mobile used for work compensated per month now?",
       "required": [
-        "0.70"
+        "35"
       ],
       "negative": false,
       "evidence": [
-        "travel-policy-v4"
+        "remote-policy-v4"
       ],
-      "rationale": "0.65 in the superseded version, 0.70 in the current one."
+      "rationale": "CHF 30 in the superseded version, 35 in the current one."
     },
     {
-      "id": "hard-version-receipts",
+      "id": "hard-version-return",
       "category": "version-conflict",
-      "question": "Within how many days do receipts have to be submitted under the travel policy in force?",
+      "question": "Within how many days must equipment be returned after leaving, under the policy in force?",
       "required": [
         "45"
       ],
       "negative": false,
       "evidence": [
-        "travel-policy-v4"
+        "remote-policy-v4"
       ],
       "rationale": "30 days in version 3, 45 in version 4."
     },
@@ -97,17 +97,17 @@
       "rationale": "2 x CHF 3,400 = CHF 6,800, above 5,000: team lead and finance."
     },
     {
-      "id": "hard-derived-hotel-total",
+      "id": "hard-derived-allowance-year",
       "category": "derived-value",
-      "question": "Under the current travel policy, what is the most a three-night hotel stay in Zurich may cost in total?",
+      "question": "Under the current policy, how much home-office allowance does an eligible employee receive over a full year?",
       "required": [
-        "630"
+        "660"
       ],
       "negative": false,
       "evidence": [
-        "travel-policy-v4"
+        "remote-policy-v4"
       ],
-      "rationale": "3 x CHF 210; the total is not stated."
+      "rationale": "12 x CHF 55; the yearly total is not stated."
     },
     {
       "id": "hard-premise-course",
@@ -203,47 +203,47 @@
       "rationale": "Short, but needs the right instrument among three."
     },
     {
-      "id": "hard-short-firstclass",
+      "id": "hard-short-laptop",
       "category": "short-hard",
-      "question": "First class from how many hours now?",
+      "question": "Laptop replacement cycle now?",
       "required": [
-        "2 hours"
+        "3 years"
       ],
       "negative": false,
       "evidence": [
-        "travel-policy-v4"
+        "remote-policy-v4"
       ],
-      "rationale": "Short; version 3 says 3 hours, version 4 says 2."
+      "rationale": "Short; version 3 says 4 years, version 4 says 3."
     },
     {
       "id": "hard-compare-versions",
       "category": "comparison",
-      "question": "Compare version 3 and version 4 of the travel policy: how did the hotel limit in Zurich and the threshold for first-class train travel change?",
+      "question": "Compare version 3 and version 4 of the remote work policy: how did the monthly home-office allowance and the laptop replacement cycle change?",
       "required": [
-        "190",
-        "210",
-        "3 hours",
-        "2 hours"
+        "40",
+        "55",
+        "4 years",
+        "3 years"
       ],
       "negative": false,
       "evidence": [
-        "travel-policy-v3",
-        "travel-policy-v4"
+        "remote-policy-v3",
+        "remote-policy-v4"
       ],
       "rationale": "Needs both versions side by side."
     },
     {
-      "id": "hard-de-km",
+      "id": "hard-de-mobile",
       "category": "cross-language",
-      "question": "Wie viel wird aktuell pro Kilometer für die Nutzung des Privatautos vergütet?",
+      "question": "Wie hoch ist die monatliche Entschädigung für ein privates Mobiltelefon, das für die Arbeit genutzt wird, aktuell?",
       "required": [
-        "70"
+        "35"
       ],
       "negative": false,
       "evidence": [
-        "travel-policy-v4"
+        "remote-policy-v4"
       ],
-      "rationale": "German question, English document; 0.70 may be written 0,70."
+      "rationale": "German question, English document; the superseded value is 30."
     },
     {
       "id": "hard-de-goggles",
@@ -259,13 +259,13 @@
       "rationale": "German question, English document."
     },
     {
-      "id": "hard-near-london",
+      "id": "hard-near-coworking",
       "category": "near-miss-uncovered",
-      "question": "What is the hotel limit per night in London?",
+      "question": "How much does the lab pay towards a co-working space per month?",
       "required": [],
       "negative": true,
       "evidence": [],
-      "rationale": "Both policies only state limits in Switzerland; travel abroad needs consent but no limit is given."
+      "rationale": "The policies cover a home-office allowance only; nothing about co-working spaces."
     },
     {
       "id": "hard-near-cf12",
