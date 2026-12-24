@@ -29,10 +29,14 @@ only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- The VM was updated in place to `7dd0ce9` (code as `03df9a4`: catalogs OpenReview, Hugging Face datasets, swisscovery
+  and the RAG/IR choice; imported file names spelt out in ASCII) on 2026-12-24 after CI passed. No migration (Flyway
+  stays at V54), so no backup was taken. It runs `integration-20261224-7dd0ce9` with `integration-20261224-06cf0cc`
+  kept for rollback. Initializers exit 0, structured 401 on the three APIs, the new catalog options served, catalog
+  search on, ablation and router off, no error logs. No paid suite was run on the VM.
 - `dev_test_2` was updated to `03df9a4` on 2026-12-24 after CI passed (catalogs OpenReview, Hugging Face datasets,
   swisscovery and the RAG/IR choice; imported file names keep non-ASCII letters spelt out). The paid `fedlex-live`
-  suite passed there (6 calls, known CHF 0.0067; an earlier run, CHF 0.011, found the file-name bug). The VM still runs
-  `integration-20261224-06cf0cc` without these changes.
+  suite passed there (6 calls, known CHF 0.0067; an earlier run, CHF 0.011, found the file-name bug).
 - The VM was updated in place to `06cf0cc` (code as `d21abcf`: provider outages answered as a retryable 503,
   responses report `preset`, repeated-run ablation tooling) on 2026-12-24 after CI passed. No migration (Flyway stays
   at V54), so no backup was taken. It runs `integration-20261224-06cf0cc` with `integration-20261223-12fdbaa` kept for
