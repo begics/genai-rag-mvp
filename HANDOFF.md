@@ -29,6 +29,9 @@ only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- `dev_test_2` was updated to `d21abcf` on 2026-12-24 after CI passed (provider 5xx, I/O failures and timeouts are
+  answered as a retryable 503 instead of a 500; responses report `preset`), in its normal configuration (ablation and
+  router off). The VM still runs `integration-20261223-12fdbaa` without these changes.
 - A third, clean paid `ablation-live` run (A3, R, D) on `dev_test_2` on 2026-12-23 with the revised hard set: 54 / 56 /
   53 of 56, all 11 uncovered questions refused, no significant step, CHF 0.084, recorded in
   [docs/evaluation-results-2026-12-23.md](docs/evaluation-results-2026-12-23.md). `dev_test_2` was redeployed without

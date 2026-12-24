@@ -131,7 +131,7 @@ interrupted deploy (relaunch at 23:56). R rounds 1 and 2 failed on HTTP 500 from
 `16a0d433-8f74-4f7f-85e5-c80a991aeb0f` and `a1d36718-559f-4dbd-8c87-ea2617bb392d`); A3 and D never did. The usage reports show the cause: in both runs the
 last provider call was a failed rerank (`bge-reranker-v2-m3`, 23:30 and 23:42 UTC; in round 1 after an embedding call
 that took 982 s), and a provider failure other than a rate limit escaped as an internal error. It was a provider
-outage that R happened to run into, not R's retry path. Since `ProviderCallLimiter` change of 2026-12-24 a provider 5xx
+outage that R happened to run into, not R's retry path. Since the `ProviderCallLimiter` change of 2026-12-24 (`d21abcf`) a provider 5xx
 answer, I/O failure or timeout is a retryable 503, which the evaluation runner waits out. A rerun of R with the logs
 kept passed without a 500 (and without any grounding retry). The 982 s embedding call is not explained by the
 configured 60 s timeout and two retries and remains open.
