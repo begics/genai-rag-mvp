@@ -54,6 +54,7 @@
             const reference = value.errorId ? ` Error reference: ${value.errorId}.` : "";
             const error = new Error((value.message || "The answer could not be completed.") + reference);
             error.status = value.status;
+            if (value.code) error.code = value.code;
             throw error;
           }
         };

@@ -507,6 +507,10 @@
           });
           errorMessageElement.querySelector(".message-body").append(signIn);
         }
+        // A busy or unreachable model provider is temporary: offer to ask again, after the wait the server asks for.
+        if (error.status === 503 && !String(error.code || "").startsWith("OPERATING_MODE_")) {
+          errorMessageElement.querySelector(".message-body").append(retryButton(question, error.retryAfterSeconds));
+        }
         chatStatus.textContent = authenticationRequired
           ? "Your question is still in the box. Sign in to continue."
           : "Your question is back in the box so you can edit it or try again.";
@@ -538,3 +542,30 @@
       updateTurnActions();
     }
     loadAccount();
+
+/** A "Try again" button for a temporary refusal; it counts down while the server asks the client to wait. */
+function retryButton(question, retryAfterSeconds) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "chat-retry secondary";
+  let remaining = Math.min(60, Math.max(0, Math.ceil(Number(retryAfterSeconds) || 0)));
+  const label = () => {
+    button.disabled = remaining > 0;
+    button.textContent = remaining > 0 ? `Try again in ${remaining} s` : "Try again";
+  };
+  label();
+  if (remaining > 0) {
+    const timer = setInterval(() => {
+      remaining -= 1;
+      label();
+      if (remaining <= 0) clearInterval(timer);
+    }, 1_000);
+  }
+  button.addEventListener("click", () => {
+    const input = document.getElementById("question");
+    input.value = question;
+    button.disabled = true;
+    document.getElementById("ask-button").click();
+  });
+  return button;
+}

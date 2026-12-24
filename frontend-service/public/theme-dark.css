@@ -267,6 +267,11 @@
   border-color: #cf8c88;
   background: #1c1616;
 }
+:where(:root[data-theme="dark"]) .chat-retry {
+  border: 1px solid #463837;
+  color: #de878c;
+  background: #171717;
+}
 :where(:root[data-theme="dark"]) .chat-auth-link:focus-visible {
   outline: 3px solid #383c47;
 }

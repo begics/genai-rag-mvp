@@ -21,7 +21,8 @@
       const reference = payload.errorId ? ` Error reference: ${payload.errorId}.` : "";
       const error = new Error((payload.detail || payload.message || payload.error || `Request failed (${response.status})`) + reference);
       error.status = response.status;
-      if (response.status === 429) {
+      if (payload.code) error.code = payload.code;
+      if (response.status === 429 || response.status === 503) {
         // How long the server asks the client to wait: the body field, else the standard header.
         const seconds = Number(payload.retryAfterSeconds ?? response.headers.get("Retry-After"));
         if (Number.isFinite(seconds) && seconds > 0) error.retryAfterSeconds = seconds;

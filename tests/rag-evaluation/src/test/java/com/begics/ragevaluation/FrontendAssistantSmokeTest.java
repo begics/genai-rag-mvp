@@ -207,6 +207,38 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
     assertThat(page.locator("#account-name")).isEmpty();
   }
 
+  /** A busy or unreachable model provider (503) used to end in a dead-end error; it now offers to try again. */
+  @Test
+  void aBusyProviderOffersTryAgainAfterTheWaitTheServerAsksFor() {
+    java.util.concurrent.atomic.AtomicInteger answers = new java.util.concurrent.atomic.AtomicInteger();
+    for (String stream : java.util.List.of("**/api/query/stream", "**/api/agent/query/stream")) {
+      page.route(stream, route -> {
+        if (answers.getAndIncrement() == 0) {
+          route.fulfill(new com.microsoft.playwright.Route.FulfillOptions().setStatus(503)
+              .setHeaders(java.util.Map.of("Retry-After", "1", "Content-Type", "application/problem+json"))
+              .setBody("{\"status\":503,\"code\":\"SERVICE_UNAVAILABLE\",\"message\":\"The AI model provider is"
+                  + " not reachable right now. Wait a minute, then try again.\",\"errorId\":\"e-1\"}"));
+        } else {
+          route.fallback();
+        }
+      });
+    }
+    page.navigate(baseUrl + "/assistant");
+    page.locator("#question").fill("When is the maintenance window?");
+    page.locator("#ask-button").click();
+
+    var retry = page.locator(".chat-retry");
+    assertThat(page.locator(".message.error").last()).containsText("not reachable right now");
+    assertThat(retry).isVisible();
+    assertThat(retry).isEnabled(new com.microsoft.playwright.assertions.LocatorAssertions.IsEnabledOptions()
+        .setTimeout(5_000));
+    retry.click();
+    assertThat(page.locator("#chat-status")).not().hasClass(java.util.regex.Pattern.compile("error"));
+    assertEquals(2, answers.get());
+    // The refused request is reported by the browser; it is the point of this test.
+    browserErrors.clear();
+  }
+
   @Test
   void brokeredUserCanUseAssistantWithoutAdministrativeNavigation() {
     page.route("**/api/me", route -> route.fulfill(
@@ -384,7 +416,9 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
     page.locator("#ask-button").click();
 
     assertThat(page.locator("#chat-log .message.assistant.error .message-body"))
-        .hasText("The model stopped responding.");
+        .containsText("The model stopped responding.");
+    // A model that stopped responding (503) is temporary, so the error offers to try again.
+    assertThat(page.locator("#chat-log .message.assistant.error .chat-retry")).hasText("Try again");
     assertThat(page.locator("#chat-log")).not().containsText("Unverified draft text");
     assertThat(page.locator("#question")).hasValue("When does the maintenance window start?");
   }

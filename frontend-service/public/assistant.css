@@ -103,6 +103,8 @@
     .message.error .message-body { color: #9c2c32; background: #fff6f5; border-color: #f4d8d5; }
     .chat-auth-link { display: inline-block; margin-top: 10px; padding: 7px 10px; border: 1px solid #e8b9b6; border-radius: 7px; color: #84252a; background: #fff; font-size: .8rem; font-weight: 650; text-decoration: none; }
     .chat-auth-link:hover { border-color: #cf8c88; background: #fffafa; }
+    .chat-retry { display: inline-block; margin-top: 10px; margin-left: 0; padding: 7px 12px; border: 1px solid #e8b9b6; border-radius: 7px; color: #84252a; background: #fff; font-size: .8rem; font-weight: 650; cursor: pointer; }
+    .chat-retry:disabled { cursor: default; opacity: .75; }
     .chat-auth-link:focus-visible { outline: 3px solid #9db5ff; outline-offset: 2px; }
     .source-empty { margin: 10px 0 0; color: #78869a; font-size: .78rem; }
     .model-provenance { margin: 12px 0 0; padding-top: 8px; border-top: 1px solid #e9edf4; color: #78869a; font-size: .72rem; line-height: 1.45; }

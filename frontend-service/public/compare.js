@@ -122,7 +122,9 @@
           cell.row.cells[cell.c] = withPassages(result?.answer, result?.sources) || "No answer.";
         } catch (error) {
           if (controller.signal.aborted) return;
-          cell.row.cells[cell.c] = error.status === 503 ? "Paused by the operator." : "Could not be answered.";
+          // "Paused" only when the operator paused the service; otherwise the model provider was busy or down.
+          cell.row.cells[cell.c] = String(error.code || "").startsWith("OPERATING_MODE_") ? "Paused by the operator."
+            : error.status === 503 ? "The AI service was busy. Try again later." : "Could not be answered.";
         }
         finished += 1;
         renderTable(table);
