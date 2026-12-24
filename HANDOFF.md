@@ -29,9 +29,12 @@ only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- The VM was updated in place to `00b784a` (code as `cb3cf15`: uploaded file names spell out non-ASCII letters;
+  documentation) on 2026-12-24 after CI passed. No migration (Flyway stays at V54), so no backup was taken. It runs
+  `integration-20261224-00b784a` with `integration-20261224-7dd0ce9` kept for rollback. Initializers exit 0,
+  structured 401 on the three APIs, ablation and router off, no error logs. No paid suite was run.
 - `dev_test_2` was updated to `cb3cf15` on 2026-12-24 after CI passed (uploaded file names spell out non-ASCII
-  letters, "Prüfung.pdf" as "Pruefung.pdf"; documentation). The VM still runs `integration-20261224-7dd0ce9` without
-  the upload fix.
+  letters, "Prüfung.pdf" as "Pruefung.pdf"; documentation).
 - The VM was updated in place to `7dd0ce9` (code as `03df9a4`: catalogs OpenReview, Hugging Face datasets, swisscovery
   and the RAG/IR choice; imported file names spelt out in ASCII) on 2026-12-24 after CI passed. No migration (Flyway
   stays at V54), so no backup was taken. It runs `integration-20261224-7dd0ce9` with `integration-20261224-06cf0cc`
