@@ -170,9 +170,22 @@ public class GroundedGenerator implements Generator {
 
   @Override
   public GenerationResult generate(GenerationRequest request, Consumer<String> onDraft) {
-    List<RetrievedChunk> matches = request.chunks();
     Map<String, ApiModels.DocumentStatisticsEvidence> statistics =
-        timed("statistics", () -> metadata.apply(request.workspaceId(), matches));
+        timed("statistics", () -> metadata.apply(request.workspaceId(), request.chunks()));
+    // Passages of a document deleted since retrieval are left out (see loadStatistics).
+    List<RetrievedChunk> matches = request.chunks().stream()
+        .filter(chunk -> !statistics.containsKey(chunk.documentId()) || statistics.get(chunk.documentId()) != null)
+        .toList();
+    if (matches.size() < request.chunks().size()) {
+      // Deleted since retrieval, or (a retrieval bug) not in this workspace: either way never sent to the model.
+      meters.counter("rag.generation.missing_documents").increment(request.chunks().size() - matches.size());
+      LOG.warn("Left out {} retrieved passage(s) whose document is not in workspace {}",
+          request.chunks().size() - matches.size(), request.workspaceId());
+    }
+    if (matches.isEmpty() && !request.chunks().isEmpty()) {
+      return new GenerationResult(new ApiModels.QueryResponse(UNGROUNDED_ANSWER, List.of(),
+          executionMetadata(chat, false, null, null, "NOT_SUPPORTED")), GenerationResult.Outcome.UNGROUNDED);
+    }
     long promptStarted = System.nanoTime();
     String context = context(matches, statistics);
     List<ApiModels.SourceReference> sources = matches.stream()
@@ -187,8 +200,11 @@ public class GroundedGenerator implements Generator {
         ? Span.current().getSpanContext().getTraceId() : null;
     UUID diagnosticId = diagnostics == null ? null : UUID.randomUUID();
     if (diagnosticId != null) Span.current().setAttribute("rag.diagnostic.id", diagnosticId.toString());
+    // The retry setting decides which answer is accepted, so it is part of the key (ablation arms share a cache).
+    String retryMode = groundingRetry ? Integer.toHexString(retryInstruction.hashCode()) : "no-retry";
     String answerCacheKey = queryCache.answerKey(request.workspaceId().toString(),
-        chat.modelId() + "\n" + groundingVerifier.modelId() + "\n" + effectiveQuestion, sources, context);
+        chat.modelId() + "\n" + groundingVerifier.modelId() + "\n" + retryMode + "\n" + effectiveQuestion,
+        sources, context);
     recordStage("prompt", System.nanoTime() - promptStarted);
     // Regenerate asks for a new answer: the cache is skipped for the lookup, and the new answer replaces the old one.
     var cachedAnswer = request.noCache() ? java.util.Optional.<ApiModels.QueryResponse>empty()
@@ -196,10 +212,13 @@ public class GroundedGenerator implements Generator {
     if (cachedAnswer.isPresent()) {
       ApiModels.QueryResponse cached = cachedAnswer.get();
       ApiModels.ExecutionMetadata cachedMetadata = cached.executionMetadata();
+      // Keep what is known about the cached answer (models, whether it needed the retry); only the cache hit,
+      // this request's diagnostic and trace, and the REUSED grounding are new.
       ApiModels.ExecutionMetadata cacheHitMetadata = cachedMetadata == null
           ? new ApiModels.ExecutionMetadata(null, null, null, true, diagnosticId, traceId, "REUSED")
           : new ApiModels.ExecutionMetadata(cachedMetadata.answerModelId(), cachedMetadata.plannerModelId(),
-          cachedMetadata.groundingModelId(), true, diagnosticId, traceId, "REUSED");
+          cachedMetadata.groundingModelId(), true, diagnosticId, traceId, "REUSED", cachedMetadata.retrieval(),
+          cachedMetadata.standaloneQuestion(), cachedMetadata.groundingRetry(), cachedMetadata.preset());
       ApiModels.QueryResponse response =
           new ApiModels.QueryResponse(cached.answer(), cached.sources(), cacheHitMetadata);
       GenerationDecision decision = new GenerationDecision(
@@ -392,16 +411,21 @@ public class GroundedGenerator implements Generator {
     return separator >= 0 ? source.substring(separator + 1) : source;
   }
 
-  private static Map<String, ApiModels.DocumentStatisticsEvidence> loadStatistics(
+  /**
+   * Statistics per retrieved document. A document deleted since retrieval maps to {@code null}, so
+   * {@link #generate} can leave its passages out instead of failing the query.
+   */
+  static Map<String, ApiModels.DocumentStatisticsEvidence> loadStatistics(
       DocumentStatisticsStore store, UUID workspace, List<RetrievedChunk> chunks) {
     Collection<UUID> ids = chunks.stream().map(chunk -> UUID.fromString(chunk.documentId())).distinct().toList();
     Map<UUID, DocumentStatisticsStore.Statistics> stored = store.findAll(workspace, ids);
-    if (stored.size() != ids.size()) {
-      throw new IllegalStateException("A retrieved document is no longer available in the workspace");
-    }
     Map<String, ApiModels.DocumentStatisticsEvidence> result = new LinkedHashMap<>();
     for (UUID id : ids) {
       DocumentStatisticsStore.Statistics value = stored.get(id);
+      if (value == null) {
+        result.put(id.toString(), null);
+        continue;
+      }
       result.put(id.toString(), new ApiModels.DocumentStatisticsEvidence(value.characters(), value.letters(),
           value.words(), value.physicalPages(), value.detectedPictures(), value.detectedTables(), value.slideCount()));
     }

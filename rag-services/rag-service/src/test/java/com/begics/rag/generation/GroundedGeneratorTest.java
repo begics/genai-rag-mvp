@@ -67,6 +67,35 @@ class GroundedGeneratorTest {
         .isNotNull().isNotEqualTo(first.response().executionMetadata().diagnosticId());
   }
 
+  /** A document deleted between retrieval and generation used to fail the query with a 500. */
+  @Test
+  void aDocumentDeletedAfterRetrievalIsLeftOutInsteadOfFailingTheQuery() {
+    UUID kept = UUID.randomUUID();
+    UUID deleted = UUID.randomUUID();
+    var store = org.mockito.Mockito.mock(com.begics.rag.store.DocumentStatisticsStore.class);
+    org.mockito.Mockito.when(store.findAll(org.mockito.ArgumentMatchers.eq(WORKSPACE), org.mockito.ArgumentMatchers.any()))
+        .thenReturn(Map.of(kept, new com.begics.rag.store.DocumentStatisticsStore.Statistics(
+            100L, 80L, 15L, 1, 0, null, null)));
+    List<RetrievedChunk> chunks = List.of(new RetrievedChunk(kept.toString(), "kept.pdf", 0, "Reset the pump.", 0.9),
+        new RetrievedChunk(deleted.toString(), "deleted.pdf", 0, "Secret removed text.", 0.8));
+    var generator = new GroundedGenerator(chat, (q, a, c) -> true, cache, prompt, OpenTelemetry.noop(),
+        (workspace, retrieved) -> GroundedGenerator.loadStatistics(store, workspace, retrieved));
+
+    var answer = generator.generate(new GenerationRequest("How?", null, WORKSPACE, chunks));
+
+    assertThat(answer.outcome()).isEqualTo(GenerationResult.Outcome.ANSWERED);
+    assertThat(contexts.getLast()).contains("Reset the pump.").doesNotContain("Secret removed text.");
+    assertThat(answer.response().sources()).extracting(ApiModels.SourceReference::source).containsExactly("kept.pdf");
+
+    // Every retrieved document deleted: no model call, the usual "not supported" answer.
+    org.mockito.Mockito.when(store.findAll(org.mockito.ArgumentMatchers.eq(WORKSPACE), org.mockito.ArgumentMatchers.any()))
+        .thenReturn(Map.of());
+    int calls = prompts.size();
+    var none = generator.generate(new GenerationRequest("Why?", null, WORKSPACE, chunks));
+    assertThat(none.outcome()).isEqualTo(GenerationResult.Outcome.UNGROUNDED);
+    assertThat(prompts).hasSize(calls);
+  }
+
   /** A failed diagnostics write (a database hiccup) must not turn a paid, verified answer into an error. */
   @Test
   void aFailingDiagnosticsWriteNeitherFailsNorUncachesAVerifiedAnswer() {
@@ -151,8 +180,12 @@ class GroundedGeneratorTest {
     assertThat(records.getFirst().verification()).isEqualTo("ACCEPTED_AFTER_RETRY_NOT_PROOF_OF_CORRECTNESS");
     assertThat(records.getFirst().draft()).isEqualTo("Reset the pump [1].");
     assertThat(meters.counter("rag.grounding.retries", "outcome", "accepted").count()).isEqualTo(1.0);
-    assertThat(generator.generate(new GenerationRequest("How?", null, WORKSPACE, CHUNKS)).outcome())
-        .isEqualTo(GenerationResult.Outcome.CACHED);
+    var cached = generator.generate(new GenerationRequest("How?", null, WORKSPACE, CHUNKS));
+    assertThat(cached.outcome()).isEqualTo(GenerationResult.Outcome.CACHED);
+    // A cache hit keeps what is known about the cached answer, such as that it needed the retry.
+    assertThat(cached.response().executionMetadata().groundingRetry()).isEqualTo("ACCEPTED");
+    assertThat(cached.response().executionMetadata().answerModelId())
+        .isEqualTo(result.response().executionMetadata().answerModelId());
   }
 
   @Test
@@ -170,6 +203,27 @@ class GroundedGeneratorTest {
     assertThat(result.response().answer()).isEqualTo("Reset the pump [1].");
     assertThat(prompts.get(1)).startsWith(GroundedGenerator.QUOTE_FIRST_RETRY).endsWith(prompts.get(0));
     assertThat(GroundedGenerator.QUOTE_FIRST_RETRY).contains("word for word").isNotEqualTo(GroundedGenerator.STRICT_RETRY);
+  }
+
+  /** The retry prompt decides which answer is cached, so generators with different prompts must not share answers. */
+  @Test
+  void answersFromDifferentRetryPromptsAreCachedSeparately() {
+    ChatModel twoDrafts = (question, context) -> {
+      prompts.add(question);
+      return question.startsWith(GroundedGenerator.STRICT_RETRY) || question.startsWith(GroundedGenerator.QUOTE_FIRST_RETRY)
+          ? "Reset the pump [1]." : "It was invented in 1850.";
+    };
+    var strict = new GroundedGenerator(twoDrafts, (q, a, c) -> a.startsWith("Reset"), cache, prompt,
+        OpenTelemetry.noop(), (workspace, chunks) -> Map.of(), null, new SimpleMeterRegistry(), true,
+        GroundedGenerator.STRICT_RETRY);
+    var quoteFirst = new GroundedGenerator(twoDrafts, (q, a, c) -> a.startsWith("Reset"), cache, prompt,
+        OpenTelemetry.noop(), (workspace, chunks) -> Map.of(), null, new SimpleMeterRegistry(), true,
+        GroundedGenerator.QUOTE_FIRST_RETRY);
+    var request = new GenerationRequest("How?", null, WORKSPACE, CHUNKS);
+
+    assertThat(strict.generate(request).outcome()).isEqualTo(GenerationResult.Outcome.ANSWERED);
+    assertThat(quoteFirst.generate(request).outcome()).isEqualTo(GenerationResult.Outcome.ANSWERED);
+    assertThat(quoteFirst.generate(request).outcome()).isEqualTo(GenerationResult.Outcome.CACHED);
   }
 
   @Test
@@ -466,7 +520,7 @@ class GroundedGeneratorTest {
   }
 
   @Test
-  void refusesToAttachMetadataForDocumentsOutsideTheResolvedWorkspace() {
+  void neverSendsPassagesOfDocumentsOutsideTheResolvedWorkspaceToTheModel() {
     UUID document = UUID.randomUUID();
     var store = mock(DocumentStatisticsStore.class);
     when(store.findAll(eq(WORKSPACE), anyCollection())).thenReturn(Map.of());
@@ -475,9 +529,11 @@ class GroundedGeneratorTest {
     var request = new GenerationRequest("How many pages?", null, WORKSPACE,
         List.of(new RetrievedChunk(document.toString(), "private.pdf", 0, "text", 1)));
 
-    assertThatThrownBy(() -> generator.generate(request))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("no longer available in the workspace");
+    var result = generator.generate(request);
+
+    // The passage is left out (and counted), never sent to the model or shown as a source.
+    assertThat(result.outcome()).isEqualTo(GenerationResult.Outcome.UNGROUNDED);
+    assertThat(result.response().sources()).isEmpty();
     assertThat(prompts).isEmpty();
   }
 }
