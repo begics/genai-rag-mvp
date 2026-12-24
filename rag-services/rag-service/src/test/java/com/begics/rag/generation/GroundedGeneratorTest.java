@@ -67,6 +67,25 @@ class GroundedGeneratorTest {
         .isNotNull().isNotEqualTo(first.response().executionMetadata().diagnosticId());
   }
 
+  /** A failed diagnostics write (a database hiccup) must not turn a paid, verified answer into an error. */
+  @Test
+  void aFailingDiagnosticsWriteNeitherFailsNorUncachesAVerifiedAnswer() {
+    var meters = new SimpleMeterRegistry();
+    var generator = new GroundedGenerator(chat, (q, a, c) -> true, cache, prompt, OpenTelemetry.noop(),
+        (workspace, chunks) -> Map.of(), diagnostic -> { throw new IllegalStateException("database unavailable"); },
+        meters);
+    var request = new GenerationRequest("How?", null, WORKSPACE, CHUNKS);
+
+    var first = generator.generate(request, ignored -> {});
+    var second = generator.generate(request, ignored -> {});
+
+    assertThat(first.outcome()).isEqualTo(GenerationResult.Outcome.ANSWERED);
+    assertThat(first.response().answer()).isEqualTo("Reset it.");
+    assertThat(second.outcome()).isEqualTo(GenerationResult.Outcome.CACHED);
+    assertThat(prompts).hasSize(1);
+    assertThat(meters.counter("rag.diagnostics.failures").count()).isEqualTo(2.0);
+  }
+
   @Test
   void recordsOneTimerPerQueryStageAndSkipsGenerationOnACacheHit() {
     var meters = new SimpleMeterRegistry();

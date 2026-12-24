@@ -31,6 +31,7 @@ import java.util.stream.Collectors;
 */
 @Component
 public class GroundedGenerator implements Generator {
+  private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(GroundedGenerator.class);
   static final String UNGROUNDED_ANSWER =
       "I could not verify that the retrieved evidence supports a reliable answer.";
   /** Passages are numbered in the order of the returned sources, so the page can link each marker to its source. */
@@ -211,10 +212,10 @@ public class GroundedGenerator implements Generator {
     try {
       GenerationDecision decision = decideFreshAnswer(
           request, onDraft, sources, context, effectiveQuestion, diagnosticId, traceId, attempt);
-      recordDecision(diagnosticId, traceId, request, effectiveQuestion, context, decision);
       if (decision.result().outcome() == GenerationResult.Outcome.ANSWERED) {
         queryCache.cacheAnswer(request.workspaceId().toString(), answerCacheKey, decision.result().response());
       }
+      recordDecision(diagnosticId, traceId, request, effectiveQuestion, context, decision);
       return decision.result();
     } catch (RuntimeException | Error failure) {
       try {
@@ -345,12 +346,21 @@ public class GroundedGenerator implements Generator {
     }
   }
 
+  /**
+   * Best effort: the answer is already decided (and cached), so a failed diagnostics write is counted and logged
+   * instead of failing the request. The response then names a diagnostic that was not stored.
+   */
   private void recordDecision(
       UUID diagnosticId, String traceId, GenerationRequest request, String effectiveQuestion,
       String context, GenerationDecision decision) {
-    recordDiagnostic(diagnosticId, traceId, request, effectiveQuestion, context, decision.draft(),
-        decision.result().response(), decision.verification(), null, chat,
-        decision.answerDurationMs(), decision.groundingDurationMs());
+    try {
+      recordDiagnostic(diagnosticId, traceId, request, effectiveQuestion, context, decision.draft(),
+          decision.result().response(), decision.verification(), null, chat,
+          decision.answerDurationMs(), decision.groundingDurationMs());
+    } catch (RuntimeException failure) {
+      meters.counter("rag.diagnostics.failures").increment();
+      LOG.warn("Query diagnostic {} was not recorded ({})", diagnosticId, failure.getClass().getSimpleName(), failure);
+    }
   }
 
   private void recordDiagnostic(UUID id, String traceId, GenerationRequest request,
