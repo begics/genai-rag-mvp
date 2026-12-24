@@ -119,6 +119,36 @@ What this run supports:
 - **Consistent failure.** `hard-de-mobile` (German question, current versus superseded policy) was wrong in A3 and D and
   in all three arms of the second run's equivalent question; only R answered it in this run.
 
+## Repeated runs, 2026-12-23/24 (`ablation-live` × 9, `paired-fairness-live` × 3)
+
+Backend `84d9378`, corpus with hard set v2 (27 cases, including seven two-part questions that tempt general
+knowledge), 63 questions per run. Three rounds of A3, R and D in rotated order (A3-R-D, R-D-A3, D-A3-R), each arm on a
+recreated `rag-service` with `rag:query-cache:*` deleted before it; responses now report `preset` and
+`groundingRetry`. Then three P2 runs on the normal configuration. Total known cost CHF 0.26.
+
+**Only six of the nine ablation runs completed.** A3 round 1 failed on a browser fetch error right after an
+interrupted deploy (relaunch at 23:56). R rounds 1 and 2 failed on HTTP 500 from `/api/query` (error ids
+`16a0d433-8f74-4f7f-85e5-c80a991aeb0f` and one more); A3 and D never did. Every exception in answer generation,
+including the second grounding check of the retry, becomes a 500, and R's quote-first retry is the only path that
+differs from A3; R round 1 also took 1126 s for 54 calls, which suggests slow or timed-out provider calls. The
+containers were replaced by the next deploy and the diagnostics deleted with the evaluation workspaces, so the cause
+is not recorded; it needs a reproduction with the logs kept.
+
+| Arm | Completed runs | Correct per run (of 63) | Questions changed between runs | Grounding retries (accepted) |
+|---|---|---|---|---|
+| A3 | 2 | 60, 60 | 0 | 1 (1) |
+| R | 1 | 61 | – | 2 (1) |
+| D | 3 | 61, 60, 62 | 3 | 1 (1) |
+
+Paired per question: A3 → R 2 better, 1 worse; A3 → D 2 better, 1 worse; sign test p = 1.000 for both. On the 21
+questions whose preset differs between A3 and D (FAST or DEEP in D), D was better on 1 and worse on none (p = 1.000).
+
+- **Still no measurable difference between arms.** D varies by two questions across its own three runs.
+- **The tempting questions rarely trigger a retry:** one or two per run, against zero before. R's comparison rests on
+  very few retries, and on one completed run.
+- **P2:** runs 1 and 2 had all 14 pairs consistent; run 3 split `name-holiday` again (as in the first P2 run) and
+  both `name-training` cases abstained. Over the four P2 runs so far, `name-holiday` split in two.
+
 ## Next measurements
 
 - Repeat P2 several times and report the flip rate for each pair.
