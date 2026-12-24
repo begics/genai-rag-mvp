@@ -45,28 +45,38 @@ function renderDetail(file) {
       ? "Try again" : file.indexed ? "Re-screen and re-index" : "Screen and request approval";
     actions.append(makeButton(label, "row-action primary-action", () => submitForScreening(file)));
   }
-  if (reviewJob) {
-    actions.append(
-      makeButton("Approve and index", "row-action primary-action",
-        () => reviewJobAction(reviewJob, "approve")),
-      makeButton("Reject", "row-action danger-action",
-        () => reviewJobAction(reviewJob, "reject"))
-    );
-  }
   const canDelete = !activeStatuses.has(status) && status !== "AWAITING_APPROVAL";
   actions.append(makeButton("Delete file", "row-action danger-action",
     () => deleteFile(file), !canDelete,
     canDelete ? "Delete the original and its indexed data" : "Finish or reject the active job before deleting"));
   actionsSection.append(actions);
-  content.append(actionsSection);
+  const findingsSection = detailSection("Screening and review");
+  findingsSection.append(renderScreening(job));
+
+  if (reviewJob) {
+    // Awaiting review: the findings first, then the decision, so the evidence is read before approving.
+    content.append(findingsSection);
+    const decisionSection = detailSection("Your decision");
+    const lead = document.createElement("p");
+    lead.textContent = "Approve only if the findings above are acceptable. Approved files become searchable in Ask.";
+    const decision = document.createElement("div");
+    decision.className = "detail-actions";
+    decision.append(
+      makeButton("Approve and make searchable", "row-action primary-action",
+        () => reviewJobAction(reviewJob, "approve")),
+      makeButton("Reject", "row-action danger-action",
+        () => reviewJobAction(reviewJob, "reject"))
+    );
+    decisionSection.append(lead, decision);
+    content.append(decisionSection, actionsSection);
+  } else {
+    content.append(actionsSection);
+  }
 
   const capabilitySection = detailSection("What you can do with this file");
   capabilitySection.append(renderCapabilities(file));
   content.append(capabilitySection);
-
-  const findingsSection = detailSection("Screening and review");
-  findingsSection.append(renderScreening(job));
-  content.append(findingsSection);
+  if (!reviewJob) content.append(findingsSection);
 
   const previewSection = detailSection("Searchable text");
   if (indexedDocument) {

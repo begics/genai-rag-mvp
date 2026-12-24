@@ -157,7 +157,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
         .setHasText("journey.txt")).getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
         new com.microsoft.playwright.Locator.GetByRoleOptions().setName("Details")).click();
     page.locator("#detail-content").getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
-        new com.microsoft.playwright.Locator.GetByRoleOptions().setName("Approve and index")).click();
+        new com.microsoft.playwright.Locator.GetByRoleOptions().setName("Approve and make searchable")).click();
     page.waitForFunction("() => currentStorage.files[0].status === 'COMPLETED' && !refreshInProgress");
     assertThat(page.locator("#file-rows")).containsText("Searchable");
 
@@ -242,7 +242,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
     page.waitForFunction("() => currentStorage.files[0].status === 'AWAITING_APPROVAL' && !refreshInProgress");
     rowButton("Details");
     page.locator("#detail-content").getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
-        new com.microsoft.playwright.Locator.GetByRoleOptions().setName("Approve and index")).click();
+        new com.microsoft.playwright.Locator.GetByRoleOptions().setName("Approve and make searchable")).click();
 
     // The worker failed: the user sees why, and the file is not searchable.
     page.waitForFunction("() => currentStorage.files[0].status === 'FAILED' && !refreshInProgress");
@@ -261,7 +261,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
     assertThat(page.locator("#file-rows")).not().containsText("Embedding provider timed out");
     rowButton("Details");
     page.locator("#detail-content").getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
-        new com.microsoft.playwright.Locator.GetByRoleOptions().setName("Approve and index")).click();
+        new com.microsoft.playwright.Locator.GetByRoleOptions().setName("Approve and make searchable")).click();
     page.waitForFunction("() => currentStorage.files[0].status === 'COMPLETED' && !refreshInProgress");
     assertThat(page.locator("#file-rows")).containsText("Searchable");
     assertEquals(List.of("upload", "screen", "approve", "screen", "approve"), backend.calls.stream()
@@ -293,7 +293,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
       page.waitForFunction("() => currentStorage.files[0].status === 'AWAITING_APPROVAL' && !refreshInProgress");
       rowButton("Details");
       page.locator("#detail-content").getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
-          new com.microsoft.playwright.Locator.GetByRoleOptions().setName("Approve and index")).click();
+          new com.microsoft.playwright.Locator.GetByRoleOptions().setName("Approve and make searchable")).click();
       page.waitForFunction("() => currentStorage.files[0].status === 'FAILED' && !refreshInProgress");
       backend.screenKeys.clear();
 
@@ -533,7 +533,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
 
   private void wizardApprove() {
     page.locator("#indexing-job-list button").filter(
-        new com.microsoft.playwright.Locator.FilterOptions().setHasText("Approve and index")).click();
+        new com.microsoft.playwright.Locator.FilterOptions().setHasText("Approve and make searchable")).click();
   }
 
   /** A stub with several files, each with its own job, for the multi-file journeys. */
@@ -824,7 +824,17 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
     page.waitForFunction("() => currentStorage.files.find(f => f.filename === 'gamma.txt').status"
         + " === 'AWAITING_APPROVAL' && !refreshInProgress");
     fileButton("gamma.txt", "Details");
-    detailButton("Approve and index");
+    // The decision comes after the screening findings, so the evidence is read before approving.
+    assertTrue((Boolean) page.evaluate("""
+        () => {
+          const headings = [...document.querySelectorAll('#detail-content h3')];
+          const findings = headings.find(h => h.textContent === 'Screening and review');
+          const approve = [...document.querySelectorAll('#detail-content button')]
+            .find(b => b.textContent === 'Approve and make searchable');
+          return !!findings && !!approve
+            && (findings.compareDocumentPosition(approve) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+        }"""), origin + ": findings must come before the approve button");
+    detailButton("Approve and make searchable");
     page.waitForFunction("() => currentStorage.files.find(f => f.filename === 'gamma.txt').status === 'COMPLETED'"
         + " && !refreshInProgress");
 
