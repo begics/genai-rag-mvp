@@ -29,6 +29,14 @@ only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- Both were updated in place to `2f67c00` on 2026-12-24 after CI passed: items A1–A6 of
+  [optimization plan round 3](docs/optimization-plan-3.md) (MCP `catalog_search` follows the web access and read-only
+  rules; a failed diagnostics write no longer fails a verified answer; the rate limiter admits new clients when its
+  table is full; pages offer a reload after a deploy instead of reloading, and assets are versioned and cached
+  immutably; Library polling retries after errors; the Library link is shown to every signed-in member). No migration
+  (Flyway V54), so no backup was taken. The VM runs `integration-20261224-2f67c00` with
+  `integration-20261224-00b784a` kept for rollback. On both: initializers exit 0, structured 401 on the three APIs,
+  stamped assets served as `immutable`, ablation and router off, no error logs. No paid suite was run.
 - The VM was updated in place to `00b784a` (code as `cb3cf15`: uploaded file names spell out non-ASCII letters;
   documentation) on 2026-12-24 after CI passed. No migration (Flyway stays at V54), so no backup was taken. It runs
   `integration-20261224-00b784a` with `integration-20261224-7dd0ce9` kept for rollback. Initializers exit 0,
