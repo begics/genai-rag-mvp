@@ -15,6 +15,7 @@
     accountName.title = accountName.textContent;
     loginLink.hidden = true;
     logoutButton.hidden = false;
+    document.querySelectorAll("[data-signed-in]").forEach(link => { link.hidden = false; });
     if (Array.isArray(account.authorities) && account.authorities.includes("ROLE_FULL_ACCESS")) {
       document.querySelectorAll("[data-full-access]").forEach(link => { link.hidden = false; });
     }

@@ -40,11 +40,11 @@ class FrontendNavigationShellTest extends FrontendSmokeSupport {
   }
 
   @Test
-  void signedInUsersWithoutFullAccessSeeOnlyAsk() {
+  void signedInUsersWithoutFullAccessSeeAskAndTheLibraryButNotAdmin() {
     page.route("**/api/me", route -> route.fulfill(new Route.FulfillOptions().setContentType("application/json")
         .setBody("{\"subject\":\"smoke-user\",\"authorities\":[\"ROLE_USER\"]}")));
     openAsk();
-    assertEquals(List.of("Ask"), page.locator(".app-nav a:visible").allInnerTexts());
+    assertEquals(List.of("Ask", "Library"), page.locator(".app-nav a:visible").allInnerTexts());
   }
 
   @Test

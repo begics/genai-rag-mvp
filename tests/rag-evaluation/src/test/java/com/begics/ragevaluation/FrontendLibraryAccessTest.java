@@ -38,7 +38,8 @@ class FrontendLibraryAccessTest extends FrontendSmokeSupport {
     assertThat(page.locator("#upload-button")).isAttached();
     assertThat(page.locator("#paper-import-form")).isHidden();
     assertThat(page.locator("#budget-heading")).hasCount(0);
-    assertEquals(java.util.List.of("Ask"), page.locator(".app-nav a:visible").allInnerTexts());
+    // The Library is theirs (upload, review, delete), so its link is shown; Admin stays hidden.
+    assertEquals(java.util.List.of("Ask", "Library"), page.locator(".app-nav a:visible").allInnerTexts());
     assertTrue(apiCalls.stream().noneMatch(call -> call.path().startsWith("/api/budget")
         || call.path().startsWith("/api/admin/")), "No administrator-only API may be called: " + apiCalls);
   }

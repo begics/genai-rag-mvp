@@ -224,7 +224,7 @@ function showAuthenticationRequired() {
   accountName.textContent = "";
   loginLink.hidden = false;
   logoutButton.hidden = true;
-  document.querySelectorAll("[data-full-access]").forEach(link => { link.hidden = true; });
+  document.querySelectorAll("[data-full-access], [data-signed-in]").forEach(link => { link.hidden = true; });
   currentStorage = undefined;
   currentJobs = [];
   renderLiveProgress([]);
@@ -287,6 +287,9 @@ function stopPolling() {
   }
 }
 
+// After a failed request the next poll waits 2, 4, 8 ... up to 30 seconds; one success resets it.
+let pollFailures = 0;
+
 function schedulePolling() {
   stopPolling();
   if (!hasActiveJobs || !activeWorkspaceId || !isAuthenticated || document.visibilityState !== "visible") {
@@ -297,7 +300,13 @@ function schedulePolling() {
     if (document.visibilityState === "visible") {
       pollJobs();
     }
-  }, 1_000);
+  }, Math.min(1_000 * 2 ** pollFailures, 30_000));
+}
+
+/** A failed refresh or poll is retried with backoff, so one network blip does not stop live progress. */
+function pollFailed() {
+  pollFailures += 1;
+  schedulePolling();
 }
 
 // Storage and document lists only change when a job changes status, so a timer poll reads the (small) job
@@ -341,11 +350,15 @@ async function pollJobs() {
     if (changed) renderFiles();
     renderLiveProgress(jobs);
     lastUpdated.textContent = `Updated ${new Date().toLocaleTimeString()}`;
+    pollFailures = 0;
     schedulePolling();
   } catch (error) {
     if (workspaceId === activeWorkspaceId) {
       if (error.status === 401) showAuthenticationRequired();
-      else showLoadError(error);
+      else {
+        showLoadError(error);
+        pollFailed();
+      }
     }
   } finally {
     if (run !== refreshRun) return;
@@ -407,6 +420,7 @@ async function refreshData() {
     actionPanel.hidden = true;
     showNotice(`${storage.files.length} file${storage.files.length === 1 ? "" : "s"} in this workspace.`);
     hasActiveJobs = storage.files.some(file => activeStatuses.has(statusOf(file)));
+    pollFailures = 0;
     if (hasActiveJobs) {
       schedulePolling();
     } else {
@@ -415,7 +429,10 @@ async function refreshData() {
   } catch (error) {
     if (workspaceId === activeWorkspaceId) {
       if (error.status === 401) showAuthenticationRequired();
-      else showLoadError(error);
+      else {
+        showLoadError(error);
+        pollFailed();
+      }
     }
   } finally {
     if (run !== refreshRun) return;
@@ -462,6 +479,7 @@ async function loadWorkspaces() {
     logoutButton.hidden = false;
     const fullAccess = Array.isArray(user.authorities) && user.authorities.includes("ROLE_FULL_ACCESS");
     document.querySelectorAll("[data-full-access]").forEach(link => { link.hidden = !fullAccess; });
+    document.querySelectorAll("[data-signed-in]").forEach(link => { link.hidden = false; });
     // The Library is for every signed-in user; paper import stays with full access (the server enforces it too).
     configurePaperImport(fullAccess ? limits.paperImport : null);
     configureCatalogSearch(fullAccess && limits.catalogSearch === true);

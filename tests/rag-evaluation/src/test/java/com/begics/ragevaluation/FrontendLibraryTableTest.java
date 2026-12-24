@@ -4,6 +4,7 @@ import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertTha
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Route;
 import com.microsoft.playwright.options.LoadState;
 import java.util.List;
@@ -176,6 +177,34 @@ class FrontendLibraryTableTest extends FrontendSmokeSupport {
     servingRunning(poll -> job("a2", "running.pdf", "PROCESSING", "EMBEDDING", ""));
     assertThat(page.locator("#file-rows .row-progress .live-active-name")).hasText("Embedding");
     assertThat(page.locator("#file-rows .row-progress .live-active-text")).hasText("running");
+  }
+
+  /** One failed poll used to stop live progress for good, until the tab was hidden or Refresh was pressed. */
+  @Test
+  void aFailedPollIsRetriedSoLiveProgressKeepsGoing() {
+    jobRequests.set(0);
+    page.route("**/api/storage", route -> route.fulfill(new Route.FulfillOptions().setContentType("application/json")
+        .setBody("{\"s3UsedBytes\":2048,\"s3LimitBytes\":1000000000,\"indexUsedBytes\":0,\"indexLimitBytes\":1000000000,\"files\":["
+            + file("running.pdf", "PROCESSING", "EMBEDDING", false) + "]}")));
+    page.route("**/api/indexing-jobs", route -> {
+      int request = jobRequests.incrementAndGet();
+      if (request == 3) {
+        route.fulfill(new Route.FulfillOptions().setStatus(500).setContentType("application/json")
+            .setBody("{\"status\":500,\"message\":\"temporarily unavailable\"}"));
+      } else {
+        route.fulfill(new Route.FulfillOptions().setContentType("application/json").setBody("["
+            + job("a2", "running.pdf", "PROCESSING", "EMBEDDING", ",\"progressDone\":" + request + ",\"progressTotal\":100")
+            + "]"));
+      }
+    });
+    page.navigate(nextBaseUrl + "/files");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage");
+
+    page.waitForCondition(() -> jobRequests.get() >= 5,
+        new Page.WaitForConditionOptions().setTimeout(15_000));
+
+    // The failed request is reported by the browser; it is the point of this test.
+    browserErrors.clear();
   }
 
   @Test

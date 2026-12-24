@@ -75,11 +75,12 @@
       logoutButton.hidden = false;
       const fullAccess = Array.isArray(user.authorities) && user.authorities.includes("ROLE_FULL_ACCESS");
       document.querySelectorAll("[data-full-access]").forEach(link => { link.hidden = !fullAccess; });
+      document.querySelectorAll("[data-signed-in]").forEach(link => { link.hidden = false; });
     } catch (error) {
       accountName.textContent = "";
       loginLink.hidden = error.status !== 401;
       logoutButton.hidden = true;
-      document.querySelectorAll("[data-full-access]").forEach(link => { link.hidden = true; });
+      document.querySelectorAll("[data-full-access], [data-signed-in]").forEach(link => { link.hidden = true; });
     }
   }
 

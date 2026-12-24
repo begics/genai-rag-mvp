@@ -216,7 +216,8 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
     page.navigate(baseUrl + "/assistant");
     assertThat(page.locator("#question")).isEnabled();
     assertThat(page.locator("#ask-button")).isEnabled();
-    assertThat(page.locator("nav a[href='/files']")).isHidden();
+    // Every signed-in member gets the Library for their own documents; only Admin needs full access.
+    assertThat(page.locator("nav a[href='/files']")).isVisible();
     assertThat(page.locator("nav a[href='/ops']")).isHidden();
     page.locator("#question").fill("When is the maintenance window?");
     page.locator("#ask-button").click();

@@ -74,6 +74,8 @@
           } catch (error) {
             // After the result, a failed read only loses the optional suggestions.
             settle(reject, error);
+            // Close the stream, so the server stops writing an answer nobody reads.
+            reader.cancel().catch(() => {});
           }
         })();
       });

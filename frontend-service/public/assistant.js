@@ -241,6 +241,8 @@
         logoutButton.disabled = false;
         const workspaces = await responseJson(await apiFetch("/api/workspaces"));
         setAuthenticated(true);
+        // The Library is for every signed-in member; Admin needs full access.
+        document.querySelectorAll("[data-signed-in]").forEach(link => { link.hidden = false; });
         if (fullAccess) {
           document.querySelectorAll("[data-full-access]").forEach(link => { link.hidden = false; });
         }
