@@ -303,6 +303,24 @@ class DocumentUploadServiceTest {
   }
 
   @Test
+  void spellsOutNonAsciiLettersInFileNamesInsteadOfReplacingThem() {
+    // "Prüfung.pdf" was stored as "Pr_fung.pdf": names keep ASCII only, now spelt out where a reader expects it.
+    for (String[] pair : new String[][] {
+        {"Prüfung Größe.pdf", "Pruefung Groesse.pdf"}, {"Résumé.pdf", "Resume.pdf"}, {"报告.pdf", "__.pdf"}}) {
+      var file = new MockMultipartFile("file", pair[0], "application/pdf",
+          "%PDF-1.7 content".getBytes(StandardCharsets.UTF_8));
+      var uploaded = service.upload(file, WORKSPACE, SUBJECT);
+      assertThat(uploaded.filename()).isEqualTo(pair[1]);
+      assertThat(uploaded.key()).endsWith("/" + pair[1]);
+    }
+    // A folder upload spells out its directories the same way, so the path still ends with the file's own name.
+    var inFolder = new MockMultipartFile("file", "Prüfung.pdf", "application/pdf",
+        "%PDF-1.7 content".getBytes(StandardCharsets.UTF_8));
+    var uploaded = service.upload(inFolder, java.util.UUID.randomUUID(), "owner", "Berichte/Zürich/Prüfung.pdf");
+    assertThat(uploaded.key()).endsWith("/Zuerich/Pruefung.pdf");
+  }
+
+  @Test
   void preservesSafeDirectoryRelativePathsWithoutTheSelectedRootDirectory() {
     var file = new MockMultipartFile("file", "invoice.pdf", "application/pdf",
         "%PDF-1.7 content".getBytes(StandardCharsets.UTF_8));

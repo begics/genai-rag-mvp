@@ -241,7 +241,7 @@ public class DocumentUploadService {
     String requestedFilename = file.getOriginalFilename() == null
         ? "" : file.getOriginalFilename().replace('\\', '/');
     String filename = StringUtils.getFilename(requestedFilename);
-    filename = filename == null ? "" : filename
+    filename = filename == null ? "" : FileNames.spellOutAscii(filename)
         .replaceAll("[^A-Za-z0-9._ -]", "_")
         .replaceAll("^[. ]+|[. ]+$", "");
     String extension = extensionOf(filename);
@@ -397,7 +397,7 @@ public class DocumentUploadService {
       if (segment.isBlank() || segment.equals(".") || segment.equals("..")) {
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid directory-relative file path");
       }
-      String safeSegment = segment.replaceAll("[^A-Za-z0-9._ -]", "_")
+      String safeSegment = FileNames.spellOutAscii(segment).replaceAll("[^A-Za-z0-9._ -]", "_")
           .replaceAll("^[. ]+|[. ]+$", "");
       if (safeSegment.isBlank()) {
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid directory-relative file path");
