@@ -1,7 +1,7 @@
 # Optimization plan, round 3: source, tests, use cases, GUI and UX
 
-Status: proposal, 2026-12-24, on `main` at `16a905e`. Done since: A1–A6 (see their rows), each with a test that
-failed before the change; the rest is open. Earlier rounds:
+Status: proposal, 2026-12-24, on `main` at `16a905e`. Done since: A1–A9, T2, C1, C2 and C8 (see their rows), each code
+change with a test that failed before it; the rest is open. Earlier rounds:
 [round 1](optimization-plan.md), [round 2](optimization-plan-2.md).
 
 ## How this was produced
@@ -83,9 +83,9 @@ last month before submission); E only wins if a large feature is planned in the 
 | A4 | Service worker calls `skipWaiting()` on install and the page reloads on `controllerchange` (**verified**); assets cached 1 h without version | `sw.js:22`, `pwa.js:71-75`, `nginx/default.conf` | Let the update banner trigger `skipWaiting`; stamp `?v=<build id>` (the Dockerfile already computes it) and serve assets `immutable` for a year | S  **Done:** the page offers a reload instead of reloading itself (the worker still activates at once to clear old caches); assets carry `?v=<content hash>` and are served `immutable`. |
 | A5 | Library polling stops for good after one failed request; a failed answer stream is never cancelled | `files.js:347-352,408-413`; `assistant-answers.js:52-77` | Reschedule with backoff; `reader.cancel()` on error | S  **Done:** polling retries after 2, 4 … 30 s and resets on success; a failed answer stream is cancelled. |
 | A6 | The Library link is hidden from members without full access, though the Library is for every signed-in member (**verified**) | `index.html:39`, `files.html:49` (`data-full-access`); comment at `files.js:465` | Show the link to every signed-in member | S  **Done:** the Library link is shown to every signed-in member; Admin stays full-access. |
-| A7 | Cache hits rebuild the answer metadata and drop the retry outcome and standalone question (**verified**); the cache key ignores the retry mode | `GroundedGenerator.java:196-201,190` | Copy the cached metadata (`toBuilder`); add the retry mode to the cache key | S |
-| A8 | A document deleted between retrieval and generation gives a 500 | `GroundedGenerator.java:390` | Drop the missing passages or return no-evidence | S |
-| A9 | Documentation contradicts itself: Compare "removed" (HANDOFF) but present; "Files admin-only" vs every member; chats and memo are browser-only but read as persistent | `HANDOFF.md:12-18`, `chat-store.js`, `memo.js` | One alignment pass; say "in this browser" | S |
+| A7 | Cache hits rebuild the answer metadata and drop the retry outcome and standalone question (**verified**); the cache key ignores the retry mode | `GroundedGenerator.java:196-201,190` | Copy the cached metadata (`toBuilder`); add the retry mode to the cache key | S  **Done:** cache hits copy the cached metadata; the retry setting is part of the cache key. |
+| A8 | A document deleted between retrieval and generation gives a 500 | `GroundedGenerator.java:390` | Drop the missing passages or return no-evidence | S  **Done:** passages of a document no longer in the workspace are left out and counted (`rag.generation.missing_documents`); none left gives the not-supported answer without a model call. |
+| A9 | Documentation contradicts itself: Compare "removed" (HANDOFF) but present; "Files admin-only" vs every member; chats and memo are browser-only but read as persistent | `HANDOFF.md:12-18`, `chat-store.js`, `memo.js` | One alignment pass; say "in this browser" | S  **Done:** HANDOFF and README aligned (Library for every member, today's Compare, chats and memo kept in the browser). |
 
 ### B. Security and operations
 
@@ -109,14 +109,14 @@ sandboxed original PDFs, a frontend without HTML sinks under a strict CSP, diges
 
 | ID | Finding | Where | Change | Effort |
 |---|---|---|---|---|
-| C1 | Approve sits above the screening findings; one click approves without reading | `files-detail.js:39-61` before `:67-69` | Header, then "Screening findings (N)", then a decision bar "Approve and make searchable" / "Reject" at the bottom | S |
-| C2 | A busy or unreachable provider is a dead end in Ask; Compare calls every 503 "Paused by the operator" | `assistant.js:487-512`, `api-client.js:24-28`, `compare.js:125` | "The AI service is busy right now. Your question is kept." with Try again and the `Retry-After` countdown; the reference under Details; "paused" only when the mode says so | S |
+| C1 | Approve sits above the screening findings; one click approves without reading | `files-detail.js:39-61` before `:67-69` | Header, then "Screening findings (N)", then a decision bar "Approve and make searchable" / "Reject" at the bottom | S  **Done:** findings first, then "Your decision" with "Approve and make searchable" and "Reject". |
+| C2 | A busy or unreachable provider is a dead end in Ask; Compare calls every 503 "Paused by the operator" | `assistant.js:487-512`, `api-client.js:24-28`, `compare.js:125` | "The AI service is busy right now. Your question is kept." with Try again and the `Retry-After` countdown; the reference under Details; "paused" only when the mode says so | S  **Done:** Try again with the `Retry-After` countdown; "paused" only for an operating-mode pause. |
 | C3 | Screening is a manual step after upload; files leave the "Needs you" view while running | `files-upload.js:149`, `files-library.js:259-262,489-498` | Screen automatically after upload and import (default on); an "In progress" group; "2 files ready for review" | M |
 | C4 | Seven overlapping scope and depth controls in Ask; a follow-up writes into a hidden filter that sticks | `index.html:100-164`, `answer-evidence.js:493-499` | One row of removable scope chips; presets as a segmented control with visible one-line descriptions; Agent folded into Deep | M |
 | C5 | An answer carries up to a dozen blocks | `assistant-answers.js:99-391` | Answer, one trust badge, sources, up to three follow-ups, an icon bar; technical details in one disclosure; after a refusal offer "Choose files" and "Search catalogs" | M |
 | C6 | The Library repeats its counts four times; the upload panel holds upload, import and the whole catalog search | `files.html:92-248` | Tabs with counts as the only status strip; "Add files" as a dialog with Upload, Import by ID, Search catalogs | M |
 | C7 | The catalog select has 43 options; the webpage source is a hidden mode; years are free text | `files.html:173-235` | Group chips with Automatic first; single catalogs under "Choose catalogs"; "Import a webpage" with only a URL; numeric years with field-level errors | M |
-| C8 | Inconsistent names (Screen / Submit for screening / Running / In progress; leftover "Assistant", "Files", "Ops"; brand "B" on the guide) | listed in the UX review | One glossary: Check, Source check, passages, Answer depth | S |
+| C8 | Inconsistent names (Screen / Submit for screening / Running / In progress; leftover "Assistant", "Files", "Ops"; brand "B" on the guide) | listed in the UX review | One glossary: Check, Source check, passages, Answer depth | S  **Done (kept the established terms):** Ask, Library, Admin everywhere; "In progress"; "Screen"; guide brand and copy fixed. |
 | C9 | Native `confirm`/`prompt` for destructive actions; Suspend without confirmation | `files-detail.js:359,371`, `files-bulk.js`, `ops-mode.js:28-45` | One styled dialog; Suspend states its effect and requires a reason | S–M |
 
 Also: action results shown at the page top (off-screen on phones), a cramped phone layout in Ask, contrast below
@@ -155,7 +155,7 @@ opening with an explainer instead of health, and audit rows showing workspace UU
 | ID | Finding | Change | Effort |
 |---|---|---|---|
 | T1 | The browser lane runs one class at a time and sets the CI wall clock | Surefire `forkCount=2` in the `frontend` profile; `page.clock()` instead of fixed waits | S–M |
-| T2 | Eight focus assertions read the focus once, as the test that flaked did | `assertThat(locator).isFocused()` | S |
+| T2 | Eight focus assertions read the focus once, as the test that flaked did | `assertThat(locator).isFocused()` | S  **Done:** nine assertions use retrying `isFocused()`. |
 | T3 | Tests sleep or assert wall-clock durations; some prove "nothing happened" by waiting 300 ms | Latches and an injected `Clock`; wait for a positive signal | S |
 | T4 | 0.4 points of branch headroom; five modules without a gate; no aggregate report | Per-module floors at current minus one point; `report-aggregate`; print every module in CI | S |
 | T5 | Gaps: MCP 401/429/503, the live-gate consent refusal, `AnswerEventStream`, `SharedCacheTier`, `CatalogConfiguration`, missed branches in `RateLimitFilter`, `DoclingDocumentParser` | Targeted tests, starting with the paths A1 and A3 change | M |
