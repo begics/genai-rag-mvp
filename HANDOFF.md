@@ -29,6 +29,13 @@ only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- Both were updated in place to `121af7d` on 2026-12-24 after CI passed: the rest of phase 0 of
+  [optimization plan round 3](docs/optimization-plan-3.md) (cache hits keep answer metadata and the retry mode is part
+  of the cache key; a document deleted mid-query is left out instead of failing it; approval comes after the screening
+  findings; Try again with the Retry-After countdown when the model provider is busy; consistent page and action
+  names; retrying focus assertions). No migration (Flyway V54), so no backup was taken. The VM runs
+  `integration-20261224-121af7d` with `integration-20261224-2f67c00` kept for rollback. On both: initializers exit 0,
+  structured 401 on the three APIs, the new assets served, no error logs. No paid suite was run.
 - Both were updated in place to `2f67c00` on 2026-12-24 after CI passed: items A1–A6 of
   [optimization plan round 3](docs/optimization-plan-3.md) (MCP `catalog_search` follows the web access and read-only
   rules; a failed diagnostics write no longer fails a verified answer; the rate limiter admits new clients when its
