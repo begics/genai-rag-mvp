@@ -74,20 +74,11 @@ jobs:
         if: always()
         run: python3 scripts/testing/ci_test_summary.py >> "$GITHUB_STEP_SUMMARY"
 
-      # The repository only allows a short list of actions, so the coverage totals are printed
-      # here instead of uploading the report as an artifact.
+      # The repository only allows a short list of actions, so the coverage of every module is
+      # printed here and in the step summary instead of uploading the report as an artifact.
       - name: Print coverage summary
         if: always()
-        run: |
-          report=rag-services/rag-service/target/site/jacoco/jacoco.csv
-          if [ -f "$report" ]; then
-            awk -F, 'NR > 1 { lm += $8; lc += $9; bm += $6; bc += $7 }
-              END { printf "rag-service line coverage %.1f%%, branch coverage %.1f%%\n",
-                    (lm + lc ? 100 * lc / (lm + lc) : 0),
-                    (bm + bc ? 100 * bc / (bm + bc) : 0) }' "$report"
-          else
-            echo "No coverage report was produced."
-          fi
+        run: python3 scripts/testing/coverage_summary.py | tee -a "$GITHUB_STEP_SUMMARY"
 
   # The deterministic load regression is its own lane so it neither slows nor shares a coverage
   # gate with the main build. It uses stubbed providers and makes no network or paid calls.
@@ -198,6 +189,10 @@ jobs:
       - name: Test frontend authentication routing
         if: steps.changes.outputs.build == 'true'
         run: sh scripts/testing/test-frontend-auth.sh
+
+      - name: Test Keycloak hardening
+        if: steps.changes.outputs.build == 'true'
+        run: sh scripts/testing/test-keycloak-init.sh
 
   # Aggregates the parallel jobs into one status check for an optional branch rule.
   verify:

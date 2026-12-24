@@ -10,6 +10,11 @@
   </parent>
   <artifactId>shared-libs-and-api</artifactId>
   <name>Shared Libraries and API</name>
+  <properties>
+    <!-- Measured 2026-12-24: 88.05 % lines / 84.88 % branches; see the root pom. -->
+    <jacoco.line.minimum>0.87</jacoco.line.minimum>
+    <jacoco.branch.minimum>0.83</jacoco.branch.minimum>
+  </properties>
   <dependencies>
     <dependency>
       <groupId>org.springframework.boot</groupId>

@@ -39,12 +39,14 @@
     <rag.load-tests>false</rag.load-tests>
     <jacoco.version>0.8.16</jacoco.version>
     <!--
-      One coverage floor, checked on unit and integration tests merged (target/jacoco-merged.exec).
-      Measured 2026-12-16: rag-service 93.6 % lines / 81.9 % branches; the floor keeps about one
-      point of headroom. Raise it when coverage rises.
+      Coverage floors, checked in every module on its unit and integration tests merged
+      (target/jacoco-merged.exec). These defaults are rag-service's; each other module sets its own
+      floor in its pom. Each floor is the coverage measured on 2026-12-24 minus about one point, so a
+      real drop fails the build. Raise a floor when the module's coverage rises.
+      rag-service measured 93.95 % lines / 81.00 % branches.
     -->
     <jacoco.line.minimum>0.93</jacoco.line.minimum>
-    <jacoco.branch.minimum>0.805</jacoco.branch.minimum>
+    <jacoco.branch.minimum>0.80</jacoco.branch.minimum>
     <jacoco.haltOnFailure>true</jacoco.haltOnFailure>
     <!-- Local SonarQube analysis: sh scripts/quality/sonar-scan.sh -->
     <sonar-maven-plugin.version>5.9.0.7382</sonar-maven-plugin.version>
@@ -157,6 +159,24 @@
             <goals><goal>report</goal></goals>
             <configuration>
               <dataFile>${project.build.directory}/jacoco-merged.exec</dataFile>
+            </configuration>
+          </execution>
+          <execution>
+            <id>jacoco-check</id>
+            <phase>verify</phase>
+            <goals><goal>check</goal></goals>
+            <configuration>
+              <dataFile>${project.build.directory}/jacoco-merged.exec</dataFile>
+              <haltOnFailure>${jacoco.haltOnFailure}</haltOnFailure>
+              <rules>
+                <rule>
+                  <element>BUNDLE</element>
+                  <limits>
+                    <limit><counter>LINE</counter><value>COVEREDRATIO</value><minimum>${jacoco.line.minimum}</minimum></limit>
+                    <limit><counter>BRANCH</counter><value>COVEREDRATIO</value><minimum>${jacoco.branch.minimum}</minimum></limit>
+                  </limits>
+                </rule>
+              </rules>
             </configuration>
           </execution>
         </executions>

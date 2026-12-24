@@ -11,6 +11,11 @@
   </parent>
   <artifactId>security-service</artifactId>
   <name>RAG Security Gateway</name>
+  <properties>
+    <!-- Measured 2026-12-24: 87.22 % lines / 71.43 % branches; see the root pom. -->
+    <jacoco.line.minimum>0.86</jacoco.line.minimum>
+    <jacoco.branch.minimum>0.70</jacoco.branch.minimum>
+  </properties>
   <dependencies>
     <dependency><groupId>com.begics</groupId><artifactId>shared-spring-common</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-actuator</artifactId></dependency>

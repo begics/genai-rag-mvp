@@ -9,6 +9,11 @@
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>shared-docling-client</artifactId>
+  <properties>
+    <!-- Measured 2026-12-24: 87.86 % lines / 67.19 % branches; see the root pom. -->
+    <jacoco.line.minimum>0.86</jacoco.line.minimum>
+    <jacoco.branch.minimum>0.66</jacoco.branch.minimum>
+  </properties>
   <dependencies>
     <dependency><groupId>com.begics</groupId><artifactId>shared-libs-and-api</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId></dependency>

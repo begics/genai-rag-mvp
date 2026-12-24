@@ -8,6 +8,11 @@
   </parent>
   <artifactId>extractor-service</artifactId>
   <name>GenAI RAG extractor service</name>
+  <properties>
+    <!-- Measured 2026-12-24: 95.80 % lines / 89.87 % branches; see the root pom. -->
+    <jacoco.line.minimum>0.94</jacoco.line.minimum>
+    <jacoco.branch.minimum>0.88</jacoco.branch.minimum>
+  </properties>
   <dependencies>
     <dependency><groupId>com.begics</groupId><artifactId>shared-libs-and-api</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>com.begics</groupId><artifactId>shared-docling-client</artifactId><version>${project.version}</version></dependency>
@@ -26,30 +31,6 @@
       <plugin>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>
-      </plugin>
-      <plugin>
-        <groupId>org.jacoco</groupId>
-        <artifactId>jacoco-maven-plugin</artifactId>
-        <executions>
-          <execution>
-            <id>jacoco-check</id>
-            <phase>verify</phase>
-            <goals><goal>check</goal></goals>
-            <configuration>
-              <dataFile>${project.build.directory}/jacoco-merged.exec</dataFile>
-              <haltOnFailure>${jacoco.haltOnFailure}</haltOnFailure>
-              <rules>
-                <rule>
-                  <element>BUNDLE</element>
-                  <limits>
-                    <limit><counter>LINE</counter><value>COVEREDRATIO</value><minimum>${jacoco.line.minimum}</minimum></limit>
-                    <limit><counter>BRANCH</counter><value>COVEREDRATIO</value><minimum>${jacoco.branch.minimum}</minimum></limit>
-                  </limits>
-                </rule>
-              </rules>
-            </configuration>
-          </execution>
-        </executions>
       </plugin>
     </plugins>
   </build>

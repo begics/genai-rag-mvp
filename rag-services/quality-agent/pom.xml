@@ -10,6 +10,11 @@
   </parent>
   <artifactId>rag-quality-agent</artifactId>
   <name>RAG quality evaluation agent</name>
+  <properties>
+    <!-- Measured 2026-12-24: 85.20 % lines / 69.17 % branches; see the root pom. -->
+    <jacoco.line.minimum>0.84</jacoco.line.minimum>
+    <jacoco.branch.minimum>0.68</jacoco.branch.minimum>
+  </properties>
   <dependencies>
     <dependency>
       <groupId>org.springframework.boot</groupId>
