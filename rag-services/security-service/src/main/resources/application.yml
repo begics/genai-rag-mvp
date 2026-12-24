@@ -1,5 +1,7 @@
 spring:
   application.name: rag-security-service
+  # Answer streams stay open for up to 600 s while the gateway relays them; virtual threads keep that cheap.
+  threads.virtual.enabled: true
   # The relay to rag-service uses Apache HttpClient 5 (see GatewayHttpClientConfiguration for the pool size); the
   # JDK client failed intermittently inside its HTTP/1.1 body handling.
   http.clients.imperative.factory: http-components
