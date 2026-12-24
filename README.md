@@ -11,6 +11,31 @@ run only when explicitly requested against the local `dev_test_2` stack.
 For the current [architecture and UML component diagram](docs/architecture.md)
 and user-oriented workflows, see [business use cases](docs/business-use-cases.md).
 
+## What it does
+
+A private, workspace-based assistant that answers questions from your own documents, with sources, and says so when
+they do not hold the answer.
+
+- **Add documents** of many kinds (PDF, Office, EPUB, RTF, HTML, JSON, text, images, audio and video); each is
+  scanned for malware, screened by a model with quoted findings and indexed only after a person approves it.
+- **Ask** in chats with follow-ups: hybrid keyword and vector search, reranking, a corrective second search when the
+  passages do not fit, and a grounding check (with one stricter retry) before an answer is shown. Presets Fast,
+  Balanced and Deep; an optional difficulty router chooses one per question.
+- **Check every answer** against its passages and the original PDF page; collect answers in a memo, compare documents
+  side by side, check a draft claim by claim, export BibTeX.
+- **Find and import** from 31 public catalogs (papers, data, books, code, law, medicine, filings, security), including
+  a "RAG and IR research" choice; open texts such as EU and Swiss federal acts import through the same review.
+- **Connect AI agents** through MCP (`/api/mcp`): search, ask and catalog search on a member's workspace.
+- **Operate safely**: separate workspaces, Keycloak and GitHub sign-in, a hash-chained audit trail without content,
+  erasure across stores on delete, a kill switch (read-only or suspended), and provider outages answered as "try
+  again" rather than errors.
+- **Measure it**: paid live suites for answer quality, fairness, MCP and Fedlex import, and a pipeline ablation with
+  repeated runs and paired tests.
+
+How to use each of these: [HOWTO](docs/HOWTO.md). All documentation: [docs index](docs/README.md).
+
+## How it is built
+
 This repository builds the RAG backend, a dedicated Spring Cloud security
 gateway, a private extractor, shared libraries, and a standalone JUnit
 evaluation module. `rag-service` follows the three RAG stages in one process:
@@ -20,7 +45,7 @@ browser sessions, CSRF, logout, coarse route policy and access-token relay.
 `rag-service` remains an independent OAuth resource server and owns workspace
 and document authorization. The former `file-service` remains merged into it,
 so no internal file-service token exists. Traefik routes browser traffic to
-either Nginx frontend; they proxy same-origin API and OIDC traffic to the
+the Nginx frontend, which proxies same-origin API and OIDC traffic to the
 private security gateway. RAG and security services have no published host
 ports. Compose host ports remain loopback-bound.
 

@@ -144,7 +144,7 @@ rag:
     # arXiv suggestions for uncovered questions; also needs rag.scholarly-import.enabled and a full-access caller.
     suggestions-enabled: ${RAG_CORRECTIVE_SUGGESTIONS_ENABLED:true}
     suggestions-budget: ${RAG_CORRECTIVE_SUGGESTIONS_BUDGET:5s}
-  # Catalog search over 28 public catalogs for full-access accounts; off unless enabled. Each search sends the topic,
+  # Catalog search over 31 public catalogs for full-access accounts; off unless enabled. Each search sends the topic,
   # author and years to the chosen catalogs. An NVD key raises NIST's rate limit; CourtListener is offered only with
   # a token. SEC EDGAR asks for a contact in the User-Agent (RAG_SCHOLARLY_IMPORT_UNPAYWALL_EMAIL supplies it).
   catalog:

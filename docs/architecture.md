@@ -146,7 +146,8 @@ secrets.
   and access-token relay. External bearer requests are validated separately.
   It forwards no trusted identity headers and has no application data access.
 - `frontend-service` serves the interface (Ask, Library, Admin, How it works) and proxies to the backend. Nginx checks
-  Ask and Library HTML via `/api/me` and restricted pages via `/api/page-access`,
+  Ask and Library HTML with an internal subrequest to `security-service` `/security/me` and restricted pages with
+  `/security/page-access`,
   and fails closed
   if the backend is unavailable.
   They reverse-proxy same-origin API and OIDC routes to `security-service`,
@@ -174,6 +175,28 @@ and keeps user-entered notes when source measurements or feedback are removed.
 Browser writes use the existing CSRF protection. The debrief stage is explicitly
 selected by a user, not inferred from missing diagnostics; no fix is applied
 automatically. Notes are visible to workspace members and persist with the workspace.
+
+## Features by component
+
+Where each capability lives in `rag-service` (packages under `com.begics.rag`), its endpoint and its switches.
+
+| Capability | Code | Endpoint | Configuration |
+|---|---|---|---|
+| Corrective retrieval: check the passages, rewrite and search once more | `retrieval.CorrectiveRetriever` | part of `/api/query` | `rag.corrective.*` |
+| Grounding check and one stricter retry | `generation.GroundedGenerator`, `GroundingVerifier` | part of `/api/query` | `rag.generation.grounding-retry` |
+| Difficulty router: FAST, BALANCED or DEEP per question when none is requested | `retrieval.DifficultyRouter` | part of `/api/query` and `/api/agent/query` (response `preset`) | `rag.router.*`, off by default |
+| Catalog search over 31 public catalogs and one webpage, automatic routing including "RAG and IR research" | `catalog.CatalogSearchService`, `CatalogRoute`, one connector per source | `POST /api/catalog/search/stream` | `rag.catalog.*`, on in Compose |
+| Paper and open-text import (arXiv, DOI, Gutenberg, Internet Archive, ClinicalTrials.gov, openFDA, EUR-Lex, Fedlex) | `preparation.scholarly.ScholarlyImportService`, `OpenTextSources` | `POST /api/uploads/arxiv`, `/doi`, `/catalog-text` | `rag.scholarly-import.*` |
+| MCP server for AI agents | `api.McpController` | `POST /api/mcp` (JSON-RPC 2.0) | – |
+| Hash-chained audit trail, without content | `audit.AuditTrail`, `AuditFilter` (`V51`) | `GET /api/ops/audit` | – |
+| Operating mode (warn, read-only, suspended) | `operating.OperatingModeFilter`, `OperatingModeStore` (`V52`) | Admin page | – |
+| Erasure on delete across index, diagnostics, caches and storage | `preparation.StorageQuotaService` | `DELETE /api/uploads` | see [erasure](erasure-and-audit.md) |
+| Provider limits: bounded concurrency; 429, 5xx, I/O failures and timeouts answered as a retryable 503 | `model.ProviderCallLimiter` | all model calls | `rag.provider-limits.*` |
+| Paid evaluation ablation arms A0–A4, H, R, D | `service.EvaluationAblation` | `/api/pipeline-info` reports the arm | `rag.evaluation.ablation.*`, evaluation deployments only |
+
+`rag-quality-agent` (module `rag-services/quality-agent`) samples answers for continuous quality checks, and the
+optional `ragas-service` (Compose profile `ragas`) runs RAGAS evaluations for the Admin page; Portainer is bound to
+`127.0.0.1:9443` for local container inspection.
 
 ## Trust boundary and pipeline
 
@@ -286,7 +309,7 @@ definitions that can drift from the full stack.
 
 - **Local / dev**: Docker Compose, with Traefik routing loopback app traffic to
   `frontend-service`; it serves the UI and proxies API/OIDC requests to
-  `rag-service`. Public ingress is not part of the maintained Compose stack.
+  `security-service`, which relays them to `rag-service`. Public ingress is not part of the maintained Compose stack.
   No host-published RAG port is configured. PostgreSQL/pgvector, RustFS,
   ClamAV, Docling, Redis, Keycloak, and model providers remain shared
   dependencies. The maintained local test environment is `dev_test_2`
