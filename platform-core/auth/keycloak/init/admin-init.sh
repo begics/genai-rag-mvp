@@ -19,6 +19,26 @@ until /opt/keycloak/bin/kcadm.sh config credentials \
 done
 
 /opt/keycloak/bin/kcadm.sh update realms/rag -s registrationAllowed=false -s registrationEmailAsUsername=false
+
+# Password guessing locks an account for a minute, doubling up to 15 minutes, after ten failures; the lock is
+# temporary so a stranger cannot shut the administrator out for good. The same applies to the master realm, whose
+# administrator can change everything. Login and admin events are kept for 30 days (admin events without their
+# request bodies, which may carry credentials).
+brute_force="-s bruteForceProtected=true -s permanentLockout=false -s failureFactor=10 -s waitIncrementSeconds=60
+  -s maxFailureWaitSeconds=900 -s maxDeltaTimeSeconds=43200 -s quickLoginCheckMilliSeconds=1000
+  -s minimumQuickLoginWaitSeconds=60"
+# shellcheck disable=SC2086 # the settings are split on purpose
+/opt/keycloak/bin/kcadm.sh update realms/rag $brute_force \
+  -s eventsEnabled=true -s eventsExpiration=2592000 -s adminEventsEnabled=true -s adminEventsDetailsEnabled=false
+# shellcheck disable=SC2086
+/opt/keycloak/bin/kcadm.sh update realms/master $brute_force
+
+# The application administrator may have a password of its own; without one it shares the Keycloak master
+# administrator's password, and a leak of either gives both.
+realm_admin_password=${KEYCLOAK_REALM_ADMIN_PASSWORD:-}
+if [ -z "$realm_admin_password" ]; then
+  echo "KEYCLOAK_REALM_ADMIN_PASSWORD is not set; the application administrator uses the Keycloak admin password." >&2
+fi
 if ! /opt/keycloak/bin/kcadm.sh get users -r rag \
   -q username="$KEYCLOAK_ADMIN_USERNAME" \
   | grep -Fq "\"username\" : \"$KEYCLOAK_ADMIN_USERNAME\""; then
@@ -27,7 +47,10 @@ if ! /opt/keycloak/bin/kcadm.sh get users -r rag \
     -s firstName="$KEYCLOAK_ADMIN_FIRST_NAME" -s lastName="$KEYCLOAK_ADMIN_LAST_NAME" \
     -s emailVerified=true -s enabled=true
   /opt/keycloak/bin/kcadm.sh set-password -r rag \
-    --username "$KEYCLOAK_ADMIN_USERNAME" --new-password "$KEYCLOAK_ADMIN_PASSWORD"
+    --username "$KEYCLOAK_ADMIN_USERNAME" --new-password "${realm_admin_password:-$KEYCLOAK_ADMIN_PASSWORD}"
+elif [ -n "$realm_admin_password" ]; then
+  /opt/keycloak/bin/kcadm.sh set-password -r rag \
+    --username "$KEYCLOAK_ADMIN_USERNAME" --new-password "$realm_admin_password"
 fi
 
 user_id=$(/opt/keycloak/bin/kcadm.sh get users -r rag \

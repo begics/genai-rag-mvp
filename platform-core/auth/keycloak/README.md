@@ -15,6 +15,7 @@ Identity and Access Management for the GenAI RAG MVP. Provides OIDC authenticati
 |---|---|---|
 | `KEYCLOAK_ADMIN_USERNAME` | `admin` | Bootstrap admin username |
 | `KEYCLOAK_ADMIN_PASSWORD` | *(required)* | Bootstrap admin password |
+| `KEYCLOAK_REALM_ADMIN_PASSWORD` | *(unset)* | Own password of the application administrator in the `rag` realm; unset, it shares `KEYCLOAK_ADMIN_PASSWORD` |
 | `KEYCLOAK_ADMIN_EMAIL` | `admin@localhost` | Admin email |
 | `KEYCLOAK_PUBLIC_URL` | `https://auth.localhost` | Public Keycloak URL |
 | `KEYCLOAK_TEST_USER_1_USERNAME` / `_PASSWORD` | *(unset)* | Optional first non-admin test account |

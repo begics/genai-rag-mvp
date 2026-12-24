@@ -31,6 +31,16 @@ class RagEvaluationSupportTest {
   @TempDir Path temporaryDirectory;
 
   @Test
+  void signsInWithTheAdministratorsOwnPasswordWhenOneIsSet() {
+    var separate = new java.util.HashMap<>(Map.of(
+        "KEYCLOAK_ADMIN_PASSWORD", "master", "KEYCLOAK_REALM_ADMIN_PASSWORD", "own"));
+    assertEquals("own", RagEvaluationSession.withRealmAdminPassword(separate).get("KEYCLOAK_ADMIN_PASSWORD"));
+    var shared = new java.util.HashMap<>(Map.of(
+        "KEYCLOAK_ADMIN_PASSWORD", "master", "KEYCLOAK_REALM_ADMIN_PASSWORD", " "));
+    assertEquals("master", RagEvaluationSession.withRealmAdminPassword(shared).get("KEYCLOAK_ADMIN_PASSWORD"));
+  }
+
+  @Test
   void evaluationCatalogRequiresKnownCostCategoriesAndSeparatesProviderContracts() {
     assertEquals(EvaluationSuites.Cost.PAID, EvaluationSuites.require("rag-live").cost());
     assertEquals(EvaluationSuites.Cost.PAID, EvaluationSuites.require("browser-live").cost());

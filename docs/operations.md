@@ -26,6 +26,33 @@ path and status. Rows are hash-chained (SHA-256 over the previous hash and the r
 UPDATE and DELETE on `audit_events`. The view recomputes the chain and names the first broken record; the download is
 the JSON the view shows. A broken chain means rows were changed outside the application: treat it as an incident.
 
+## Sign-in hardening
+
+`admin-init.sh` applies these on every start, also to an existing realm;
+`sh scripts/testing/test-keycloak-init.sh` checks them against a throwaway
+Keycloak (CI runs it with the image build).
+
+- Brute-force detection in the `rag` and `master` realms: ten wrong passwords
+  lock the account for a minute, doubling up to 15 minutes. The lock is never
+  permanent, so a stranger cannot shut the administrator out for good.
+- Login events and admin events (without request bodies) in the `rag` realm,
+  kept for 30 days. Read them in the Keycloak admin console under *Events*.
+- `KEYCLOAK_REALM_ADMIN_PASSWORD` gives the application administrator its own
+  password. Without it, the application administrator and the Keycloak master
+  administrator share one password, and the init container prints a warning.
+  The live suites sign in with it when it is set.
+
+Owner actions that the scripts do not take, because they change how people
+sign in:
+
+- Require a one-time code for the administrator: in the `rag` realm, add the
+  *Configure OTP* required action to the administrator account. Live suites
+  sign in with a password only, so run them with a separate test administrator
+  or switch OTP off for the run.
+- Keep the Keycloak admin console off the public host: serve it on a separate
+  hostname (`KC_HOSTNAME_ADMIN`) that the reverse proxy does not route, or
+  block `/admin` on the auth host in Traefik.
+
 ## Advisory per-user API budgets
 
 The Files page shows the current UTC calendar month's recorded estimated CHF

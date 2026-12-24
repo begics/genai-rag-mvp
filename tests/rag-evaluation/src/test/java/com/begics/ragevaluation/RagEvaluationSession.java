@@ -587,7 +587,17 @@ final class RagEvaluationSession implements AutoCloseable {
       readEnvFile(root.resolve(selected), result);
     }
     System.getenv().forEach(result::put);
-    return result;
+    return withRealmAdminPassword(result);
+  }
+
+  /**
+   * The application administrator may have a password of its own (KEYCLOAK_REALM_ADMIN_PASSWORD); the evaluation
+   * only signs in to the application, so that password then stands for the administrator's.
+   */
+  static Map<String, String> withRealmAdminPassword(Map<String, String> settings) {
+    String own = settings.get("KEYCLOAK_REALM_ADMIN_PASSWORD");
+    if (own != null && !own.isBlank()) settings.put("KEYCLOAK_ADMIN_PASSWORD", own);
+    return settings;
   }
 
   static String validateEvaluationEnvFile(String selected) {
