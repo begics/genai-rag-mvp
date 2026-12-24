@@ -153,6 +153,30 @@ class FrontendShellSmokeTest extends FrontendSmokeSupport {
     browserErrors.clear();
   }
 
+  /** A deploy activates the new worker; it must offer a reload, not reload by itself mid-answer or mid-upload. */
+  @Test
+  void aNewWorkerOffersAReloadInsteadOfReloadingOpenPages() {
+    page.navigate(baseUrl + "/files");
+    page.evaluate("""
+        async () => {
+          await navigator.serviceWorker.ready;
+          if (!navigator.serviceWorker.controller) {
+            await new Promise(resolve =>
+              navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }));
+          }
+        }""");
+    // Load again under the worker, so the page starts with a controller, as an open tab does during a deploy.
+    page.reload(new Page.ReloadOptions().setWaitUntil(com.microsoft.playwright.options.WaitUntilState.NETWORKIDLE));
+    page.evaluate("() => { window.__stillTheSamePage = true; }");
+
+    page.evaluate("() => navigator.serviceWorker.dispatchEvent(new Event('controllerchange'))");
+
+    assertThat(page.locator("#pwa-banner")).containsText("A new version of the app is available");
+    page.waitForTimeout(300);
+    assertTrue((Boolean) page.evaluate("() => window.__stillTheSamePage === true"));
+    browserErrors.clear();
+  }
+
   @Test
   void newWorkerAutomaticallyRemovesLegacyCachedPages() {
     legacyWorker = true;

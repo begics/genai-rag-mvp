@@ -40,12 +40,20 @@
   }
 
   let updateWaiting = null;
+  let reloadRequested = false;
 
   function offerUpdate(worker) {
     updateWaiting = worker;
     showBanner('A new version of the app is available.', 'Reload', () => {
+      reloadRequested = true;
       worker.postMessage({ type: 'SKIP_WAITING' });
     });
+  }
+
+  // A deploy activates the new worker at once (it also clears old caches), but an open page keeps running:
+  // reloading by itself would cut off a streaming answer, an upload or unsaved work. Offer the reload instead.
+  function offerReload() {
+    showBanner('A new version of the app is available.', 'Reload', () => window.location.reload());
   }
 
   function syncConnectionState() {
@@ -69,9 +77,12 @@
     const hadController = Boolean(navigator.serviceWorker.controller);
     let reloading = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (hadController && !reloading) {
+      if (!hadController || reloading) return;
+      if (reloadRequested) {
         reloading = true;
         window.location.reload();
+      } else {
+        offerReload();
       }
     });
     navigator.serviceWorker.register('/sw.js', { scope: '/' }).then((registration) => {

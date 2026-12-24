@@ -18,6 +18,10 @@ RUN set -eu; \
     grep -q "'__BUILD_ID__'" sw.js; \
     sed -i "s/'__BUILD_ID__'/'${build_id}'/" sw.js; \
     grep -q "'${build_id}'" sw.js; \
+    for page in *.html; do \
+      sed -i -E "s#(src|href)=\"(/[A-Za-z0-9_./-]+\.(js|css))\"#\1=\"\2?v=${build_id}\"#g" "$page"; \
+    done; \
+    grep -q "assistant.js?v=${build_id}" index.html; \
     find . -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.svg' -o -name '*.webmanifest' \) \
       -exec gzip -9 -k {} +
 
