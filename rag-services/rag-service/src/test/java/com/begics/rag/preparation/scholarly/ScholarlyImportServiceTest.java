@@ -308,8 +308,14 @@ class ScholarlyImportServiceTest {
 
   @Test
   void filenamesKeepOnlyCharactersTheUploadKeepsAndStayShort() {
+    // Letters outside ASCII are spelt out, not dropped ("Über" was once "ber").
     assertThat(ScholarlyImportService.filename("Über die Theorie (1905)", "arXiv-hep-th/9901001"))
-        .isEqualTo("ber die Theorie 1905 - arXiv-hep-th-9901001.pdf");
+        .isEqualTo("Ueber die Theorie 1905 - arXiv-hep-th-9901001.pdf");
+    assertThat(ScholarlyImportService.filename(
+        "Bundesgesetz vom 25. September 2020 über den Datenschutz (Datenschutzgesetz, DSG)", "fedlex-235.1", "html"))
+        .isEqualTo("Bundesgesetz vom 25. September 2020 ueber den Datenschutz Datenschutzgesetz DSG - fedlex-235.1.html");
+    assertThat(ScholarlyImportService.filename("Société générale, Straße und Ökologie", "x"))
+        .isEqualTo("Societe generale Strasse und Oekologie - x.pdf");
     assertThat(ScholarlyImportService.filename(null, "doi-10.1000/x")).isEqualTo("doi-10.1000-x.pdf");
     assertThat(ScholarlyImportService.filename("...", "arXiv-1706.03762")).isEqualTo("arXiv-1706.03762.pdf");
     assertThat(ScholarlyImportService.filename("a".repeat(300), "doi-" + "b".repeat(300)))

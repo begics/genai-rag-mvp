@@ -267,12 +267,23 @@ public class ScholarlyImportService {
   static String filename(String title, String label, String extension) {
     String safeLabel = label.replaceAll("[^A-Za-z0-9._-]", "-");
     safeLabel = safeLabel.substring(0, Math.min(safeLabel.length(), 120));
-    String safeTitle = title == null ? "" : title.replaceAll("[^A-Za-z0-9 ._-]", " ").replaceAll("\\s+", " ").strip();
+    String safeTitle = title == null ? ""
+        : ascii(title).replaceAll("[^A-Za-z0-9 ._-]", " ").replaceAll("\\s+", " ").strip();
     if (safeTitle.length() > 80) {
       safeTitle = safeTitle.substring(0, 80).strip();
     }
     safeTitle = safeTitle.replaceAll("^[. ]+|[. ]+$", "");
     return (safeTitle.isEmpty() ? "" : safeTitle + " - ") + safeLabel + "." + extension;
+  }
+
+  /**
+   * Spells letters outside ASCII the way a reader expects, since the upload keeps ASCII only: German umlauts and ß as
+   * ae, oe, ue and ss, other accented letters without their accent. Anything else is left for the caller to replace.
+   */
+  static String ascii(String text) {
+    String german = text.replace("Ä", "Ae").replace("Ö", "Oe").replace("Ü", "Ue")
+        .replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss");
+    return java.text.Normalizer.normalize(german, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
   }
 
   private static String truncate(String value, int max) {

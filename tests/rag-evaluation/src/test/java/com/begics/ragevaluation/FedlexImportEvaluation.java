@@ -42,6 +42,10 @@ final class FedlexImportEvaluation {
     for (String required : REQUIRED) {
       assertTrue(lower.contains(required), "The answer must state the purpose of Art. 1 DSG (" + required + "): " + answer);
     }
-    assertTrue(sources.contains(key), "The answer must cite the imported Fedlex act " + key + ", cited: " + sources);
+    // Sources carry the display name of the file, not its storage key.
+    assertTrue(sources.contains(filename), "The answer must cite the imported Fedlex act " + filename + ", cited: "
+        + sources);
+    // The title is spelt out in ASCII, not cut: "über" once became "ber".
+    assertTrue(filename.contains("ueber den Datenschutz"), "Unexpected file name for SR 235.1: " + filename);
   }
 }
