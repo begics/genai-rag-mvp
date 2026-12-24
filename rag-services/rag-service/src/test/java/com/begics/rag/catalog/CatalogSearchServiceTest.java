@@ -177,8 +177,12 @@ class CatalogSearchServiceTest {
 
   @Test
   void formChoicesNameGroupsAllOrOneSource() {
-    assertThat(CatalogSource.forChoice(null)).allMatch(s -> s.group() == CatalogSource.Group.SCIENTIFIC).hasSize(8)
-        .contains(CatalogSource.ZENODO);
+    assertThat(CatalogSource.forChoice(null)).allMatch(s -> s.group() == CatalogSource.Group.SCIENTIFIC).hasSize(10)
+        .contains(CatalogSource.ZENODO, CatalogSource.OPENREVIEW, CatalogSource.HF_DATASETS);
+    assertThat(CatalogSource.forChoice("books")).contains(CatalogSource.SWISSCOVERY);
+    // Retrieval and RAG research spans groups: papers, reviewed submissions, datasets and code.
+    assertThat(CatalogSource.forChoice("rag_ir")).containsExactly(CatalogSource.ARXIV, CatalogSource.OPENREVIEW,
+        CatalogSource.SEMANTIC_SCHOLAR, CatalogSource.HUGGING_FACE, CatalogSource.HF_DATASETS, CatalogSource.GITHUB);
     assertThat(CatalogSource.forChoice("theses")).containsExactly(CatalogSource.OPENALEX_THESES, CatalogSource.HAL_THESES);
     assertThat(CatalogSource.forChoice("legal")).containsExactly(CatalogSource.EUR_LEX, CatalogSource.FEDLEX,
         CatalogSource.COURTLISTENER);
@@ -187,11 +191,25 @@ class CatalogSearchServiceTest {
     assertThat(CatalogSource.forChoice("security")).containsExactly(CatalogSource.NVD);
     assertThat(CatalogSource.forChoice("code")).containsExactly(CatalogSource.GITHUB, CatalogSource.STACK_OVERFLOW,
         CatalogSource.MAVEN_CENTRAL, CatalogSource.HACKER_NEWS);
-    assertThat(CatalogSource.forChoice("all")).hasSize(28).doesNotContain(CatalogSource.WEBPAGE);
+    assertThat(CatalogSource.forChoice("all")).hasSize(31).doesNotContain(CatalogSource.WEBPAGE);
     assertThat(CatalogSource.forChoice("gutenberg")).containsExactly(CatalogSource.GUTENBERG);
     assertThat(CatalogSource.forChoice("hacker_news")).containsExactly(CatalogSource.HACKER_NEWS);
-    assertThat(CatalogSource.values()).hasSize(29);
+    assertThat(CatalogSource.values()).hasSize(32);
     assertThatThrownBy(() -> CatalogSource.forChoice("everything")).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void everyCatalogChoiceInTheLibraryFormIsOneTheServerAccepts() throws Exception {
+    String page = java.nio.file.Files.readString(
+        java.nio.file.Path.of("../../frontend-service/public/files.html"), java.nio.charset.StandardCharsets.UTF_8);
+    String select = page.substring(page.indexOf("<select id=\"catalog-sources\">"),
+        page.indexOf("</select>", page.indexOf("<select id=\"catalog-sources\">")));
+    var options = java.util.regex.Pattern.compile("<option value=\"([a-z_]+)\"").matcher(select).results()
+        .map(match -> match.group(1)).toList();
+    assertThat(options).contains("rag_ir", "openreview", "hf_datasets", "swisscovery");
+    // "auto" is resolved by CatalogRoute; every other choice names a group, a curated list or one source.
+    options.stream().filter(choice -> !"auto".equals(choice))
+        .forEach(choice -> assertThat(CatalogSource.forChoice(choice)).as(choice).isNotEmpty());
   }
 
   @Test
@@ -207,6 +225,12 @@ class CatalogSearchServiceTest {
     assertThat(route.apply("Spring Boot exception in Kubernetes")).isEqualTo(CatalogRoute.CODE);
     assertThat(route.apply("insulin trial for type 2 diabetes")).isEqualTo(CatalogRoute.BIOMED);
     assertThat(route.apply("attention in neural networks")).isEqualTo(CatalogRoute.SCIENTIFIC);
+    assertThat(route.apply("retrieval-augmented generation with rerankers")).isEqualTo(CatalogRoute.RAG_IR);
+    assertThat(route.apply("BM25 against dense retrieval on BEIR")).isEqualTo(CatalogRoute.RAG_IR);
+    assertThat(route.apply("RAG evaluation")).isEqualTo(CatalogRoute.RAG_IR);
+    // Whole words only: "ragged" and "storage" are not "rag".
+    assertThat(route.apply("ragged arrays in storage")).isEqualTo(CatalogRoute.SCIENTIFIC);
+    assertThat(CatalogRoute.RAG_IR.sources()).isEqualTo(CatalogSource.forChoice("rag_ir"));
     // Whole words only: "secure" is not "sec", "courtesy" is not "court".
     assertThat(route.apply("secure courtesy messages")).isEqualTo(CatalogRoute.SCIENTIFIC);
     assertThat(CatalogRoute.LEGAL.sources()).contains(CatalogSource.EUR_LEX, CatalogSource.FEDLEX,

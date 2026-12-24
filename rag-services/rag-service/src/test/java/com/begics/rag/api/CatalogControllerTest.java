@@ -59,7 +59,7 @@ class CatalogControllerTest {
     ArgumentCaptor<List<CatalogSource>> sources = ArgumentCaptor.forClass(List.class);
     ArgumentCaptor<CatalogQuery> query = ArgumentCaptor.forClass(CatalogQuery.class);
     verify(search).search(sources.capture(), query.capture(), any());
-    assertThat(sources.getValue()).hasSize(8);
+    assertThat(sources.getValue()).isEqualTo(CatalogSource.forChoice("scientific"));
     assertThat(query.getValue().limit()).isEqualTo(6);
     assertThat(query.getValue().page()).isEqualTo(2);
     assertThat(query.getValue().author()).isEqualTo("Vaswani");

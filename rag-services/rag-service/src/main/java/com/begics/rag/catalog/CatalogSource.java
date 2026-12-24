@@ -15,6 +15,8 @@ public enum CatalogSource {
   SEMANTIC_SCHOLAR("Semantic Scholar", Group.SCIENTIFIC, false),
   HUGGING_FACE("Hugging Face Papers", Group.SCIENTIFIC, true),
   ZENODO("Zenodo", Group.SCIENTIFIC, false),
+  OPENREVIEW("OpenReview", Group.SCIENTIFIC, false),
+  HF_DATASETS("Hugging Face datasets", Group.SCIENTIFIC, false),
   OPENALEX_THESES("OpenAlex theses", Group.THESES, false),
   HAL_THESES("HAL theses", Group.THESES, false),
   GUTENBERG("Project Gutenberg", Group.BOOKS, true),
@@ -24,6 +26,7 @@ public enum CatalogSource {
   WIKIPEDIA("Wikipedia", Group.BOOKS, true),
   WIKISOURCE("Wikisource", Group.BOOKS, true),
   WIKIDATA("Wikidata", Group.BOOKS, false),
+  SWISSCOVERY("swisscovery", Group.BOOKS, false),
   GITHUB("GitHub", Group.CODE, true),
   STACK_OVERFLOW("Stack Overflow", Group.CODE, true),
   MAVEN_CENTRAL("Maven Central", Group.CODE, false),
@@ -66,12 +69,16 @@ public enum CatalogSource {
   /**
    * The sources for a form choice: a group name ({@code scientific}, {@code theses}, {@code books}, {@code code},
    * {@code legal}, {@code biomed}, {@code finance}, {@code security}, {@code webpage}), {@code all} (every source but
-   * the webpage, which needs a page address), or one source name. {@code auto} is resolved by {@link CatalogRoute}.
+   * the webpage, which needs a page address), {@code rag_ir} (the sources for retrieval and RAG research, across groups),
+   * or one source name. {@code auto} is resolved by {@link CatalogRoute}.
    */
   public static List<CatalogSource> forChoice(String choice) {
     String value = choice == null || choice.isBlank() ? "SCIENTIFIC" : choice.strip().toUpperCase(Locale.ROOT);
     if ("ALL".equals(value)) {
       return Arrays.stream(values()).filter(source -> source != WEBPAGE).toList();
+    }
+    if ("RAG_IR".equals(value)) {
+      return RAG_IR;
     }
     for (Group group : Group.values()) {
       if (group.name().equals(value)) {
@@ -84,7 +91,12 @@ public enum CatalogSource {
     throw new IllegalArgumentException("Unknown catalog choice");
   }
 
-  static final Set<CatalogSource> PAGED_ONCE = Set.of(OPEN_LIBRARY, LIBRIVOX, HUGGING_FACE, WEBPAGE, CLINICAL_TRIALS);
+  static final Set<CatalogSource> PAGED_ONCE = Set.of(OPEN_LIBRARY, LIBRIVOX, HUGGING_FACE, WEBPAGE, CLINICAL_TRIALS,
+      HF_DATASETS);
+
+  /** Retrieval and RAG research: papers, reviewed submissions, datasets and code. */
+  static final List<CatalogSource> RAG_IR =
+      List.of(ARXIV, OPENREVIEW, SEMANTIC_SCHOLAR, HUGGING_FACE, HF_DATASETS, GITHUB);
 
   /** Sources whose results carry no year, so a year range does not hide them. */
   static final Set<CatalogSource> UNDATED = Set.of(WEBPAGE, WIKIPEDIA, WIKISOURCE, WIKIDATA);

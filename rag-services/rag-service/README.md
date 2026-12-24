@@ -87,17 +87,23 @@ or filenames, from `@mentions`) limits the search to those documents. `preset` s
 
 ## Catalog search
 
-Full-access accounts can search 18 public catalogs from the Library's "Add documents" area
-(`POST /api/catalog/search/stream`, off unless `rag.catalog.enabled`; Compose turns it on). Scientific papers: arXiv,
-OpenAlex (open access), Crossref, DOAJ, Europe PMC, Semantic Scholar, Hugging Face Papers; theses: OpenAlex
-dissertations, HAL; books and reference: Project Gutenberg, Internet Archive, Open Library, LibriVox, Wikipedia,
-Wikisource; code: GitHub, Stack Overflow; and the https links on one page the user names. The catalogs are asked at
-once through the hardened scholarly fetcher, each within `rag.catalog.budget` (12 s); every answer or failure is sent
-as a server-sent event (`results`, `failed`), then `done` carries the list merged by DOI, arXiv id or title and year
-and ordered by reciprocal rank fusion. Results with an arXiv id or a DOI import through the paper import (licence
-check, screening, approval); all others link to their source. Each search sends the topic, author and years to the
-chosen catalogs. Rate limit: 10 searches per minute. Semantic Scholar often refuses requests without an API key and
-then shows as not answered.
+Full-access accounts can search 31 public catalogs, and the https links on one page the user names, from the
+Library's "Add documents" area (`POST /api/catalog/search/stream`, off unless `rag.catalog.enabled`; Compose turns it
+on). Scientific papers and data: arXiv, OpenAlex (open access), Crossref, DOAJ, Europe PMC, Semantic Scholar, Hugging
+Face Papers, Zenodo, OpenReview, Hugging Face datasets; theses: OpenAlex dissertations, HAL; books and reference:
+Project Gutenberg, Internet Archive, Open Library, LibriVox, Wikipedia, Wikisource, Wikidata, swisscovery (Swiss
+academic libraries, newest first); code: GitHub, Stack Overflow, Maven Central, Hacker News; law: EUR-Lex, Fedlex,
+CourtListener (with a server token); medicine: ClinicalTrials.gov, openFDA; company filings: SEC EDGAR; security: NIST
+NVD. Besides these groups, `rag_ir` asks the sources for retrieval and RAG research (arXiv, OpenReview, Semantic
+Scholar, Hugging Face Papers and datasets, GitHub), and `auto` picks a field from the topic's words. The catalogs are
+asked at once through the hardened scholarly fetcher, each within `rag.catalog.budget` (12 s); every answer or failure
+is sent as a server-sent event (`results`, `failed`), then `done` carries the list merged by DOI, arXiv id or title and
+year and ordered by reciprocal rank fusion. Results with an arXiv id or a DOI import through the paper import, and open
+texts (Project Gutenberg, Internet Archive, ClinicalTrials.gov, openFDA, EUR-Lex, Fedlex) through the open-text import
+(licence check, screening, approval); all others link to their source. Each search sends the topic, author and years to
+the chosen catalogs. Rate limit: 10 searches per minute. Semantic Scholar often refuses requests without an API key and
+then shows as not answered. `RAG_FEDLEX_LIVE=1` and `RAG_CATALOG_LIVE=1` run opt-in tests against the real Fedlex,
+OpenReview, Hugging Face and swisscovery (free, no keys).
 
 ## Answer evidence
 

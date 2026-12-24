@@ -18,6 +18,7 @@ import static com.begics.rag.catalog.CatalogSource.NVD;
 import static com.begics.rag.catalog.CatalogSource.OPENALEX;
 import static com.begics.rag.catalog.CatalogSource.OPENALEX_THESES;
 import static com.begics.rag.catalog.CatalogSource.OPENFDA;
+import static com.begics.rag.catalog.CatalogSource.OPENREVIEW;
 import static com.begics.rag.catalog.CatalogSource.SEC_EDGAR;
 import static com.begics.rag.catalog.CatalogSource.SEMANTIC_SCHOLAR;
 import static com.begics.rag.catalog.CatalogSource.STACK_OVERFLOW;
@@ -44,6 +45,10 @@ public enum CatalogRoute {
       List.of(NVD, GITHUB, STACK_OVERFLOW, ARXIV)),
   THESES("Theses", "thesis|theses|dissertation|phd|doctoral|masters|master's|doktorarbeit|masterarbeit|thèse",
       List.of(OPENALEX_THESES, HAL_THESES)),
+  RAG_IR("RAG and IR research", "retrieval-augmented|retrieval augmented|rag|dense retrieval|sparse retrieval|bm25"
+      + "|re-ranking|reranking|reranker|rerankers|vector search|vector database|information retrieval|sigir|trec"
+      + "|beir|ms marco|colbert|splade|hybrid search|query expansion|hyde|embedding model|embedding models",
+      CatalogSource.RAG_IR),
   CODE("Code", "exception|stacktrace|stack trace|java|python|typescript|javascript|rust|golang|docker|kubernetes"
       + "|maven|gradle|npm|api|sdk|library|framework|github|compile|spring boot|multi-agent|mcp|langgraph|autogen",
       List.of(GITHUB, STACK_OVERFLOW, MAVEN_CENTRAL, HACKER_NEWS, ARXIV, HUGGING_FACE)),
@@ -52,7 +57,7 @@ public enum CatalogRoute {
       + "|medikament|krankheit|impfstoff",
       List.of(EUROPE_PMC, CLINICAL_TRIALS, OPENFDA, OPENALEX, CROSSREF, DOAJ, WIKIPEDIA)),
   SCIENTIFIC("Scientific", null,
-      List.of(ARXIV, OPENALEX, CROSSREF, DOAJ, SEMANTIC_SCHOLAR, EUROPE_PMC, HUGGING_FACE, ZENODO, WIKIPEDIA));
+      List.of(ARXIV, OPENALEX, CROSSREF, DOAJ, SEMANTIC_SCHOLAR, EUROPE_PMC, HUGGING_FACE, OPENREVIEW, ZENODO, WIKIPEDIA));
 
   private final String label;
   private final Pattern hint;
