@@ -7,15 +7,15 @@ recovery procedures.
 
 ## Application and access
 
-Document Knowledge Search is the authenticated landing experience. Signed-in
-GitHub/brokered and local non-admin users can use the assistant and their own
-workspace-scoped APIs. Files and Operations pages and administrative APIs are
-restricted to local Keycloak administrators. Nginx fails closed when page authentication is unavailable. `security-service`
+Document Knowledge Search is the authenticated landing experience. Every signed-in
+user (GitHub-brokered or local) can use Ask, the Library and their own workspace-scoped
+APIs. The Admin page, administrative APIs, paper import and catalog search are
+restricted to full-access accounts (local Keycloak administrators). Nginx fails closed when page authentication is unavailable. `security-service`
 owns Keycloak OIDC callbacks, browser sessions, CSRF, logout and coarse route
 authorization and relays access tokens; `rag-service` independently validates
 tokens and enforces API roles and workspace access.
-The former public demo, walkthroughs and document-comparison feature are
-removed from the source. The redesigned frontend (formerly `frontend-next`) is the only frontend since 2026-12-19; the classic one was retired.
+The former public demo, walkthroughs and the earlier document-comparison feature are
+removed from the source; today's Compare (one grounded question per document, side by side) was added later. The redesigned frontend (formerly `frontend-next`) is the only frontend since 2026-12-19; the classic one was retired.
 
 GitHub sign-in and brokered bearer-token API requests are admitted only while the user is an active member of the
 GitHub organization `begic-ai` (`RAG_GITHUB_ORG`; the check is on unless `RAG_GITHUB_ORG_CHECK_ENABLED=false`).
