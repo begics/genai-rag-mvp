@@ -94,6 +94,49 @@ class CorrectiveRetrieverTest {
   }
 
   @Test
+  void severalRewrittenQueriesShareTheWiderPoolInsteadOfEachDoublingIt() {
+    searchResults.add(List.of(passage(1)));
+    searchResults.add(List.of(passage(2)));
+    gradings.add(new RetrievalGrader.Grading(List.of(IRRELEVANT), "the launch date"));
+    gradings.add(new RetrievalGrader.Grading(List.of(IRRELEVANT, RELEVANT), null));
+    retriever(rewriter(List.of("launch schedule", "launch calendar", "release day")), 1).retrieve(request());
+    assertThat(searches.get(1).searchQueries()).hasSize(3);
+    // Three queries of 20 candidates each are reranked, not three of 40 (120 passages in one call).
+    assertThat(searches.get(1).candidateResults()).isEqualTo(20);
+  }
+
+  @Test
+  void scoredRoundsAreMergedByTheirScoresWithoutAnotherRerank() {
+    List<Integer> rerankCalls = new ArrayList<>();
+    Reranker scoring = new Reranker() {
+      @Override
+      public List<RetrievedChunk> rerank(String query, List<RetrievedChunk> candidates, int limit) {
+        rerankCalls.add(candidates.size());
+        return candidates;
+      }
+
+      @Override
+      public boolean scoresRelevance() {
+        return true;
+      }
+    };
+    searchResults.add(List.of(scored(1, 0.2), scored(2, 0.1)));
+    searchResults.add(List.of(scored(8, 0.45), scored(1, 0.2), scored(9, 0.3)));
+    gradings.add(new RetrievalGrader.Grading(List.of(IRRELEVANT, IRRELEVANT), "the launch date"));
+    gradings.add(new RetrievalGrader.Grading(List.of(RELEVANT, PARTIAL, IRRELEVANT, IRRELEVANT), null));
+    RetrievalResult result = new CorrectiveRetriever(search, new RetrievalEvaluator(grader, 0.5, 0.05),
+        rewriter(List.of("launch schedule")), scoring, new NoopImprovementStore(), 1, OpenTelemetry.noop(), meters)
+        .retrieve(request());
+    assertThat(rerankCalls).isEmpty();
+    assertThat(result.chunks()).extracting(RetrievedChunk::chunk).containsExactly(8, 9);
+    assertThat(result.correction().topScore()).isEqualTo(0.45);
+  }
+
+  private static RetrievedChunk scored(int chunk, double score) {
+    return new RetrievedChunk("00000000-0000-0000-0000-000000000001", "a.txt", chunk, "text " + chunk, score);
+  }
+
+  @Test
   void evidenceStillUnusableAfterTheSecondSearchComesBackEmptyWithWhatWasMissing() {
     searchResults.add(List.of(passage(1)));
     searchResults.add(List.of(passage(2)));

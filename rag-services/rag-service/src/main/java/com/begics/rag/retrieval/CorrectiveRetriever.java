@@ -88,8 +88,8 @@ public final class CorrectiveRetriever implements Retriever {
       return finish(first, first.chunks(), firstAssessment, firstVerdict, List.of(), false);
     }
     corrections.increment();
-    int candidatePool = Math.min(com.begics.rag.domain.RetrievalConfig.MAX_CANDIDATE_RESULTS,
-        improvementStore.retrievalConfig(request.workspaceId()).candidateResults() * 2);
+    int candidatePool = secondPool(
+        improvementStore.retrievalConfig(request.workspaceId()).candidateResults(), rewritten.size());
     RetrievalResult second = delegate.retrieve(new RetrievalRequest(
         request.question(), rewritten, request.workspaceId(), request.filter(), candidatePool, request.preset()));
     int maxResults = request.preset().passages() == null
@@ -129,7 +129,19 @@ public final class CorrectiveRetriever implements Retriever {
     }
   }
 
-  /** First-round passages first, then new ones; reranked together down to the workspace's result limit. */
+  /**
+   * Candidates per rewritten query: together about twice the workspace's pool, and never less than the pool. Each
+   * query used to get twice the pool, so three rewrites sent up to 120 passages to the reranker in one call.
+   */
+  static int secondPool(int workspacePool, int queries) {
+    int shared = (2 * workspacePool + queries - 1) / Math.max(1, queries);
+    return Math.min(com.begics.rag.domain.RetrievalConfig.MAX_CANDIDATE_RESULTS, Math.max(workspacePool, shared));
+  }
+
+  /**
+   * First-round passages first, then new ones, cut to the workspace's result limit. Both rounds were reranked against
+   * the same question, so relevance scores are compared directly; only unscored passages are reranked together.
+   */
   private List<RetrievedChunk> merge(String question, List<RetrievedChunk> first, List<RetrievedChunk> second,
                                      int maxResults) {
     LinkedHashMap<String, RetrievedChunk> unique = new LinkedHashMap<>();
@@ -137,6 +149,11 @@ public final class CorrectiveRetriever implements Retriever {
     for (RetrievedChunk chunk : second) unique.putIfAbsent(chunk.documentId() + ":" + chunk.chunk(), chunk);
     List<RetrievedChunk> candidates = List.copyOf(unique.values());
     if (candidates.size() <= 1) return candidates;
+    if (reranker.scoresRelevance()) {
+      return candidates.stream()
+          .sorted(java.util.Comparator.comparingDouble(RetrievedChunk::score).reversed())
+          .limit(maxResults).toList();
+    }
     return reranker.rerank(question, candidates, maxResults);
   }
 
