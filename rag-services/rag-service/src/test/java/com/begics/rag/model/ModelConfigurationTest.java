@@ -4,6 +4,7 @@ import com.begics.rag.generation.GroundingVerifier;
 import com.begics.rag.generation.ChatModel;
 import com.begics.rag.observability.ProviderUsageRecorder;
 import static org.assertj.core.api.Assertions.assertThat;
+import java.util.List;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
 import java.time.Duration;
@@ -279,6 +280,39 @@ class ModelConfigurationTest {
     assertThat(options.getModel()).isEqualTo("test-small-planner");
     assertThat(options.getMaxCompletionTokens()).isEqualTo(256);
     assertThat(options.getOutputSchema()).isEqualTo("{\"type\":\"object\"}");
+  }
+
+  @Test
+  void givesScreeningRoomForItsFindingsSchemaWithoutLoweringAHigherLimit() {
+    var shared = new InfomaniakAiModels.InfomaniakAiProperties(
+        12345, "test-key", "test-chat", "test-planner", "embedding", "reranker", 768, 512);
+    var generous = new InfomaniakAiModels.InfomaniakAiProperties(
+        12345, "test-key", "test-chat", "test-planner", "embedding", "reranker", 768, 4096);
+
+    var screening = InfomaniakAiModels.screeningProperties(shared);
+
+    assertThat(screening.maxCompletionTokens()).isEqualTo(2048);
+    assertThat(screening.requestTimeout()).isEqualTo(shared.requestTimeout());
+    assertThat(InfomaniakAiModels.structuredOutputOptions(screening, "planner", "{}").getMaxCompletionTokens())
+        .isEqualTo(2048);
+    assertThat(InfomaniakAiModels.screeningProperties(generous).maxCompletionTokens()).isEqualTo(4096);
+  }
+
+  @Test
+  void recognisesAnAnswerCutOffByTheTokenLimit() {
+    assertThat(InfomaniakAiModels.cutOff(response("length"))).isTrue();
+    assertThat(InfomaniakAiModels.cutOff(response("LENGTH"))).isTrue();
+    assertThat(InfomaniakAiModels.cutOff(response("stop"))).isFalse();
+    assertThat(InfomaniakAiModels.cutOff(response(null))).isFalse();
+    assertThat(InfomaniakAiModels.cutOff(new org.springframework.ai.chat.model.ChatResponse(List.of()))).isFalse();
+  }
+
+  private static org.springframework.ai.chat.model.ChatResponse response(String finishReason) {
+    var metadata = org.springframework.ai.chat.metadata.ChatGenerationMetadata.builder()
+        .finishReason(finishReason).build();
+    return new org.springframework.ai.chat.model.ChatResponse(List.of(
+        new org.springframework.ai.chat.model.Generation(
+            new org.springframework.ai.chat.messages.AssistantMessage("{}"), metadata)));
   }
 
   @Test

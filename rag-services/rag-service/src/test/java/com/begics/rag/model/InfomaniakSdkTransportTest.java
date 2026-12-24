@@ -117,6 +117,28 @@ class InfomaniakSdkTransportTest {
   }
 
   @Test
+  void asksForScreeningRoomAndStillReturnsAnAnswerCutOffByTheLimit() throws Exception {
+    AtomicReference<String> request = new AtomicReference<>();
+    HttpServer server = server(exchange -> {
+      request.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+      respond(exchange, 200, CHAT.replace("\"stop\"", "\"length\""), "application/json");
+    });
+    ProviderUsageRecorder recorder = Mockito.mock(ProviderUsageRecorder.class);
+    when(recorder.start("chat", "model", false)).thenReturn(UUID.randomUUID());
+    try (var sdk = sdk(server, 0)) {
+      var screening = InfomaniakAiModels.structuredChatModel(
+          InfomaniakAiModels.screeningProperties(properties()), "model", new ProviderTextRedactor(),
+          new ProviderCallLimiter(new SimpleMeterRegistry(), 4), TraceOperations.noop(), recorder, sdk);
+
+      assertThat(screening.answerWithSchema("instructions", "context", "{\"type\":\"object\"}"))
+          .isEqualTo("Hello");
+      assertThat(request.get()).contains("\"max_completion_tokens\":2048");
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  @Test
   void countsAsynchronousStreamRetryAndMarksCancelledStreamsUnknown() throws Exception {
     AtomicInteger attempts = new AtomicInteger();
     HttpServer server = server(exchange -> {

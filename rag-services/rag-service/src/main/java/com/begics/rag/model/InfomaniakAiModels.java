@@ -32,6 +32,8 @@ import java.util.stream.Stream;
 @Configuration
 @ConditionalOnProperty(name = "rag.provider", havingValue = "infomaniak")
 public class InfomaniakAiModels {
+  private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(InfomaniakAiModels.class);
+  static final int SCREENING_MAX_COMPLETION_TOKENS = 2048;
   private static final String DEFAULT_AGENT_PLANNER_MODEL =
       "google/gemma-4-31B-it";
   private static final String GROUNDED_ANSWER_INSTRUCTIONS = """
@@ -168,9 +170,27 @@ public class InfomaniakAiModels {
       ProviderCallLimiter limiter, ObjectProvider<TraceOperations> tracingProvider, ProviderUsageRecorder recorder,
       InfomaniakSdkTransport sdkTransport) {
     StructuredChatModel screeningChat =
-        structuredChatModel(properties, properties.agentPlannerModel(), redactor, limiter,
+        structuredChatModel(screeningProperties(properties), properties.agentPlannerModel(), redactor, limiter,
             tracingProvider.getIfAvailable(TraceOperations::noop), recorder, sdkTransport);
     return new InfomaniakDocumentRiskScreening(screeningChat, objectMapper, redactor);
+  }
+
+  /**
+   * Screening answers with up to eight findings of several hundred characters each, which does not fit the shared
+   * answer limit; a cut-off answer is invalid JSON and was retried at full input cost.
+   */
+  static InfomaniakAiProperties screeningProperties(InfomaniakAiProperties properties) {
+    return properties.withMaxCompletionTokens(
+        Math.max(properties.maxCompletionTokens(), SCREENING_MAX_COMPLETION_TOKENS));
+  }
+
+  /** Whether the provider stopped because the output reached the token limit. */
+  static boolean cutOff(ChatResponse response) {
+    Generation result = response.getResult();
+    if (result == null || result.getMetadata().getFinishReason() == null) {
+      return false;
+    }
+    return "length".equalsIgnoreCase(result.getMetadata().getFinishReason());
   }
 
   static StructuredChatModel structuredChatModel(
@@ -238,6 +258,10 @@ public class InfomaniakAiModels {
               var model = sdkTransport.chat(options.get(), call);
               ChatResponse response = model.call(prompt);
               call.chat(response.getMetadata().getUsage());
+              if (cutOff(response)) {
+                LOG.warn("Structured answer from {} reached the limit of {} output tokens",
+                    modelName, properties.maxCompletionTokens());
+              }
               return response.getResult().getOutput().getText();
             }));
         return redactor.redact(output);
@@ -434,6 +458,11 @@ public class InfomaniakAiModels {
         String rerankModel, int embeddingDimensions, int maxCompletionTokens) {
       this(productId, apiKey, chatModel, agentPlannerModel, embeddingModel, rerankModel, embeddingDimensions,
           maxCompletionTokens, Duration.ofSeconds(60), Duration.ofSeconds(10), Duration.ofSeconds(60), 1);
+    }
+
+    InfomaniakAiProperties withMaxCompletionTokens(int tokens) {
+      return new InfomaniakAiProperties(productId, apiKey, chatModel, agentPlannerModel, embeddingModel,
+          rerankModel, embeddingDimensions, tokens, requestTimeout, connectTimeout, readTimeout, maxRetries);
     }
 
     String baseUrl() {
