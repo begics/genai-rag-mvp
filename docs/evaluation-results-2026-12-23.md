@@ -128,7 +128,7 @@ recreated `rag-service` with `rag:query-cache:*` deleted before it; responses no
 
 **Only six of the nine ablation runs completed.** A3 round 1 failed on a browser fetch error right after an
 interrupted deploy (relaunch at 23:56). R rounds 1 and 2 failed on HTTP 500 from `/api/query` (error ids
-`16a0d433-8f74-4f7f-85e5-c80a991aeb0f` and one more); A3 and D never did. Every exception in answer generation,
+`16a0d433-8f74-4f7f-85e5-c80a991aeb0f` and `a1d36718-559f-4dbd-8c87-ea2617bb392d`); A3 and D never did. Every exception in answer generation,
 including the second grounding check of the retry, becomes a 500, and R's quote-first retry is the only path that
 differs from A3; R round 1 also took 1126 s for 54 calls, which suggests slow or timed-out provider calls. The
 containers were replaced by the next deploy and the diagnostics deleted with the evaluation workspaces, so the cause
