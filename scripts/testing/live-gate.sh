@@ -39,6 +39,12 @@ done
 
 echo "Using the existing deployment configured by $env_file; this script will not deploy or tear it down."
 
+# On macOS, keep the machine from idle-sleeping while the suites run: on 2026-12-24 a Mac running dev_test_2 went into
+# maintenance sleep mid-run, one provider call took the 968 s of sleep and the next one failed after waking.
+if command -v caffeinate >/dev/null 2>&1; then
+  caffeinate -i -w $$ &
+fi
+
 RAG_USAGE_RUN_ID=${RAG_USAGE_RUN_ID:-$(uuidgen | tr '[:upper:]' '[:lower:]')}
 export RAG_USAGE_RUN_ID
 logs=$(mktemp -d "${TMPDIR:-/tmp}/rag-live-gate.XXXXXX")

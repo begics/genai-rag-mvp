@@ -42,32 +42,22 @@ and jobs are not retroactively attributed. Some provider operations, unknown
 prices, missing usage, and provider retries are not fully accounted for, so
 the recorded amount is not a complete bill, spending cap, or proof that the
 user is below budget. Provider invoices remain authoritative. The budget UI
-requires migration V33 and has not been deployed by this change.
+requires migration V33, which both maintained environments have applied.
 
 ## Deployment inventory
 
-The first two rows are the latest recorded rollout (2026-12-18). The preprod row below them is historical and predates
-the operations GUI candidate rollout; for its pinned images, preprod backup and live-check results see
-the [archived handoff](history/handoff-2026-12-07.md#preprod-operations-gui-rollout).
-For details, see the [current handoff](../HANDOFF.md).
+[HANDOFF](../HANDOFF.md) records each deployment: the revision, the release folder kept for rollback, the Flyway
+version, any backup taken and the checks run. This table lists only what does not change between releases, so it
+cannot go stale.
 
-| Target | Application revision | Access | Latest checks |
+| Target | Access | Deploy with | Post-deploy checks |
 | --- | --- | --- | --- |
-| Local `dev_test_2` | `76948be`, Flyway V49 applied | `https://app.localhost:4443/`, then Sign in | All services healthy, initializers exited 0, unauthenticated `/api/limits` returns the structured 401, new assets served; CI green on this commit; no authenticated check |
-| `integration_test` VM | `76948be`, release `integration-20261221-76948be`, Flyway V49 applied | SSH to the VM, then its loopback port 4443 | Same checks as above, run on the VM; previous release `integration-20261219-91b8e15` kept for rollback |
-| Private preprod | `41fd5b5`, optimization V26 not rolled out | `https://app.localhost/` through SSH loopback forwarding to remote 443 | Running app/frontend health confirmed; candidate-source tests ran separately on the VM |
+| Local `dev_test_2` | `https://app.localhost:4443/`, then Sign in | `scripts/local-development/deploy-dev-test-2.sh` (builds the working tree) | Initializers exited 0; signed out, `/api/limits`, `/api/operating-mode` and `/api/ops/audit` return the structured 401; new assets served; no `rag-service` errors |
+| `integration_test` VM | SSH to the VM, then its loopback port 4443 | `scripts/local-development/release-integration-test.sh main` (new release folder; the previous one is kept) | The same, run on the VM; the step-by-step version is in the [HOWTO](HOWTO.md#for-operators) |
 
-The local deployment used the existing deploy script and preserved persistent
-volumes. The optimization commit is not pushed. Preprod configuration and images
-were left unchanged; its RAG image ID is
-`sha256:86c37c92d8f20762e4dd71411b7bb1de6f5f8dfcada2c56166b6e8c4f8765bfa`
-and frontend image ID is
-`sha256:6a08c714b431d47111c27f0da27fdc2c748d626455a08e53e898ee1893c7630a`.
-Reinspect these before rollout; this inventory is not a permanent health claim.
-
-The preprod row and image digests above are historical records only. This
-repository no longer contains a preprod Compose overlay, remote test runner, or
-deployment runbook; it did not change or remove any remote deployment.
+A private preprod environment was last recorded in the handoff of 2026-12-07; this repository no longer contains its
+Compose overlay, test runner or runbook, and changes here did not touch it. Its last recorded state is in the
+[archived handoff](history/handoff-2026-12-07.md#preprod-operations-gui-rollout).
 
 ## Release inventory and rollout
 

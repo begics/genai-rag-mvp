@@ -164,6 +164,8 @@ This is only safe when no migration ran since; otherwise restore the backup firs
 - Paid live suites against `dev_test_2`, only with approval of the cost:
   `RAG_CONFIRM_PAID_EVALUATION=YES RAG_LIVE_SUITES="<suites>" sh scripts/testing/live-gate.sh`. Each suite prints its
   calls and known cost; see the [test plan](test-plan.md) and the [evaluation ablation](evaluation-ablation.md).
+  On macOS the gate keeps the machine awake while it runs (`caffeinate`); for a longer batch of several gates and
+  deploys, run the whole batch under `caffeinate -i`, since a sleeping laptop stalls calls and breaks connections.
 
 ### Pause the service
 

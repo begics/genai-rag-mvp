@@ -128,13 +128,14 @@ recreated `rag-service` with `rag:query-cache:*` deleted before it; responses no
 
 **Only six of the nine ablation runs completed.** A3 round 1 failed on a browser fetch error right after an
 interrupted deploy (relaunch at 23:56). R rounds 1 and 2 failed on HTTP 500 from `/api/query` (error ids
-`16a0d433-8f74-4f7f-85e5-c80a991aeb0f` and `a1d36718-559f-4dbd-8c87-ea2617bb392d`); A3 and D never did. The usage reports show the cause: in both runs the
-last provider call was a failed rerank (`bge-reranker-v2-m3`, 23:30 and 23:42 UTC; in round 1 after an embedding call
-that took 982 s), and a provider failure other than a rate limit escaped as an internal error. It was a provider
-outage that R happened to run into, not R's retry path. Since the `ProviderCallLimiter` change of 2026-12-24 (`d21abcf`) a provider 5xx
-answer, I/O failure or timeout is a retryable 503, which the evaluation runner waits out. A rerun of R with the logs
-kept passed without a 500 (and without any grounding retry). The 982 s embedding call is not explained by the
-configured 60 s timeout and two retries and remains open.
+`16a0d433-8f74-4f7f-85e5-c80a991aeb0f` and `a1d36718-559f-4dbd-8c87-ea2617bb392d`); A3 and D never did. The usage reports and the Mac's power log show two causes. In round 1
+the machine running `dev_test_2` went into maintenance sleep at 00:14:08 (local time) for 968 s with TCP keep-alive
+off; the embedding call in flight took those 982 s, and the rerank right after waking failed. In round 2, at 00:42:17
+with no sleep logged, a rerank call failed after 0.19 s, most likely an error answer from the provider. Neither was
+R's retry path. Both escaped as an internal error because a provider failure other than a rate limit was not
+translated; since the `ProviderCallLimiter` change of 2026-12-24 (`d21abcf`) a provider 5xx answer, I/O failure or
+timeout is a retryable 503, which the evaluation runner waits out, and `live-gate.sh` keeps a Mac awake with
+`caffeinate` while suites run. A rerun of R with the logs kept passed without a 500 (and without any grounding retry).
 
 | Arm | Completed runs | Correct per run (of 63) | Questions changed between runs | Grounding retries (accepted) |
 |---|---|---|---|---|
