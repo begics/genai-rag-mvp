@@ -134,6 +134,44 @@ class RateLimitFilterTest {
     assertThat(limited.getStatus()).isEqualTo(429);
   }
 
+  /** A full tracking table used to refuse every new client for the rest of the window, which is itself a DoS. */
+  @Test
+  void aFullTrackingTableAdmitsNewClientsInsteadOfLockingThemOut() throws Exception {
+    RateLimitFilter filter = new RateLimitFilter(
+        Clock.fixed(Instant.parse("2026-11-25T18:00:00Z"), ZoneOffset.UTC));
+    FilterChain chain = mock(FilterChain.class);
+    for (int i = 0; i < 10_000; i++) {
+      filter.doFilter(request("GET", "/api/limits", "10." + (i / 65536) + "." + (i / 256 % 256) + "." + (i % 256)),
+          new MockHttpServletResponse(), chain);
+    }
+
+    MockHttpServletResponse newcomer = new MockHttpServletResponse();
+    filter.doFilter(request("GET", "/api/limits", "198.51.100.7"), newcomer, chain);
+
+    assertThat(newcomer.getStatus()).isEqualTo(200);
+    verify(chain, times(10_001)).doFilter(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+  }
+
+  /** Retrying a refused paid route must not use up the client's budget for everything else. */
+  @Test
+  void requestsRefusedByARouteLimitDoNotUseTheGlobalBudget() throws Exception {
+    RateLimitFilter filter = new RateLimitFilter(
+        Clock.fixed(Instant.parse("2026-11-25T18:00:00Z"), ZoneOffset.UTC));
+    FilterChain chain = mock(FilterChain.class);
+    for (int i = 0; i < 300; i++) {
+      filter.doFilter(request("/api/query", "192.0.2.9"), new MockHttpServletResponse(), chain);
+    }
+
+    // 30 queries were admitted and 270 refused; 270 more requests elsewhere still fit the 300 budget.
+    int admitted = 0;
+    for (int i = 0; i < 270; i++) {
+      MockHttpServletResponse response = new MockHttpServletResponse();
+      filter.doFilter(request("GET", "/api/limits", "192.0.2.9"), response, chain);
+      if (response.getStatus() == 200) admitted++;
+    }
+    assertThat(admitted).isEqualTo(270);
+  }
+
   @Test
   void sharesQuotaBucketAcrossDistinctIndexingJobIds() throws Exception {
     RateLimitFilter filter = new RateLimitFilter(

@@ -30,6 +30,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
   private final ConcurrentHashMap<String, Window> windows = new ConcurrentHashMap<>();
   private final AtomicLong requests = new AtomicLong();
+  private final AtomicLong lastSweptWindow = new AtomicLong(-1);
   private final Clock clock;
   private final int agentQueryLimit;
 
@@ -57,15 +58,19 @@ public class RateLimitFilter extends OncePerRequestFilter {
     int limit = limitFor(request.getMethod(), routeTemplate);
     long now = clock.millis();
     long windowStart = now / WINDOW_MILLIS * WINDOW_MILLIS;
-    if (requests.incrementAndGet() % 128 == 0 || windows.size() >= MAX_TRACKED_CLIENTS) {
+    // Sweep expired windows when a new window starts and every 128 requests. Sweeping on every request while the
+    // table is full would scan it each time without removing anything (all entries belong to the current window).
+    long swept = lastSweptWindow.get();
+    if ((swept != windowStart && lastSweptWindow.compareAndSet(swept, windowStart))
+        || requests.incrementAndGet() % 128 == 0) {
       windows.entrySet().removeIf(entry -> entry.getValue().startMillis() + WINDOW_MILLIS <= now);
     }
     String client = request.getRemoteAddr();
-    if (!allow(client + ":all", windowStart, GLOBAL_LIMIT)
-        || (limit > 0 && !allow(
-            client + ':' + request.getMethod().toUpperCase(java.util.Locale.ROOT)
-                + ':' + routeTemplate,
-            windowStart, limit))) {
+    // The route limit is checked first, so a refused retry of a paid route does not use up the global budget.
+    boolean routeAllowed = limit <= 0 || allow(
+        client + ':' + request.getMethod().toUpperCase(java.util.Locale.ROOT) + ':' + routeTemplate,
+        windowStart, limit);
+    if (!routeAllowed || !allow(client + ":all", windowStart, GLOBAL_LIMIT)) {
       long retrySeconds = Math.max(1, (windowStart + WINDOW_MILLIS - now + 999) / 1000);
       response.setHeader("Retry-After", Long.toString(retrySeconds));
       response.setHeader("Cache-Control", "no-store");
@@ -87,9 +92,14 @@ public class RateLimitFilter extends OncePerRequestFilter {
   private boolean allow(String key, long windowStart, int limit) {
     boolean[] allowed = {false};
     windows.compute(key, (ignored, current) -> {
+      if (current == null && windows.size() >= MAX_TRACKED_CLIENTS) {
+        // Full: admit without tracking rather than refusing every new client for the rest of the window.
+        allowed[0] = true;
+        return null;
+      }
       if (current == null || current.startMillis() != windowStart) {
-        allowed[0] = windows.size() < MAX_TRACKED_CLIENTS;
-        return allowed[0] ? new Window(windowStart, 1) : current;
+        allowed[0] = true;
+        return new Window(windowStart, 1);
       }
       if (current.count() < limit) {
         allowed[0] = true;
