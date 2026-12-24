@@ -55,6 +55,17 @@ class ProviderUsageStoreIT {
         .containsEntry("estimated_cost", null).containsEntry("outcome", "failed");
   }
 
+  /** The embedding model in use had no price row, so every embedding call was left uncosted. */
+  @Test
+  void pricesTheQwenEmbeddingModelInUse() {
+    UUID call = store.start("embeddings", "Qwen/Qwen3-Embedding-8B", false);
+    store.finish(call, true, 1_000_000L, 0L, 1L);
+
+    var row = jdbc.queryForMap("select * from provider_usage_calls where id = ?", call);
+    assertThat(row.get("price_id")).isEqualTo("infomaniak-2026-12-24-qwen3-embedding");
+    assertThat((BigDecimal) row.get("estimated_cost")).isEqualByComparingTo("0.07");
+  }
+
   @Test
   void snapshotsPricesAndCorrelatesKnownUsage() {
     jdbc.update("update provider_usage_prices set effective_from = current_date - 1");
