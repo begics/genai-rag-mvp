@@ -39,9 +39,10 @@ class ProviderIncidentReplayTest {
       assertThat(steps.get(0).outcome()).isEqualTo(Outcome.ANSWERED);
       assertThat(steps.get(1).outcome()).isEqualTo(Outcome.RATE_LIMITED_503);
       assertThat(steps.get(2).outcome()).isEqualTo(Outcome.RATE_LIMITED_503);
-      assertThat(steps.get(3).outcome()).isEqualTo(Outcome.OUTAGE_ERROR);
+      // An outage and a dropped connection are retryable 503 answers, not internal errors.
+      assertThat(steps.get(3).outcome()).isEqualTo(Outcome.UNAVAILABLE_503);
       assertThat(steps.get(3).detail()).doesNotContain("upstream-secret-node-down");
-      assertThat(steps.get(4).outcome()).isEqualTo(Outcome.IO_ERROR);
+      assertThat(steps.get(4).outcome()).isEqualTo(Outcome.UNAVAILABLE_503);
       assertThat(steps.get(5).outcome()).isEqualTo(Outcome.ANSWERED);
       assertThat(steps.get(6).outcome()).isEqualTo(Outcome.ANSWERED);
 
@@ -60,7 +61,8 @@ class ProviderIncidentReplayTest {
       ProviderIncidentReplay.writeReport(report);
       assertThat(Files.exists(ProviderIncidentReplay.REPORT)).isTrue();
       String json = Files.readString(ProviderIncidentReplay.REPORT);
-      assertThat(json).contains("\"rateLimited503\" : 2", "\"outageErrors\" : 1", "\"ioErrors\" : 1",
+      assertThat(json).contains("\"rateLimited503\" : 2", "\"unavailable503\" : 2", "\"outageErrors\" : 0",
+          "\"ioErrors\" : 0",
           "\"answered\" : 3", "\"finalActivePermits\" : 0.0");
     }
   }
@@ -108,7 +110,7 @@ class ProviderIncidentReplayTest {
         assertThat(replay.totalServerAttempts()).isEqualTo(attemptsDuringOutage);
 
         StepResult outage = inFlight.get(5, TimeUnit.SECONDS);
-        assertThat(outage.outcome()).isEqualTo(Outcome.OUTAGE_ERROR);
+        assertThat(outage.outcome()).isEqualTo(Outcome.UNAVAILABLE_503);
       }
 
       assertThat(replay.snapshot().rejected()).isEqualTo(1);

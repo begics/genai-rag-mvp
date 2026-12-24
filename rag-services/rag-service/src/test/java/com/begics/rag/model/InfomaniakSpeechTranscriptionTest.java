@@ -139,8 +139,10 @@ class InfomaniakSpeechTranscriptionTest {
     var transcription = new InfomaniakSpeechTranscription(
         builder, PROPERTIES, 1, 1_000, new ProviderCallLimiter(new SimpleMeterRegistry(), 2), recorder);
 
+    // A provider 5xx is a retryable 503 (the indexing worker retries it) that keeps the provider failure as its cause.
     assertThatThrownBy(() -> transcription.transcribe("meeting.mp3", new byte[] {'I', 'D', '3'}))
-        .isInstanceOf(org.springframework.web.client.RestClientException.class);
+        .isInstanceOf(com.begics.rag.failure.CapacityExceededException.class)
+        .hasCauseInstanceOf(org.springframework.web.client.RestClientException.class);
     verify(recorder).finish(callId, false, null, null, 1L);
     server.verify();
   }

@@ -44,6 +44,8 @@ final class ProviderIncidentReplay implements AutoCloseable {
   enum Outcome {
     ANSWERED,
     RATE_LIMITED_503,
+    /** A provider outage or I/O failure, answered as a retryable 503 (before 2026-12-24 an internal error). */
+    UNAVAILABLE_503,
     OUTAGE_ERROR,
     IO_ERROR,
     REJECTED_BUSY
@@ -136,8 +138,8 @@ final class ProviderIncidentReplay implements AutoCloseable {
       detail = answer;
     } catch (CapacityExceededException busy) {
       String message = busy.getReason() == null ? busy.getMessage() : busy.getReason();
-      outcome = message != null && message.contains("provider is busy")
-          ? Outcome.RATE_LIMITED_503
+      outcome = message != null && message.contains("provider is busy") ? Outcome.RATE_LIMITED_503
+          : message != null && message.contains("provider is not reachable") ? Outcome.UNAVAILABLE_503
           : Outcome.REJECTED_BUSY;
       detail = message;
     } catch (com.openai.errors.OpenAIIoException io) {
@@ -157,6 +159,7 @@ final class ProviderIncidentReplay implements AutoCloseable {
     summary.put("totalSteps", steps.size());
     summary.put("answered", steps.stream().filter(s -> s.outcome() == Outcome.ANSWERED).count());
     summary.put("rateLimited503", steps.stream().filter(s -> s.outcome() == Outcome.RATE_LIMITED_503).count());
+    summary.put("unavailable503", steps.stream().filter(s -> s.outcome() == Outcome.UNAVAILABLE_503).count());
     summary.put("outageErrors", steps.stream().filter(s -> s.outcome() == Outcome.OUTAGE_ERROR).count());
     summary.put("ioErrors", steps.stream().filter(s -> s.outcome() == Outcome.IO_ERROR).count());
     summary.put("rejectedBusy", steps.stream().filter(s -> s.outcome() == Outcome.REJECTED_BUSY).count());
