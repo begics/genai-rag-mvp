@@ -116,6 +116,8 @@ case "$profile" in
     # Needs a Playwright Chromium: sh scripts/testing/install-playwright-browser.sh
     python3 scripts/testing/check-frontend-assets.py
     node frontend-service/public/mockups/generate-views.mjs frontend-service/public
+    # Each test JVM leaves its raw coverage here; stale files from an earlier run would be merged in.
+    rm -rf tests/rag-evaluation/target/frontend-js-coverage
     ./mvnw -B -pl tests/rag-evaluation -Pfrontend test "$@"
     ;;
   proxy-upload)

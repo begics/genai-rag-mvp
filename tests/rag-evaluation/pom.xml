@@ -32,6 +32,7 @@
     <surefire.groups></surefire.groups>
     <!-- Live evaluations need a running application; frontend tests need a Playwright browser. -->
     <surefire.excludedGroups>external-evaluation,frontend</surefire.excludedGroups>
+    <surefire.forkCount>1</surefire.forkCount>
   </properties>
   <profiles>
     <profile>
@@ -39,6 +40,8 @@
       <properties>
         <surefire.groups>frontend</surefire.groups>
         <surefire.excludedGroups></surefire.excludedGroups>
+        <!-- Browser classes are independent (own server port and browser); two JVMs halve the lane. -->
+        <surefire.forkCount>2</surefire.forkCount>
       </properties>
     </profile>
     <profile>
@@ -64,6 +67,7 @@
         <configuration>
           <groups>${surefire.groups}</groups>
           <excludedGroups>${surefire.excludedGroups}</excludedGroups>
+          <forkCount>${surefire.forkCount}</forkCount>
           <systemPropertyVariables>
             <rag.evaluation.suite>${rag.evaluation.suite}</rag.evaluation.suite>
             <rag.evaluation.base-url>${rag.evaluation.base-url}</rag.evaluation.base-url>

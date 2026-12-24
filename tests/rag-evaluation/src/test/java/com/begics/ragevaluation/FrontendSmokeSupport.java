@@ -249,36 +249,99 @@ abstract class FrontendSmokeSupport {
     cdp.detach();
   }
 
+  /**
+   * Browser classes run in parallel JVMs, so each JVM keeps its raw line sets in its own file and every write merges
+   * those of this run into the summary. {@code test.sh frontend} clears the raw files before a run; files written
+   * before this JVM started are ignored in any case.
+   */
   static void writeJavascriptCoverage() {
+    Path rawDirectory = Path.of("target", "frontend-js-coverage");
     Path report = Path.of("target", "frontend-js-coverage.txt");
+    try {
+      Files.createDirectories(rawDirectory);
+      Path raw = rawDirectory.resolve("jvm-" + ProcessHandle.current().pid() + ".tsv");
+      long runStarted = java.lang.management.ManagementFactory.getRuntimeMXBean().getStartTime() - 60_000;
+      writeAtomically(raw, rawCoverage(executableJavascriptLines, coveredJavascriptLines, unmeasuredJavascriptUrls));
+      Map<String, Set<Integer>> executable = new java.util.TreeMap<>();
+      Map<String, Set<Integer>> covered = new java.util.TreeMap<>();
+      Set<String> unmeasured = new java.util.TreeSet<>();
+      try (var files = Files.list(rawDirectory)) {
+        for (Path file : files.filter(path -> path.toString().endsWith(".tsv")).sorted().toList()) {
+          if (Files.getLastModifiedTime(file).toMillis() < runStarted) continue;
+          readRawCoverage(Files.readString(file), executable, covered, unmeasured);
+        }
+      }
+      writeAtomically(report, coverageSummary(executable, covered, unmeasured));
+    } catch (IOException exception) {
+      throw new IllegalStateException("Could not write frontend JavaScript coverage", exception);
+    }
+  }
+
+  static String rawCoverage(Map<String, Set<Integer>> executable, Map<String, Set<Integer>> covered,
+      Set<String> unmeasured) {
+    StringBuilder text = new StringBuilder();
+    for (String url : executable.keySet().stream().sorted().toList()) {
+      text.append("LINES\t").append(url).append('\t').append(joined(executable.get(url))).append('\t')
+          .append(joined(covered.getOrDefault(url, Set.of()))).append('\n');
+    }
+    unmeasured.stream().sorted().forEach(url -> text.append("UNMEASURED\t").append(url).append('\n'));
+    return text.toString();
+  }
+
+  static void readRawCoverage(String text, Map<String, Set<Integer>> executable,
+      Map<String, Set<Integer>> covered, Set<String> unmeasured) {
+    for (String line : text.split("\n")) {
+      String[] fields = line.split("\t", -1);
+      if (fields.length == 2 && fields[0].equals("UNMEASURED")) {
+        unmeasured.add(fields[1]);
+      } else if (fields.length == 4 && fields[0].equals("LINES")) {
+        executable.computeIfAbsent(fields[1], ignored -> new java.util.TreeSet<>()).addAll(numbers(fields[2]));
+        covered.computeIfAbsent(fields[1], ignored -> new java.util.TreeSet<>()).addAll(numbers(fields[3]));
+      }
+    }
+  }
+
+  static String coverageSummary(Map<String, Set<Integer>> executableLines, Map<String, Set<Integer>> coveredLines,
+      Set<String> unmeasured) {
     StringBuilder text = new StringBuilder(
         "# Frontend JavaScript V8 precise coverage; executable line approximation from nested ranges\n");
     int covered = 0;
     int executable = 0;
-    try {
-      Files.createDirectories(report.getParent());
-      for (String url : executableJavascriptLines.keySet().stream().sorted().toList()) {
-        Set<Integer> all = executableJavascriptLines.get(url);
-        Set<Integer> hit = coveredJavascriptLines.getOrDefault(url, Set.of());
-        covered += hit.size();
-        executable += all.size();
-        double percent = all.isEmpty() ? 100 : 100.0 * hit.size() / all.size();
-        text.append(String.format(java.util.Locale.ROOT, "%6.2f%% %4d/%-4d %s%n",
-            percent, hit.size(), all.size(), url));
-      }
-      double total = executable == 0 ? 100 : 100.0 * covered / executable;
-      text.append(String.format(java.util.Locale.ROOT, "TOTAL %6.2f%% %d/%d%n",
-          total, covered, executable));
-      if (!unmeasuredJavascriptUrls.isEmpty()) {
-        text.append("UNMEASURED ").append(unmeasuredJavascriptUrls.size())
-            .append(" unloaded script URLs:\n");
-        unmeasuredJavascriptUrls.stream().sorted()
-            .forEach(url -> text.append("  ").append(url).append('\n'));
-      }
-      Files.writeString(report, text);
-    } catch (IOException exception) {
-      throw new IllegalStateException("Could not write frontend JavaScript coverage", exception);
+    for (String url : executableLines.keySet().stream().sorted().toList()) {
+      Set<Integer> all = executableLines.get(url);
+      Set<Integer> hit = coveredLines.getOrDefault(url, Set.of());
+      covered += hit.size();
+      executable += all.size();
+      double percent = all.isEmpty() ? 100 : 100.0 * hit.size() / all.size();
+      text.append(String.format(java.util.Locale.ROOT, "%6.2f%% %4d/%-4d %s%n",
+          percent, hit.size(), all.size(), url));
     }
+    double total = executable == 0 ? 100 : 100.0 * covered / executable;
+    text.append(String.format(java.util.Locale.ROOT, "TOTAL %6.2f%% %d/%d%n",
+        total, covered, executable));
+    // A script one JVM could not measure may still have been measured by another.
+    List<String> missing = unmeasured.stream().filter(url -> !executableLines.containsKey(url)).sorted().toList();
+    if (!missing.isEmpty()) {
+      text.append("UNMEASURED ").append(missing.size()).append(" unloaded script URLs:\n");
+      missing.forEach(url -> text.append("  ").append(url).append('\n'));
+    }
+    return text.toString();
+  }
+
+  private static String joined(Set<Integer> lines) {
+    return lines.stream().sorted().map(String::valueOf).collect(java.util.stream.Collectors.joining(","));
+  }
+
+  private static List<Integer> numbers(String field) {
+    if (field.isEmpty()) return List.of();
+    return java.util.Arrays.stream(field.split(",")).map(Integer::valueOf).toList();
+  }
+
+  private static void writeAtomically(Path target, String text) throws IOException {
+    Path temporary = Files.createTempFile(target.getParent(), target.getFileName().toString(), ".tmp");
+    Files.writeString(temporary, text);
+    Files.move(temporary, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
   }
 
   static List<Integer> lineOffsets(String source) {
