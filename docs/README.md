@@ -44,6 +44,7 @@ These record decisions and their reasons at the time; the code and the documents
 | [Thesis prerequisites (P1–P10)](superpowers/specs/2026-12-21-reanalysis-course-coverage-and-thesis-proposals.md) | Course coverage, thesis proposals and the status of each prerequisite. |
 | [Design specs](superpowers/specs/) and [implementation plans](superpowers/plans/) | Answer evidence, live progress, client redesign, catalog search, corrective RAG, agent parity, conversation quality. |
 | [Optimization plan](optimization-plan.md), [round 2](optimization-plan-2.md), [report](optimization-report.md) | Optimization work across clients, API and pipeline, and its validation. |
+| [Optimization plan, round 3](optimization-plan-3.md) | The current proposal: verified defects, security and operations, UX, thesis evidence, performance, tests and refactors, ranked with a pre-mortem, 80/20 and a decision matrix. |
 | [GUI audit](gui-audit.md), [frontend baseline](frontend-baseline.md), [redesign brief](gui-redesign-brief.md) | Audits and the brief that led to the redesigned client (both clients existed then). |
 | [Open-corpus RAG plan](open-corpus-rag-plan.md) | The plan for open-corpus delivery. |
 | [Earlier handoff](history/handoff-2026-12-07.md) | The handoff of 2026-12-07. |
