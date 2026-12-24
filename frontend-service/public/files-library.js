@@ -315,7 +315,7 @@ function renderStats(storage) {
     : review ? "Next: open Needs review, inspect the evidence, and decide whether to approve."
     : screenable ? "Next: select supported uploaded files in the library and choose Screen selected."
     : active ? "Processing is in progress; refresh or wait for the next update."
-    : searchable ? "Searchable files are ready to use in the Assistant."
+    : searchable ? "Searchable files are ready to use in Ask."
     : files.length ? "Inspect file statuses in the library for available actions."
     : "Next: choose files to upload.";
   document.getElementById("total-count").textContent = storage ? String(files.length) : "—";

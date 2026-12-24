@@ -42,7 +42,7 @@ function renderDetail(file) {
   if (canSubmitForScreening(file)
       && !activeStatuses.has(status) && status !== "AWAITING_APPROVAL") {
     const label = status === "FAILED" || status === "DEAD_LETTER"
-      ? "Try again" : file.indexed ? "Re-screen and re-index" : "Screen and request approval";
+      ? "Try again" : file.indexed ? "Re-screen and re-index" : "Screen";
     actions.append(makeButton(label, "row-action primary-action", () => submitForScreening(file)));
   }
   const canDelete = !activeStatuses.has(status) && status !== "AWAITING_APPROVAL";

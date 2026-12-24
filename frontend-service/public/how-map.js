@@ -18,7 +18,7 @@
           id: "scan", name: "Virus scan", component: () => "ClamAV",
           what: "The uploaded original is scanned before any parser reads it.",
           wrong: "A detection, or a scanner that is not reachable, blocks the file. Processing stops on purpose.",
-          notice: "The file fails at the scan stage on the Files page."
+          notice: "The file fails at the scan stage in the Library."
         },
         {
           id: "extract", name: "Extract text",
@@ -39,7 +39,7 @@
           what: "A person reads the screening result and approves, rejects or stops the file. "
             + "Nothing becomes searchable without approval.",
           wrong: "Files wait here until someone acts. Approving without reading defeats the step.",
-          notice: "The Needs review count on the Files page."
+          notice: "The Needs review count in the Library."
         },
         {
           id: "chunk", name: "Chunk", component: () => "Token limit and overlap",

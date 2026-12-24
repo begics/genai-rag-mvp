@@ -132,7 +132,7 @@
     <section class="panel ops-records admin-section" id="evaluations" data-section-label="Evaluations" aria-labelledby="ragas-title">
       <h2 id="ragas-title">RAGAS evaluation jobs</h2>
       <p>Submit a prepared dataset to the private Infomaniak-backed RAGAS service. Credentials stay
-        inside the integration stack; Ops shows only job events and aggregate scores.</p>
+        inside the integration stack; Admin shows only job events and aggregate scores.</p>
       <form id="evaluation-catalog-form">
         <label>Registered dataset
           <select id="evaluation-dataset" disabled><option>Loading datasets…</option></select>
@@ -174,7 +174,7 @@
       <h3>Incident notes</h3>
       <ul id="incident-list"></ul>
       <h3>Recent file-processing outcomes</h3>
-      <p>These are current states from the 20 most recently updated jobs, not filtered by the selected period. Rejected and stopped files are not necessarily failures. See Files for details.</p>
+      <p>These are current states from the 20 most recently updated jobs, not filtered by the selected period. Rejected and stopped files are not necessarily failures. See the Library for details.</p>
       <ul id="incident-jobs"></ul>
       <button class="button secondary" type="button" id="incident-new" disabled>New manual note</button>
       <form id="incident-form" hidden>

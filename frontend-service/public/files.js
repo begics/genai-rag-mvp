@@ -196,7 +196,7 @@ function updateLibraryHeading(view) {
   document.getElementById("files-heading").textContent = ({
     all: "All files",
     "needs-you": "Needs you",
-    active: "Running",
+    active: "In progress",
     indexed: "Searchable",
     failed: "Failed"
   })[view] || "Filtered files";
