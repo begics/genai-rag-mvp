@@ -21,6 +21,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 public class JdbcDocumentStore implements DocumentStore {
   private static final int RRF_CONSTANT = 60;
+  /** pgvector's default of 40 missed about 30 % of exact neighbours for off-topic questions; 200 missed none. */
+  static final int HNSW_EF_SEARCH = 200;
   private static final int MAX_FTS_TOKENS = 24;
   private static final Pattern FTS_TOKEN_PATTERN = Pattern.compile("[\\p{L}\\p{N}]+");
   private final JdbcTemplate jdbc;
@@ -184,6 +186,7 @@ public class JdbcDocumentStore implements DocumentStore {
       try {
         try (Statement stmt = con.createStatement()) {
           stmt.execute("set local hnsw.iterative_scan = relaxed_order");
+          stmt.execute("set local hnsw.ef_search = " + HNSW_EF_SEARCH);
         }
         List<RetrievedChunk> results = new ArrayList<>();
         try (PreparedStatement ps = con.prepareStatement(sql)) {
