@@ -727,7 +727,8 @@
   background: #1d1b17;
 }
 :where(:root[data-theme="dark"]) .message.user .message-body {
-  background: #96aa93;
+  color: white;
+  background: #4d7048;
   border-color: #96aa93;
 }
 :where(:root[data-theme="dark"]) .sources {
@@ -2046,7 +2047,8 @@
   background: #4d7048;
 }
 :where(:root[data-theme="dark"]) .button.primary:hover, :where(:root[data-theme="dark"]) .primary-link:hover, :where(:root[data-theme="dark"]) .send-button:hover {
-  background: #a7b9a6;
+  color: #fff;
+  background: #385836;
 }
 :where(:root[data-theme="dark"]) .account-name {
   color: #9ea7b3;

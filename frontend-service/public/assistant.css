@@ -391,7 +391,7 @@
     .chat-header { border-bottom-color: #e5ddce; }
     .chat-log { max-height: 62vh; }
     .message-body { border-color: #e5ddce; background: #fffdf8; }
-    .message.user .message-body { background: #4d7048; border-color: #4d7048; }
+    .message.user .message-body { color: white; background: #4d7048; border-color: #4d7048; }
     .sources { border-top-color: #e5ddce; }
     .sources-heading { margin: 12px 0 0; color: #4e493e; font-family: Georgia, "Times New Roman", serif; font-size: 1rem; font-weight: 500; }
     .source-excerpt { color: #4d493f; }
