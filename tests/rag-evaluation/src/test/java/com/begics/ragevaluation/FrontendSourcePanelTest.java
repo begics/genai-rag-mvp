@@ -67,7 +67,7 @@ class FrontendSourcePanelTest extends FrontendSmokeSupport {
     assertThat(panel.locator(".source-panel-position")).hasText("Source 2 of 2");
     assertThat(panel.locator("mark.source-match")).hasText("run nightly");
     assertThat(panel.locator(".source-context")).hasText("Backups run nightly at 23:00.");
-    assertEquals("source-panel-title", page.evaluate("() => document.activeElement.id"));
+    assertThat(page.locator("#source-panel-title")).isFocused();
     assertThat(panel.locator(".source-panel-next")).isDisabled();
 
     panel.locator(".source-panel-previous").click();
@@ -82,7 +82,7 @@ class FrontendSourcePanelTest extends FrontendSmokeSupport {
 
     page.keyboard().press("Escape");
     assertThat(panel).isHidden();
-    assertTrue((Boolean) citation.evaluate("element => element === document.activeElement"));
+    assertThat(citation).isFocused();
   }
 
   @Test

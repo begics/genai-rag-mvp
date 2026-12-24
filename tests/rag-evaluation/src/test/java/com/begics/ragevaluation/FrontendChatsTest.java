@@ -121,7 +121,7 @@ class FrontendChatsTest extends FrontendSmokeSupport {
     ask("And its lunch?");
     page.locator("#chat-log .message.user").last().locator("button", new com.microsoft.playwright.Locator.LocatorOptions().setHasText("Edit")).click();
     assertEquals("And its lunch?", page.locator("#question").inputValue());
-    assertEquals("question", page.evaluate("() => document.activeElement.id"));
+    assertThat(page.locator("#question")).isFocused();
     assertThat(page.locator("#chat-log .message.user")).hasCount(1);
     assertEquals(1, ((Number) store("() => ChatStore.list(sessionStorage.getItem('rag-workspace-id'))[0].turns.length")).intValue());
     page.locator("#question").fill("And its launch?");

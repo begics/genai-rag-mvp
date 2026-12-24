@@ -62,7 +62,7 @@ class FrontendNavigationShellTest extends FrontendSmokeSupport {
     page.keyboard().press("Escape");
     assertThat(menu).hasAttribute("aria-expanded", "false");
     assertThat(page.locator("#app-rail-body")).isHidden();
-    assertEquals("rail-menu", page.evaluate("() => document.activeElement.id"));
+    assertThat(page.locator("#rail-menu")).isFocused();
     for (String path : List.of("/assistant", "/files", "/ops")) {
       page.navigate(nextBaseUrl + path);
       assertThat(page.locator("#account-name")).hasText("smoke-user");

@@ -66,7 +66,7 @@ class FrontendAnswerEvidenceTest extends FrontendSmokeSupport {
           .setContentType("application/json")
           .setBody("{\"documentId\":\"doc-2\",\"filename\":\"backup.md\",\"text\":\"Backups run nightly.\",\"matchOffset\":0}")));
       answer.locator("a.citation").nth(2).click();
-      assertEquals("source-panel-title", page.evaluate("() => document.activeElement.id"));
+      assertThat(page.locator("#source-panel-title")).isFocused();
       assertThat(page.locator("#source-panel-title")).hasText("2 backup.md — passage 1");
       assertThat(cards.nth(1)).hasClass(java.util.regex.Pattern.compile(".*is-highlighted.*"));
       // Wait for the passage itself: leaving the page while it loads would abort the request.
@@ -122,7 +122,7 @@ class FrontendAnswerEvidenceTest extends FrontendSmokeSupport {
 
       followUps.nth(0).click();
       assertEquals("backup.md", page.locator("#source-filter").inputValue());
-      assertEquals("question", page.evaluate("() => document.activeElement.id"));
+      assertThat(page.locator("#question")).isFocused();
       followUps.nth(2).click();
       assertEquals("Explain in more detail: When do backups run?", page.locator("#question").inputValue());
       assertEquals(queries, apiCalls.size(), "A follow-up must not send a question by itself");

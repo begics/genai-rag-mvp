@@ -219,13 +219,11 @@ class FrontendAccessibilityDepthTest extends FrontendSmokeSupport {
       page.locator("#bulk-approve-button").focus();
       page.keyboard().press("Enter");
       assertThat(page.locator("#bulk-review-dialog")).isVisible();
-      assertTrue((Boolean) page.evaluate(
-          "() => document.getElementById('bulk-review-dialog').contains(document.activeElement)"),
-          origin + " focus must move into the open dialog");
+      // Retried until true, so a focus move a frame later is not reported as a failure.
+      page.waitForFunction("() => document.getElementById('bulk-review-dialog').contains(document.activeElement)");
       page.keyboard().press("Escape");
       assertThat(page.locator("#bulk-review-dialog")).isHidden();
-      assertEquals("bulk-approve-button", page.evaluate("() => document.activeElement.id"),
-          origin + " focus must return to the button that opened the dialog");
+      assertThat(page.locator("#bulk-approve-button")).isFocused();
     }
   }
 

@@ -66,7 +66,7 @@ class FrontendMemoTest extends FrontendSmokeSupport {
     page.locator("#open-memo").click();
     var memo = page.locator("#memo-panel");
     assertThat(memo).isVisible();
-    assertEquals("memo-title", page.evaluate("() => document.activeElement.id"));
+    assertThat(page.locator("#memo-title")).isFocused();
     assertEquals("""
         ## When is maintenance?
 
@@ -85,7 +85,7 @@ class FrontendMemoTest extends FrontendSmokeSupport {
 
     page.keyboard().press("Escape");
     assertThat(memo).isHidden();
-    assertEquals("open-memo", page.evaluate("() => document.activeElement.id"));
+    assertThat(page.locator("#open-memo")).isFocused();
   }
 
   @Test
