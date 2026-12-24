@@ -100,7 +100,9 @@ catalogs), **Administrator** (a local Keycloak administrator: Admin page, audit 
   - 3a. A required argument is missing or too long: the result has `isError: true` with the reason.
   - 3b. Unknown tool or method: JSON-RPC errors `-32602` and `-32601`.
   - 3c. More than 30 requests per minute: HTTP 429 with `Retry-After`; a busy or unreachable model provider: 503.
-  - 3d. The service is suspended: refused with 503 (read-only mode does not stop MCP).
+  - 3d. The service is suspended: refused with 503 (read-only mode does not stop searching and asking).
+  - 3e. `catalog_search` without full access, or in read-only mode: a tool error, as on the web; without full access
+    the tool is not listed at all.
 - **Covered by:** `McpControllerTest`, paid `mcp-live` (`McpEvaluationClient`).
 
 ## UC-6 Delete a document

@@ -5,6 +5,8 @@ import com.begics.rag.catalog.CatalogQuery;
 import com.begics.rag.catalog.CatalogSearchService;
 import com.begics.rag.catalog.CatalogSource;
 import com.begics.rag.contract.ApiModels;
+import com.begics.rag.operating.OperatingModeFilter;
+import com.begics.rag.operating.OperatingModeStore;
 import com.begics.rag.service.AnswerProgress;
 import com.begics.rag.service.QueryCommand;
 import com.begics.rag.service.QueryCoordinator;
@@ -44,14 +46,16 @@ public class McpController {
   private final ObjectProvider<CatalogSearchService> catalog;
   private final WorkspaceAccessService workspaces;
   private final ObjectMapper json;
+  private final ObjectProvider<OperatingModeStore> modes;
 
   public McpController(WorkspaceSearchService search, QueryCoordinator coordinator, ObjectProvider<CatalogSearchService> catalog,
-      WorkspaceAccessService workspaces, ObjectMapper json) {
+      WorkspaceAccessService workspaces, ObjectMapper json, ObjectProvider<OperatingModeStore> modes) {
     this.search = search;
     this.coordinator = coordinator;
     this.catalog = catalog;
     this.workspaces = workspaces;
     this.json = json;
+    this.modes = modes;
   }
 
   @PostMapping
@@ -70,7 +74,7 @@ public class McpController {
       case "initialize" -> result(id, Map.of("protocolVersion", PROTOCOL, "capabilities", Map.of("tools", Map.of()),
           "serverInfo", Map.of("name", "genai-rag-mvp", "version", "1")));
       case "ping" -> result(id, Map.of());
-      case "tools/list" -> result(id, Map.of("tools", tools()));
+      case "tools/list" -> result(id, Map.of("tools", tools(PaperImportAccess.allowed(authentication))));
       case "tools/call" -> call(id, request.path("params"), authentication, workspace);
       default -> error(id, -32601, "Method not found");
     });
@@ -86,7 +90,7 @@ public class McpController {
       String text = switch (tool) {
         case "search_workspace" -> search(workspaces.resolve(authentication, workspace), arguments);
         case "ask" -> ask(workspaces.resolve(authentication, workspace), arguments);
-        default -> catalogSearch(arguments);
+        default -> catalogSearch(authentication, arguments);
       };
       return result(id, Map.of("content", List.of(Map.of("type", "text", "text", text)), "isError", false));
     } catch (ResponseStatusException failure) {
@@ -128,7 +132,16 @@ public class McpController {
     return write(Map.of("answer", answer.answer(), "sources", sources));
   }
 
-  private String catalogSearch(JsonNode arguments) {
+  /** The same rules as the web catalog search: full-access accounts only, and paused in read-only mode. */
+  private String catalogSearch(Authentication authentication, JsonNode arguments) {
+    if (!PaperImportAccess.allowed(authentication)) {
+      throw new IllegalArgumentException("Catalog search needs an account with full access");
+    }
+    OperatingModeStore store = modes.getIfAvailable();
+    OperatingModeStore.State state = store == null ? null : store.current();
+    if (state != null && OperatingModeFilter.refused(state.mode(), "POST", "/api/catalog/search/stream")) {
+      throw new IllegalArgumentException(OperatingModeFilter.message(state));
+    }
     CatalogSearchService service = catalog.getIfAvailable();
     if (service == null) throw new IllegalArgumentException("Catalog search is not enabled on this server");
     var query = new CatalogQuery(required(arguments, "topic", 300), "", null, null,
@@ -156,8 +169,9 @@ public class McpController {
     return value;
   }
 
-  private static List<Map<String, Object>> tools() {
-    return List.of(
+  /** Catalog search is listed only for callers who may use it. */
+  private static List<Map<String, Object>> tools(boolean catalogSearch) {
+    List<Map<String, Object>> tools = List.of(
         tool("search_workspace", "Search the workspace's indexed documents and return the best passages.",
             Map.of("query", string("What to look for"), "limit", Map.of("type", "integer", "minimum", 1,
                 "maximum", MAX_RESULTS)), List.of("query")),
@@ -167,6 +181,7 @@ public class McpController {
             + "chosen from the topic. Results are links, not workspace content.",
             Map.of("topic", string("The topic"), "limit", Map.of("type", "integer", "minimum", 1,
                 "maximum", CatalogQuery.MAX_LIMIT)), List.of("topic")));
+    return catalogSearch ? tools : tools.stream().filter(tool -> !"catalog_search".equals(tool.get("name"))).toList();
   }
 
   private static Map<String, Object> tool(String name, String description, Map<String, Object> properties,

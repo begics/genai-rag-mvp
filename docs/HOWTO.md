@@ -80,7 +80,7 @@ The service is an MCP server, so another AI agent can search and ask a workspace
 |---|---|---|
 | `search_workspace` | `query` (required, up to 2000 characters), `limit` (1–10, default 5) | `results`: document id, source, passage, page, score, text |
 | `ask` | `question` (required, up to 10000 characters) | `answer` and its `sources` (file, passage, excerpt), grounded like an answer in Ask |
-| `catalog_search` | `topic` (required, up to 300 characters), `limit` (1–10, default 4) | `field` chosen and `results`: source, title, authors, year, url, snippet; not workspace-bound |
+| `catalog_search` | `topic` (required, up to 300 characters), `limit` (1–10, default 4) | `field` chosen and `results`: source, title, authors, year, url, snippet; not workspace-bound. Full-access accounts only (listed only for them), as on the web |
 
 ### Getting a token
 
@@ -109,7 +109,8 @@ curl "${H[@]}" -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name
 - A tool that fails returns a result with `isError: true` and a short reason (for example a missing argument).
 - A missing or invalid token is HTTP 401; a workspace the member does not own is HTTP 403.
 - Too many requests is HTTP 429, and a busy or unreachable model provider HTTP 503, both with `Retry-After`.
-- MCP keeps working while the service is read-only; when it is suspended, calls are refused with 503.
+- MCP keeps working while the service is read-only, except `catalog_search`, which is paused like the web catalog
+  search; when the service is suspended, calls are refused with 503.
 
 The paid `mcp-live` suite exercises this contract end to end; `McpEvaluationClient` in `tests/rag-evaluation` is a
 small reference client.

@@ -27,16 +27,30 @@ class McpControllerTest {
   private final WorkspaceSearchService searchService = mock(WorkspaceSearchService.class);
   private final QueryCoordinator coordinator = mock(QueryCoordinator.class);
   private final WorkspaceAccessService workspaces = mock(WorkspaceAccessService.class);
+  private final com.begics.rag.operating.OperatingModeStore modes =
+      mock(com.begics.rag.operating.OperatingModeStore.class);
   private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new McpController(searchService, coordinator,
       new StaticListableBeanFactory().getBeanProvider(com.begics.rag.catalog.CatalogSearchService.class), workspaces,
-      JsonMapper.builder().build())).setControllerAdvice(new ApiExceptionHandler()).build();
+      JsonMapper.builder().build(), new StaticListableBeanFactory(java.util.Map.of("modes", modes))
+          .getBeanProvider(com.begics.rag.operating.OperatingModeStore.class)))
+      .setControllerAdvice(new ApiExceptionHandler()).build();
+  private static final org.springframework.security.core.Authentication MEMBER =
+      new org.springframework.security.authentication.TestingAuthenticationToken("member", null, "ROLE_USER");
+  private static final org.springframework.security.core.Authentication FULL_ACCESS =
+      new org.springframework.security.authentication.TestingAuthenticationToken("admin", null, "ROLE_FULL_ACCESS");
 
   private org.springframework.test.web.servlet.ResultActions rpc(String body) throws Exception {
-    return mvc.perform(post("/api/mcp").contentType(MediaType.APPLICATION_JSON).content(body));
+    return rpc(body, FULL_ACCESS);
+  }
+
+  private org.springframework.test.web.servlet.ResultActions rpc(String body,
+      org.springframework.security.core.Authentication caller) throws Exception {
+    return mvc.perform(post("/api/mcp").principal(caller).contentType(MediaType.APPLICATION_JSON).content(body));
   }
 
   @Test
   void initializeAndListTheThreeTools() throws Exception {
+    when(modes.current()).thenReturn(state(com.begics.rag.operating.OperatingMode.NORMAL));
     rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}").andExpect(status().isOk())
         .andExpect(jsonPath("$.result.protocolVersion").value("2025-06-18"))
         .andExpect(jsonPath("$.result.capabilities.tools").exists());
@@ -79,6 +93,35 @@ class McpControllerTest {
         .andExpect(jsonPath("$.result.content[0].text").value("Catalog search is not enabled on this server"));
     rpc("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"drop_tables\"}}")
         .andExpect(jsonPath("$.error.code").value(-32602));
+  }
+
+  private static com.begics.rag.operating.OperatingModeStore.State state(com.begics.rag.operating.OperatingMode mode) {
+    return new com.begics.rag.operating.OperatingModeStore.State(mode, "maintenance", "admin", java.time.Instant.EPOCH);
+  }
+
+  /** The web catalog search is for full-access accounts and paused in read-only mode; MCP must not get around that. */
+  @Test
+  void catalogSearchNeedsFullAccessAndStopsInReadOnlyMode() throws Exception {
+    when(modes.current()).thenReturn(state(com.begics.rag.operating.OperatingMode.NORMAL));
+    rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}", MEMBER)
+        .andExpect(jsonPath("$.result.tools[*].name").value(
+            org.hamcrest.Matchers.containsInAnyOrder("search_workspace", "ask")));
+    rpc("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"catalog_search\","
+        + "\"arguments\":{\"topic\":\"x\"}}}", MEMBER)
+        .andExpect(jsonPath("$.result.isError").value(true))
+        .andExpect(jsonPath("$.result.content[0].text").value(org.hamcrest.Matchers.containsString("full access")));
+
+    when(modes.current()).thenReturn(state(com.begics.rag.operating.OperatingMode.READ_ONLY));
+    rpc("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"catalog_search\","
+        + "\"arguments\":{\"topic\":\"x\"}}}", FULL_ACCESS)
+        .andExpect(jsonPath("$.result.isError").value(true))
+        .andExpect(jsonPath("$.result.content[0].text").value(org.hamcrest.Matchers.containsString("read-only")));
+    // Reading the workspace goes on in read-only mode, as on the web.
+    when(workspaces.resolve(any(), any())).thenReturn(WORKSPACE);
+    when(searchService.search(WORKSPACE, "x", 5)).thenReturn(List.of());
+    rpc("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"search_workspace\","
+        + "\"arguments\":{\"query\":\"x\"}}}", MEMBER)
+        .andExpect(jsonPath("$.result.isError").value(false));
   }
 
   @Test

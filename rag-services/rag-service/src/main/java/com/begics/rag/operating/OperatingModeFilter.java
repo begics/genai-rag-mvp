@@ -35,8 +35,8 @@ public class OperatingModeFilter extends OncePerRequestFilter {
         java.util.Map.of("operatingModeStore", modes)).getBeanProvider(OperatingModeStore.class));
   }
 
-  /** Whether the mode refuses this request. */
-  static boolean refused(OperatingMode mode, String method, String path) {
+  /** Whether the mode refuses this request; MCP uses it so its catalog tool follows the same rule. */
+  public static boolean refused(OperatingMode mode, String method, String path) {
     if (path == null || !path.startsWith("/api/") || READS.contains(method) || ALWAYS.matcher(path).matches()) {
       return false;
     }
@@ -47,7 +47,7 @@ public class OperatingModeFilter extends OncePerRequestFilter {
     };
   }
 
-  static String message(OperatingModeStore.State state) {
+  public static String message(OperatingModeStore.State state) {
     String reason = state.reason() == null ? "" : " Reason: " + state.reason();
     return (state.mode() == OperatingMode.SUSPENDED
         ? "The operator has suspended the service; nothing is sent to the AI models or outside services."
