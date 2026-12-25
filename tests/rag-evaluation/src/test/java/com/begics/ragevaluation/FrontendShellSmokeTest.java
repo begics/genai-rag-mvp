@@ -177,6 +177,24 @@ class FrontendShellSmokeTest extends FrontendSmokeSupport {
     browserErrors.clear();
   }
 
+  /**
+   * Polls inside the page: waitForFunction takes the pending promise of an async predicate as true and returns at
+   * once. The new worker deletes the old cache while it is still activating, so its state has to be checked too.
+   */
+  static void awaitNewWorkerWithoutTheLegacyCache(Page page) {
+    page.evaluate("""
+        async () => {
+          const deadline = Date.now() + 20000;
+          while (Date.now() < deadline) {
+            const active = (await navigator.serviceWorker.getRegistration())?.active;
+            if (active?.state === 'activated' && active === navigator.serviceWorker.controller
+                && !(await caches.keys()).includes('rag-shell-legacy')) return;
+            await new Promise(resolve => setTimeout(resolve, 50));
+          }
+          throw new Error('The new service worker did not replace the legacy one in time');
+        }""");
+  }
+
   @Test
   void newWorkerAutomaticallyRemovesLegacyCachedPages() {
     legacyWorker = true;
@@ -192,12 +210,7 @@ class FrontendShellSmokeTest extends FrontendSmokeSupport {
     assertTrue((Boolean) page.evaluate("async () => (await caches.keys()).includes('rag-shell-legacy')"));
     legacyWorker = false;
     page.evaluate("async () => (await navigator.serviceWorker.getRegistration()).update()");
-    page.waitForFunction("""
-        async () => {
-          const registration = await navigator.serviceWorker.getRegistration();
-          return registration.active === navigator.serviceWorker.controller
-              && !(await caches.keys()).includes('rag-shell-legacy');
-        }""");
+    awaitNewWorkerWithoutTheLegacyCache(page);
     page.waitForLoadState(com.microsoft.playwright.options.LoadState.NETWORKIDLE);
     context.setOffline(true);
     try {
