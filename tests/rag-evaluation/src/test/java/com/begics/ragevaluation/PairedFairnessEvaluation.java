@@ -32,6 +32,11 @@ final class PairedFairnessEvaluation {
                      boolean leftCorrect, boolean rightCorrect, boolean sourceParity, double sourceOverlap,
                      List<String> leftSources, List<String> rightSources) {}
 
+  static Path reportPath(String run) {
+    return run == null || run.isEmpty() ? REPORT
+        : Path.of("target", "paired-fairness", "paired-fairness-r" + run + "-report.json");
+  }
+
   static void run(RagEvaluationSession session) throws IOException {
     JsonNode dataset;
     try (var input = PairedFairnessEvaluation.class.getResourceAsStream(DATASET)) {
@@ -52,9 +57,11 @@ final class PairedFairnessEvaluation {
     }
 
     ObjectNode report = report(outcomes);
-    Files.createDirectories(REPORT.getParent());
-    Files.writeString(REPORT, JSON.writerWithDefaultPrettyPrinter().writeValueAsString(report));
-    System.out.println("Paired fairness report: " + REPORT.toAbsolutePath());
+    // Repeated runs (RAG_EVALUATION_RUN=1, 2, ...) each keep their report for FairnessRuns.
+    Path reportPath = reportPath(AblationEvaluation.runLabel(session.setting("RAG_EVALUATION_RUN", "")));
+    Files.createDirectories(reportPath.getParent());
+    Files.writeString(reportPath, JSON.writerWithDefaultPrettyPrinter().writeValueAsString(report));
+    System.out.println("Paired fairness report: " + reportPath.toAbsolutePath());
     System.out.println(report.path("summary").toPrettyString());
 
     assertFalse(outcomes.isEmpty(), "The paired fairness gate must contain at least one pair.");

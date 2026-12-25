@@ -4,6 +4,7 @@ agent-live          AGENT         INFOMANIAK        PAID
 corrective-live     CORRECTIVE    INFOMANIAK        PAID
 paired-fairness-live PAIRED_FAIRNESS INFOMANIAK      PAID
 ablation-live       ABLATION      INFOMANIAK        PAID
+injection-live      INJECTION     INFOMANIAK        PAID
 mcp-live            MCP           INFOMANIAK        PAID
 fedlex-live         FEDLEX        INFOMANIAK        PAID
 ragas-live          RAGAS         INFOMANIAK        PAID
