@@ -71,6 +71,8 @@ public final class CorrectiveRetriever implements Retriever {
   public RetrievalResult retrieve(RetrievalRequest request) {
     RetrievalResult first = delegate.retrieve(request);
     boolean scored = reranker.scoresRelevance();
+    // The thresholds act on the first search's best score; it is reported even after a second search replaces it.
+    Double firstTop = topScore(first.chunks());
     RetrievalAssessment firstAssessment = tracing.span("rag.crag.assess", span -> {
       RetrievalAssessment assessment = evaluator.assess(request.question(), first.chunks(), scored);
       span.setAttribute("rag.crag.verdict", assessment.verdict().name());
@@ -79,13 +81,13 @@ public final class CorrectiveRetriever implements Retriever {
     });
     RetrievalAssessment.Verdict firstVerdict = firstAssessment.verdict();
     if (firstVerdict == RetrievalAssessment.Verdict.UNCHECKED || firstVerdict == RetrievalAssessment.Verdict.CORRECT) {
-      return finish(first, first.chunks(), firstAssessment, firstVerdict, List.of(), false);
+      return finish(first, first.chunks(), firstAssessment, firstVerdict, List.of(), false, firstTop);
     }
     // Fast answers skip the second search; weak evidence then ends as it would without one.
     List<String> rewritten = maxRounds == 0 || !request.preset().secondSearch()
         ? List.of() : rewrite(request, firstAssessment.missing());
     if (rewritten.isEmpty()) {
-      return finish(first, first.chunks(), firstAssessment, firstVerdict, List.of(), false);
+      return finish(first, first.chunks(), firstAssessment, firstVerdict, List.of(), false, firstTop);
     }
     corrections.increment();
     int candidatePool = secondPool(
@@ -105,7 +107,7 @@ public final class CorrectiveRetriever implements Retriever {
         sum(first.searchDurationMs(), second.searchDurationMs()), sum(first.rerankDurationMs(), second.rerankDurationMs()));
     // A failed second check keeps the second search's passages, as before the check existed.
     String missing = finalAssessment.missing() != null ? finalAssessment.missing() : firstAssessment.missing();
-    return finish(combined, merged, finalAssessment, firstVerdict, rewritten, true, missing);
+    return finish(combined, merged, finalAssessment, firstVerdict, rewritten, true, missing, firstTop);
   }
 
   private List<String> rewrite(RetrievalRequest request, String missing) {
@@ -158,16 +160,17 @@ public final class CorrectiveRetriever implements Retriever {
   }
 
   private RetrievalResult finish(RetrievalResult result, List<RetrievedChunk> passages, RetrievalAssessment assessment,
-                                 RetrievalAssessment.Verdict firstVerdict, List<String> rewritten, boolean searchedAgain) {
-    return finish(result, passages, assessment, firstVerdict, rewritten, searchedAgain, assessment.missing());
+                                 RetrievalAssessment.Verdict firstVerdict, List<String> rewritten, boolean searchedAgain,
+                                 Double firstTop) {
+    return finish(result, passages, assessment, firstVerdict, rewritten, searchedAgain, assessment.missing(), firstTop);
   }
 
   private RetrievalResult finish(RetrievalResult result, List<RetrievedChunk> passages, RetrievalAssessment assessment,
                                  RetrievalAssessment.Verdict firstVerdict, List<String> rewritten,
-                                 boolean searchedAgain, String missing) {
+                                 boolean searchedAgain, String missing, Double firstTop) {
     List<RetrievedChunk> kept = keep(passages, assessment);
     RetrievalCorrection correction = new RetrievalCorrection(assessment.verdict(), firstVerdict, searchedAgain,
-        rewritten, missing, topScore(kept.isEmpty() ? passages : kept));
+        rewritten, missing, topScore(kept.isEmpty() ? passages : kept), firstTop);
     assessments.get(assessment.verdict()).increment();
     if (correction.rescued()) rescued.increment();
     return new RetrievalResult(kept, result.uniqueCandidateCount(), result.searchDurationMs(),

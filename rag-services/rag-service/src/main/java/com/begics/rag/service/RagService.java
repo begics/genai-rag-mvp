@@ -154,7 +154,7 @@ public class RagService {
     querySpan.setAttribute("rag.crag.searched_again", correction.searchedAgain());
     ApiModels.RetrievalCheck check = new ApiModels.RetrievalCheck(correction.verdict().name(),
         correction.firstVerdict().name(), correction.searchedAgain(), correction.rewrittenQueries(),
-        correction.missing(), correction.topScore(), List.of());
+        correction.missing(), correction.topScore(), List.of(), correction.firstTopScore());
     // Only a rewritten keyword search leaves the system, never the question, and only for accounts that may import.
     if (paperSuggester != null && command.mayImportPapers()
         && correction.verdict() == RetrievalAssessment.Verdict.INCORRECT && !correction.rewrittenQueries().isEmpty()) {

@@ -89,7 +89,7 @@ class RagServiceTest {
       com.begics.rag.retrieval.RetrievalAssessment.Verdict verdict, List<String> rewritten) {
     return new com.begics.rag.retrieval.RetrievalCorrection(verdict,
         com.begics.rag.retrieval.RetrievalAssessment.Verdict.INCORRECT, !rewritten.isEmpty(), rewritten,
-        "the 1988 convention city", 0.02);
+        "the 1988 convention city", 0.02, 0.004);
   }
 
   @Test
@@ -115,6 +115,8 @@ class RagServiceTest {
     assertThat(answered.executionMetadata().retrieval().firstVerdict()).isEqualTo("INCORRECT");
     assertThat(answered.executionMetadata().retrieval().searchedAgain()).isTrue();
     assertThat(answered.executionMetadata().retrieval().rewrittenQueries()).containsExactly("launch schedule");
+    assertThat(answered.executionMetadata().retrieval().topScore()).isEqualTo(0.02);
+    assertThat(answered.executionMetadata().retrieval().firstTopScore()).isEqualTo(0.004);
 
     var abstained = service.execute(QueryCommand.direct(new ApiModels.QueryRequest("Which city?"), WORKSPACE,
         AnswerProgress.NONE)).response();

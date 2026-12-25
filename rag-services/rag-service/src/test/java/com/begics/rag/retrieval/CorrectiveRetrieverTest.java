@@ -130,6 +130,8 @@ class CorrectiveRetrieverTest {
     assertThat(rerankCalls).isEmpty();
     assertThat(result.chunks()).extracting(RetrievedChunk::chunk).containsExactly(8, 9);
     assertThat(result.correction().topScore()).isEqualTo(0.45);
+    // The thresholds act on the first search, so its best score is reported too.
+    assertThat(result.correction().firstTopScore()).isEqualTo(0.2);
   }
 
   private static RetrievedChunk scored(int chunk, double score) {

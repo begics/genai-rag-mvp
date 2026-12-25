@@ -198,14 +198,20 @@ public final class ApiModels {
    */
   public record RetrievalCheck(String verdict, String firstVerdict, boolean searchedAgain,
                                List<String> rewrittenQueries, String missing, Double topScore,
-                               List<PaperSuggestion> suggestions) {
+                               List<PaperSuggestion> suggestions, Double firstTopScore) {
     public RetrievalCheck {
       rewrittenQueries = rewrittenQueries == null ? List.of() : List.copyOf(rewrittenQueries);
       suggestions = suggestions == null ? List.of() : List.copyOf(suggestions);
     }
 
+    public RetrievalCheck(String verdict, String firstVerdict, boolean searchedAgain, List<String> rewrittenQueries,
+        String missing, Double topScore, List<PaperSuggestion> suggestions) {
+      this(verdict, firstVerdict, searchedAgain, rewrittenQueries, missing, topScore, suggestions, topScore);
+    }
+
     public RetrievalCheck withSuggestions(List<PaperSuggestion> papers) {
-      return new RetrievalCheck(verdict, firstVerdict, searchedAgain, rewrittenQueries, missing, topScore, papers);
+      return new RetrievalCheck(verdict, firstVerdict, searchedAgain, rewrittenQueries, missing, topScore, papers,
+          firstTopScore);
     }
   }
   /** An arXiv paper that may cover a question the workspace does not; importing it goes through the paper import. */
