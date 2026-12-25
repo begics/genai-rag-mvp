@@ -65,6 +65,46 @@ class SharedContractCoverageTest {
   }
 
   @Test
+  void carriesReplacedVersionsAndTheFirstSearchScoreWithoutBreakingOlderCallers() {
+    var older = new FileWorkflowDocumentAccess.IndexedDocument("old", "v3.txt", 1, 20, "new");
+    assertThat(older.replacedBy()).isEqualTo("new");
+    assertThat(new FileWorkflowDocumentAccess.IndexedDocument("id", "a.txt", 1, 20).replacedBy()).isNull();
+    assertThat(new ApiModels.IndexedDocumentResponse("old", "v3.txt", 1, "new").replacedBy()).isEqualTo("new");
+    assertThat(new ApiModels.IndexedDocumentResponse("id", "a.txt", 1).replacedBy()).isNull();
+    UUID newer = UUID.randomUUID();
+    assertThat(new ApiModels.ReplacedByRequest(newer).documentId()).isEqualTo(newer);
+
+    FileWorkflowDocumentAccess access = new FileWorkflowDocumentAccess() {
+      @Override
+      public List<IndexedDocument> listDocuments(UUID workspaceId) {
+        return List.of();
+      }
+
+      @Override
+      public java.util.Optional<SourceChunk> sourceChunk(UUID workspaceId, UUID documentId, int chunkNumber) {
+        return java.util.Optional.empty();
+      }
+
+      @Override
+      public void deleteBySource(UUID workspaceId, String source) {}
+
+      @Override
+      public long indexedUsage(String ownerSubject) {
+        return 0;
+      }
+    };
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> access.markReplaced(newer, newer, null))
+        .isInstanceOf(UnsupportedOperationException.class);
+
+    var check = new ApiModels.RetrievalCheck("CORRECT", "INCORRECT", true, List.of("q"), null, 0.8, List.of(), 0.04);
+    assertThat(check.firstTopScore()).isEqualTo(0.04);
+    assertThat(check.withSuggestions(List.of()).firstTopScore()).isEqualTo(0.04);
+    // Older callers without a first score: without a second search the two are the same.
+    assertThat(new ApiModels.RetrievalCheck("CORRECT", "CORRECT", false, List.of(), null, 0.7, List.of())
+        .firstTopScore()).isEqualTo(0.7);
+  }
+
+  @Test
   void constructsAllTransportRecordsUsedAcrossServiceBoundaries() {
     UUID id = UUID.randomUUID();
     Instant now = Instant.EPOCH;
