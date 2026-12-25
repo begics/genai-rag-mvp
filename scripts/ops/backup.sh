@@ -80,6 +80,23 @@ docker exec "$postgres" sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc
 docker exec -i "$postgres" pg_restore -l < "$target/rag.dump" > /dev/null
 flyway=$(docker exec "$postgres" sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc \
   "select version from flyway_schema_history where success order by installed_rank desc limit 1"')
+# The newest link of the audit chain, kept outside the database: a rewritten audit trail no longer contains the head an
+# earlier backup recorded. The backup is still taken then, because it is evidence.
+audit_sql() { docker exec "$postgres" sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "$1"' sh "$1"; }
+audit_head=none
+audit_check=first
+if [ "$(audit_sql "select to_regclass('public.audit_events') is not null")" = t ]; then
+  audit_head=$(audit_sql "select id || ':' || hash from audit_events order by id desc limit 1")
+  earlier=""
+  [ -z "$newest" ] || earlier=$(sed -n 's/^audit_head=\([0-9][0-9]*:[0-9a-f]\{64\}\)$/\1/p' "$dir/$newest/manifest.txt" | head -n 1)
+  if [ -n "$earlier" ]; then
+    audit_check=ok
+    if [ "$(audit_sql "select count(*) from audit_events where id = ${earlier%%:*} and hash = '${earlier#*:}'")" != 1 ]; then
+      audit_check=MISMATCH
+      echo "WARNING: the audit trail no longer contains the record that backup $newest noted; treat it as an incident." >&2
+    fi
+  fi
+fi
 postgres_image=$(docker inspect -f '{{.Config.Image}}' "$postgres")
 
 # The volume is read through a throwaway container of the postgres image, which has tar.
@@ -118,6 +135,8 @@ release=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$(conta
   echo "label=$label"
   echo "release=${release:-unknown}"
   echo "flyway=$flyway"
+  echo "audit_head=${audit_head:-none}"
+  echo "audit_check=$audit_check"
   echo "postgres_image=$postgres_image"
   echo "rustfs_image=$rustfs_image"
   echo "keycloak_image=$keycloak_image"

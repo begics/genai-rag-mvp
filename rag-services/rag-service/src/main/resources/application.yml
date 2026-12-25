@@ -22,6 +22,10 @@ spring:
       maximum-pool-size: ${RAG_DB_POOL_MAX_SIZE:20}
   flyway:
     enabled: true
+    # The configured account owns the schema and only migrates it; the application itself runs as
+    # rag.database.runtime-role.
+    user: ${spring.datasource.username}
+    password: ${spring.datasource.password}
     placeholders:
       embeddingDimensions: 1536
       # Sizes chunks.embedding once; the Qwen example requests 800 dimensions.
@@ -82,6 +86,9 @@ management.tracing.sampling.probability: ${RAG_TRACING_SAMPLING_PROBABILITY:1.0}
 management.otlp.metrics.export.enabled: false
 server.forward-headers-strategy: framework
 rag:
+  database:
+    # Reads and writes rows, cannot change the schema, can only add to the audit trail. Empty: use the owner account.
+    runtime-role: ${RAG_DATABASE_RUNTIME_ROLE:rag_app}
   spend:
     # Suspends the service once a month when this month's known provider spend reaches this many CHF; 0 is off.
     suspend-at-chf: ${RAG_SPEND_SUSPEND_AT_CHF:0}

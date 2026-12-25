@@ -36,6 +36,36 @@ questions a UTC day (`RAG_DAILY_QUESTIONS_PER_USER`, 0 turns the cap off); beyon
 path and status. Rows are hash-chained (SHA-256 over the previous hash and the row) and a database trigger refuses
 UPDATE and DELETE on `audit_events`. The view recomputes the chain and names the first broken record; the download is
 the JSON the view shows. A broken chain means rows were changed outside the application: treat it as an incident.
+Someone who can rewrite the whole table can recompute every hash, so the newest link is also kept outside the
+database: rag-service logs it hourly (`Audit chain head id=… hash=…`), and `backup.sh` writes it to the manifest and
+checks that the head of the previous backup is still in the trail (`audit_check`, with a warning on a mismatch).
+
+## Database accounts and networks
+
+`DATABASE_USERNAME` owns the schema and is used by Flyway only. The application runs as `rag_app`, which can read and
+write rows but not change tables, and can only add to `audit_events`. Flyway's last step creates the role and renews
+its rights at every start; its password is derived from `DATABASE_PASSWORD`, so there is nothing to configure, and
+changing `DATABASE_PASSWORD` changes both. `RAG_DATABASE_RUNTIME_ROLE` renames the role; set to an empty value it turns
+the split off, for a database whose account may not create roles. rag-service still holds the owner's password for
+Flyway, so this limits what an SQL injection or a mistake can do, not what someone with control of the process can.
+
+Compose splits the stack into four networks: `edge` (Traefik, frontend, gateway, Keycloak), `rag-network` (the
+application and its stores), and `parse` and `cache`, which have no way out and hold Docling and Redis with only the
+services that call them. On `dev_test_2` Traefik also joins `rag-network`, for the agent-rag-mvp page. Containers
+receive only the variables `compose.yaml` lists.
+
+## Watching a stack
+
+`scripts/ops/watch.sh` checks a stack once, on its Docker host, and prints one line per problem: stopped or unhealthy
+containers, 5xx answers, failed indexing, known provider spend, an operating mode other than Normal, disk space and
+backup age. Its exit status is 1 when there is something to report. With `RAG_ALERT_URL` set it also sends those lines
+as plain text, for example to an ntfy topic. It cannot report that its own host is down.
+
+It is not scheduled anywhere; that is the owner's decision. An example crontab line for the VM, every 15 minutes:
+
+```
+*/15 * * * * RAG_ALERT_URL=https://ntfy.example/your-topic sh "$HOME/releases/<release>/scripts/ops/watch.sh" >/dev/null
+```
 
 ## Sign-in hardening
 
@@ -130,7 +160,7 @@ non-secret fields.
 
 ## Handling an answer or indexing incident
 
-This is a manual workflow, not an alerting system. Operations lists up to 100
+This is a manual workflow, not an alerting system (see [Watching a stack](#watching-a-stack)). Operations lists up to 100
 untriaged down-votes and recorded execution failures in the selected period,
 and up to 100 workspace incident notes (open first, then recently updated). Failed measurements
 do not include a question or error reference; newly recorded generation failures link

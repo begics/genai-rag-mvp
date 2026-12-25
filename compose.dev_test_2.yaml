@@ -1,4 +1,10 @@
 services:
+  traefik:
+    networks:
+      # The agent-rag-mvp project attaches its page to rag-network (rag.localhost) and signs in through auth.localhost.
+      rag-network:
+        aliases:
+          - auth.localhost
   rag-service:
     environment:
       RAG_TEST_ENVIRONMENT: ${RAG_TEST_ENVIRONMENT:?set RAG_TEST_ENVIRONMENT in the selected environment file}

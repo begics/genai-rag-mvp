@@ -46,13 +46,20 @@ until docker exec "$run-postgres" pg_isready -U rag -d rag > /dev/null 2>&1; do
   sleep 1
 done
 sleep 2
-docker exec -i "$run-postgres" pg_restore -U rag -d rag --no-owner --exit-on-error < "$backup/rag.dump" \
+docker exec -i "$run-postgres" pg_restore -U rag -d rag --no-owner --no-privileges --exit-on-error < "$backup/rag.dump" \
   || fail "pg_restore"
 sql() { docker exec "$run-postgres" psql -U rag -d rag -tAc "$1"; }
 [ "$(sql "select count(*) from pg_extension where extname = 'vector'")" = 1 ] || fail "pgvector missing"
 flyway=$(sql "select version from flyway_schema_history where success order by installed_rank desc limit 1")
 [ "$flyway" = "$expected_flyway" ] || fail "Flyway version $flyway, the backup recorded $expected_flyway"
 echo "  Flyway $flyway; $(sql 'select count(*) from workspaces') workspaces, $(sql 'select count(*) from documents') documents, $(sql 'select count(*) from chunks') chunks"
+
+audit_head=$(value audit_head)
+if [ -n "$audit_head" ] && [ "$audit_head" != none ]; then
+  [ "$(sql "select count(*) from audit_events where id = ${audit_head%%:*} and hash = '${audit_head#*:}'")" = 1 ] \
+    || fail "the audit chain head recorded in the manifest is not in the restored database"
+  echo "  the recorded audit chain head is in the database"
+fi
 
 if [ -f "$backup/rustfs.tar.gz" ]; then
   echo "Checking that every stored object the database references is in the RustFS copy"

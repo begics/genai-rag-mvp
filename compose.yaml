@@ -1,5 +1,12 @@
+# Without a limit, container logs grow until the disk is full.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
 services:
   traefik:
+    logging: *logging
     image: traefik:v3.8.0@sha256:00c9734983e74ae35a1fc18eaee9e9da13f3dde95c4e45b3b8c3b60e0dbd2d17
     restart: unless-stopped
     command:
@@ -10,7 +17,7 @@ services:
       - --entrypoints.web.http.redirections.entrypoint.to=:${RAG_HTTPS_PORT:-443}
       - --entrypoints.web.http.redirections.entrypoint.scheme=https
       - --entrypoints.websecure.address=:443
-      # Keycloak's local public URL uses :4443; this listener is reachable only on rag-network.
+      # Keycloak's local public URL uses :4443; this listener is reachable only inside the stack.
       - --entrypoints.websecure-internal.address=:4443
       - --api.dashboard=false
     ports:
@@ -21,10 +28,11 @@ services:
       - "./platform-core/proxy/traefik/config/dynamic.yml:/etc/traefik/dynamic/dynamic.yml:ro"
       - "./platform-core/certs:/etc/traefik/certs:ro"
     networks:
-      rag-network:
+      edge:
         aliases:
           - auth.localhost
   keycloak:
+    logging: *logging
     image: ${KEYCLOAK_IMAGE:-rag-keycloak:local}
     build:
       context: .
@@ -51,8 +59,10 @@ services:
       retries: 30
       start_period: 30s
     networks:
+      - edge
       - rag-network
   ragas-service:
+    logging: *logging
     image: ${RAGAS_SERVICE_IMAGE:-genai-rag-ragas-service:local}
     build:
       context: .
@@ -86,6 +96,7 @@ services:
     networks:
       - rag-network
   keycloak-admin-init:
+    logging: *logging
     image: quay.io/keycloak/keycloak:26.8@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
     depends_on:
       keycloak:
@@ -112,6 +123,7 @@ services:
     networks:
       - rag-network
   postgres:
+    logging: *logging
     image: pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
     restart: unless-stopped
     mem_limit: 1g
@@ -133,6 +145,7 @@ services:
     networks:
       - rag-network
   rustfs:
+    logging: *logging
     image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
     restart: unless-stopped
     mem_limit: 512m
@@ -157,6 +170,7 @@ services:
     networks:
       - rag-network
   s3-init:
+    logging: *logging
     image: amazon/aws-cli:2.43.7@sha256:7c55c4b0a46756763006bc78766dcbcbb30f1642f26a5ec73b31af255bff12bd
     depends_on:
       rustfs:
@@ -177,6 +191,7 @@ services:
     networks:
       - rag-network
   clamav:
+    logging: *logging
     image: clamav/clamav:1.5.5-debian@sha256:486d0e5f2f54efe773304043ea26b74b1e4d64d7d22c54b32e596ad3634c58fd
     restart: unless-stopped
     mem_limit: 2g
@@ -187,9 +202,19 @@ services:
     networks:
       - rag-network
   docling:
+    logging: *logging
     image: quay.io/docling-project/docling-serve-cpu:v1.43.0@sha256:1e16b2a58b0c54aece1b2fbed1f6fa6c9934d6b35222fd4678dd4f92aaecb731
     restart: unless-stopped
     mem_limit: 6g
+    # Parses untrusted files: no way out (network "parse"), no rights, and nothing it writes outlives a restart.
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=2g,mode=1777
+      - /opt/app-root/src/.cache/Microsoft:rw,nosuid,nodev,size=16m,mode=1777
     environment:
       DOCLING_SERVE_MAX_NUM_PAGES: "100"
       DOCLING_SERVE_MAX_FILE_SIZE: "52428800"
@@ -209,11 +234,20 @@ services:
       retries: 10
       start_period: 120s
     networks:
-      - rag-network
+      - parse
   redis:
+    logging: *logging
     image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     restart: unless-stopped
     mem_limit: 256m
+    user: redis
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /data
     command:
       - redis-server
       - --maxmemory
@@ -224,14 +258,35 @@ services:
       - ""
       - --appendonly
       - "no"
+      # Only rag-service shares a network with Redis, so there is no password; the rule leaves it the cache's own keys
+      # and commands.
+      - --user
+      - default
+      - "on"
+      - nopass
+      - resetkeys
+      - "~rag:*"
+      - resetchannels
+      - "-@all"
+      - +ping
+      - +hello
+      - +client
+      - +info
+      - +select
+      - +get
+      - +set
+      - +del
+      - +unlink
+      - +scan
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 10
     networks:
-      - rag-network
+      - cache
   rag-service:
+    logging: *logging
     image: ${RAG_IMAGE:-genai-rag-mvp:local}
     build:
       context: .
@@ -258,8 +313,6 @@ services:
         condition: service_healthy
       extractor-service:
         condition: service_healthy
-    env_file:
-      - .env
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8080/actuator/health"]
       interval: 5s
@@ -340,9 +393,65 @@ services:
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${RAG_TRACING_SAMPLING_PROBABILITY:-1.0}
       KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-https://auth.localhost}/realms/rag
       KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/rag/protocol/openid-connect/certs
+      # Passed on only when the env files set them; the defaults are in application.yml. A new setting must be listed
+      # here (scripts/testing/test_compose_environment.py checks it): the container no longer receives the whole .env.
+      EXTRACTOR_TIMEOUT_MS:
+      INFOMANIAK_AI_API_KEY:
+      INFOMANIAK_AI_PRODUCT_ID:
+      INFOMANIAK_AI_CHAT_MODEL:
+      INFOMANIAK_AI_AGENT_PLANNER_MODEL:
+      INFOMANIAK_AI_EMBEDDING_MODEL:
+      INFOMANIAK_AI_RERANK_MODEL:
+      RAG_AGENT_QUERY_RATE_LIMIT_PER_MINUTE:
+      RAG_API_AUDIENCE:
+      RAG_CATALOG_BUDGET:
+      RAG_CORRECTIVE_ENABLED:
+      RAG_CORRECTIVE_GRADER_ENABLED:
+      RAG_CORRECTIVE_MAX_ROUNDS:
+      RAG_CORRECTIVE_SCORE_LOWER:
+      RAG_CORRECTIVE_SCORE_UPPER:
+      RAG_CORRECTIVE_SUGGESTIONS_BUDGET:
+      RAG_CORRECTIVE_SUGGESTIONS_ENABLED:
+      RAG_DATABASE_RUNTIME_ROLE:
+      RAG_GENERATION_FOLLOW_UPS:
+      RAG_GENERATION_FOLLOW_UPS_BUDGET:
+      RAG_GENERATION_GROUNDING_RETRY:
+      RAG_IMPROVEMENT_SETTINGS_CACHE_TTL:
+      RAG_INDEXING_LEASE_DURATION:
+      RAG_INDEXING_LEASE_RECOVERY_INTERVAL:
+      RAG_INDEXING_LEASE_RENEWAL_INTERVAL:
+      RAG_LIMITS_BATCH_BYTES:
+      RAG_LIMITS_BATCH_FILES:
+      RAG_LIMITS_EXTRACTED_CHARACTERS:
+      RAG_LIMITS_FILE_BYTES:
+      RAG_LIMITS_INDEX_BYTES:
+      RAG_LIMITS_STORAGE_BYTES:
+      RAG_LOCAL_ANSWERS_API_KEY:
+      RAG_LOCAL_ANSWERS_BASE_URL:
+      RAG_LOCAL_ANSWERS_MODEL:
+      RAG_LOCAL_ANSWERS_REQUEST_TIMEOUT_MS:
+      RAG_LOCAL_CHAT_API_KEY:
+      RAG_LOCAL_CHAT_BASE_URL:
+      RAG_LOCAL_CHAT_MODEL:
+      RAG_LOCAL_EMBEDDING_API_KEY:
+      RAG_LOCAL_EMBEDDING_BASE_URL:
+      RAG_LOCAL_EMBEDDING_MODEL:
+      RAG_LOCAL_MAX_RETRIES:
+      RAG_LOCAL_REQUEST_TIMEOUT_MS:
+      RAG_RETRIEVAL_BROAD_QUESTIONS:
+      RAG_RETRIEVAL_MAX_PER_DOCUMENT:
+      RAG_RETRIEVAL_NEIGHBOURS:
+      RAG_ROUTER_TIMEOUT_MS:
+      S3_API_CALL_TIMEOUT:
+      S3_CONNECT_TIMEOUT:
+      S3_REGION:
+      S3_SOCKET_TIMEOUT:
     networks:
       - rag-network
+      - parse
+      - cache
   rag-quality-agent:
+    logging: *logging
     image: ${RAG_QUALITY_AGENT_IMAGE:-genai-rag-quality-agent:local}
     build:
       context: .
@@ -362,8 +471,6 @@ services:
     depends_on:
       rag-service:
         condition: service_healthy
-    env_file:
-      - .env
     environment:
       RAG_QUALITY_AGENT_ENABLED: ${RAG_QUALITY_AGENT_ENABLED:-false}
       RAG_QUALITY_AGENT_INTERNAL_TOKEN: ${RAG_QUALITY_AGENT_INTERNAL_TOKEN:-}
@@ -383,6 +490,7 @@ services:
     networks:
       - rag-network
   security-service:
+    logging: *logging
     image: ${SECURITY_IMAGE:-genai-security:local}
     build:
       context: .
@@ -424,9 +532,14 @@ services:
       RAG_GITHUB_ORG_BROKER_TOKEN_URI: http://keycloak:8080/realms/rag/broker/github/token
       # Questions a day for each account without full access; 0 turns the cap off.
       RAG_DAILY_QUESTIONS_PER_USER: ${RAG_DAILY_QUESTIONS_PER_USER:-200}
+      KEYCLOAK_CLIENT_ID:
+      RAG_API_AUDIENCE:
+      RAG_GITHUB_ORG_RECHECK_SECONDS:
     networks:
+      - edge
       - rag-network
   extractor-service:
+    logging: *logging
     image: ${EXTRACTOR_IMAGE:-genai-extractor:local}
     build:
       context: .
@@ -463,9 +576,16 @@ services:
       DOCLING_TIMEOUT_MS: "310000"
       EXTRACTOR_API_TOKEN: ${EXTRACTOR_API_TOKEN:?set EXTRACTOR_API_TOKEN}
       EXTRACTOR_MAX_CONCURRENT: ${EXTRACTOR_MAX_CONCURRENT:-2}
+      EXTRACTOR_OUTPUT_PREFIX:
+      S3_API_CALL_TIMEOUT:
+      S3_CONNECT_TIMEOUT:
+      S3_REGION:
+      S3_SOCKET_TIMEOUT:
     networks:
+      - parse
       - rag-network
   frontend:
+    logging: *logging
     image: ${FRONTEND_IMAGE:-genai-frontend:local}
     build:
       context: .
@@ -489,8 +609,9 @@ services:
       timeout: 5s
       retries: 3
     networks:
-      - rag-network
+      - edge
   portainer:
+    logging: *logging
     image: portainer/portainer-ce:2.45.5@sha256:5511b5ce4f5d40edc4cacb639e1e901cb13483caebbe921fd8b2818bfe556d6a
     profiles: ["ops"]
     restart: unless-stopped
@@ -501,9 +622,17 @@ services:
       - "portainer-data:/data"
     networks:
       - rag-network
+# edge: what a browser reaches. rag-network: the application and its stores. parse and cache have no way out: the
+# parser of untrusted files, and Redis, each with only the services that call them.
 networks:
+  edge:
+    driver: bridge
   rag-network:
     driver: bridge
+  parse:
+    internal: true
+  cache:
+    internal: true
 
 volumes:
   keycloak-data:
