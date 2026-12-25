@@ -29,6 +29,17 @@ the only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- Both were updated in place to `bafa254` on 2026-12-25 after CI passed: phase 4 of
+  [optimization plan round 3](docs/optimization-plan-3.md) (rag-service connects as the restricted `rag_app` account;
+  separate networks, with Docling and Redis read-only and on internal ones; log rotation; the audit head in backups;
+  `scripts/ops/watch.sh`; per-call time limits, one retry, answers cached for an hour and embeddings for seven days; a
+  Redis breaker; follow-up questions only on request). No migration (Flyway stays at 57). Both were backed up first
+  (`before-bafa254`); the dev_test_2 backup passed `restore-drill.sh`, the VM's was not fetched or drilled. The VM runs
+  `integration-20261225-bafa254` with `integration-20261225-598a4bd` kept for rollback. On both: initializers exit 0,
+  structured 401 on the three APIs, only `rag_app` connected to the database and without rights to change audit events
+  or create tables, the frontend cannot reach PostgreSQL, Docling cannot reach the internet, no rag-service error logs.
+  No question was asked signed in, "Suggest questions" was not tried, and no paid suite was run. Commit pins for the CI
+  actions (B8) were reverted because the repository's allowed-actions list refuses them.
 - Both were updated in place to `598a4bd` on 2026-12-25 after CI passed: phase 3 of
   [optimization plan round 3](docs/optimization-plan-3.md) (automatic screening, one "Add files" dialog, catalog
   groups, `POST /api/search`, sample files, shorter answers, Admin opening with readiness). No migration (Flyway stays
