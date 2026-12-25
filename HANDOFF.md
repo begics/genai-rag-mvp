@@ -29,6 +29,13 @@ the only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- Both were updated in place to `598a4bd` on 2026-12-25 after CI passed: phase 3 of
+  [optimization plan round 3](docs/optimization-plan-3.md) (automatic screening, one "Add files" dialog, catalog
+  groups, `POST /api/search`, sample files, shorter answers, Admin opening with readiness). No migration (Flyway stays
+  at 57). Both were backed up first (`before-598a4bd`); the dev_test_2 backup passed `restore-drill.sh`, the VM's was
+  not fetched or drilled. The VM runs `integration-20261225-598a4bd` with `integration-20261225-f8bf910` kept for
+  rollback. On both: initializers exit 0, structured 401 on the three APIs, the new Library assets served, no rag-service
+  error logs. The search was not tried signed in, and the paid live suites of D6 were not run.
 - Both were updated in place to `f8bf910` on 2026-12-25 after CI passed: the difficulty router is on
   (`RAG_ROUTER_ENABLED`, default true in Compose) and the Ask page has an Auto depth, used by default. Both were backed
   up first (`before-f8bf910`); the dev_test_2 backup passed `restore-drill.sh`, the VM's was not fetched or drilled.
