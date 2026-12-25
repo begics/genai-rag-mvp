@@ -1,0 +1,8 @@
+# service, the variable that selects its image in compose.yaml, the image a local build creates
+rag-service RAG_IMAGE genai-rag-mvp:local
+rag-quality-agent RAG_QUALITY_AGENT_IMAGE genai-rag-quality-agent:local
+ragas-service RAGAS_SERVICE_IMAGE genai-rag-ragas-service:local
+security-service SECURITY_IMAGE genai-security:local
+frontend FRONTEND_IMAGE genai-frontend:local
+extractor-service EXTRACTOR_IMAGE genai-extractor:local
+keycloak KEYCLOAK_IMAGE rag-keycloak:local

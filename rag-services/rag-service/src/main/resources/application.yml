@@ -2,7 +2,11 @@ spring:
   application.name: genai-rag-mvp
   # Request threads block on model, Docling, and S3 calls; virtual threads keep that cheap.
   threads.virtual.enabled: true
-  config.import: optional:file:../../.env[.properties],optional:file:.env[.properties]
+  config.import:
+    - "optional:file:../../.env[.properties]"
+    - "optional:file:.env[.properties]"
+    # This service's storage account in Compose (platform-core/storage/init-storage.sh).
+    - "optional:configtree:${storage.account.dir:/run/storage}/"
   data.redis:
     host: ${RAG_CACHE_REDIS_HOST:localhost}
     port: ${RAG_CACHE_REDIS_PORT:6379}

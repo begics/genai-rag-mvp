@@ -144,8 +144,9 @@ Environments: the local stack **`dev_test_2`** (paid tests run only here, on req
 - **dev_test_2:** `sh scripts/local-development/deploy-dev-test-2.sh` builds and starts the stack from the working
   tree (keep it clean and on the commit you mean to deploy).
 - **VM:** `sh scripts/local-development/release-integration-test.sh main` uploads the commit as
-  `~/releases/integration-<date>-<sha>`, copies the env files from the running release, validates and deploys it, and
-  keeps the previous release folder.
+  `~/releases/integration-<date>-<sha>`, copies the env files from the running release, pulls the images CI built and
+  tested for that commit, backs up, deploys them by digest (`images.env` in the release folder) and keeps the previous
+  release folder. The commit must be on `main` with a green CI; `--build` builds the images on the VM instead.
 
 ### Check after deploying
 
@@ -160,9 +161,12 @@ Run the release's Compose command in the kept release folder:
 
 ```sh
 cd ~/releases/<previous release>
-docker compose --profile ragas --env-file .env --env-file .env.integration_test \
-  -f compose.yaml -f compose.integration_test.yaml up -d --build --wait --wait-timeout 1200
+docker compose --profile ragas --env-file .env --env-file .env.integration_test --env-file images.env \
+  -f compose.yaml -f compose.integration_test.yaml up -d --no-build --wait --wait-timeout 1200
 ```
+
+A release that has no `images.env` (up to `bafa254`, or made with `--build`) is rebuilt instead: leave out
+`--env-file images.env` and use `--build`.
 
 This is only safe when no migration ran since; otherwise restore the backup first, as described in
 [operations](operations.md).

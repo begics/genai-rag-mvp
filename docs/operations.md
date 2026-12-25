@@ -237,6 +237,34 @@ controls, retention, recovery point and recovery time objectives before
 operationalizing this procedure. Keep secret material separately protected;
 never write it into a release manifest or test report.
 
+## Storage accounts
+
+RustFS has one account per service. The one-shot `s3-init` creates them
+(`platform-core/storage/init-storage.sh`) and is the only container besides
+RustFS that receives `S3_ACCESS_KEY` / `S3_SECRET_KEY`:
+
+| Account | May |
+| --- | --- |
+| `rag-service` | list the document bucket; read, write and delete its objects |
+| `extractor-service` | read an object by its key; write below `extracted/`; not list, delete or overwrite uploads |
+
+`s3-init` generates each secret once and writes it to a volume only that
+service mounts (`s3-rag-service`, `s3-extractor-service`, at `/run/storage`).
+To replace the secrets, remove both volumes while the stack is down and start
+it again; documents are not affected. Outside Compose the services read
+`S3_ACCESS_KEY` and `S3_SECRET_KEY` as before. The optional Langfuse overlay
+still uses the root key.
+
+## Images
+
+CI builds and tests the seven application images and pushes them to
+`ghcr.io/<owner>/<repository>/<service>`: first as `ci-<commit>`, then, once
+every CI job has passed, the same image as `<commit>`. The VM release pulls
+that tag, records the digests in the release's `images.env`, runs them without
+building, and afterwards removes published images that neither this nor the
+previous release names. The images hold code only, no settings, and are for
+amd64; `dev_test_2` still builds from the working tree.
+
 ## Scripted backups and restore drill
 
 - `scripts/ops/backup.sh` runs on the Docker host of a stack. It writes

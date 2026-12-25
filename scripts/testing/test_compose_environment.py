@@ -4,8 +4,9 @@ import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-# Set by the overlay that turns the feature on, or fixed in the image.
+# Set by the overlay that turns the feature on, fixed in the image, or kept from the service.
 ELSEWHERE = {"LANGFUSE_OTEL_AUTHORIZATION", "LANGSMITH_API_KEY", "LANGSMITH_PROJECT", "RAG_CACHE_REDIS_PORT",
+             "S3_ACCESS_KEY", "S3_SECRET_KEY",  # each service reads its own from the volume s3-init writes
              "RAG_OTLP_TRACING_ENDPOINT", "RAG_TRACING_SAMPLING_PROBABILITY", "SERVER_PORT"}
 SERVICES = {"rag-service": ["rag-service", "shared-spring-common", "shared-docling-client", "shared-libs-and-api"],
             "rag-quality-agent": ["quality-agent"], "security-service": ["security-service", "shared-spring-common"],
@@ -31,6 +32,11 @@ class ComposeEnvironmentTest(unittest.TestCase):
 
     def test_no_service_receives_a_whole_environment_file(self):
         self.assertNotIn("env_file", (ROOT / "compose.yaml").read_text())
+
+    def test_only_the_storage_setup_receives_the_root_key(self):
+        for service in SERVICES:
+            with self.subTest(service=service):
+                self.assertNotIn("${S3_SECRET_KEY", service_block(service))
 
 
 if __name__ == "__main__":

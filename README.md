@@ -342,7 +342,7 @@ ports through that connection. From your workstation,
 `scripts/local-development/release-integration-test.sh [--reset] [--host alias] [git-ref]`
 uploads a git ref (default `main`) as a new `~/releases/integration-<date>-<sha>` folder on the
 VM, copies the ignored env files from the current release, validates the Compose configuration
-and deploys. The previous release stays for rollback. `--reset` first removes the running stack
+and deploys the images CI tested for that commit from `ghcr.io` (`--build` builds them on the VM instead). The previous release stays for rollback. `--reset` first removes the running stack
 with its volumes and images, which deletes all indexed data and Keycloak data. The deploy and
 live-gate scripts locate the project from their own path, so they also run in the VM's release
 folders, which have no `.git`.

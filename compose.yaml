@@ -171,23 +171,25 @@ services:
       - rag-network
   s3-init:
     logging: *logging
-    image: amazon/aws-cli:2.43.7@sha256:7c55c4b0a46756763006bc78766dcbcbb30f1642f26a5ec73b31af255bff12bd
+    # The server image contains the RustFS admin client.
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
     depends_on:
       rustfs:
         condition: service_healthy
+    # Root only to write the new, root-owned account volumes.
+    user: "0"
+    security_opt:
+      - no-new-privileges:true
     environment:
-      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY}
-      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY}
-      AWS_DEFAULT_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY}
       S3_BUCKET: ${S3_BUCKET:-rag-documents}
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - |
-        until aws --endpoint-url http://rustfs:9000 s3api list-buckets >/dev/null 2>&1; do
-          sleep 2
-        done
-        aws --endpoint-url http://rustfs:9000 s3api head-bucket --bucket "$$S3_BUCKET" >/dev/null 2>&1 ||
-          aws --endpoint-url http://rustfs:9000 s3api create-bucket --bucket "$$S3_BUCKET"
+      EXTRACTOR_OUTPUT_PREFIX:
+    volumes:
+      - "./platform-core/storage/init-storage.sh:/opt/init-storage.sh:ro"
+      - "s3-rag-service:/accounts/rag-service"
+      - "s3-extractor-service:/accounts/extractor-service"
+    entrypoint: ["/bin/sh", "/opt/init-storage.sh"]
     networks:
       - rag-network
   clamav:
@@ -319,13 +321,14 @@ services:
       timeout: 5s
       retries: 3
       start_period: 90s
+    # This service's own storage account, written by s3-init; it never sees the root key.
+    volumes:
+      - "s3-rag-service:/run/storage:ro"
     environment:
       DATABASE_URL: jdbc:postgresql://postgres:5432/rag
       DATABASE_USERNAME: ${DATABASE_USERNAME:-rag}
       DATABASE_PASSWORD: ${DATABASE_PASSWORD:?set DATABASE_PASSWORD}
       S3_ENDPOINT: http://rustfs:9000
-      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY}
-      S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY}
       S3_BUCKET: ${S3_BUCKET:-rag-documents}
       CLAMAV_HOST: clamav
       CLAMAV_PORT: "3310"
@@ -567,10 +570,11 @@ services:
       timeout: 5s
       retries: 3
       start_period: 60s
+    # This service's own storage account, written by s3-init; it never sees the root key.
+    volumes:
+      - "s3-extractor-service:/run/storage:ro"
     environment:
       S3_ENDPOINT: http://rustfs:9000
-      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY}
-      S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY}
       S3_BUCKET: ${S3_BUCKET:-rag-documents}
       DOCLING_BASE_URL: http://docling:5001
       DOCLING_TIMEOUT_MS: "310000"
@@ -638,5 +642,7 @@ volumes:
   keycloak-data:
   rag-data:
   rustfs-data:
+  s3-rag-service:
+  s3-extractor-service:
   portainer-data:
   ragas-data:

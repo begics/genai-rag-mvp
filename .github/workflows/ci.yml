@@ -150,9 +150,14 @@ jobs:
     name: build images
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write # only the publish step gets the token, and only on main
     steps:
       - name: Check out source
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       # Pull requests that only touch docs, tests or agent instructions cannot change the images.
       - name: Decide whether the images need building
@@ -194,6 +199,16 @@ jobs:
         if: steps.changes.outputs.build == 'true'
         run: sh scripts/testing/test-keycloak-init.sh
 
+      - name: Test storage accounts
+        if: steps.changes.outputs.build == 'true'
+        run: sh scripts/testing/test-storage-accounts.sh
+
+      - name: Publish the tested images as candidates
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: sh scripts/ci/publish-images.sh candidate
+
   # Aggregates the parallel jobs into one status check for an optional branch rule.
   verify:
     name: verify
@@ -210,3 +225,24 @@ jobs:
           for result in $RESULTS; do
             [ "$result" = "success" ] || exit 1
           done
+
+  # Every job passed: the candidates become the images release-integration-test.sh deploys.
+  publish:
+    name: publish images
+    needs: [verify]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Release the tested images
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: sh scripts/ci/publish-images.sh release | tee -a "$GITHUB_STEP_SUMMARY"
