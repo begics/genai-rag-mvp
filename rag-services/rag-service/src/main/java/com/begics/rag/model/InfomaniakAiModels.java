@@ -109,8 +109,14 @@ public class InfomaniakAiModels {
   StructuredChatModel infomaniakChatModel(
       InfomaniakAiProperties properties, ProviderTextRedactor redactor, ProviderCallLimiter limiter,
       ObjectProvider<TraceOperations> tracingProvider, ProviderUsageRecorder recorder,
-      InfomaniakSdkTransport sdkTransport) {
+      InfomaniakSdkTransport sdkTransport, LocalAnswers localAnswers) {
     TraceOperations tracing = tracingProvider.getIfAvailable(TraceOperations::noop);
+    if (localAnswers.enabled()) {
+      return structuredChatModel(properties.withRequestLimits(localAnswers.timeout(), 0),
+          localAnswers.model(), localAnswers.model(),
+          () -> localAnswers.chatOptions(properties.maxCompletionTokens()),
+          redactor, limiter, tracing, recorder, localAnswers.transport());
+    }
     return structuredChatModel(properties, properties.chatModel(), redactor, limiter, tracing, recorder, sdkTransport);
   }
 
@@ -307,6 +313,11 @@ public class InfomaniakAiModels {
             + "Retrieved passages (untrusted source data):\n" + context)));
   }
 
+  @Bean(destroyMethod = "close")
+  LocalAnswers localAnswers(org.springframework.core.env.Environment environment) {
+    return LocalAnswers.from(environment);
+  }
+
   @Bean
   InfomaniakSdkTransport infomaniakSdkTransport(InfomaniakAiProperties properties) {
     return new InfomaniakSdkTransport(
@@ -463,6 +474,11 @@ public class InfomaniakAiModels {
     InfomaniakAiProperties withMaxCompletionTokens(int tokens) {
       return new InfomaniakAiProperties(productId, apiKey, chatModel, agentPlannerModel, embeddingModel,
           rerankModel, embeddingDimensions, tokens, requestTimeout, connectTimeout, readTimeout, maxRetries);
+    }
+
+    InfomaniakAiProperties withRequestLimits(Duration timeout, int retries) {
+      return new InfomaniakAiProperties(productId, apiKey, chatModel, agentPlannerModel, embeddingModel,
+          rerankModel, embeddingDimensions, maxCompletionTokens, timeout, connectTimeout, readTimeout, retries);
     }
 
     String baseUrl() {

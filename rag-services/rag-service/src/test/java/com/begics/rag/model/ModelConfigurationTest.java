@@ -200,6 +200,39 @@ class ModelConfigurationTest {
         });
   }
 
+  @Test
+  void localAnswersReplaceOnlyTheChatModel() {
+    contextRunner.withPropertyValues(infomaniakWith(
+        "rag.local-answers.base-url=http://host.docker.internal:8090/v1",
+        "rag.local-answers.model=local-answers")).run(context -> {
+          assertThat(context).hasNotFailed();
+          assertThat(context.getBean(StructuredChatModel.class).modelId()).isEqualTo("local-answers");
+          assertThat(context.getBean(EmbeddingModel.class).modelId()).isEqualTo("test-embedding");
+          assertThat(context.getBean(Reranker.class)).isInstanceOf(InfomaniakReranker.class);
+          assertThat(context.getBean(AgentPlanner.class).modelId()).isEqualTo("google/gemma-4-31B-it");
+        });
+  }
+
+  @Test
+  void localAnswersNeedBothSettingsALocalAddressAndAValidTimeout() {
+    rejectsLocalAnswers("Set both RAG_LOCAL_ANSWERS_BASE_URL and RAG_LOCAL_ANSWERS_MODEL, or neither",
+        "rag.local-answers.base-url=http://127.0.0.1:8090/v1");
+    rejectsLocalAnswers("Set both RAG_LOCAL_ANSWERS_BASE_URL and RAG_LOCAL_ANSWERS_MODEL, or neither",
+        "rag.local-answers.model=local-answers");
+    rejectsLocalAnswers("RAG_LOCAL_ANSWERS_BASE_URL must be an HTTP(S) loopback or host.docker.internal base URL",
+        "rag.local-answers.base-url=https://api.example.com/v1", "rag.local-answers.model=local-answers");
+    rejectsLocalAnswers("RAG_LOCAL_ANSWERS_REQUEST_TIMEOUT_MS must be between 1 and 300000",
+        "rag.local-answers.base-url=http://127.0.0.1:8090/v1", "rag.local-answers.model=local-answers",
+        "rag.local-answers.request-timeout-ms=300001");
+  }
+
+  private void rejectsLocalAnswers(String message, String... settings) {
+    contextRunner.withPropertyValues(infomaniakWith(settings)).run(context -> {
+      assertThat(context).hasFailed();
+      assertThat(context.getStartupFailure()).hasStackTraceContaining(message);
+    });
+  }
+
   private static String[] infomaniakWith(String... extra) {
     var values = new java.util.ArrayList<>(java.util.List.of(
         "rag.provider=infomaniak",

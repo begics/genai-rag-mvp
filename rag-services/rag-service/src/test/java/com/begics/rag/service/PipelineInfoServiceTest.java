@@ -23,6 +23,21 @@ class PipelineInfoServiceTest {
   }
 
   @Test
+  void namesTheLocalAnswerModelWhileSearchStaysHosted() {
+    var environment = new MockEnvironment()
+        .withProperty("rag.provider", "infomaniak")
+        .withProperty("rag.infomaniak.chat-model", "answer-model")
+        .withProperty("rag.infomaniak.embedding-model", "hosted-embedding")
+        .withProperty("rag.local-answers.model", "local-model");
+
+    var result = new PipelineInfoService(environment).current();
+
+    assertThat(result.chatModel()).isEqualTo("local-model");
+    assertThat(result.chatService()).isEqualTo("Local OpenAI-compatible Chat Completions API");
+    assertThat(result.embeddingModel()).isEqualTo("hosted-embedding");
+  }
+
+  @Test
   void reportsDeploymentFixedPlannerSeparatelyFromTheAnswerModel() {
     var environment = new MockEnvironment()
         .withProperty("rag.provider", "infomaniak")

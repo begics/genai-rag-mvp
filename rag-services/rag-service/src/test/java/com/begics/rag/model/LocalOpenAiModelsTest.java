@@ -30,6 +30,7 @@ class LocalOpenAiModelsTest {
   private String embeddingUrl;
   private String chatRequest;
   private String embeddingRequest;
+  private String chatAuthorization;
 
   @BeforeEach
   void startLoopbackServers() throws IOException {
@@ -109,6 +110,30 @@ class LocalOpenAiModelsTest {
     });
   }
 
+  @Test
+  void answersAndChecksGroundingLocallyWithoutSendingTheInfomaniakKey() {
+    new ApplicationContextRunner()
+        .withUserConfiguration(InfomaniakAiModels.class, InfomaniakGroundingVerifier.class)
+        .withBean(ProviderUsageRecorder.class, () -> org.mockito.Mockito.mock(ProviderUsageRecorder.class))
+        .withBean(ObjectMapper.class, () -> JsonMapper.builder().build())
+        .withPropertyValues(
+            "rag.provider=infomaniak", "rag.infomaniak.product-id=1", "rag.infomaniak.api-key=hosted-key",
+            "rag.infomaniak.chat-model=hosted-chat", "rag.infomaniak.embedding-model=hosted-embed",
+            "rag.infomaniak.rerank-model=hosted-rerank",
+            "rag.local-answers.base-url=" + chatUrl, "rag.local-answers.model=local-answers")
+        .run(context -> {
+          assertThat(context).hasNotFailed();
+          assertThat(context.getBean(StructuredChatModel.class).answer("What is stated?", "The source."))
+              .isEqualTo("Local answer based on the source.");
+          assertThat(chatRequest).contains("local-answers").doesNotContain("hosted-chat");
+          assertThat(chatAuthorization).isEqualTo("Bearer local");
+
+          assertThat(context.getBean(GroundingVerifier.class).isGrounded("question", "answer", "passages")).isTrue();
+          assertThat(chatRequest).contains("json_schema", "local-answers");
+          assertThat(chatAuthorization).isEqualTo("Bearer local");
+        });
+  }
+
   private ApplicationContextRunner runner() {
     return new ApplicationContextRunner()
         .withUserConfiguration(
@@ -125,6 +150,7 @@ class LocalOpenAiModelsTest {
   }
 
   private void chat(HttpExchange exchange) throws IOException {
+    chatAuthorization = exchange.getRequestHeaders().getFirst("Authorization");
     chatRequest = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
     String content = chatRequest.contains("json_schema") ? groundingContent.get() : chatContent.get();
     write(exchange, Map.of(

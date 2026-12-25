@@ -66,6 +66,7 @@ public class PipelineInfoService {
           List.of());
     }
     if ("infomaniak".equalsIgnoreCase(provider)) {
+      String localAnswerModel = environment.getProperty("rag.local-answers.model", "").strip();
       return new PipelineInfoResponse(
           "Infomaniak AI",
           "OpenAI-compatible Embeddings API",
@@ -73,8 +74,10 @@ public class PipelineInfoService {
           environment.getProperty("rag.embedding-dimensions", Integer.class, 800),
           "Cohere-compatible Rerank API",
           environment.getProperty("rag.infomaniak.rerank-model", "Not configured"),
-          "OpenAI-compatible Chat Completions API",
-          environment.getProperty("rag.infomaniak.chat-model", "Not configured"),
+          localAnswerModel.isEmpty()
+              ? "OpenAI-compatible Chat Completions API" : "Local OpenAI-compatible Chat Completions API",
+          localAnswerModel.isEmpty()
+              ? environment.getProperty("rag.infomaniak.chat-model", "Not configured") : localAnswerModel,
           "Infomaniak structured-output planner · "
               + agentPlannerModel()
               + " · configured, not live health-checked",

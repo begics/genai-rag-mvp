@@ -41,10 +41,10 @@ public class LocalOpenAiModels {
       throw new IllegalStateException("RAG_GUARDRAILS_MAX_COMPLETION_TOKENS must be between 1 and 8192");
     }
     return new LocalOpenAiProperties(
-        localBaseUrl(chatUrl, "RAG_LOCAL_CHAT_BASE_URL"),
+        localBaseUrl(chatUrl, "RAG_LOCAL_CHAT_BASE_URL", false),
         environment.getProperty("rag.local.chat-api-key", "local"),
         chatModel,
-        localBaseUrl(embeddingUrl, "RAG_LOCAL_EMBEDDING_BASE_URL"),
+        localBaseUrl(embeddingUrl, "RAG_LOCAL_EMBEDDING_BASE_URL", false),
         environment.getProperty("rag.local.embedding-api-key", "local"),
         embeddingModel,
         EmbeddingDimensions.configured(environment),
@@ -214,12 +214,14 @@ public class LocalOpenAiModels {
     return value.strip();
   }
 
-  private static String localBaseUrl(String value, String setting) {
+  /** Accepts loopback only, plus Docker Desktop's name for the host when the service itself runs in a container. */
+  static String localBaseUrl(String value, String setting, boolean allowContainerHost) {
     try {
       URI uri = URI.create(value);
       String host = uri.getHost();
       boolean loopback = "localhost".equalsIgnoreCase(host) || "127.0.0.1".equals(host)
-          || "::1".equals(host) || "[::1]".equals(host);
+          || "::1".equals(host) || "[::1]".equals(host)
+          || (allowContainerHost && "host.docker.internal".equalsIgnoreCase(host));
       if (!("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
           || !loopback || uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null
           || (uri.getPort() == 0 || uri.getPort() > 65_535)) {
@@ -227,7 +229,8 @@ public class LocalOpenAiModels {
       }
       return uri.toString().replaceAll("/+$", "");
     } catch (IllegalArgumentException exception) {
-      throw new IllegalStateException(setting + " must be an HTTP(S) loopback base URL without credentials or query",
+      throw new IllegalStateException(setting + " must be an HTTP(S) loopback"
+          + (allowContainerHost ? " or host.docker.internal" : "") + " base URL without credentials or query",
           exception);
     }
   }
