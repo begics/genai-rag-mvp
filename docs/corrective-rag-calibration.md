@@ -70,3 +70,26 @@ search, reranking and the grader) already found the answer, so no second search 
 the second search mostly confirms that a question is not covered, at about 0.4 s and two to three extra calls each
 time; whether it rescues answers in a real library is best read from `rag.crag.rescued` against
 `rag.crag.corrections` over time.
+
+### Results of 2026-12-25 (dev_test_2, grounding set, dev/test split): thresholds unchanged at 0.5 / 0.01
+
+Fitted without provider calls from the D1 reports (arms A2, A3 and D, eight runs, release `5238403`) and from the local
+answer run (arm A3, release `191a285`), with `scripts/testing/threshold-calibration.sh`. The D1 release did not log
+the first score of questions searched again, so 272 of its 1600 answers are left out; the local run logs all of them.
+
+| Source | On test | Uncovered questions that skip the model check | Answered questions cut off | Checks saved |
+|---|---|---|---|---|
+| Local run, 104 test questions | fitted 1.000 / 0.376 | 0 | 0 | 18 |
+| | configured 0.5 / 0.01 | 40 | 0 | 82 |
+| D1, 724 test answers | fitted 1.000 / 0.376 | 0 | 0 | 50 |
+| | configured 0.5 / 0.01 | 320 | 0 | 656 |
+
+The D1 rows repeat the same questions over eight runs, so they are not 724 independent observations.
+
+- **Reading:** the score ranges overlap completely. A question about a fact missing from the right document scores as
+  high as an answerable one, so no upper threshold separates them; the fit gives up and sends everything to the model
+  check. The reranker score measures topic, not whether the answer is there.
+- **Decision:** keep 0.5 / 0.01. `lower` 0.376 fits only this synthetic set: on 2026-12-19 a correctly answered
+  French question on an English document scored 0.026 and would be cut off. `upper` 1.0 means a model check on nearly
+  every question; whether that prevents wrong answers has not been measured. Skipping the check is not itself a wrong
+  answer, because the answer model and the grounding check can still refuse.
