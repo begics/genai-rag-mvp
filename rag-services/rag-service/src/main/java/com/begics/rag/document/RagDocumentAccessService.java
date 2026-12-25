@@ -19,7 +19,7 @@ public class RagDocumentAccessService implements FileWorkflowDocumentAccess {
   public List<IndexedDocument> listDocuments(UUID workspaceId) {
     return documents.listDocuments(workspaceId).stream()
         .map(document -> new IndexedDocument(
-            document.id(), document.source(), document.chunks(), document.indexedBytes()))
+            document.id(), document.source(), document.chunks(), document.indexedBytes(), document.replacedBy()))
         .toList();
   }
 
@@ -32,6 +32,11 @@ public class RagDocumentAccessService implements FileWorkflowDocumentAccess {
   @Override
   public void deleteBySource(UUID workspaceId, String source) {
     documents.deleteBySource(workspaceId, source);
+  }
+
+  @Override
+  public void markReplaced(UUID workspaceId, UUID documentId, UUID replacementId) {
+    documents.markReplaced(workspaceId, documentId, replacementId);
   }
 
   @Override

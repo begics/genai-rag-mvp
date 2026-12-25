@@ -168,6 +168,8 @@ public class SecurityConfiguration {
         .authenticated()
         .requestMatchers(HttpMethod.POST, ApiAccessPolicy.authenticatedPost())
         .authenticated()
+        .requestMatchers(HttpMethod.PUT, ApiAccessPolicy.authenticatedPut())
+        .authenticated()
         .requestMatchers(HttpMethod.DELETE, ApiAccessPolicy.authenticatedDelete())
         .authenticated()
         .requestMatchers("/security/page-access").hasRole("FULL_ACCESS")

@@ -16,7 +16,27 @@ public class IndexedDocumentService {
 
   public List<IndexedDocumentResponse> list(UUID workspaceId) {
     return documents.listDocuments(workspaceId).stream()
-        .map(document -> new IndexedDocumentResponse(document.id(), document.source(), document.chunks()))
+        .map(document -> new IndexedDocumentResponse(document.id(), document.source(), document.chunks(),
+            document.replacedBy()))
         .toList();
+  }
+
+  /**
+   * Marks {@code documentId} as replaced by {@code replacementId} (or current again when null) and returns the
+   * document as listed afterwards.
+   */
+  public IndexedDocumentResponse markReplaced(UUID workspaceId, UUID documentId, UUID replacementId) {
+    try {
+      documents.markReplaced(workspaceId, documentId, replacementId);
+    } catch (java.util.NoSuchElementException missing) {
+      throw new org.springframework.web.server.ResponseStatusException(
+          org.springframework.http.HttpStatus.NOT_FOUND, missing.getMessage());
+    } catch (IllegalArgumentException invalid) {
+      throw new org.springframework.web.server.ResponseStatusException(
+          org.springframework.http.HttpStatus.CONFLICT, invalid.getMessage());
+    }
+    return list(workspaceId).stream().filter(document -> document.id().equals(documentId.toString())).findFirst()
+        .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
+            org.springframework.http.HttpStatus.NOT_FOUND, "The document was not found"));
   }
 }

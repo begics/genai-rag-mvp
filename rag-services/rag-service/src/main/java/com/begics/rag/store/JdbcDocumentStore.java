@@ -32,12 +32,13 @@ public class JdbcDocumentStore implements DocumentStore {
   public List<IndexedDocument> listDocuments(UUID workspaceId) {
     return jdbc.query("""
         select d.id::text, d.source, count(c.id)::integer,
-               coalesce(sum(c.size_bytes), 0)::bigint
+               coalesce(sum(c.size_bytes), 0)::bigint, d.replaced_by::text
           from documents d left join chunks c on c.document_id = d.id
          where d.workspace_id = ?
-         group by d.id, d.source, d.created_at
+         group by d.id, d.source, d.created_at, d.replaced_by
          order by d.created_at desc, d.source
-        """, (rs, row) -> new IndexedDocument(rs.getString(1), rs.getString(2), rs.getInt(3), rs.getLong(4)),
+        """, (rs, row) -> new IndexedDocument(rs.getString(1), rs.getString(2), rs.getInt(3), rs.getLong(4),
+            rs.getString(5)),
         workspaceId);
   }
 
@@ -58,7 +59,7 @@ public class JdbcDocumentStore implements DocumentStore {
     return jdbc.query("""
         select d.id::text, d.source, count(c.id)::integer
           from documents d join chunks c on c.document_id = d.id
-         where d.workspace_id = ?
+         where d.workspace_id = ? and d.replaced_by is null
          group by d.id, d.source, d.created_at
          order by d.created_at desc, d.source
          limit ?
@@ -75,6 +76,27 @@ public class JdbcDocumentStore implements DocumentStore {
         """, rs -> rs.next()
         ? java.util.Optional.of(new SourceChunk(rs.getString(1), rs.getString(2)))
         : java.util.Optional.empty(), documentId, workspaceId, chunkNumber);
+  }
+
+  @Override
+  @Transactional
+  public void markReplaced(UUID workspaceId, UUID documentId, UUID replacementId) {
+    if (documentId.equals(replacementId)) {
+      throw new IllegalArgumentException("A document cannot replace itself");
+    }
+    if (replacementId != null) {
+      // Locks the replacement, so it cannot be marked replaced while it becomes another document's replacement.
+      List<String> replacement = jdbc.query(
+          "select coalesce(replaced_by::text, '') from documents where id = ? and workspace_id = ? for update",
+          (rs, row) -> rs.getString(1), replacementId, workspaceId);
+      if (replacement.isEmpty()) throw new java.util.NoSuchElementException("The newer version was not found");
+      if (!replacement.getFirst().isEmpty()) {
+        throw new IllegalArgumentException("The newer version is itself replaced; choose the current version");
+      }
+    }
+    int updated = jdbc.update("update documents set replaced_by = ? where id = ? and workspace_id = ?",
+        replacementId, documentId, workspaceId);
+    if (updated == 0) throw new java.util.NoSuchElementException("The document was not found");
   }
 
   @Override
@@ -126,6 +148,7 @@ public class JdbcDocumentStore implements DocumentStore {
            where c.embedding is not null
              and c.embedding_model = ?
              and d.workspace_id = ?
+             and d.replaced_by is null
         """ + filterClause + """
            order by c.embedding <=> p.qvec
            limit ?
@@ -141,6 +164,7 @@ public class JdbcDocumentStore implements DocumentStore {
            where p.tsq is not null
              and c.search_vector @@ p.tsq
              and d.workspace_id = ?
+             and d.replaced_by is null
         """ + filterClause + """
            order by ts_rank_cd(c.search_vector, p.tsq) desc, c.id
            limit ?

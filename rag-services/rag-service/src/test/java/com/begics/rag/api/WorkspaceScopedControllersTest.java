@@ -7,6 +7,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
@@ -77,7 +78,7 @@ class WorkspaceScopedControllersTest {
   private final com.begics.rag.service.IdempotentCreations creations = new com.begics.rag.service.IdempotentCreations(
       mock(org.springframework.jdbc.core.JdbcTemplate.class), workspaces, incidents);
   private final MockMvc mvc = MockMvcBuilders.standaloneSetup(
-      new DocumentController(content, workspaces),
+      new DocumentController(content, workspaces, documents),
       new WorkspaceController(workspaces, documents, storage, creations),
       new FeedbackController(feedback, workspaces),
       new SelfImprovementController(selfImprovement, promptVersions, workspaces),
@@ -165,6 +166,25 @@ class WorkspaceScopedControllersTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.filename").value("a.txt"))
         .andExpect(jsonPath("$.matchOffset").value(4));
+  }
+
+  @Test
+  void marksAReplacedVersionInTheResolvedWorkspaceAndClearsTheMark() throws Exception {
+    UUID older = UUID.randomUUID();
+    UUID newer = UUID.randomUUID();
+    when(documents.markReplaced(WORKSPACE_ID, older, newer))
+        .thenReturn(new IndexedDocumentResponse(older.toString(), "v3.txt", 2, newer.toString()));
+    when(documents.markReplaced(WORKSPACE_ID, older, null))
+        .thenReturn(new IndexedDocumentResponse(older.toString(), "v3.txt", 2));
+
+    mvc.perform(json(put("/api/documents/" + older + "/replaced-by"), "{\"documentId\":\"" + newer + "\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.replacedBy").value(newer.toString()));
+    mvc.perform(json(put("/api/documents/" + older + "/replaced-by"), "{\"documentId\":null}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.replacedBy").doesNotExist());
+    mvc.perform(json(put("/api/documents/" + older + "/replaced-by"), "{\"documentId\":\"nope\"}"))
+        .andExpect(status().isBadRequest());
   }
 
   @Test

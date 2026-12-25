@@ -385,6 +385,61 @@ class JdbcDocumentStoreIT {
         .containsExactly("successful retry");
   }
 
+  @Test
+  void aReplacedVersionIsNoLongerSearchedUntilItsReplacementIsDeleted() {
+    String older = save("policy-v3.txt", List.of("allowance 50 francs"), List.of(vector(1, 0)), "test-model", null);
+    String newer = save("policy-v4.txt", List.of("allowance 55 francs"), List.of(vector(0.9f, 0.1f)), "test-model",
+        null);
+    assertThat(search("allowance", vector(1, 0), "test-model", 5)).extracting(RetrievedChunk::documentId)
+        .containsExactlyInAnyOrder(older, newer);
+
+    store.markReplaced(LEGACY, UUID.fromString(older), UUID.fromString(newer));
+
+    assertThat(search("allowance", vector(1, 0), "test-model", 5)).extracting(RetrievedChunk::documentId)
+        .containsExactly(newer);
+    assertThat(store.listDocuments(LEGACY)).filteredOn(document -> document.id().equals(older))
+        .extracting(DocumentStore.IndexedDocument::replacedBy).containsExactly(newer);
+    assertThat(store.listIndexedDocumentsForPlanning(LEGACY, 10)).extracting(DocumentStore.IndexedDocument::id)
+        .containsExactly(newer);
+    // The citation view still opens the old version.
+    assertThat(store.sourceChunk(LEGACY, UUID.fromString(older), 0)).isPresent();
+
+    store.markReplaced(LEGACY, UUID.fromString(older), null);
+    assertThat(search("allowance", vector(1, 0), "test-model", 5)).hasSize(2);
+
+    store.markReplaced(LEGACY, UUID.fromString(older), UUID.fromString(newer));
+    jdbc().update("delete from documents where id = ?::uuid", newer);
+    assertThat(search("allowance", vector(1, 0), "test-model", 5)).extracting(RetrievedChunk::documentId)
+        .containsExactly(older);
+  }
+
+  @Test
+  void onlyACurrentDocumentOfTheSameWorkspaceCanReplaceAnother() {
+    UUID other = UUID.randomUUID();
+    jdbc().update("insert into workspaces(id, name) values (?, ?)", other, "Other");
+    UUID first = UUID.fromString(save("a.txt", List.of("a"), List.of(vector(1, 0)), "test-model", null));
+    UUID second = UUID.fromString(save("b.txt", List.of("b"), List.of(vector(1, 0)), "test-model", null));
+    UUID third = UUID.fromString(save("c.txt", List.of("c"), List.of(vector(1, 0)), "test-model", null));
+    UUID foreign = UUID.fromString(writer.save(other, "f.txt", List.of("f"), List.of(vector(1, 0)), "test-model",
+        null));
+
+    assertThatThrownBy(() -> store.markReplaced(LEGACY, first, first))
+        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("itself");
+    assertThatThrownBy(() -> store.markReplaced(LEGACY, first, foreign))
+        .isInstanceOf(java.util.NoSuchElementException.class);
+    assertThatThrownBy(() -> store.markReplaced(other, first, foreign))
+        .isInstanceOf(java.util.NoSuchElementException.class);
+    store.markReplaced(LEGACY, first, second);
+    // A replaced version cannot stand in for another, so no chain points at an old version and no cycle forms.
+    assertThatThrownBy(() -> store.markReplaced(LEGACY, second, first))
+        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("replaced");
+    assertThatThrownBy(() -> store.markReplaced(LEGACY, third, first))
+        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("replaced");
+    store.markReplaced(LEGACY, second, third);
+    assertThat(search("a b c", vector(1, 0), "test-model", 5)).extracting(RetrievedChunk::documentId)
+        .containsExactly(third.toString());
+  }
+
   private String save(String source, List<String> chunks, List<float[]> embeddings, String model,
       UUID documentId) {
     return writer.save(LEGACY, source, chunks, embeddings, model, documentId);

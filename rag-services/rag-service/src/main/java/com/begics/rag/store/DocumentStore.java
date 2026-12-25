@@ -17,7 +17,23 @@ public interface DocumentStore extends ChunkSearch {
    */
   List<IndexedDocument> listIndexedDocumentsForPlanning(UUID workspaceId, int limit);
   void deleteBySource(UUID workspaceId, String source);
-  record IndexedDocument(String id, String source, int chunks, long indexedBytes) {}
+  /** {@code replacedBy} is the id of the newer version this document was marked as replaced by, or null. */
+  record IndexedDocument(String id, String source, int chunks, long indexedBytes, String replacedBy) {
+    public IndexedDocument(String id, String source, int chunks, long indexedBytes) {
+      this(id, source, chunks, indexedBytes, null);
+    }
+  }
+
+  /**
+   * Marks {@code documentId} as replaced by {@code replacementId}, a current document of the same workspace, or makes
+   * it current again when {@code replacementId} is null. Replaced documents are left out of search.
+   *
+   * @throws java.util.NoSuchElementException when either document is not in the workspace
+   * @throws IllegalArgumentException when a document would replace itself or the replacement is itself replaced
+   */
+  default void markReplaced(UUID workspaceId, UUID documentId, UUID replacementId) {
+    throw new UnsupportedOperationException("This document store cannot mark replaced versions");
+  }
   record SourceChunk(String source, String content) {}
   /**
    * Narrows a search. {@code source} (one exact key or filename) and {@code sources} (up to ten, from @mentions) are

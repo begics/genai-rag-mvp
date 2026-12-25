@@ -17,6 +17,7 @@ public final class ApiAccessPolicy {
       "/api/indexing-jobs/*/approve", "/api/indexing-jobs/*/reject", "/api/indexing-jobs/*/cancel",
       "/api/mcp", "/api/drafts/verify", "/api/query", "/api/query/stream", "/api/agent/query", "/api/agent/query/stream", "/api/feedback"
   };
+  private static final String[] PUT = {"/api/documents/*/replaced-by"};
   private static final String[] DELETE = {"/api/uploads"};
 
   private ApiAccessPolicy() {}
@@ -27,6 +28,10 @@ public final class ApiAccessPolicy {
 
   public static String[] authenticatedPost() {
     return POST.clone();
+  }
+
+  public static String[] authenticatedPut() {
+    return PUT.clone();
   }
 
   public static String[] authenticatedDelete() {

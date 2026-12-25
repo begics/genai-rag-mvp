@@ -267,7 +267,14 @@ public final class ApiModels {
   public record AnswerFeedbackSummaryResponse(
       long totalResponses, long helpfulResponses, long unhelpfulResponses, double helpfulRatePercent) {}
   public record WorkspaceRequest(@NotBlank @Size(max = 120) String name) {}
-  public record IndexedDocumentResponse(String id, String source, int chunks) {}
+  /** {@code replacedBy}: the newer version this document was marked as replaced by; replaced ones are not searched. */
+  public record IndexedDocumentResponse(String id, String source, int chunks, String replacedBy) {
+    public IndexedDocumentResponse(String id, String source, int chunks) {
+      this(id, source, chunks, null);
+    }
+  }
+  /** The newer version that replaces a document, or null to make the document current again. */
+  public record ReplacedByRequest(UUID documentId) {}
   public record PipelineInfoResponse(
       String provider, String embeddingService, String embeddingModel, int embeddingDimensions,
       String rerankService, String rerankModel, String chatService, String chatModel,

@@ -56,6 +56,7 @@ public class SecurityConfiguration {
             .permitAll()
             .requestMatchers(HttpMethod.GET, ApiAccessPolicy.authenticatedGet()).authenticated()
             .requestMatchers(HttpMethod.POST, ApiAccessPolicy.authenticatedPost()).authenticated()
+            .requestMatchers(HttpMethod.PUT, ApiAccessPolicy.authenticatedPut()).authenticated()
             .requestMatchers(HttpMethod.DELETE, ApiAccessPolicy.authenticatedDelete()).authenticated()
             .requestMatchers("/api/**").hasRole("FULL_ACCESS")
             .anyRequest().authenticated())

@@ -310,6 +310,14 @@ class SecurityConfigurationIntegrationTest {
         .andExpect(status().isOk());
     mvc.perform(post("/api/indexing-jobs/job-1/cancel").header("Authorization", "Bearer limited-user"))
         .andExpect(status().is2xxSuccessful());
+    // Marking a newer version of one's own document is workspace-scoped, like deleting an upload.
+    mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+            .put("/api/documents/doc-1/replaced-by").header("Authorization", "Bearer limited-user")
+            .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content("{\"documentId\":null}"))
+        .andExpect(status().is2xxSuccessful());
+    mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+            .put("/api/documents/doc-1/other").header("Authorization", "Bearer limited-user"))
+        .andExpect(status().isForbidden());
     mvc.perform(get("/api/budget/requests").header("Authorization", "Bearer limited-user"))
         .andExpect(status().isForbidden());
     mvc.perform(post("/api/documents/reindex-embeddings").header("Authorization", "Bearer limited-user"))
