@@ -32,6 +32,7 @@ the common tasks of users, MCP integrators and operators. [HANDOFF](../HANDOFF.m
 | [Test plan](test-plan.md) | Test levels, the environment gates and the paid live suites. |
 | [Evaluation ablation](evaluation-ablation.md) | The paid pipeline ablation (arms A0–A4, H, R, D), repeated runs and the comparison. |
 | [Evaluation results, 2026-12-23](evaluation-results-2026-12-23.md) | Live fairness and ablation results with their conditions and caveats. |
+| [Evaluation results, 25 December](evaluation-results-2026-12-25.md) | Ablation on the grounding set and a local answer model. |
 | [Test results history](test-results-history.md) | Earlier test and evaluation observations; not current status. |
 | [Accessibility findings](accessibility-findings.md) | Measured accessibility checks of the web client. |
 

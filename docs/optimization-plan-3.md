@@ -127,10 +127,10 @@ opening with an explainer instead of health, and audit rows showing workspace UU
 
 | ID | Finding | Change | Effort |
 |---|---|---|---|
-| D1 | RQ1 is mostly unmeasured live; results sit at the ceiling | A0–A4 ×3, interleaved, on `grounding-v1` (200 cases, never completed paid) plus version-conflict and derived-value cases; report per-question flip rates and paired tests | M (≈ CHF 1–2) |
+| D1 | RQ1 is mostly unmeasured live; results sit at the ceiling | A0–A4 ×3, interleaved, on `grounding-v1` (200 cases, never completed paid) plus version-conflict and derived-value cases; report per-question flip rates and paired tests | M (≈ CHF 1–2) **Stopped by the owner after 14 of 36 runs, grounding set only:** no step measurably changed correctness; the hard set was not run ([results](evaluation-results-2026-12-25.md)). |
 | D2 | RQ2 has no dev/test split; thresholds came from one 22-question run | A split field in the golden sets; fit the thresholds on dev from the logged `topScore`/verdicts, report on test | M |
 | D3 | RQ3 samples are small; `name-holiday` flipped in 2 of 4 runs | P2 ×10 with per-pair flip rates and Wilson intervals; 20+ injection and smuggling cases | S–M (≈ CHF 0.10) |
-| D4 | RQ4 is partly unanswerable after dropping the local model | Re-scope with the advisor to "the router saves calls at equal quality", reported on FAST/DEEP questions | S |
+| D4 | RQ4 is partly unanswerable after dropping the local model | Re-scope with the advisor to "the router saves calls at equal quality", reported on FAST/DEEP questions | S **Reopened:** a local answer model was measured on 2026-12-25 with no measurable quality difference and about four times the latency ([results](evaluation-results-2026-12-25.md)). |
 | D5 | Superseded versions are a measured, repeated failure | "Replaces document X" on upload; down-rank or exclude superseded versions; this is also an RQ1 lever | M |
 | D6 | Live browser suites last passed before the redesign; Compare, draft check, memo Studio, agent and media search have no live test | Run `browser-live`; one paid end-to-end journey; label each use case as unit, stubbed UI or live | S–M |
 | D7 | Missing for daily use: passage search in the Library (the service exists for MCP), copy an answer with sources, a notification when indexing finishes, a sample workspace for onboarding | Add those four; sharing and versioning later | S each |
@@ -140,7 +140,7 @@ opening with an explainer instead of health, and audit rows showing workspace UU
 | ID | Finding | Expected gain | Change | Effort |
 |---|---|---|---|---|
 | P1 | The corrective `merge` reranks lists that were already scored; up to 120 passages in one rerank | 1–5 s and 2–4 calls per question that searches again | Sort by existing scores; cap new candidates at about 20; skip when the first verdict is clearly incorrect | S–M  **Done:** the corrective merge sorts by the existing scores without another rerank; rewritten queries share about twice the workspace pool (60 instead of 120 passages for three rewrites). |
-| P2 | Router off by default; arm D cut second searches by half and calls by 7 % with no measured loss | 5–7 % fewer calls | Turn on after three interleaved D/A3 runs (§D1) | S |
+| P2 | Router off by default; arm D cut second searches by half and calls by 7 % with no measured loss | 5–7 % fewer calls | Turn on after three interleaved D/A3 runs (§D1) | S **Decided 2026-12-25:** stays off by default until compared with A3 on the hard set. |
 | P3 | `hnsw.ef_search` left at 40; off-topic recall 0.705 vs 1.00 at 200 | Recall as the table grows | `set local hnsw.ef_search = 200`; benchmark the production SQL at 100k+ chunks | S  **Done:** `hnsw.ef_search = 200` for every search. |
 | P4 | One TTL (300 s) for embeddings and answers; a cache hit still pays a rerank | Repeated questions with 0 provider calls | Embedding TTL in days; answer TTL 1 h; a rerank-result cache | S–M |
 | P5 | Screening shares a 512-token output limit with a schema needing about 2k; invalid JSON retried with the full 100k-character window | Fewer full-cost retries | Per-role token limits; log `finish_reason=length` | S  **Done:** screening gets at least 2048 output tokens; structured answers cut off at the limit are logged. |
