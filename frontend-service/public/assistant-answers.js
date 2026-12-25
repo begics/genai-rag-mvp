@@ -1,6 +1,35 @@
 // Assistant page: streamed answers and the chat transcript. Declarations only; assistant.js holds the shared state, wires the events and starts the page.
 
-    // Questions the server suggests after a grounded answer replace the answer's own follow-ups, three in all.
+    // "Suggest questions" asks the server for next questions, only for an answer that passed the source check.
+    function suggestQuestionsButton(message, metadata) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "follow-up follow-up-suggest";
+      button.textContent = "Suggest questions";
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        button.textContent = "Finding questions…";
+        try {
+          const { questions } = await responseJson(await apiFetch(
+            `/api/query-diagnostics/${encodeURIComponent(metadata.diagnosticId)}/follow-ups`, { method: "POST" }));
+          const usable = (Array.isArray(questions) ? questions : []).filter(item => typeof item === "string").slice(0, 3);
+          if (usable.length) {
+            const focused = document.activeElement === button || document.activeElement === document.body;
+            showSuggestedQuestions(message, usable);
+            if (focused) message.querySelector(".follow-ups.suggested .follow-up")?.focus();
+          } else {
+            button.textContent = "No questions to suggest";
+          }
+        } catch (error) {
+          // Records are kept for a limited time, so an old answer cannot be tried again.
+          button.disabled = error.status === 404;
+          button.textContent = error.status === 404 ? "No questions to suggest" : "Could not suggest questions. Try again";
+        }
+      });
+      return button;
+    }
+
+    // Questions the server suggests replace the answer's own follow-ups, three in all.
     function showSuggestedQuestions(message, questions) {
       if (!message?.isConnected || !questions?.length || message.querySelector(".follow-ups.suggested")) return;
       const group = AnswerEvidence.followUpGroupWith(questions, message.ownFollowUps || []);
@@ -10,9 +39,8 @@
     }
 
     // Reads a query as server-sent events. Steps and draft text are reported while it runs; the returned promise
-    // settles with the verified result, which can differ from the draft. Suggested follow-up questions may come
-    // after the result; they are passed to {@code onFollowUps} while the answer is already shown.
-    async function streamAnswer(url, payload, { onStep, onDraft, onFollowUps }, signal) {
+    // settles with the verified result, which can differ from the draft.
+    async function streamAnswer(url, payload, { onStep, onDraft }, signal) {
       const response = await apiFetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json", "Accept": "text/event-stream, application/json" },
@@ -44,10 +72,7 @@
           if (event === "step") onStep(value);
           else if (event === "draft") onDraft(value.text);
           else if (event === "result") settle(resolve, value);
-          else if (event === "followups") {
-            const questions = Array.isArray(value.questions) ? value.questions.filter(item => typeof item === "string") : [];
-            if (settled && questions.length) onFollowUps?.(questions.slice(0, 3));
-          } else if (event === "error") {
+          else if (event === "error") {
             const reference = value.errorId ? ` Error reference: ${value.errorId}.` : "";
             const error = new Error((value.message || "The answer could not be completed.") + reference);
             error.status = value.status;
@@ -202,7 +227,12 @@
         }));
       }
       message.ownFollowUps = AnswerEvidence.followUps(question, sources, cited);
-      if (message.ownFollowUps.length) message.append(AnswerEvidence.followUpGroupWith([], message.ownFollowUps));
+      const canSuggest = sources.length && metadata.diagnosticId && ["SUPPORTED", "REUSED"].includes(metadata.grounding);
+      if (message.ownFollowUps.length || canSuggest) {
+        const group = AnswerEvidence.followUpGroupWith([], message.ownFollowUps);
+        if (canSuggest) group.append(suggestQuestionsButton(message, metadata));
+        message.append(group);
+      }
       message.append(...answerActions(answer, sendFeedback), technicalDetails(answer));
     }
 

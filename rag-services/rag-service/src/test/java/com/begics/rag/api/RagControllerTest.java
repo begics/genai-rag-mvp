@@ -160,49 +160,6 @@ class RagControllerTest {
         .doesNotContain("event: result");
   }
 
-  @Test
-  void afterTheResultAStreamSendsSuggestedFollowUpsForTheResolvedQuestion() throws Exception {
-    com.begics.rag.service.FollowUpSuggestions suggestions = Mockito.mock(com.begics.rag.service.FollowUpSuggestions.class);
-    MockMvc withSuggestions = MockMvcBuilders.standaloneSetup(new RagController(coordinator, workspaces,
-        JsonMapper.builder().build(),
-        new com.begics.rag.service.OpsQueryRecorder(Mockito.mock(com.begics.rag.store.OpsMetricsStore.class)),
-        suggestions)).build();
-    when(workspaces.resolve(any(), any())).thenReturn(WORKSPACE);
-    var sources = List.of(new ApiModels.SourceReference("d", "a.pdf", 0, "reset", null));
-    var metadata = new ApiModels.ExecutionMetadata("m", null, "g", false, null, null, "SUPPORTED", null,
-        "How do I reset the router?");
-    when(coordinator.answer(any(QueryCommand.class)))
-        .thenReturn(new ApiModels.QueryResponse("Hold the button [1].", sources, metadata));
-    when(suggestions.suggest("How do I reset the router?", "Hold the button [1].", sources, metadata))
-        .thenReturn(List.of("How long do I hold it?"));
-
-    String body = withSuggestions.perform(post("/api/query/stream").contentType(MediaType.APPLICATION_JSON)
-            .content(QUESTION))
-        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-
-    assertThat(body.indexOf("event: result")).isGreaterThanOrEqualTo(0)
-        .isLessThan(body.indexOf("event: followups"));
-    assertThat(body).endsWith("event: followups\ndata: {\"questions\":[\"How long do I hold it?\"]}\n\n");
-  }
-
-  @Test
-  void aFailingSuggestionNeverTurnsACompleteAnswerIntoAnError() throws Exception {
-    com.begics.rag.service.FollowUpSuggestions suggestions = Mockito.mock(com.begics.rag.service.FollowUpSuggestions.class);
-    MockMvc withSuggestions = MockMvcBuilders.standaloneSetup(new RagController(coordinator, workspaces,
-        JsonMapper.builder().build(),
-        new com.begics.rag.service.OpsQueryRecorder(Mockito.mock(com.begics.rag.store.OpsMetricsStore.class)),
-        suggestions)).build();
-    when(workspaces.resolve(any(), any())).thenReturn(WORKSPACE);
-    when(coordinator.answer(any(QueryCommand.class))).thenReturn(new ApiModels.QueryResponse("Answer.", List.of()));
-    when(suggestions.suggest(any(), any(), any(), any())).thenThrow(new IllegalStateException("boom"));
-
-    String body = withSuggestions.perform(post("/api/query/stream").contentType(MediaType.APPLICATION_JSON)
-            .content(QUESTION))
-        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-
-    assertThat(body).contains("event: result").doesNotContain("event: error").doesNotContain("event: followups");
-  }
-
   @RestControllerAdvice
   static class ValidationAdvice {
     @ExceptionHandler(MethodArgumentNotValidException.class)

@@ -240,6 +240,50 @@ class InfomaniakSdkTransportTest {
     }
   }
 
+  /** The transport allows 10 s; structured and embedding calls must stop at their own limit, answers must not. */
+  @Test
+  void shortCallsStopAtTheirOwnTimeLimitAndWrittenAnswersKeepTheRequestTimeout() throws Exception {
+    CountDownLatch release = new CountDownLatch(1);
+    var threads = Executors.newCachedThreadPool();
+    AtomicInteger answers = new AtomicInteger();
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.setExecutor(threads);
+    server.createContext("/v1/", exchange -> {
+      String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+      if (body.contains("written answer")) {
+        answers.incrementAndGet();
+        respond(exchange, 200, CHAT, "application/json");
+        return;
+      }
+      try {
+        release.await(30, TimeUnit.SECONDS);
+      } catch (InterruptedException stopped) {
+        Thread.currentThread().interrupt();
+      }
+      exchange.close();
+    });
+    server.start();
+    ProviderUsageRecorder recorder = Mockito.mock(ProviderUsageRecorder.class);
+    var limits = properties().withTimeouts(InfomaniakAiModels.CallTimeouts.all(Duration.ofMillis(300)));
+    var limiter = new ProviderCallLimiter(new SimpleMeterRegistry(), 4);
+    try (var sdk = sdk(server, 0)) {
+      var chat = InfomaniakAiModels.structuredChatModel(limits, "model", new ProviderTextRedactor(), limiter,
+          TraceOperations.noop(), recorder, sdk);
+      var embeddings = new InfomaniakAiModels().infomaniakEmbeddingModel(limits, new ProviderTextRedactor(), limiter,
+          new DefaultListableBeanFactory().getBeanProvider(TraceOperations.class), recorder, sdk);
+      org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(Duration.ofSeconds(8), () -> {
+        assertThatThrownBy(() -> chat.answerWithSchema("i", "c", "{\"type\":\"object\"}")).isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(() -> embeddings.embed("text")).isInstanceOf(RuntimeException.class);
+      });
+      assertThat(chat.answer("written answer", "c")).isEqualTo("Hello");
+      assertThat(answers).hasValue(1);
+    } finally {
+      release.countDown();
+      server.stop(0);
+      threads.shutdownNow();
+    }
+  }
+
   private static StructuredChatModel chat(InfomaniakSdkTransport sdk, ProviderUsageRecorder recorder) {
     return InfomaniakAiModels.structuredChatModel(properties(), "model", new ProviderTextRedactor(),
         new ProviderCallLimiter(new SimpleMeterRegistry(), 4), TraceOperations.noop(), recorder, sdk);

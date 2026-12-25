@@ -146,15 +146,17 @@ class ModelConfigurationTest {
           assertThat(chatOptions.getModel()).isEqualTo("test-chat");
           assertThat(chatOptions.getMaxCompletionTokens()).isEqualTo(512);
           assertThat(chatOptions.getTimeout()).isEqualTo(Duration.ofSeconds(60));
-          assertThat(chatOptions.getMaxRetries()).isEqualTo(2);
+          assertThat(chatOptions.getMaxRetries()).isEqualTo(1);
+          assertThat(properties.timeouts()).isEqualTo(new InfomaniakAiModels.CallTimeouts(
+              Duration.ofSeconds(10), Duration.ofSeconds(10), Duration.ofSeconds(30)));
           var embeddingOptions = InfomaniakAiModels.embeddingOptions(properties);
           assertThat(embeddingOptions.getBaseUrl())
               .isEqualTo("https://api.infomaniak.com/2/ai/12345/openai/v1");
           assertThat(embeddingOptions.getApiKey()).isEqualTo("test-key");
           assertThat(embeddingOptions.getModel()).isEqualTo("test-embedding");
           assertThat(embeddingOptions.getDimensions()).isNull();
-          assertThat(embeddingOptions.getTimeout()).isEqualTo(Duration.ofSeconds(60));
-          assertThat(embeddingOptions.getMaxRetries()).isEqualTo(2);
+          assertThat(embeddingOptions.getTimeout()).isEqualTo(Duration.ofSeconds(10));
+          assertThat(embeddingOptions.getMaxRetries()).isEqualTo(1);
           assertThat(properties.rerankModel()).isEqualTo("test-reranker");
           assertThat(properties.rerankUrl())
               .isEqualTo("https://api.infomaniak.com/2/ai/12345/cohere/v2/rerank");
@@ -267,6 +269,7 @@ class ModelConfigurationTest {
         "rag.infomaniak.rerank-model=test-reranker",
         "rag.infomaniak.request-timeout-ms=25000",
         "rag.infomaniak.connect-timeout-ms=3000",
+        "rag.infomaniak.rerank-timeout-ms=4000",
         "rag.infomaniak.read-timeout-ms=20000",
         "rag.infomaniak.max-retries=0",
         "rag.provider-limits.max-concurrent-calls=2").run(context -> {
@@ -276,6 +279,9 @@ class ModelConfigurationTest {
           assertThat(properties.connectTimeout()).isEqualTo(Duration.ofSeconds(3));
           assertThat(properties.readTimeout()).isEqualTo(Duration.ofSeconds(20));
           assertThat(properties.maxRetries()).isZero();
+          // A limit above the request timeout is lowered to it.
+          assertThat(properties.timeouts()).isEqualTo(new InfomaniakAiModels.CallTimeouts(
+              Duration.ofSeconds(10), Duration.ofSeconds(4), Duration.ofSeconds(25)));
           assertThat(InfomaniakAiModels.chatOptions(properties).getTimeout()).isEqualTo(Duration.ofSeconds(25));
           assertThat(context.getBean(ProviderCallLimiter.class).maxConcurrentCalls()).isEqualTo(2);
       });
@@ -322,10 +328,13 @@ class ModelConfigurationTest {
     var generous = new InfomaniakAiModels.InfomaniakAiProperties(
         12345, "test-key", "test-chat", "test-planner", "embedding", "reranker", 768, 4096);
 
-    var screening = InfomaniakAiModels.screeningProperties(shared);
+    var screening = InfomaniakAiModels.screeningProperties(shared.withTimeouts(
+        new InfomaniakAiModels.CallTimeouts(Duration.ofSeconds(1), Duration.ofSeconds(2), Duration.ofSeconds(3))));
 
     assertThat(screening.maxCompletionTokens()).isEqualTo(2048);
     assertThat(screening.requestTimeout()).isEqualTo(shared.requestTimeout());
+    assertThat(screening.timeouts()).isEqualTo(new InfomaniakAiModels.CallTimeouts(
+        Duration.ofSeconds(1), Duration.ofSeconds(2), shared.requestTimeout()));
     assertThat(InfomaniakAiModels.structuredOutputOptions(screening, "planner", "{}").getMaxCompletionTokens())
         .isEqualTo(2048);
     assertThat(InfomaniakAiModels.screeningProperties(generous).maxCompletionTokens()).isEqualTo(4096);

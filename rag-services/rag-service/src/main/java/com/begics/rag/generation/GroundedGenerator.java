@@ -20,10 +20,14 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -49,6 +53,8 @@ public class GroundedGenerator implements Generator {
   private final MeterRegistry meters;
   private final boolean groundingRetry;
   private final String retryInstruction;
+  /** Check the draft against its cited passages first, and against all of them only when that is not enough. */
+  private final boolean citedFirst;
   /** Put before the instruction when a rejected draft is answered once more. */
   static final String STRICT_RETRY = "Your previous answer contained statements the numbered passages do not support. "
       + "Answer again using only facts the passages state, with their citations; leave out anything they do not say, "
@@ -83,12 +89,13 @@ public class GroundedGenerator implements Generator {
       AssistantPrompt assistantPrompt, OpenTelemetry openTelemetry, DocumentStatisticsStore statistics,
       QueryDiagnosticsStore diagnostics, tools.jackson.databind.ObjectMapper mapper, MeterRegistry meters,
       AblationSettings ablation,
-      @org.springframework.beans.factory.annotation.Value("${rag.generation.grounding-retry:true}") boolean groundingRetry) {
+      @org.springframework.beans.factory.annotation.Value("${rag.generation.grounding-retry:true}") boolean groundingRetry,
+      @org.springframework.beans.factory.annotation.Value("${rag.generation.grounding-cited-first:false}") boolean citedFirst) {
     this(chat, groundingVerifier, queryCache, assistantPrompt, openTelemetry,
         (workspace, chunks) -> loadStatistics(statistics, workspace, chunks),
         record -> diagnostics.save(record.id(), record.workspaceId(), record.traceId(),
             mapper.writeValueAsString(record)), meters, ablation.groundingRetryEnabled(groundingRetry),
-        ablation.quoteFirstRetry() ? QUOTE_FIRST_RETRY : STRICT_RETRY);
+        ablation.quoteFirstRetry() ? QUOTE_FIRST_RETRY : STRICT_RETRY, citedFirst);
   }
 
   public GroundedGenerator(
@@ -148,14 +155,16 @@ public class GroundedGenerator implements Generator {
       BiFunction<UUID, List<RetrievedChunk>, Map<String, ApiModels.DocumentStatisticsEvidence>> metadata,
       Consumer<Diagnostic> diagnostics, MeterRegistry meters, boolean groundingRetry) {
     this(chat, groundingVerifier, queryCache, assistantPrompt, openTelemetry, metadata, diagnostics, meters,
-        groundingRetry, STRICT_RETRY);
+        groundingRetry, STRICT_RETRY, false);
   }
 
   GroundedGenerator(
       ChatModel chat, GroundingVerifier groundingVerifier, RagQueryCache queryCache,
       AssistantPrompt assistantPrompt, OpenTelemetry openTelemetry,
       BiFunction<UUID, List<RetrievedChunk>, Map<String, ApiModels.DocumentStatisticsEvidence>> metadata,
-      Consumer<Diagnostic> diagnostics, MeterRegistry meters, boolean groundingRetry, String retryInstruction) {
+      Consumer<Diagnostic> diagnostics, MeterRegistry meters, boolean groundingRetry, String retryInstruction,
+      boolean citedFirst) {
+    this.citedFirst = citedFirst;
     this.groundingRetry = groundingRetry;
     this.retryInstruction = retryInstruction;
     this.meters = meters;
@@ -202,6 +211,7 @@ public class GroundedGenerator implements Generator {
     if (diagnosticId != null) Span.current().setAttribute("rag.diagnostic.id", diagnosticId.toString());
     // The retry setting decides which answer is accepted, so it is part of the key (ablation arms share a cache).
     String retryMode = groundingRetry ? Integer.toHexString(retryInstruction.hashCode()) : "no-retry";
+    if (citedFirst) retryMode += "+cited-first";
     String answerCacheKey = queryCache.answerKey(request.workspaceId().toString(),
         chat.modelId() + "\n" + groundingVerifier.modelId() + "\n" + retryMode + "\n" + effectiveQuestion,
         sources, context);
@@ -230,7 +240,8 @@ public class GroundedGenerator implements Generator {
     GenerationAttempt attempt = new GenerationAttempt();
     try {
       GenerationDecision decision = decideFreshAnswer(
-          request, onDraft, sources, context, effectiveQuestion, diagnosticId, traceId, attempt);
+          request, onDraft, sources, context, effectiveQuestion, diagnosticId, traceId, attempt,
+          citedFirst ? cited -> context(matches, statistics, cited) : null);
       if (decision.result().outcome() == GenerationResult.Outcome.ANSWERED) {
         queryCache.cacheAnswer(request.workspaceId().toString(), answerCacheKey, decision.result().response());
       }
@@ -270,7 +281,8 @@ public class GroundedGenerator implements Generator {
 
   private GenerationDecision decideFreshAnswer(
       GenerationRequest request, Consumer<String> onDraft, List<ApiModels.SourceReference> sources,
-      String context, String effectiveQuestion, UUID diagnosticId, String traceId, GenerationAttempt attempt) {
+      String context, String effectiveQuestion, UUID diagnosticId, String traceId, GenerationAttempt attempt,
+      Function<Set<Integer>, String> citedContext) {
     String answer;
     long answerStarted = System.nanoTime();
     try {
@@ -294,7 +306,7 @@ public class GroundedGenerator implements Generator {
       grounded = tracing.span("rag.grounding", span -> {
         span.setAttribute("rag.grounding.source_count", sources.size());
         span.setAttribute("rag.grounding.model", groundingVerifier.modelId());
-        boolean verdict = groundingVerifier.isGrounded(request.question(), answer, context);
+        boolean verdict = isGrounded(request.question(), answer, context, sources.size(), citedContext);
         span.setAttribute("rag.grounding.accepted", verdict);
         return verdict;
       });
@@ -308,7 +320,8 @@ public class GroundedGenerator implements Generator {
       // One more answer with a stricter instruction; its draft is not streamed, the first one already was.
       String retryAnswer = com.begics.rag.domain.InvisibleText.strip(
           timedAnswer(retryInstruction + effectiveQuestion, context, sources.size(), attempt));
-      boolean retryGrounded = timedGrounding(request.question(), retryAnswer, context, sources.size(), attempt);
+      boolean retryGrounded = timedGrounding(
+          request.question(), retryAnswer, context, sources.size(), attempt, citedContext);
       meters.counter("rag.grounding.retries", "outcome", retryGrounded ? "accepted" : "rejected").increment();
       retryOutcome = retryGrounded ? "ACCEPTED" : "REJECTED";
       if (retryGrounded) {
@@ -332,6 +345,33 @@ public class GroundedGenerator implements Generator {
         answer, "ACCEPTED_NOT_PROOF_OF_CORRECTNESS", attempt.answerDurationMs, attempt.groundingDurationMs);
   }
 
+  private static final Pattern CITATION = Pattern.compile("\\[(\\d{1,3})]");
+
+  /** The passage numbers a draft cites, leaving out numbers that do not exist. */
+  static Set<Integer> citedPassages(String answer, int passages) {
+    Set<Integer> cited = new TreeSet<>();
+    CITATION.matcher(answer).results().map(match -> Integer.parseInt(match.group(1)))
+        .filter(number -> number >= 1 && number <= passages).forEach(cited::add);
+    return cited;
+  }
+
+  /**
+   * What the cited passages support, all passages support too, so an acceptance needs no second look. A rejection does:
+   * a sentence without a citation may rest on a passage the draft did not name.
+   */
+  private boolean isGrounded(String question, String answer, String context, int passages,
+                             Function<Set<Integer>, String> citedContext) {
+    if (citedContext != null) {
+      Set<Integer> cited = citedPassages(answer, passages);
+      if (!cited.isEmpty() && cited.size() < passages) {
+        boolean enough = groundingVerifier.isGrounded(question, answer, citedContext.apply(cited));
+        meters.counter("rag.grounding.cited_first", "outcome", enough ? "enough" : "checked_all").increment();
+        if (enough) return true;
+      }
+    }
+    return groundingVerifier.isGrounded(question, answer, context);
+  }
+
   /** The retry's answer call; its time is added to the answer stage. */
   private String timedAnswer(String question, String context, int sourceCount, GenerationAttempt attempt) {
     long started = System.nanoTime();
@@ -349,12 +389,12 @@ public class GroundedGenerator implements Generator {
   }
 
   private boolean timedGrounding(String question, String answer, String context, int sourceCount,
-                                 GenerationAttempt attempt) {
+                                 GenerationAttempt attempt, Function<Set<Integer>, String> citedContext) {
     long started = System.nanoTime();
     try {
       return tracing.span("rag.grounding.retry", span -> {
         span.setAttribute("rag.grounding.source_count", sourceCount);
-        boolean verdict = groundingVerifier.isGrounded(question, answer, context);
+        boolean verdict = isGrounded(question, answer, context, sourceCount, citedContext);
         span.setAttribute("rag.grounding.accepted", verdict);
         return verdict;
       });
@@ -439,9 +479,16 @@ public class GroundedGenerator implements Generator {
 
   private static String context(
       List<RetrievedChunk> matches, Map<String, ApiModels.DocumentStatisticsEvidence> statistics) {
+    return context(matches, statistics, null);
+  }
+
+  /** {@code only}: the passages to include, under their own numbers; null for all. */
+  private static String context(
+      List<RetrievedChunk> matches, Map<String, ApiModels.DocumentStatisticsEvidence> statistics, Set<Integer> only) {
     if (statistics.isEmpty()) {
       StringBuilder plain = new StringBuilder();
       for (int i = 0; i < matches.size(); i++) {
+        if (only != null && !only.contains(i + 1)) continue;
         plain.append('[').append(i + 1).append("] ").append(passage(matches.get(i))).append('\n');
       }
       return plain.append(CITATION_RULE).toString();
@@ -450,7 +497,9 @@ public class GroundedGenerator implements Generator {
     java.util.Set<String> described = new java.util.HashSet<>();
     int number = 0;
     for (RetrievedChunk chunk : matches) {
-      result.append('[').append(++number).append("] ").append(passage(chunk)).append("\nDocument ID: ").append(chunk.documentId()).append("\nFilename: ")
+      number++;
+      if (only != null && !only.contains(number)) continue;
+      result.append('[').append(number).append("] ").append(passage(chunk)).append("\nDocument ID: ").append(chunk.documentId()).append("\nFilename: ")
           .append(displayFilename(chunk.source()).replaceAll("[\\p{Cntrl}]", " ")).append('\n');
       if (chunk.pageNumber() != null) {
         result.append("Passage PDF page reported by converter: ").append(chunk.pageNumber()).append('\n');

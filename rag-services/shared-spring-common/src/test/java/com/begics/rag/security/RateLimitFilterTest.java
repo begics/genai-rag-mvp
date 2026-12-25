@@ -255,6 +255,8 @@ class RateLimitFilterTest {
   void limitsRepeatableWritesToThirtyPerMinuteAndSharesTheCancelBucketAcrossJobs() throws Exception {
     assertThat(allowedBeforeRefusal(freshFilter(), "POST", i -> "/api/workspaces")).isEqualTo(30);
     assertThat(allowedBeforeRefusal(freshFilter(), "POST", i -> "/api/feedback")).isEqualTo(30);
+    assertThat(allowedBeforeRefusal(freshFilter(), "POST", i -> "/api/query-diagnostics/" + i + "/follow-ups"))
+        .isEqualTo(30);
     assertThat(allowedBeforeRefusal(freshFilter(), "DELETE", i -> "/api/uploads")).isEqualTo(30);
     assertThat(allowedBeforeRefusal(freshFilter(), "POST", i -> "/api/indexing-jobs/job-" + i + "/cancel"))
         .isEqualTo(30);

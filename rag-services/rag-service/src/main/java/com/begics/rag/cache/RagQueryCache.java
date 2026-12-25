@@ -33,11 +33,14 @@ import tools.jackson.databind.ObjectMapper;
 @Component
 public final class RagQueryCache {
   private static final int DEFAULT_MAX_ENTRIES = 1_000;
-  private static final int DEFAULT_TTL_SECONDS = 300;
+  private static final int DEFAULT_TTL_SECONDS = 3_600;
+  private static final int DEFAULT_EMBEDDING_TTL_SECONDS = 604_800;
   private static final TypeReference<ApiModels.QueryResponse> QUERY_RESPONSE_TYPE = new TypeReference<>() {};
   private final LocalCache<String, float[]> embeddings;
   private final LocalCache<String, ApiModels.QueryResponse> answers;
   private final SharedCacheTier shared;
+  private final Duration answerTtl;
+  private final Duration embeddingTtl;
   private final ObjectMapper objectMapper;
 
   @Autowired
@@ -48,6 +51,8 @@ public final class RagQueryCache {
         environment.getProperty("rag.cache.max-entries", Integer.class, DEFAULT_MAX_ENTRIES),
         Duration.ofSeconds(environment.getProperty(
             "rag.cache.ttl-seconds", Integer.class, DEFAULT_TTL_SECONDS)),
+        Duration.ofSeconds(environment.getProperty(
+            "rag.cache.embedding-ttl-seconds", Integer.class, DEFAULT_EMBEDDING_TTL_SECONDS)),
         meterRegistry.getIfAvailable(SimpleMeterRegistry::new), redis, objectMapper);
   }
 
@@ -58,13 +63,26 @@ public final class RagQueryCache {
   RagQueryCache(
       int maxEntries, Duration ttl, MeterRegistry meterRegistry,
       StringRedisTemplate redis, ObjectMapper objectMapper) {
+    this(maxEntries, ttl, ttl, meterRegistry, redis, objectMapper);
+  }
+
+  /**
+   * A vector depends only on the model and the text, so it is kept for days; an answer for at most an hour.
+   */
+  RagQueryCache(
+      int maxEntries, Duration ttl, Duration embeddingTtl, MeterRegistry meterRegistry,
+      StringRedisTemplate redis, ObjectMapper objectMapper) {
     if (maxEntries < 1 || maxEntries > 10_000 || ttl == null || ttl.isNegative() || ttl.isZero()
-        || ttl.compareTo(Duration.ofHours(1)) > 0 || meterRegistry == null || objectMapper == null) {
+        || ttl.compareTo(Duration.ofHours(1)) > 0
+        || embeddingTtl == null || embeddingTtl.isNegative() || embeddingTtl.isZero()
+        || embeddingTtl.compareTo(Duration.ofDays(30)) > 0 || meterRegistry == null || objectMapper == null) {
       throw new IllegalArgumentException("RAG cache limits must be positive and within their configured bounds");
     }
-    this.embeddings = new LocalCache<>("embedding", maxEntries, ttl, meterRegistry);
+    this.embeddings = new LocalCache<>("embedding", maxEntries, embeddingTtl, meterRegistry);
     this.answers = new LocalCache<>("answer", maxEntries, ttl, meterRegistry);
-    this.shared = new SharedCacheTier(redis, ttl);
+    this.shared = new SharedCacheTier(redis);
+    this.answerTtl = ttl;
+    this.embeddingTtl = embeddingTtl;
     this.objectMapper = objectMapper;
   }
 
@@ -255,7 +273,7 @@ public final class RagQueryCache {
 
   private void storeEmbedding(String key, float[] vector) {
     embeddings.put(key, vector.clone());
-    shared.write("embedding", key, () -> VectorCodec.encode(vector), embeddings::recordSharedError);
+    shared.write("embedding", key, embeddingTtl, () -> VectorCodec.encode(vector), embeddings::recordSharedError);
   }
 
   private Optional<ApiModels.QueryResponse> sharedGetAnswer(String key) {
@@ -264,7 +282,7 @@ public final class RagQueryCache {
   }
 
   private void sharedPutAnswer(String key, ApiModels.QueryResponse value) {
-    shared.write("answer", key, () -> objectMapper.writeValueAsString(value), answers::recordSharedError);
+    shared.write("answer", key, answerTtl, () -> objectMapper.writeValueAsString(value), answers::recordSharedError);
   }
 
   private static ApiModels.QueryResponse copyResponse(ApiModels.QueryResponse response) {

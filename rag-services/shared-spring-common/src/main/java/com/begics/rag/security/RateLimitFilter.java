@@ -34,6 +34,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
           // Up to twelve grounding checks per draft.
           "/api/drafts/verify");
   private static final java.util.Set<String> WRITE_ROUTES = java.util.Set.of("/api/workspaces", "/api/feedback");
+  private static final Pattern FOLLOW_UPS = Pattern.compile("^/api/query-diagnostics/[^/]+/follow-ups$");
   private static final Pattern INDEXING_JOB =
       Pattern.compile("^/api/indexing-jobs/[^/]+$");
 
@@ -182,6 +183,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
     if ("POST".equalsIgnoreCase(method) && INDEXING_JOB_CANCEL.matcher(path).matches()) {
       return "/api/indexing-jobs/{id}/cancel";
     }
+    if (FOLLOW_UPS.matcher(path).matches()) {
+      return "/api/query-diagnostics/{id}/follow-ups";
+    }
     if (INDEXING_JOB.matcher(path).matches()) {
       return "/api/indexing-jobs/{id}";
     }
@@ -191,6 +195,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
   private int limitFor(String method, String path) {
     if (!path.startsWith("/api/")) {
       return 0;
+    }
+    if ("POST".equalsIgnoreCase(method) && FOLLOW_UPS.matcher(path).matches()) {
+      return 30;
     }
     if ("POST".equalsIgnoreCase(method) && ("/api/query".equals(path) || "/api/mcp".equals(path)
         || "/api/search".equals(path))) {

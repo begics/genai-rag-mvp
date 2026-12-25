@@ -70,7 +70,7 @@ public class InfomaniakAiModels {
             () -> ProviderUsageCall.execute(recorder, tracing, "embeddings", properties.embeddingModel(),
                 false, call -> {
               call.trackHttpClientInvocations();
-              var model = sdkTransport.embeddings(embeddingOptions(properties), call);
+              var model = sdkTransport.embeddings(embeddingOptions(properties), call, properties.timeouts().embedding());
               var response = model.embedForResponse(List.of(redactor.redact(text)));
               Usage usage = response.getMetadata().getUsage();
               if (usage != null && !(usage instanceof org.springframework.ai.chat.metadata.EmptyUsage)) {
@@ -91,7 +91,7 @@ public class InfomaniakAiModels {
             () -> ProviderUsageCall.execute(recorder, tracing, "embeddings", properties.embeddingModel(),
                 false, call -> {
               call.trackHttpClientInvocations();
-              var model = sdkTransport.embeddings(embeddingOptions(properties), call);
+              var model = sdkTransport.embeddings(embeddingOptions(properties), call, properties.timeouts().embedding());
               var response = model.embedForResponse(texts.stream().map(redactor::redact).toList());
               Usage usage = response.getMetadata().getUsage();
               if (usage != null && !(usage instanceof org.springframework.ai.chat.metadata.EmptyUsage)) {
@@ -186,8 +186,11 @@ public class InfomaniakAiModels {
    * answer limit; a cut-off answer is invalid JSON and was retried at full input cost.
    */
   static InfomaniakAiProperties screeningProperties(InfomaniakAiProperties properties) {
+    // Its longer output also needs the full request timeout; screening runs in the background.
     return properties.withMaxCompletionTokens(
-        Math.max(properties.maxCompletionTokens(), SCREENING_MAX_COMPLETION_TOKENS));
+        Math.max(properties.maxCompletionTokens(), SCREENING_MAX_COMPLETION_TOKENS))
+        .withTimeouts(new CallTimeouts(properties.timeouts().embedding(), properties.timeouts().rerank(),
+            properties.requestTimeout()));
   }
 
   /** Whether the provider stopped because the output reached the token limit. */
@@ -225,7 +228,7 @@ public class InfomaniakAiModels {
             () -> ProviderUsageCall.execute(recorder, tracing, "chat", modelName,
                 false, call -> {
               call.trackHttpClientInvocations();
-              var model = sdkTransport.chat(options.get(), call);
+              var model = sdkTransport.chat(options.get(), call, properties.requestTimeout());
               ChatResponse response = model.call(groundedAnswerPrompt(
                   redactor.redact(question), redactor.redact(context)));
               call.chat(response.getMetadata().getUsage());
@@ -242,7 +245,7 @@ public class InfomaniakAiModels {
                 false, call -> {
               call.trackHttpClientInvocations();
               try {
-                var model = sdkTransport.chat(options.get(), call);
+                var model = sdkTransport.chat(options.get(), call, properties.requestTimeout());
                 return streamAnswer(model, prompt, redactor, onText, call::chat);
               } catch (RuntimeException | Error failure) {
                 call.unknownHttpClientInvocations();
@@ -261,7 +264,7 @@ public class InfomaniakAiModels {
             () -> ProviderUsageCall.execute(recorder, tracing, "chat", modelName,
                 false, call -> {
               call.trackHttpClientInvocations();
-              var model = sdkTransport.chat(options.get(), call);
+              var model = sdkTransport.chat(options.get(), call, properties.timeouts().structured());
               ChatResponse response = model.call(prompt);
               call.chat(response.getMetadata().getUsage());
               if (cutOff(response)) {
@@ -326,10 +329,10 @@ public class InfomaniakAiModels {
 
   @Bean
   Reranker infomaniakReranker(
-      RestClient.Builder builder, InfomaniakAiProperties properties,
+      InfomaniakRestClientFactory clients, InfomaniakAiProperties properties,
       ProviderTextRedactor redactor, ProviderCallLimiter limiter, ObjectProvider<TraceOperations> tracingProvider,
       ProviderUsageRecorder recorder) {
-    return new InfomaniakReranker(builder, properties, redactor, limiter,
+    return new InfomaniakReranker(clients.create(properties.timeouts().rerank()).mutate(), properties, redactor, limiter,
         tracingProvider.getIfAvailable(TraceOperations::noop), recorder);
   }
 
@@ -359,7 +362,7 @@ public class InfomaniakAiModels {
         .model(properties.embeddingModel())
         .baseUrl(properties.baseUrl())
         .apiKey(properties.apiKey())
-        .timeout(properties.requestTimeout())
+        .timeout(properties.timeouts().embedding())
         .maxRetries(properties.maxRetries());
     if ("Qwen/Qwen3-Embedding-8B".equals(properties.embeddingModel())) {
       builder.dimensions(properties.embeddingDimensions());
@@ -389,7 +392,7 @@ public class InfomaniakAiModels {
         .model(modelName)
         .maxCompletionTokens(properties.maxCompletionTokens())
         .outputSchema(jsonSchema)
-        .timeout(properties.requestTimeout())
+        .timeout(properties.timeouts().structured())
         .maxRetries(properties.maxRetries())
         .build();
   }
@@ -415,13 +418,17 @@ public class InfomaniakAiModels {
     int readTimeoutMs = environment.getProperty(
         "rag.infomaniak.read-timeout-ms", Integer.class, 60_000);
     int maxRetries = environment.getProperty(
-        "rag.infomaniak.max-retries", Integer.class, 2);
+        "rag.infomaniak.max-retries", Integer.class, 1);
     if (maxCompletionTokens < 1 || maxCompletionTokens > 8192) {
       throw new IllegalStateException("RAG_GUARDRAILS_MAX_COMPLETION_TOKENS must be between 1 and 8192");
     }
     if (requestTimeoutMs < 1 || connectTimeoutMs < 1 || readTimeoutMs < 1) {
       throw new IllegalStateException("Infomaniak request, connect, and read timeouts must be positive");
     }
+    CallTimeouts timeouts = new CallTimeouts(
+        timeout(environment, "embedding-timeout-ms", 10_000, requestTimeoutMs),
+        timeout(environment, "rerank-timeout-ms", 10_000, requestTimeoutMs),
+        timeout(environment, "structured-timeout-ms", 30_000, requestTimeoutMs));
     if (maxRetries < 0 || maxRetries > 5) {
       throw new IllegalStateException("INFOMANIAK_AI_MAX_RETRIES must be between 0 and 5");
     }
@@ -433,11 +440,21 @@ public class InfomaniakAiModels {
       return new InfomaniakAiProperties(
           parsedProductId, apiKey, chatModel, agentPlannerModel, embeddingModel, rerankModel, dimensions,
           maxCompletionTokens, Duration.ofMillis(requestTimeoutMs), Duration.ofMillis(connectTimeoutMs),
-          Duration.ofMillis(readTimeoutMs), maxRetries);
+          Duration.ofMillis(readTimeoutMs), maxRetries, timeouts);
     } catch (NumberFormatException exception) {
       throw new IllegalStateException(
           "INFOMANIAK_AI_PRODUCT_ID must be an integer", exception);
     }
+  }
+
+  /** A call's own time limit, never above the general request timeout. */
+  private static Duration timeout(
+      org.springframework.core.env.Environment environment, String name, int defaultMs, int requestTimeoutMs) {
+    int value = environment.getProperty("rag.infomaniak." + name, Integer.class, defaultMs);
+    if (value < 1) {
+      throw new IllegalStateException("rag.infomaniak." + name + " must be positive");
+    }
+    return Duration.ofMillis(Math.min(value, requestTimeoutMs));
   }
 
   private static String required(
@@ -460,25 +477,40 @@ public class InfomaniakAiModels {
     return embedding;
   }
 
+  /** Limits for the short calls of a query; written answers and screening use the request timeout. */
+  record CallTimeouts(Duration embedding, Duration rerank, Duration structured) {
+    static CallTimeouts all(Duration timeout) {
+      return new CallTimeouts(timeout, timeout, timeout);
+    }
+  }
+
   record InfomaniakAiProperties(
       int productId, String apiKey, String chatModel, String agentPlannerModel, String embeddingModel,
       String rerankModel, int embeddingDimensions, int maxCompletionTokens, Duration requestTimeout,
-      Duration connectTimeout, Duration readTimeout, int maxRetries) {
+      Duration connectTimeout, Duration readTimeout, int maxRetries, CallTimeouts timeouts) {
     InfomaniakAiProperties(
         int productId, String apiKey, String chatModel, String agentPlannerModel, String embeddingModel,
         String rerankModel, int embeddingDimensions, int maxCompletionTokens) {
       this(productId, apiKey, chatModel, agentPlannerModel, embeddingModel, rerankModel, embeddingDimensions,
-          maxCompletionTokens, Duration.ofSeconds(60), Duration.ofSeconds(10), Duration.ofSeconds(60), 1);
+          maxCompletionTokens, Duration.ofSeconds(60), Duration.ofSeconds(10), Duration.ofSeconds(60), 1,
+          CallTimeouts.all(Duration.ofSeconds(60)));
     }
 
     InfomaniakAiProperties withMaxCompletionTokens(int tokens) {
       return new InfomaniakAiProperties(productId, apiKey, chatModel, agentPlannerModel, embeddingModel,
-          rerankModel, embeddingDimensions, tokens, requestTimeout, connectTimeout, readTimeout, maxRetries);
+          rerankModel, embeddingDimensions, tokens, requestTimeout, connectTimeout, readTimeout, maxRetries, timeouts);
+    }
+
+    InfomaniakAiProperties withTimeouts(CallTimeouts limits) {
+      return new InfomaniakAiProperties(productId, apiKey, chatModel, agentPlannerModel, embeddingModel,
+          rerankModel, embeddingDimensions, maxCompletionTokens, requestTimeout, connectTimeout, readTimeout,
+          maxRetries, limits);
     }
 
     InfomaniakAiProperties withRequestLimits(Duration timeout, int retries) {
       return new InfomaniakAiProperties(productId, apiKey, chatModel, agentPlannerModel, embeddingModel,
-          rerankModel, embeddingDimensions, maxCompletionTokens, timeout, connectTimeout, readTimeout, retries);
+          rerankModel, embeddingDimensions, maxCompletionTokens, timeout, connectTimeout, readTimeout, retries,
+          CallTimeouts.all(timeout));
     }
 
     String baseUrl() {

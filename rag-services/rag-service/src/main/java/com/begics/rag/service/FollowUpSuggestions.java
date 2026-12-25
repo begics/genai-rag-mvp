@@ -24,12 +24,15 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
- * Suggests up to three follow-up questions after a grounded answer. It runs after the answer was sent and within a
- * small time budget; when it is off, fails or runs out of time there are simply no suggestions.
+ * Suggests up to three follow-up questions for a grounded answer, when the reader asks for them. It runs within a small
+ * time budget; when it is off, fails or runs out of time there are simply no suggestions.
  */
 @Component
 public class FollowUpSuggestions implements AutoCloseable {
   private static final Logger log = LoggerFactory.getLogger(FollowUpSuggestions.class);
+
+  /** Checked for this answer, or for the cached answer it repeats. */
+  private static final java.util.Set<String> GROUNDED = java.util.Set.of("SUPPORTED", "REUSED");
 
   private final FollowUpWriter writer;
   private final boolean enabled;
@@ -55,7 +58,7 @@ public class FollowUpSuggestions implements AutoCloseable {
   public List<String> suggest(String question, String answer, List<ApiModels.SourceReference> sources,
       ApiModels.ExecutionMetadata metadata) {
     if (!enabled || writer == null || question == null || question.isBlank() || answer == null || answer.isBlank()
-        || sources == null || sources.isEmpty() || metadata == null || !"SUPPORTED".equals(metadata.grounding())) {
+        || sources == null || sources.isEmpty() || metadata == null || !GROUNDED.contains(metadata.grounding())) {
       return List.of();
     }
     // The call runs on its own thread so the budget can stop it; it keeps the caller's trace, budget and run.

@@ -101,7 +101,9 @@ rag:
   provider: ${RAG_PROVIDER:infomaniak}
   cache:
     max-entries: ${RAG_CACHE_MAX_ENTRIES:1000}
-    ttl-seconds: ${RAG_CACHE_TTL_SECONDS:300}
+    # Answers for at most an hour; query embeddings, which never go stale, for days.
+    ttl-seconds: ${RAG_CACHE_TTL_SECONDS:3600}
+    embedding-ttl-seconds: ${RAG_CACHE_EMBEDDING_TTL_SECONDS:604800}
   improvement:
     settings-cache-ttl: ${RAG_IMPROVEMENT_SETTINGS_CACHE_TTL:30s}
   indexing:
@@ -131,7 +133,10 @@ rag:
   generation:
     # One more answer with a stricter instruction when the grounding check rejects the first.
     grounding-retry: ${RAG_GENERATION_GROUNDING_RETRY:true}
-    # Up to three suggested follow-up questions after a grounded answer (planner model), sent after the result.
+    # Check a draft against the passages it cites first, and against all of them only if that is not enough. Fewer input
+    # tokens; off until measured on the evaluation sets.
+    grounding-cited-first: ${RAG_GENERATION_GROUNDING_CITED_FIRST:false}
+    # Up to three suggested follow-up questions for a grounded answer (planner model), when the reader asks for them.
     follow-ups: ${RAG_GENERATION_FOLLOW_UPS:true}
     follow-ups-budget: ${RAG_GENERATION_FOLLOW_UPS_BUDGET:4s}
   # Corrective retrieval: the evidence is checked before an answer is written and searched once more when it does
@@ -190,7 +195,11 @@ rag:
     request-timeout-ms: ${INFOMANIAK_AI_REQUEST_TIMEOUT_MS:60000}
     connect-timeout-ms: ${INFOMANIAK_AI_CONNECT_TIMEOUT_MS:10000}
     read-timeout-ms: ${INFOMANIAK_AI_READ_TIMEOUT_MS:60000}
-    max-retries: ${INFOMANIAK_AI_MAX_RETRIES:2}
+    # Limits for the short calls of a query, never above the request timeout.
+    embedding-timeout-ms: ${INFOMANIAK_AI_EMBEDDING_TIMEOUT_MS:10000}
+    rerank-timeout-ms: ${INFOMANIAK_AI_RERANK_TIMEOUT_MS:10000}
+    structured-timeout-ms: ${INFOMANIAK_AI_STRUCTURED_TIMEOUT_MS:30000}
+    max-retries: ${INFOMANIAK_AI_MAX_RETRIES:1}
     transcription:
       poll-interval-ms: ${INFOMANIAK_AI_TRANSCRIPTION_POLL_INTERVAL_MS:2000}
       timeout-ms: ${INFOMANIAK_AI_TRANSCRIPTION_TIMEOUT_MS:300000}

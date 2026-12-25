@@ -29,21 +29,22 @@ final class InfomaniakSdkTransport implements AutoCloseable {
         .timeout(timeout).maxRetries(maxRetries).putHeader("User-Agent", "spring-ai-openai").build();
   }
 
-  OpenAiChatModel chat(OpenAiChatOptions modelOptions, ProviderUsageCall call) {
-    ClientOptions tracked = trackedOptions(call);
+  /** {@code timeout}: the limit for each attempt of this call. */
+  OpenAiChatModel chat(OpenAiChatOptions modelOptions, ProviderUsageCall call, Duration timeout) {
+    ClientOptions tracked = trackedOptions(call, timeout);
     return OpenAiChatModel.builder().options(modelOptions)
         .openAiClient(new OpenAIClientImpl(tracked))
         .openAiClientAsync(new OpenAIClientAsyncImpl(tracked))
         .build();
   }
 
-  OpenAiEmbeddingModel embeddings(OpenAiEmbeddingOptions modelOptions, ProviderUsageCall call) {
+  OpenAiEmbeddingModel embeddings(OpenAiEmbeddingOptions modelOptions, ProviderUsageCall call, Duration timeout) {
     return OpenAiEmbeddingModel.builder().options(modelOptions)
-        .openAiClient(new OpenAIClientImpl(trackedOptions(call))).build();
+        .openAiClient(new OpenAIClientImpl(trackedOptions(call, timeout))).build();
   }
 
-  private ClientOptions trackedOptions(ProviderUsageCall call) {
-    return options.toBuilder().httpClient(new CountingClient(transport, call)).build();
+  private ClientOptions trackedOptions(ProviderUsageCall call, Duration timeout) {
+    return options.toBuilder().timeout(timeout).httpClient(new CountingClient(transport, call)).build();
   }
 
   @Override

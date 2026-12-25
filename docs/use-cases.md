@@ -16,7 +16,7 @@ tools and media search have never had one.
 | 3 | Ask follow-ups in a chat; stop, copy, regenerate, edit; keep chats | `FollowUpResolverTest`, `FrontendChatsTest`, `FrontendMarkdownTest` | Server, stubbed UI |
 | 4 | Scope a question with @mentions, presets and answer formats | `FrontendScopingTest` | Stubbed UI |
 | 5 | Check a source: passage in context, original PDF at its page | `FrontendSourcePanelTest`, `DocumentOriginalServiceTest`, `DocumentOriginalControllerTest` | Server, stubbed UI |
-| 6 | Get suggested follow-up questions | `FollowUpSuggestionsTest`, `StructuredFollowUpWriterTest`, `FrontendSuggestedQuestionsTest` | Server, stubbed UI |
+| 6 | Get suggested follow-up questions ("Suggest questions" under a checked answer) | `FollowUpSuggestionsTest`, `StructuredFollowUpWriterTest`, `FrontendSuggestedQuestionsTest` | Server, stubbed UI |
 | 7 | Collect answers in a draft memo; write a briefing, study guide or open questions into it | `FrontendMemoTest`, `FrontendMemoStudioTest` | Stubbed UI |
 | 8 | Search 31 public catalogs, by hand, "RAG and IR research" or "Automatic" | `CatalogConnectorsTest`, `FieldCatalogConnectorsTest`, `CatalogSearchServiceTest`, `CatalogControllerTest`, `ResearchCatalogConnectorsTest`, `FrontendCatalogSearchTest` | Server, stubbed UI |
 | 9 | Import an open paper or text (arXiv, DOI, Gutenberg, Internet Archive, studies, labels, EU acts, Swiss federal acts) | `ScholarlyImportServiceTest`, `ScholarlyImportIT`, `OpenTextSourcesTest`, `FrontendPaperImportTest` | Server, stubbed UI; live for Fedlex only (2026-12-24) |

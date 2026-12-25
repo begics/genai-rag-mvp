@@ -55,6 +55,7 @@ Columns:
 | POST `/api/agent/query` and `/stream` | AgentController:34,43 | auth / WS | as above | Ctl WSCT:312; stream: Stub and RateLimitFilterTest only |
 | POST `/api/search` | PassageSearchController | auth / WS | 400, 403, 429 (30/min, daily question cap), 502/503 | Ctl PassageSearchControllerTest |
 | GET `/api/query-diagnostics/{id}` | QueryDiagnosticsController:23 | auth / WS | 404 "not found or expired" | Ctl WSCT:95 |
+| POST `/api/query-diagnostics/{id}/follow-ups` | QueryDiagnosticsController | auth / WS | 404 "not found or expired", 429 (30/min) | Ctl WorkspaceScopedControllersTest, QueryDiagnosticsServiceTest |
 | POST `/api/feedback` | FeedbackController:29 | auth / WS | 400, 403 | Ctl WSCT:223 |
 | GET `/api/feedback/summary` | FeedbackController:38 | auth / WS | 403 | Ctl WSCT:223 |
 | GET `/api/budget`, GET and POST `/api/budget/requests` | UserBudgetController:26-40 | FA / no | POST: 400, 409 | Svc UserBudgetServiceTest; no controller test |

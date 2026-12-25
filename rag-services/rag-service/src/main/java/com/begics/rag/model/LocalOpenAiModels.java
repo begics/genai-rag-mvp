@@ -97,7 +97,8 @@ public class LocalOpenAiModels {
             () -> ProviderUsageCall.execute(recorder, tracing, "embeddings", properties.embeddingModel(),
                 false, call -> {
               call.trackHttpClientInvocations();
-              var response = transports.embedding().embeddings(embeddingOptions(properties), call)
+              var response = transports.embedding().embeddings(
+                  embeddingOptions(properties), call, properties.requestTimeout())
                   .embedForResponse(safeTexts);
               Usage usage = response.getMetadata().getUsage();
               if (usage != null && !(usage instanceof org.springframework.ai.chat.metadata.EmptyUsage)) {
@@ -137,7 +138,7 @@ public class LocalOpenAiModels {
         String answer = limiter.call(ProviderCallLimiter.Operation.CHAT,
             () -> ProviderUsageCall.execute(recorder, tracing, "chat", properties.chatModel(), false, call -> {
               call.trackHttpClientInvocations();
-              ChatResponse response = transports.chat().chat(chatOptions(properties), call)
+              ChatResponse response = transports.chat().chat(chatOptions(properties), call, properties.requestTimeout())
                   .call(InfomaniakAiModels.groundedAnswerPrompt(
                       redactor.redact(question), redactor.redact(context)));
               call.chat(response.getMetadata().getUsage());
@@ -156,7 +157,7 @@ public class LocalOpenAiModels {
         String output = limiter.call(ProviderCallLimiter.Operation.STRUCTURED_CHAT,
             () -> ProviderUsageCall.execute(recorder, tracing, "chat", properties.chatModel(), false, call -> {
               call.trackHttpClientInvocations();
-              ChatResponse response = transports.chat().chat(chatOptions(properties), call).call(prompt);
+              ChatResponse response = transports.chat().chat(chatOptions(properties), call, properties.requestTimeout()).call(prompt);
               call.chat(response.getMetadata().getUsage());
               return outputText(response);
             }));

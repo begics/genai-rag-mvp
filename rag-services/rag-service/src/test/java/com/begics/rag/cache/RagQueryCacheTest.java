@@ -259,4 +259,24 @@ class RagQueryCacheTest {
     });
     return redis;
   }
+
+  @Test
+  void keepsEmbeddingsLongerThanAnswers() {
+    StringRedisTemplate redis = mock(StringRedisTemplate.class);
+    @SuppressWarnings("unchecked")
+    ValueOperations<String, String> values = mock(ValueOperations.class);
+    when(redis.opsForValue()).thenReturn(values);
+    RagQueryCache cache = new RagQueryCache(10, Duration.ofHours(1), Duration.ofDays(7),
+        new SimpleMeterRegistry(), redis, new ObjectMapper());
+
+    cache.embedding("model", "question", () -> new float[] {1});
+    cache.cacheAnswer(cache.answerKey("w", "q", List.of()), new ApiModels.QueryResponse("a", List.of()));
+
+    org.mockito.Mockito.verify(values).set(org.mockito.ArgumentMatchers.contains("embedding"), anyString(),
+        org.mockito.ArgumentMatchers.eq(Duration.ofDays(7)));
+    org.mockito.Mockito.verify(values).set(org.mockito.ArgumentMatchers.contains("answer"), anyString(),
+        org.mockito.ArgumentMatchers.eq(Duration.ofHours(1)));
+    assertThatThrownBy(() -> new RagQueryCache(1, Duration.ofHours(1), Duration.ofDays(31),
+        new SimpleMeterRegistry(), null, null)).isInstanceOf(IllegalArgumentException.class);
+  }
 }

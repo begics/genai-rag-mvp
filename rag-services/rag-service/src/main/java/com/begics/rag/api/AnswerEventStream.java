@@ -5,9 +5,7 @@ import com.begics.rag.service.AnswerProgress;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 import java.util.Map;
-import java.util.function.Function;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,28 +33,8 @@ final class AnswerEventStream implements AnswerProgress {
 
   /** Runs the query and ends the stream with its result, or with an error event once events were sent. */
   void run(Supplier<?> query) {
-    run(query, result -> List.of());
-  }
-
-  /**
-   * As {@link #run(Supplier)}; after the result, {@code followUps} may add a {@code followups} event with suggested
-   * questions. The answer is complete without it.
-   */
-  <T> void run(Supplier<T> query, Function<T, List<String>> followUps) {
     try {
-      T result = query.get();
-      send("result", result);
-      List<String> questions;
-      try {
-        questions = followUps.apply(result);
-      } catch (RuntimeException suggestionFailure) {
-        // The answer is already complete; a failed suggestion must not turn it into an error.
-        log.debug("Follow-up suggestions failed after the result", suggestionFailure);
-        questions = List.of();
-      }
-      if (questions != null && !questions.isEmpty()) {
-        send("followups", Map.of("questions", questions));
-      }
+      send("result", query.get());
     } catch (ClientDisconnectedException exception) {
       log.debug("Client left before the answer was complete");
     } catch (RuntimeException exception) {

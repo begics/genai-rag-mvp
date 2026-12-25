@@ -196,7 +196,7 @@ class GroundedGeneratorTest {
     };
     var generator = new GroundedGenerator(twoDrafts, (q, a, c) -> a.startsWith("Reset"), cache, prompt,
         OpenTelemetry.noop(), (workspace, chunks) -> Map.of(), null, new SimpleMeterRegistry(), true,
-        GroundedGenerator.QUOTE_FIRST_RETRY);
+        GroundedGenerator.QUOTE_FIRST_RETRY, false);
 
     var result = generator.generate(new GenerationRequest("How?", null, WORKSPACE, CHUNKS), piece -> { });
 
@@ -215,15 +215,57 @@ class GroundedGeneratorTest {
     };
     var strict = new GroundedGenerator(twoDrafts, (q, a, c) -> a.startsWith("Reset"), cache, prompt,
         OpenTelemetry.noop(), (workspace, chunks) -> Map.of(), null, new SimpleMeterRegistry(), true,
-        GroundedGenerator.STRICT_RETRY);
+        GroundedGenerator.STRICT_RETRY, false);
     var quoteFirst = new GroundedGenerator(twoDrafts, (q, a, c) -> a.startsWith("Reset"), cache, prompt,
         OpenTelemetry.noop(), (workspace, chunks) -> Map.of(), null, new SimpleMeterRegistry(), true,
-        GroundedGenerator.QUOTE_FIRST_RETRY);
+        GroundedGenerator.QUOTE_FIRST_RETRY, false);
     var request = new GenerationRequest("How?", null, WORKSPACE, CHUNKS);
 
     assertThat(strict.generate(request).outcome()).isEqualTo(GenerationResult.Outcome.ANSWERED);
     assertThat(quoteFirst.generate(request).outcome()).isEqualTo(GenerationResult.Outcome.ANSWERED);
     assertThat(quoteFirst.generate(request).outcome()).isEqualTo(GenerationResult.Outcome.CACHED);
+  }
+
+  private GroundedGenerator citedFirst(ChatModel model, com.begics.rag.generation.GroundingVerifier verifier) {
+    return new GroundedGenerator(model, verifier, cache, prompt, OpenTelemetry.noop(),
+        (workspace, chunks) -> Map.of(), null, new SimpleMeterRegistry(), false, GroundedGenerator.STRICT_RETRY, true);
+  }
+
+  @Test
+  void citedFirstChecksADraftAgainstOnlyThePassagesItCites() {
+    List<String> checkedAgainst = new ArrayList<>();
+    var generator = citedFirst((question, context) -> "Check the fuse [2].", (q, a, c) -> checkedAgainst.add(c));
+
+    var result = generator.generate(new GenerationRequest("How?", null, WORKSPACE, CHUNKS));
+
+    assertThat(result.outcome()).isEqualTo(GenerationResult.Outcome.ANSWERED);
+    assertThat(checkedAgainst).singleElement().asString()
+        .startsWith("[2] Check the fuse.").doesNotContain("Reset the pump.");
+  }
+
+  @Test
+  void citedFirstChecksAgainstAllPassagesBeforeItRejectsADraft() {
+    List<String> checkedAgainst = new ArrayList<>();
+    var generator = citedFirst((question, context) -> "Check the fuse [2]. Reset the pump.", (q, a, c) -> {
+      checkedAgainst.add(c);
+      return c.contains("Reset the pump.");
+    });
+
+    var result = generator.generate(new GenerationRequest("How?", null, WORKSPACE, CHUNKS));
+
+    assertThat(result.outcome()).isEqualTo(GenerationResult.Outcome.ANSWERED);
+    assertThat(checkedAgainst).hasSize(2);
+  }
+
+  @Test
+  void citedFirstUsesAllPassagesWhenADraftCitesNoneOrAllOfThem() {
+    for (String draft : List.of("Reset it.", "Reset it [7].", "Reset it [1][2].")) {
+      List<String> checkedAgainst = new ArrayList<>();
+      citedFirst((question, context) -> draft, (q, a, c) -> !checkedAgainst.add(c))
+          .generate(new GenerationRequest("How? " + draft, null, WORKSPACE, CHUNKS));
+      assertThat(checkedAgainst).as(draft).singleElement().asString()
+          .contains("Reset the pump.").contains("Check the fuse.");
+    }
   }
 
   @Test

@@ -77,6 +77,8 @@ class WorkspaceScopedControllersTest {
       mock(com.begics.rag.service.OpsIncidentService.class);
   private final com.begics.rag.service.IdempotentCreations creations = new com.begics.rag.service.IdempotentCreations(
       mock(org.springframework.jdbc.core.JdbcTemplate.class), workspaces, incidents);
+  private final com.begics.rag.service.FollowUpSuggestions suggestions =
+      mock(com.begics.rag.service.FollowUpSuggestions.class);
   private final MockMvc mvc = MockMvcBuilders.standaloneSetup(
       new DocumentController(content, workspaces, documents),
       new WorkspaceController(workspaces, documents, storage, creations),
@@ -84,7 +86,7 @@ class WorkspaceScopedControllersTest {
       new SelfImprovementController(selfImprovement, promptVersions, workspaces),
       new AgentController(coordinator, workspaces, tools.jackson.databind.json.JsonMapper.builder().build(),
           new com.begics.rag.service.OpsQueryRecorder(mock(com.begics.rag.store.OpsMetricsStore.class))),
-      new QueryDiagnosticsController(diagnostics, workspaces),
+      new QueryDiagnosticsController(diagnostics, workspaces, suggestions),
       new OpsMetricsController(opsMetrics, workspaces),
       new OpsReadinessController(readiness),
       new OpsIncidentController(incidents, workspaces, creations)).build();
@@ -92,6 +94,19 @@ class WorkspaceScopedControllersTest {
   @BeforeEach
   void resolveTheRequestedWorkspace() {
     when(workspaces.resolve(USER, WORKSPACE_HEADER)).thenReturn(WORKSPACE_ID);
+  }
+
+  @Test
+  void suggestsFollowUpsForTheAnswerRecordedInTheResolvedWorkspace() throws Exception {
+    UUID id = UUID.randomUUID();
+    var sources = java.util.List.of(new com.begics.rag.contract.ApiModels.SourceReference("d", "a.pdf", 0, "x", null));
+    var metadata = new com.begics.rag.contract.ApiModels.ExecutionMetadata("m", null, "g", false, null, null, "SUPPORTED");
+    when(diagnostics.answered(WORKSPACE_ID, id)).thenReturn(new com.begics.rag.service.QueryDiagnosticsService.Answered(
+        "Q?", new com.begics.rag.contract.ApiModels.QueryResponse("A [1].", sources, metadata)));
+    when(suggestions.suggest("Q?", "A [1].", sources, metadata)).thenReturn(java.util.List.of("Next?"));
+
+    mvc.perform(asUser(post("/api/query-diagnostics/{id}/follow-ups", id)))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.questions[0]").value("Next?"));
   }
 
   @Test

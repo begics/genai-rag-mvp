@@ -44,6 +44,8 @@ class FollowUpSuggestionsTest {
     }
     assertThat(budgetUser.get()).isEqualTo("alice");
     assertThat(count("suggested")).isEqualTo(1);
+    // A repeated answer from the cache was checked when it was written.
+    assertThat(suggestions.suggest("Q?", "A [1].", SOURCES, grounding("REUSED"))).containsExactly("Next?");
   }
 
   @Test
