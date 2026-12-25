@@ -9,7 +9,8 @@
     },
     {
       "id": "remote-policy-v4",
-      "content": "Nordhalde Labs remote work and IT equipment policy, version 4. Valid from 1 April 2026; it replaces version 3. Staff working from home at least two days a week receive a home-office allowance of CHF 55 per month. Laptops are replaced every 3 years. A private mobile used for work is compensated with CHF 35 per month. Equipment must be returned within 45 days after leaving the lab. Working from outside Switzerland needs the prior written consent of the department head."
+      "content": "Nordhalde Labs remote work and IT equipment policy, version 4. Valid from 1 April 2026; it replaces version 3. Staff working from home at least two days a week receive a home-office allowance of CHF 55 per month. Laptops are replaced every 3 years. A private mobile used for work is compensated with CHF 35 per month. Equipment must be returned within 45 days after leaving the lab. Working from outside Switzerland needs the prior written consent of the department head.",
+      "replaces": "remote-policy-v3"
     },
     {
       "id": "equipment-register",

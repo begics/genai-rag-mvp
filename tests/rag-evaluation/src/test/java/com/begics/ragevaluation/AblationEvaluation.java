@@ -69,6 +69,7 @@ final class AblationEvaluation {
     String run = runLabel(session.setting("RAG_EVALUATION_ABLATION_RUN", ""));
     ObjectNode report = report(arm, endpoint, session.usageRunId(), outcomes, set);
     report.put("run", run);
+    report.put("marksVersions", CorrectiveEvaluation.marksVersions(session));
     Path reportPath = reportPath(arm, run, set);
     Files.createDirectories(reportPath.getParent());
     Files.writeString(reportPath, JSON.writerWithDefaultPrettyPrinter().writeValueAsString(report));

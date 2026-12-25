@@ -59,6 +59,10 @@ final class CorrectiveEvaluation {
   }
 
   /** Indexes the documents of the named datasets and returns their cases, in dataset order. */
+  static boolean marksVersions(RagEvaluationSession session) {
+    return "true".equalsIgnoreCase(session.setting("RAG_EVALUATION_MARK_VERSIONS", "false"));
+  }
+
   static List<JsonNode> indexDatasets(RagEvaluationSession session, List<String> names) throws IOException {
     List<JsonNode> cases = new ArrayList<>();
     for (String name : names) {
@@ -69,6 +73,16 @@ final class CorrectiveEvaluation {
       String prefix = name.replace("-grounding-v1.json", "");
       for (JsonNode document : dataset.get("documents")) {
         session.indexText(prefix + "-" + document.get("id").asText() + ".txt", document.get("content").asText());
+      }
+      // With RAG_EVALUATION_MARK_VERSIONS=true, newer versions are marked as replacing older ones, so search leaves
+      // the older version out; off by default, so runs stay comparable with those made before the feature.
+      if (marksVersions(session)) {
+        for (JsonNode document : dataset.get("documents")) {
+          if (document.hasNonNull("replaces")) {
+            session.markReplaced(prefix + "-" + document.get("replaces").asText() + ".txt",
+                prefix + "-" + document.get("id").asText() + ".txt");
+          }
+        }
       }
       dataset.get("cases").forEach(cases::add);
     }

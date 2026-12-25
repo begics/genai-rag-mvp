@@ -387,6 +387,21 @@ final class RagEvaluationSession implements AutoCloseable {
     waitForIndexing(job.path("id").asText(), source, Duration.ofMinutes(15));
   }
 
+  /** Marks the indexed document {@code olderSource} as replaced by {@code newerSource}, both in the active workspace. */
+  void markReplaced(String olderSource, String newerSource) {
+    Map<String, String> ids = new java.util.HashMap<>();
+    for (JsonNode document : api("GET", "/api/documents", workspaceId, null, null)) {
+      ids.put(document.path("source").asText(), document.path("id").asText());
+    }
+    String older = ids.get(olderSource);
+    String newer = ids.get(newerSource);
+    Assertions.assertNotNull(older, "No indexed document " + olderSource);
+    Assertions.assertNotNull(newer, "No indexed document " + newerSource);
+    JsonNode marked = api("PUT", "/api/documents/" + older + "/replaced-by", workspaceId,
+        json(Map.of("documentId", newer)), null);
+    Assertions.assertEquals(newer, marked.path("replacedBy").asText(), "The older version must be marked replaced.");
+  }
+
   /** Imports an open text from a catalog (for example a Fedlex act) into the active workspace; returns the upload. */
   JsonNode importCatalogText(String source, String id) {
     return api("POST", "/api/uploads/catalog-text", workspaceId, json(Map.of("source", source, "id", id)), null);

@@ -89,6 +89,13 @@ class GoldenDatasetValidatorTest {
         String docId = doc.get("id").asText();
         assertTrue(docIds.add(docId), fileName + ": duplicate document id '" + docId + "'");
       }
+      for (JsonNode doc : documents) {
+        if (doc.has("replaces")) {
+          String older = doc.get("replaces").asText();
+          assertTrue(docIds.contains(older) && !older.equals(doc.get("id").asText()),
+              fileName + ": '" + doc.get("id").asText() + "' replaces unknown document '" + older + "'");
+        }
+      }
     }
 
     // cases array

@@ -136,6 +136,10 @@ class AblationEvaluationTest {
       }
     }
     assertTrue(negatives >= 3, "The hard set needs near-miss questions that must be refused");
+    // The version-conflict cases can be run with the older policy marked as replaced (RAG_EVALUATION_MARK_VERSIONS).
+    assertEquals("remote-policy-v3", dataset.get("documents").valueStream()
+        .filter(d -> d.get("id").asText().equals("remote-policy-v4")).findFirst().orElseThrow()
+        .path("replaces").asText());
     // The near misses are really uncovered.
     assertFalse(corpus.contains("co-working") || corpus.contains("cf-12"));
     // All ablation datasets share one workspace: a first draft with a travel policy changed the answers of the

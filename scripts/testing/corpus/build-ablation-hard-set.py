@@ -9,7 +9,9 @@ documents stay off the topics of the other ablation datasets, which share one wo
 """
 import json, sys
 docs = []
-def doc(i, c): docs.append({"id": i, "content": " ".join(c.split())})
+def doc(i, c, replaces=None):
+    """replaces: the id of the older version this document replaces (marked when RAG_EVALUATION_MARK_VERSIONS)."""
+    docs.append({"id": i, "content": " ".join(c.split()), **({"replaces": replaces} if replaces else {})})
 
 doc("remote-policy-v3", """Nordhalde Labs remote work and IT equipment policy, version 3. Valid from 1 January 2025
 until 31 March 2026. Staff working from home at least two days a week receive a home-office allowance of CHF 40 per month.
@@ -19,7 +21,7 @@ doc("remote-policy-v4", """Nordhalde Labs remote work and IT equipment policy, v
 replaces version 3. Staff working from home at least two days a week receive a home-office allowance of CHF 55 per month.
 Laptops are replaced every 3 years. A private mobile used for work is compensated with CHF 35 per month.
 Equipment must be returned within 45 days after leaving the lab.
-Working from outside Switzerland needs the prior written consent of the department head.""")
+Working from outside Switzerland needs the prior written consent of the department head.""", replaces="remote-policy-v3")
 doc("equipment-register", """Nordhalde Labs equipment register, status March 2026.
 Spectrometer SX-4, room B12: calibration every 6 months, last calibrated on 14 February 2026, replacement value CHF 48,000.
 Centrifuge CF-9, room B14: calibration every 12 months, last calibrated on 2 September 2025, replacement value CHF 31,000.

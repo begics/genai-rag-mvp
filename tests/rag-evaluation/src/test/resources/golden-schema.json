@@ -26,7 +26,8 @@
         "properties": {
           "id": { "type": "string", "description": "Unique document identifier referenced by case evidence." },
           "content": { "type": "string", "description": "Document text content." },
-          "hash": { "type": "string", "description": "Optional SHA-256 of the source document for integrity verification." }
+          "hash": { "type": "string", "description": "Optional SHA-256 of the source document for integrity verification." },
+          "replaces": { "type": "string", "description": "Optional id of the older document version this one replaces." }
         },
         "additionalProperties": false
       },
