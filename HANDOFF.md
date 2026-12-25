@@ -29,6 +29,12 @@ the only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- Both were updated in place to `f8bf910` on 2026-12-25 after CI passed: the difficulty router is on
+  (`RAG_ROUTER_ENABLED`, default true in Compose) and the Ask page has an Auto depth, used by default. Both were backed
+  up first (`before-f8bf910`); the dev_test_2 backup passed `restore-drill.sh`, the VM's was not fetched or drilled.
+  The first dev_test_2 attempt stopped because Keycloak was briefly unhealthy during the image build; the second
+  succeeded. The VM runs `integration-20261225-f8bf910` with `integration-20261225-191a285` kept for rollback. On both:
+  initializers exit 0, structured 401 on the three APIs, no error logs. Routing was not tried with a signed-in question.
 - Both were updated in place to `191a285` on 2026-12-25 after CI passed: phase 2 of
   [optimization plan round 3](docs/optimization-plan-3.md) as far as it is built (documents marked as replaced leave
   search and planning, V57; the Library's Versions section; `firstTopScore` in the retrieval check) and an optional
