@@ -10,9 +10,9 @@
   </parent>
   <artifactId>shared-spring-common</artifactId>
   <properties>
-    <!-- Measured 2026-12-24: 82.21 % lines / 67.98 % branches; see the root pom. -->
-    <jacoco.line.minimum>0.81</jacoco.line.minimum>
-    <jacoco.branch.minimum>0.66</jacoco.branch.minimum>
+    <!-- Measured 2026-12-25 with its rate-limit tests: 86.38 % lines / 80.10 % branches; see the root pom. -->
+    <jacoco.line.minimum>0.85</jacoco.line.minimum>
+    <jacoco.branch.minimum>0.79</jacoco.branch.minimum>
   </properties>
   <dependencies>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId></dependency>
