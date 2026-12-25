@@ -6,7 +6,7 @@
 #   backup.sh [--project compose-project] [--dir folder] [--keep count] [--label text]
 #
 # Defaults: project genai-rag-mvp-integration, folder ~/backups/genai-rag-mvp, keep 5. Exit status 3 means no
-# running stack was found (nothing to back up). RustFS and Keycloak are paused for the few seconds their files are
+# running stack was found (nothing to back up), 4 that the disk is too full for another backup. RustFS and Keycloak are paused for the few seconds their files are
 # copied, so the copy is consistent; the database dump runs first, so every object it references was already
 # written. Backups stay on this host: copy them elsewhere with fetch-backup.sh. Check a backup with
 # restore-drill.sh.
@@ -43,6 +43,19 @@ fi
 umask 077
 mkdir -p "$dir"
 chmod 700 "$dir"
+# Every release adds a backup; refuse to start one that may not fit, rather than filling the disk the stack runs on.
+# The estimate is twice the newest backup (or 2 GB without one), plus 1 GB to spare.
+newest=$(ls -1 "$dir" | grep -E '^[0-9]{8}T[0-9]{6}Z-' | sort | tail -n 1 || true)
+needed_kb=2097152
+if [ -n "$newest" ]; then
+  needed_kb=$(( $(du -sk "$dir/$newest" | cut -f1) * 2 ))
+fi
+needed_kb=$((needed_kb + 1048576))
+free_kb=$(df -Pk "$dir" | awk 'NR == 2 { print $4 }')
+if [ "$free_kb" -lt "$needed_kb" ]; then
+  echo "Only $((free_kb / 1024)) MB free in $dir, about $((needed_kb / 1024)) MB needed; remove old backups or use --keep." >&2
+  exit 4
+fi
 target="$dir/$(date -u +%Y%m%dT%H%M%SZ)-$label"
 mkdir "$target"
 paused=""
