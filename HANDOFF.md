@@ -29,6 +29,14 @@ the only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- Both were updated in place to `191a285` on 2026-12-25 after CI passed: phase 2 of
+  [optimization plan round 3](docs/optimization-plan-3.md) as far as it is built (documents marked as replaced leave
+  search and planning, V57; the Library's Versions section; `firstTopScore` in the retrieval check) and an optional
+  answer model on the host ([local models](docs/local-rag-models.md)), off by default. dev_test_2 was backed up to
+  Flyway 56 state first and that backup passed `restore-drill.sh`; the VM release took its own backup, which was not
+  fetched or drilled. The VM runs `integration-20261225-191a285` with `integration-20261225-5238403` kept for
+  rollback. On both: initializers exit 0, structured 401 on the three APIs, Flyway 57, no error logs. During the
+  dev_test_2 build Docker ran out of memory and killed clamd; the container was restarted and is healthy.
 - Both were updated in place to `5238403` on 2026-12-25 after CI passed: phase 1 of
   [optimization plan round 3](docs/optimization-plan-3.md) (Qwen3 embedding price row; `hnsw.ef_search` 200; 2048
   output tokens for screening; the corrective merge without a third rerank; Keycloak brute-force detection and events;
