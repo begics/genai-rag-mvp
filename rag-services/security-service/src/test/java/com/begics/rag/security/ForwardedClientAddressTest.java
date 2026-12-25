@@ -82,6 +82,41 @@ class ForwardedClientAddressTest {
   }
 
   @Test
+  void eachSignedInAccountBehindOneAddressHasItsOwnBudget() throws Exception {
+    token("first-agent");
+    token("second-agent");
+    int allowed = 0;
+    while (allowed <= CSRF_LIMIT && relayedStatus("first-agent") != 429) allowed++;
+    assertThat(allowed).isEqualTo(CSRF_LIMIT);
+    assertThat(relayedStatus("second-agent")).isNotEqualTo(429);
+  }
+
+  /** Admitted bearer requests are relayed to a backend this test does not run; that failure counts as admitted. */
+  private int relayedStatus(String token) throws Exception {
+    try {
+      return mvc.perform(fromProxy("/api/csrf", "203.0.113.40").header("Authorization", "Bearer " + token))
+          .andReturn().getResponse().getStatus();
+    } catch (jakarta.servlet.ServletException relayFailed) {
+      return 502;
+    }
+  }
+
+  private void token(String value) {
+    Instant now = Instant.now();
+    org.mockito.Mockito.when(apiJwtDecoder.decode(value)).thenReturn(
+        org.springframework.security.oauth2.jwt.Jwt.withTokenValue(value)
+            .header("alg", "none")
+            .issuer("http://localhost/realms/rag")
+            .claim("sub", value + "-subject")
+            .claim("aud", java.util.List.of("rag-api"))
+            .claim("realm_access", java.util.Map.of("roles", java.util.List.of("USER")))
+            .claim("rag_authentication_origin", "local")
+            .issuedAt(now)
+            .expiresAt(now.plusSeconds(60))
+            .build());
+  }
+
+  @Test
   void aForgedForwardedHeaderDoesNotGiveTheClientAFreshBudget() throws Exception {
     assertThat(allowedBeforeRefusal(i -> fromProxy("/api/csrf", "203.0.113.20")
         .header("Forwarded", "for=198.51.100." + (i % 250)))).isEqualTo(CSRF_LIMIT);

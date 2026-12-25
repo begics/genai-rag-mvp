@@ -12,8 +12,17 @@ import java.util.regex.Pattern;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+/**
+ * Per-minute limits per route and overall, counted per signed-in account (or per client address for requests without
+ * one), and an optional daily cap on questions for accounts without full access. Counts live in memory, so a restart
+ * starts them afresh.
+ */
 public class RateLimitFilter extends OncePerRequestFilter {
   private static final long WINDOW_MILLIS = 60_000;
+  private static final long DAY_MILLIS = 86_400_000;
+  // Routes that run an answer through the models; the daily cap counts these.
+  private static final java.util.Set<String> QUESTION_ROUTES =
+      java.util.Set.of("/api/query", "/api/agent/query", "/api/mcp", "/api/drafts/verify");
   private static final int MAX_TRACKED_CLIENTS = 10_000;
   private static final int GLOBAL_LIMIT = 300;
   private static final Pattern INDEXING_JOB_ACTION =
@@ -29,10 +38,12 @@ public class RateLimitFilter extends OncePerRequestFilter {
       Pattern.compile("^/api/indexing-jobs/[^/]+$");
 
   private final ConcurrentHashMap<String, Window> windows = new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<String, Window> days = new ConcurrentHashMap<>();
   private final AtomicLong requests = new AtomicLong();
   private final AtomicLong lastSweptWindow = new AtomicLong(-1);
   private final Clock clock;
   private final int agentQueryLimit;
+  private final int dailyQuestionLimit;
 
   public RateLimitFilter() {
     this(Clock.systemUTC(), 30);
@@ -43,11 +54,20 @@ public class RateLimitFilter extends OncePerRequestFilter {
   }
 
   public RateLimitFilter(Clock clock, int agentQueryLimit) {
+    this(clock, agentQueryLimit, 0);
+  }
+
+  /** @param dailyQuestionLimit questions per account and UTC day without full access; 0 turns the cap off */
+  public RateLimitFilter(Clock clock, int agentQueryLimit, int dailyQuestionLimit) {
     if (agentQueryLimit < 1) {
       throw new IllegalArgumentException("Agent query rate limit must be positive");
     }
+    if (dailyQuestionLimit < 0) {
+      throw new IllegalArgumentException("The daily question limit must not be negative");
+    }
     this.clock = clock;
     this.agentQueryLimit = agentQueryLimit;
+    this.dailyQuestionLimit = dailyQuestionLimit;
   }
 
   @Override
@@ -64,35 +84,72 @@ public class RateLimitFilter extends OncePerRequestFilter {
     if ((swept != windowStart && lastSweptWindow.compareAndSet(swept, windowStart))
         || requests.incrementAndGet() % 128 == 0) {
       windows.entrySet().removeIf(entry -> entry.getValue().startMillis() + WINDOW_MILLIS <= now);
+      days.entrySet().removeIf(entry -> entry.getValue().startMillis() + DAY_MILLIS <= now);
     }
-    String client = request.getRemoteAddr();
+    org.springframework.security.core.Authentication account = signedIn();
+    // People behind one address (a proxy, the VM tunnel) each get their own limits once signed in.
+    String client = account != null ? "user:" + account.getName() : "addr:" + request.getRemoteAddr();
     // The route limit is checked first, so a refused retry of a paid route does not use up the global budget.
     boolean routeAllowed = limit <= 0 || allow(
         client + ':' + request.getMethod().toUpperCase(java.util.Locale.ROOT) + ':' + routeTemplate,
         windowStart, limit);
     if (!routeAllowed || !allow(client + ":all", windowStart, GLOBAL_LIMIT)) {
       long retrySeconds = Math.max(1, (windowStart + WINDOW_MILLIS - now + 999) / 1000);
-      response.setHeader("Retry-After", Long.toString(retrySeconds));
-      response.setHeader("Cache-Control", "no-store");
-      response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
-      response.setContentType("application/problem+json");
-      response.setCharacterEncoding("UTF-8");
-      String errorId = java.util.UUID.randomUUID().toString();
-      String message = "Too many requests. Wait " + retrySeconds + " seconds, then try again.";
-      response.setHeader("X-Error-ID", errorId);
-      logger.info("API failure reference=" + errorId + " status=429 code=RATE_LIMITED");
-      response.getWriter().write("{\"status\":429,\"code\":\"RATE_LIMITED\","
-          + "\"detail\":\"" + message + "\",\"message\":\"" + message + "\","
-          + "\"errorId\":\"" + errorId + "\",\"retryAfterSeconds\":" + retrySeconds + "}");
+      refuse(response, "RATE_LIMITED", "Too many requests. Wait " + retrySeconds + " seconds, then try again.",
+          retrySeconds);
       return;
+    }
+    if (dailyQuestionLimit > 0 && account != null && !fullAccess(account)
+        && "POST".equalsIgnoreCase(request.getMethod()) && QUESTION_ROUTES.contains(routeTemplate)) {
+      long dayStart = now / DAY_MILLIS * DAY_MILLIS;
+      if (!allow(days, client + ":questions", dayStart, dailyQuestionLimit)) {
+        refuse(response, "DAILY_LIMIT", "This account can ask " + dailyQuestionLimit
+            + " questions a day, and they are used up. The limit resets at midnight UTC.",
+            Math.max(1, (dayStart + DAY_MILLIS - now + 999) / 1000));
+        return;
+      }
     }
     chain.doFilter(request, response);
   }
 
+  private void refuse(HttpServletResponse response, String code, String message, long retrySeconds)
+      throws IOException {
+    response.setHeader("Retry-After", Long.toString(retrySeconds));
+    response.setHeader("Cache-Control", "no-store");
+    response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
+    response.setContentType("application/problem+json");
+    response.setCharacterEncoding("UTF-8");
+    String errorId = java.util.UUID.randomUUID().toString();
+    response.setHeader("X-Error-ID", errorId);
+    logger.info("API failure reference=" + errorId + " status=429 code=" + code);
+    response.getWriter().write("{\"status\":429,\"code\":\"" + code + "\","
+        + "\"detail\":\"" + message + "\",\"message\":\"" + message + "\","
+        + "\"errorId\":\"" + errorId + "\",\"retryAfterSeconds\":" + retrySeconds + "}");
+  }
+
+  private static org.springframework.security.core.Authentication signedIn() {
+    var authentication = org.springframework.security.core.context.SecurityContextHolder.getContext()
+        .getAuthentication();
+    if (authentication == null || !authentication.isAuthenticated()
+        || authentication instanceof org.springframework.security.authentication.AnonymousAuthenticationToken
+        || authentication.getName() == null || authentication.getName().isBlank()) {
+      return null;
+    }
+    return authentication;
+  }
+
+  private static boolean fullAccess(org.springframework.security.core.Authentication account) {
+    return account.getAuthorities().stream().anyMatch(authority -> "ROLE_FULL_ACCESS".equals(authority.getAuthority()));
+  }
+
   private boolean allow(String key, long windowStart, int limit) {
+    return allow(windows, key, windowStart, limit);
+  }
+
+  private static boolean allow(ConcurrentHashMap<String, Window> counts, String key, long windowStart, int limit) {
     boolean[] allowed = {false};
-    windows.compute(key, (ignored, current) -> {
-      if (current == null && windows.size() >= MAX_TRACKED_CLIENTS) {
+    counts.compute(key, (ignored, current) -> {
+      if (current == null && counts.size() >= MAX_TRACKED_CLIENTS) {
         // Full: admit without tracking rather than refusing every new client for the rest of the window.
         allowed[0] = true;
         return null;

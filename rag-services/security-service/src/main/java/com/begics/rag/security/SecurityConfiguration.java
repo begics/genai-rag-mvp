@@ -74,7 +74,8 @@ public class SecurityConfiguration {
             .accessDeniedHandler(ApiProblemResponses.BEARER_ACCESS_DENIED)
             .jwt(jwt -> jwt.decoder(apiJwtDecoder).jwtAuthenticationConverter(jwtAuthenticationConverter())))
         .addFilterBefore(new MixedCredentialFilter(), UsernamePasswordAuthenticationFilter.class)
-        .addFilterBefore(rateLimitFilter, UsernamePasswordAuthenticationFilter.class)
+        // Counted after the token is checked, so every account has its own limits; invalid tokens never get here.
+        .addFilterAfter(rateLimitFilter, BearerTokenAuthenticationFilter.class)
         .addFilterAfter(
             new GithubOrganizationBearerFilter(githubAdmission), BearerTokenAuthenticationFilter.class)
         .build();
@@ -227,7 +228,10 @@ public class SecurityConfiguration {
   RateLimitFilter rateLimitFilter(org.springframework.core.env.Environment environment) {
     int agentQueryLimit = environment.getProperty(
         "rag.rate-limits.agent-query-per-minute", Integer.class, 30);
-    return new RateLimitFilter(java.time.Clock.systemUTC(), agentQueryLimit);
+    // Questions a day for accounts without full access; 0 turns the cap off.
+    int dailyQuestions = environment.getProperty(
+        "rag.rate-limits.daily-questions-per-user", Integer.class, 200);
+    return new RateLimitFilter(java.time.Clock.systemUTC(), agentQueryLimit, dailyQuestions);
   }
 
   @Bean
