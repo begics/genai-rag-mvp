@@ -195,29 +195,17 @@ class JdbcDocumentStoreIT {
 
   @Test
   void carriesStructuredOcrPageLocationsFromConversionToRetrievedAnswer() throws IOException {
-    var server = com.sun.net.httpserver.HttpServer.create(
-        new java.net.InetSocketAddress("127.0.0.1", 0), 0);
-    server.createContext("/health", exchange -> {
-      exchange.sendResponseHeaders(200, -1);
-      exchange.close();
-    });
-    server.createContext("/v1/convert/file", exchange -> {
-      byte[] body = """
+    var server = new com.begics.rag.testsupport.StubServer()
+        .on("/health", exchange -> exchange.sendResponseHeaders(200, -1))
+        .on("/v1/convert/file", exchange -> com.begics.rag.testsupport.StubServer.json(exchange, """
           {"status":"success","document":{"md_content":"## Alpha\\n\\n## Omega",
             "json_content":{"pages":{"1":{},"2":{},"3":{}},"texts":[
               {"text":"Alpha","prov":[{"page_no":1,"charspan":[0,5]}]},
               {"text":"Omega","prov":[{"page_no":3,"charspan":[0,5]}]}
             ]}}}
-          """.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-      exchange.getResponseHeaders().set("Content-Type", "application/json");
-      exchange.sendResponseHeaders(200, body.length);
-      try (var output = exchange.getResponseBody()) {
-        output.write(body);
-      }
-    });
-    server.start();
+          """));
     try {
-      var parser = new DoclingDocumentParser("http://127.0.0.1:" + server.getAddress().getPort(),
+      var parser = new DoclingDocumentParser(server.uri("").toString(),
           3000, new tools.jackson.databind.ObjectMapper());
       var conversion = parser.extractWithLayout("scan.pdf", "application/pdf", new byte[] {1});
       var chunks = new TextChunker().split(conversion.markdown(), conversion.layout());
@@ -241,7 +229,7 @@ class JdbcDocumentStoreIT {
       assertThat(response.response().sources()).singleElement()
           .satisfies(source -> assertThat(source.pageNumber()).isEqualTo(3));
     } finally {
-      server.stop(0);
+      server.close();
     }
   }
 

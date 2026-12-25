@@ -339,11 +339,9 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
     assertThat(provenance).containsText("Answer cache: hit");
     assertThat(provenance).containsText("Diagnostics: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
     assertThat(provenance).containsText("Trace: 0123456789abcdef0123456789abcdef");
-    page.route("**/api/query-diagnostics/*", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
-            .setBody("{\"verification\":\"CACHE_HIT_NO_NEW_VERIFICATION\","
+    routeJson("**/api/query-diagnostics/*", "{\"verification\":\"CACHE_HIT_NO_NEW_VERIFICATION\","
                 + "\"searchDurationMs\":56,\"rerankDurationMs\":7,"
-                + "\"plannerDurationMs\":88,\"plannerModelId\":\"planner-test\"}")));
+                + "\"plannerDurationMs\":88,\"plannerModelId\":\"planner-test\"}");
     page.locator(".technical-details > summary").click();
     page.locator(".diagnostic-trace summary").click();
     assertThat(page.locator(".diagnostic-trace")).containsText("Unmarked steps were not recorded");

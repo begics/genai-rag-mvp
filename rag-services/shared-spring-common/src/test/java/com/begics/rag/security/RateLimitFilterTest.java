@@ -387,4 +387,39 @@ class RateLimitFilterTest {
     request.setRemoteAddr(remoteAddress);
     return request;
   }
+
+  @Test
+  void limitsMcpCallsPerMinute() throws Exception {
+    assertThat(allowedBeforeRefusal(freshFilter(), "POST", i -> "/api/mcp")).isEqualTo(30);
+  }
+
+  @Test
+  void rejectsLimitsThatMakeNoSense() {
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> new RateLimitFilter(Clock.systemUTC(), 0))
+        .isInstanceOf(IllegalArgumentException.class);
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> new RateLimitFilter(Clock.systemUTC(), 30, -1))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  /** With the table full, new clients still get in, and clients already counted keep their limit. */
+  @Test
+  void aFullTableAdmitsNewClientsAndKeepsLimitingKnownOnes() throws Exception {
+    RateLimitFilter filter = new RateLimitFilter(
+        Clock.fixed(Instant.parse("2026-11-25T18:00:00Z"), ZoneOffset.UTC));
+    FilterChain chain = (request, response) -> { };
+    for (int i = 0; i < 300; i++) {
+      filter.doFilter(request("/", "192.0.2.1"), new MockHttpServletResponse(), chain);
+    }
+    for (int i = 0; i < 10_000; i++) {
+      filter.doFilter(request("/", "10.0." + i / 250 + "." + i % 250), new MockHttpServletResponse(), chain);
+    }
+    for (int i = 0; i < 301; i++) {
+      MockHttpServletResponse late = new MockHttpServletResponse();
+      filter.doFilter(request("/", "198.51.100.7"), late, chain);
+      assertThat(late.getStatus()).isEqualTo(200);
+    }
+    MockHttpServletResponse known = new MockHttpServletResponse();
+    filter.doFilter(request("/", "192.0.2.1"), known, chain);
+    assertThat(known.getStatus()).isEqualTo(429);
+  }
 }

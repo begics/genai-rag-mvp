@@ -27,9 +27,7 @@ class FrontendAskWithoutWizardTest extends FrontendSmokeSupport {
       if (i > 0) list.append(',');
       list.append(file(i, indexed));
     }
-    page.route("**/api/storage", route -> route.fulfill(new Route.FulfillOptions().setContentType("application/json")
-        .setBody("{\"s3UsedBytes\":1,\"s3LimitBytes\":1000000000,\"indexUsedBytes\":1,\"indexLimitBytes\":1000000000,"
-            + "\"files\":[" + list + "]}")));
+    routeJson("**/api/storage", () -> storageJson(list.toString()));
   }
 
   private void open() {

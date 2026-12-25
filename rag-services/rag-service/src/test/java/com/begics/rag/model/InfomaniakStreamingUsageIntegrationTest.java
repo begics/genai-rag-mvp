@@ -2,8 +2,7 @@ package com.begics.rag.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.sun.net.httpserver.HttpServer;
-import java.net.InetSocketAddress;
+import com.begics.rag.testsupport.StubServer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -16,28 +15,22 @@ import org.springframework.ai.openai.OpenAiChatOptions;
 class InfomaniakStreamingUsageIntegrationTest {
   @Test
   void springAiRequestsAndDeliversFinalUsageFromAnOpenAiCompatibleStream() throws Exception {
-    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    StubServer server = new StubServer();
     AtomicReference<String> requestBody = new AtomicReference<>();
-    server.createContext("/v1/chat/completions", exchange -> {
+    server.on("/v1/chat/completions", exchange -> {
       requestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
-      byte[] body = """
+      StubServer.respond(exchange, 200, "text/event-stream", """
           data: {"id":"test","object":"chat.completion.chunk","created":123,"model":"model","choices":[{"index":0,"delta":{"role":"assistant","content":"Hello"},"finish_reason":null}]}
 
           data: {"id":"test","object":"chat.completion.chunk","created":123,"model":"model","choices":[],"usage":{"prompt_tokens":11,"completion_tokens":7,"total_tokens":18}}
 
           data: [DONE]
 
-          """.getBytes(StandardCharsets.UTF_8);
-      exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
-      exchange.sendResponseHeaders(200, body.length);
-      try (var output = exchange.getResponseBody()) {
-        output.write(body);
-      }
+          """);
     });
-    server.start();
     try {
       var model = OpenAiChatModel.builder().options(OpenAiChatOptions.builder()
-          .baseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/v1")
+          .baseUrl(server.uri("/v1").toString())
           .apiKey("test").model("model").maxRetries(0).build()).build();
       List<Usage> observed = new ArrayList<>();
 
@@ -51,7 +44,7 @@ class InfomaniakStreamingUsageIntegrationTest {
       assertThat(observed.getFirst().getPromptTokens()).isEqualTo(11);
       assertThat(observed.getFirst().getCompletionTokens()).isEqualTo(7);
     } finally {
-      server.stop(0);
+      server.close();
     }
   }
 }

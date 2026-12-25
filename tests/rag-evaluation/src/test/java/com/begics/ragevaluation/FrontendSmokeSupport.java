@@ -561,6 +561,23 @@ abstract class FrontendSmokeSupport {
     return json.replaceAll("\\s*\\R\\s*", "");
   }
 
+  /** Answers a request pattern with this JSON. */
+  void routeJson(String url, String body) {
+    routeJson(url, () -> body);
+  }
+
+  /** Answers a request pattern with JSON that is read again for every request. */
+  void routeJson(String url, java.util.function.Supplier<String> body) {
+    page.route(url, route -> route.fulfill(new com.microsoft.playwright.Route.FulfillOptions()
+        .setContentType("application/json").setBody(body.get())));
+  }
+
+  /** The storage answer for these files, given as JSON objects separated by commas. */
+  static String storageJson(String files) {
+    return "{\"s3UsedBytes\":2048,\"s3LimitBytes\":1000000000,\"indexUsedBytes\":0,\"indexLimitBytes\":1000000000,"
+        + "\"files\":[" + files + "]}";
+  }
+
   /** Opens the Library's "Add files" dialog on a tab: upload, import or catalog. */
   void openAddFiles(String tab) {
     page.evaluate("tab => openAddFiles(tab)", tab);

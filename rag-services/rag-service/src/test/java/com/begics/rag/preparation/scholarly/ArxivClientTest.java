@@ -3,6 +3,7 @@ package com.begics.rag.preparation.scholarly;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.begics.rag.testsupport.StubServer;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -29,7 +30,7 @@ class ArxivClientTest {
   @BeforeEach
   void start() throws Exception {
     server = new StubServer();
-    fetcher = StubServer.loopbackFetcher();
+    fetcher = LoopbackFetcher.create();
   }
 
   @AfterEach

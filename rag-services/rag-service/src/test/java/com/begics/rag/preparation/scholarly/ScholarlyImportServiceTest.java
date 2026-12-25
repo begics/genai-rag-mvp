@@ -16,6 +16,7 @@ import com.begics.rag.failure.DocumentLimits;
 import com.begics.rag.preparation.DocumentUploadService;
 import com.begics.rag.store.ScholarlySourceStore;
 import com.begics.rag.store.ScholarlySourceStore.Claim;
+import com.begics.rag.testsupport.StubServer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -46,7 +47,7 @@ class ScholarlyImportServiceTest {
   @BeforeEach
   void start() throws Exception {
     server = new StubServer();
-    fetcher = StubServer.loopbackFetcher();
+    fetcher = LoopbackFetcher.create();
     imports = service(true);
     when(sources.claim(eq(WORKSPACE), any(), any(), eq("alice"), any())).thenReturn(new Claim.Claimed(TOKEN));
     when(sources.complete(any(), any(), any(), any(), any(), any())).thenReturn(true);

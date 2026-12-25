@@ -17,10 +17,8 @@ class FrontendLibraryAccessTest extends FrontendSmokeSupport {
       + "\"paperImport\":{\"arxiv\":true,\"doi\":true}}";
 
   private void signedInAs(String authorities) {
-    page.route("**/api/me", route -> route.fulfill(new Route.FulfillOptions().setContentType("application/json")
-        .setBody("{\"subject\":\"smoke-user\",\"authorities\":[" + authorities + "]}")));
-    page.route("**/api/limits", route -> route.fulfill(new Route.FulfillOptions()
-        .setContentType("application/json").setBody(LIMITS)));
+    routeJson("**/api/me", () -> "{\"subject\":\"smoke-user\",\"authorities\":[" + authorities + "]}");
+    routeJson("**/api/limits", LIMITS);
   }
 
   private void openLibrary() {
@@ -74,9 +72,7 @@ class FrontendLibraryAccessTest extends FrontendSmokeSupport {
   @Test
   void anAdministratorDecidesBudgetRequestsOnAdmin() {
     signedInAs("\"ROLE_USER\",\"ROLE_ADMIN\",\"ROLE_FULL_ACCESS\"");
-    page.route("**/api/admin/budgets/requests", route -> route.fulfill(new Route.FulfillOptions()
-        .setContentType("application/json")
-        .setBody("[{\"id\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\",\"userSubject\":\"alice\",\"requestedChf\":5.00}]")));
+    routeJson("**/api/admin/budgets/requests", "[{\"id\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\",\"userSubject\":\"alice\",\"requestedChf\":5.00}]");
     page.route("**/api/admin/budgets/requests/*/approve", route -> {
       assertEquals(CSRF_TOKEN, route.request().headers().get("x-xsrf-token"));
       route.fulfill(new Route.FulfillOptions().setStatus(204));

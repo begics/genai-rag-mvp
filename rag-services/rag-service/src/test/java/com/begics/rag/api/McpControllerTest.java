@@ -131,4 +131,24 @@ class McpControllerTest {
     rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"search_workspace\","
         + "\"arguments\":{\"query\":\"x\"}}}").andExpect(status().isForbidden());
   }
+
+  private static final String SEARCH_CALL = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":"
+      + "{\"name\":\"search_workspace\",\"arguments\":{\"query\":\"x\"}}}";
+
+  @Test
+  void anExpiredSignInIsRefusedAsAnHttpError() throws Exception {
+    when(workspaces.resolve(any(), any())).thenThrow(new ResponseStatusException(
+        org.springframework.http.HttpStatus.UNAUTHORIZED, "Sign in again"));
+    rpc(SEARCH_CALL).andExpect(status().isUnauthorized());
+  }
+
+  /** The agent reads the reason and can try again later; the protocol call itself worked. */
+  @Test
+  void aBusyProviderIsAToolErrorWithItsReason() throws Exception {
+    when(workspaces.resolve(any(), any())).thenReturn(WORKSPACE);
+    when(searchService.search(any(), any(), org.mockito.ArgumentMatchers.anyInt())).thenThrow(
+        new ResponseStatusException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, "Too busy; try again"));
+    rpc(SEARCH_CALL).andExpect(status().isOk()).andExpect(jsonPath("$.result.isError").value(true))
+        .andExpect(jsonPath("$.result.content[0].text").value("Too busy; try again"));
+  }
 }

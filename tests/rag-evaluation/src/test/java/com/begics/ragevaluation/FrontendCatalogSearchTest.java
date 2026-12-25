@@ -34,8 +34,7 @@ class FrontendCatalogSearchTest extends FrontendSmokeSupport {
   private final List<String> imports = new CopyOnWriteArrayList<>();
 
   private void offer(boolean doi, boolean catalog) {
-    page.route("**/api/limits", route -> route.fulfill(new Route.FulfillOptions().setContentType("application/json")
-        .setBody(LIMITS.formatted(doi, catalog))));
+    routeJson("**/api/limits", () -> LIMITS.formatted(doi, catalog));
   }
 
   private static String event(String name, String json) {
@@ -82,8 +81,7 @@ class FrontendCatalogSearchTest extends FrontendSmokeSupport {
     assertThat(page.locator("#catalog-search")).isVisible();
     assertThat(page.locator("#catalog-note")).containsText("Your search words are sent to the catalogs you choose");
 
-    page.route("**/api/me", route -> route.fulfill(new Route.FulfillOptions().setContentType("application/json")
-        .setBody("{\"subject\":\"smoke-user\",\"authorities\":[\"ROLE_USER\"]}")));
+    routeJson("**/api/me", "{\"subject\":\"smoke-user\",\"authorities\":[\"ROLE_USER\"]}");
     openLibrary();
     assertThat(page.locator("#catalog-search")).isHidden();
   }
@@ -174,8 +172,7 @@ class FrontendCatalogSearchTest extends FrontendSmokeSupport {
         + "\"title\":\"Pride and Prejudice\",\"authors\":[\"Austen, Jane\"],\"year\":null,\"snippet\":\"Public domain\","
         + "\"url\":\"https://www.gutenberg.org/ebooks/1342\",\"importKind\":\"TEXT\",\"importId\":\"1342\","
         + "\"alsoIn\":[],\"score\":0.1}";
-    page.route("**/api/limits", route -> route.fulfill(new Route.FulfillOptions().setContentType("application/json")
-        .setBody(LIMITS.formatted(true, true).replace("\"doi\":true}", "\"doi\":true,\"catalogText\":true}"))));
+    routeJson("**/api/limits", () -> LIMITS.formatted(true, true).replace("\"doi\":true}", "\"doi\":true,\"catalogText\":true}"));
     answerSearches(page -> event("done", "{\"asked\":[\"Project Gutenberg\"],\"results\":[" + book + "]}"));
     page.route("**/api/uploads/catalog-text", route -> {
       imports.add(route.request().postData());

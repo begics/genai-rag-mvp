@@ -3,10 +3,9 @@ package com.begics.rag.retrieval;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.sun.net.httpserver.HttpServer;
+import com.begics.rag.testsupport.StubServer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
-import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -96,19 +95,12 @@ class DifficultyRouterTest {
   @Test
   void httpClassifierPostsToLoopbackAndValidatesStructuredResponse() throws IOException {
     AtomicReference<String> receivedBody = new AtomicReference<>();
-    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    server.createContext("/classify", exchange -> {
+    StubServer server = new StubServer().on("/classify", exchange -> {
       receivedBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
-      byte[] body = "{\"difficulty\":\"COMPLEX\",\"confidence\":0.91,\"reason\":\"multi-hop\"}"
-          .getBytes(StandardCharsets.UTF_8);
-      exchange.getResponseHeaders().add("Content-Type", "application/json");
-      exchange.sendResponseHeaders(200, body.length);
-      exchange.getResponseBody().write(body);
-      exchange.close();
+      StubServer.json(exchange, "{\"difficulty\":\"COMPLEX\",\"confidence\":0.91,\"reason\":\"multi-hop\"}");
     });
-    server.start();
     try {
-      URI endpoint = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/classify");
+      URI endpoint = server.uri("/classify");
       HttpDifficultyClassifier client = new HttpDifficultyClassifier(endpoint, Duration.ofSeconds(2), objectMapper);
       DifficultyClassifier.DifficultyDecision decision = client.classify("Compare X and Y");
       assertThat(decision.difficulty()).isEqualTo(DifficultyClassifier.Difficulty.COMPLEX);
@@ -124,7 +116,7 @@ class DifficultyRouterTest {
       assertThatThrownBy(() -> client.parseResponse("{\"difficulty\":\"SIMPLE\"}"))
           .isInstanceOf(IllegalStateException.class);
     } finally {
-      server.stop(0);
+      server.close();
     }
   }
 

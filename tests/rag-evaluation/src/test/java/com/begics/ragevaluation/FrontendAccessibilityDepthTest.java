@@ -83,8 +83,7 @@ class FrontendAccessibilityDepthTest extends FrontendSmokeSupport {
       + "\"storageBytes\":1000000,\"indexBytes\":1000000,\"extractedCharacters\":5}";
 
   private String uploadButtonFor(String origin, String files) {
-    page.route("**/api/limits", route -> route.fulfill(
-        new Route.FulfillOptions().setContentType("application/json").setBody(LIMITS)));
+    routeJson("**/api/limits", LIMITS);
     page.navigate(origin + "/files");
     page.waitForFunction("() => isAuthenticated && !!currentStorage");
     // The Library reads the selection from its file input.
@@ -115,20 +114,26 @@ class FrontendAccessibilityDepthTest extends FrontendSmokeSupport {
   @Test
   void liveRegionsAreNotRewrittenWhileTheLibraryIsUnchanged() {
     for (String origin : List.of(baseUrl)) {
+      page.clock().install();
       page.navigate(origin + "/files");
-      page.waitForLoadState();
-      page.waitForTimeout(800);
-      Object rewrites = page.evaluate("""
-          () => new Promise(resolve => {
+      page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+      page.waitForLoadState(com.microsoft.playwright.options.LoadState.NETWORKIDLE);
+      page.evaluate("""
+          () => {
             const regions = Array.from(document.querySelectorAll('[aria-live], [role=status], [role=log]'))
               .filter(region => region.id !== 'last-updated');
-            let count = 0;
-            const observer = new MutationObserver(records => { count += records.length; });
+            window.liveRewrites = 0;
+            const observer = new MutationObserver(records => { window.liveRewrites += records.length; });
             regions.forEach(region => observer.observe(region,
               { childList: true, characterData: true, subtree: true }));
-            setTimeout(() => { observer.disconnect(); resolve(count); }, 8000);
-          })
+          }
           """);
+      // Forty seconds of page time: every poll and one full refresh.
+      for (int second = 0; second < 40; second++) {
+        page.clock().runFor(1_000);
+        page.waitForFunction("() => !refreshInProgress");
+      }
+      Object rewrites = page.evaluate("() => window.liveRewrites");
       assertEquals(0, ((Number) rewrites).intValue(),
           origin + " rewrote a live region during an unchanged refresh");
     }

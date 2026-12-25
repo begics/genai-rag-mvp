@@ -3,8 +3,7 @@ package com.begics.rag.quality;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.sun.net.httpserver.HttpServer;
-import java.net.InetSocketAddress;
+import com.begics.rag.testsupport.StubServer;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
@@ -22,20 +21,14 @@ class HttpRagasEvaluationClientTest {
 
   @Test
   void sendsWorkspaceTokenAndRecordsToPrivateService() throws Exception {
-    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    StubServer server = new StubServer();
     AtomicReference<String> authorization = new AtomicReference<>();
     AtomicReference<String> body = new AtomicReference<>();
-    server.createContext("/api/jobs", exchange -> {
+    server.on("/api/jobs", exchange -> {
       authorization.set(exchange.getRequestHeaders().getFirst("X-Ragas-Service-Token"));
       body.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
-      byte[] response = "{\"id\":\"job-1\",\"status\":\"QUEUED\"}"
-          .getBytes(StandardCharsets.UTF_8);
-      exchange.getResponseHeaders().set("Content-Type", "application/json");
-      exchange.sendResponseHeaders(202, response.length);
-      exchange.getResponseBody().write(response);
-      exchange.close();
+      StubServer.respond(exchange, 202, "application/json", "{\"id\":\"job-1\",\"status\":\"QUEUED\"}");
     });
-    server.start();
     try {
       UUID workspace = UUID.randomUUID();
       JsonNode record = JSON.readTree("""
@@ -44,7 +37,7 @@ class HttpRagasEvaluationClientTest {
           """);
       HttpRagasEvaluationClient client = new HttpRagasEvaluationClient(
           RestClient.builder(),
-          "http://127.0.0.1:" + server.getAddress().getPort(),
+          server.uri("").toString(),
           "01234567890123456789012345678901");
 
       JsonNode result = client.start(workspace, "hslu", List.of(record));
@@ -56,29 +49,22 @@ class HttpRagasEvaluationClientTest {
       assertThat(request.path("dataset").stringValue()).isEqualTo("hslu");
       assertThat(request.path("records")).isEqualTo(JSON.valueToTree(List.of(record)));
     } finally {
-      server.stop(0);
+      server.close();
     }
   }
 
   private static final String TOKEN = "01234567890123456789012345678901";
 
-  private HttpServer server(int status, String body, AtomicReference<String> path) throws Exception {
-    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    server.createContext("/", exchange -> {
+  private StubServer server(int status, String body, AtomicReference<String> path) throws Exception {
+    return new StubServer().on("/", exchange -> {
       path.set(exchange.getRequestURI().toString());
-      byte[] response = body.getBytes(StandardCharsets.UTF_8);
-      exchange.getResponseHeaders().set("Content-Type", "application/json");
-      exchange.sendResponseHeaders(status, response.length == 0 ? -1 : response.length);
-      if (response.length > 0) exchange.getResponseBody().write(response);
-      exchange.close();
+      StubServer.respond(exchange, status, "application/json", body);
     });
-    server.start();
-    return server;
   }
 
-  private static HttpRagasEvaluationClient client(HttpServer server) {
+  private static HttpRagasEvaluationClient client(StubServer server) {
     return new HttpRagasEvaluationClient(
-        RestClient.builder(), "http://127.0.0.1:" + server.getAddress().getPort() + "/", TOKEN);
+        RestClient.builder(), server.uri("/").toString(), TOKEN);
   }
 
   private static void assertFailure(Runnable call, HttpStatus status, String reason) {
@@ -91,7 +77,7 @@ class HttpRagasEvaluationClientTest {
   @Test
   void listsAndFetchesJobsForTheWorkspace() throws Exception {
     AtomicReference<String> path = new AtomicReference<>();
-    HttpServer server = server(200, "{\"id\":\"job-1\",\"status\":\"COMPLETED\"}", path);
+    StubServer server = server(200, "{\"id\":\"job-1\",\"status\":\"COMPLETED\"}", path);
     try {
       UUID workspace = UUID.randomUUID();
       UUID job = UUID.randomUUID();
@@ -102,46 +88,46 @@ class HttpRagasEvaluationClientTest {
       assertThat(client.get(workspace, job).path("id").stringValue()).isEqualTo("job-1");
       assertThat(path.get()).isEqualTo("/api/jobs/" + job + "?workspaceId=" + workspace);
     } finally {
-      server.stop(0);
+      server.close();
     }
   }
 
   @Test
   void keepsTheServiceStatusAndHidesItsBody() throws Exception {
     AtomicReference<String> path = new AtomicReference<>();
-    HttpServer server = server(404, "{\"detail\":\"secret internal detail\"}", path);
+    StubServer server = server(404, "{\"detail\":\"secret internal detail\"}", path);
     try {
       assertFailure(() -> client(server).get(UUID.randomUUID(), UUID.randomUUID()),
           HttpStatus.NOT_FOUND, "RAGAS evaluation service rejected the evaluation");
     } finally {
-      server.stop(0);
+      server.close();
     }
   }
 
   @Test
   void mapsAnUnknownStatusAndAnEmptyBodyToBadGateway() throws Exception {
     AtomicReference<String> path = new AtomicReference<>();
-    HttpServer unknown = server(599, "{}", path);
+    StubServer unknown = server(599, "{}", path);
     try {
       assertFailure(() -> client(unknown).list(UUID.randomUUID()),
           HttpStatus.BAD_GATEWAY, "RAGAS evaluation service rejected the evaluation");
     } finally {
-      unknown.stop(0);
+      unknown.close();
     }
-    HttpServer empty = server(204, "", path);
+    StubServer empty = server(204, "", path);
     try {
       assertFailure(() -> client(empty).list(UUID.randomUUID()),
           HttpStatus.BAD_GATEWAY, "RAGAS evaluation service returned an empty response");
     } finally {
-      empty.stop(0);
+      empty.close();
     }
   }
 
   @Test
   void reportsAnUnreachableService() throws Exception {
-    HttpServer closed = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    int port = closed.getAddress().getPort();
-    closed.stop(0);
+    StubServer closed = new StubServer();
+    int port = closed.uri("").getPort();
+    closed.close();
     var timeouts = new SimpleClientHttpRequestFactory();
     timeouts.setConnectTimeout(1_000);
     timeouts.setReadTimeout(1_000);

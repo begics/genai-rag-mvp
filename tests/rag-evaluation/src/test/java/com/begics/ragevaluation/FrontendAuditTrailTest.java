@@ -2,7 +2,6 @@ package com.begics.ragevaluation;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
 
-import com.microsoft.playwright.Route;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -10,8 +9,7 @@ import org.junit.jupiter.api.Test;
 @Tag("frontend")
 class FrontendAuditTrailTest extends FrontendSmokeSupport {
   private void audit(String body) {
-    page.route("**/api/ops/audit?limit=50", route -> route.fulfill(new Route.FulfillOptions()
-        .setContentType("application/json").setBody(body)));
+    routeJson("**/api/ops/audit?limit=50", () -> body);
   }
 
   @Test

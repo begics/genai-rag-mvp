@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.begics.rag.preparation.scholarly.OpenTextSources.Source;
+import com.begics.rag.testsupport.StubServer;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,7 +24,7 @@ class OpenTextSourcesTest {
   @BeforeEach
   void start() throws Exception {
     server = new StubServer();
-    fetcher = StubServer.loopbackFetcher();
+    fetcher = LoopbackFetcher.create();
     sources = new OpenTextSources(fetcher, JsonMapper.builder().build(), new OpenTextSources.Endpoints(
         server.uri("/gutendex/"), "127.0.0.1", server.uri("/archive/"), server.uri("/ct/"), server.uri("/fda"),
         server.uri("/eurlex"), server.uri("/fedlex"), "127.0.0.1"));

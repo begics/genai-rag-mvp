@@ -34,13 +34,10 @@ class FrontendLibraryVersionsTest extends FrontendSmokeSupport {
   }
 
   private void library() {
-    page.route("**/api/storage", route -> route.fulfill(new Route.FulfillOptions().setContentType("application/json")
-        .setBody("{\"s3UsedBytes\":4096,\"s3LimitBytes\":1000000000,\"indexUsedBytes\":1024,"
-            + "\"indexLimitBytes\":1000000000,\"files\":[" + file("policy-v4.txt") + "," + file("policy-v3.txt") + "]}")));
-    page.route("**/api/indexing-jobs", route -> route.fulfill(new Route.FulfillOptions()
-        .setContentType("application/json").setBody("[]")));
-    page.route("**/api/documents", route -> route.fulfill(new Route.FulfillOptions()
-        .setContentType("application/json").setBody(documents())));
+    routeJson("**/api/storage", () -> "{\"s3UsedBytes\":4096,\"s3LimitBytes\":1000000000,\"indexUsedBytes\":1024,"
+            + "\"indexLimitBytes\":1000000000,\"files\":[" + file("policy-v4.txt") + "," + file("policy-v3.txt") + "]}");
+    routeJson("**/api/indexing-jobs", "[]");
+    routeJson("**/api/documents", () -> documents());
     page.route("**/api/documents/*/replaced-by", route -> {
       String body = route.request().postData();
       puts.add(route.request().method() + " " + route.request().url().replaceAll(".*/api/", "/api/") + " " + body);

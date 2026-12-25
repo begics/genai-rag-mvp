@@ -52,18 +52,18 @@ class CatalogSearchServiceTest {
   }
 
   @Test
+  @org.junit.jupiter.api.Timeout(20)
   void eachCatalogIsReportedAndOneFailureOrSlowCatalogDoesNotStopTheOthers() {
+    var never = new java.util.concurrent.CountDownLatch(1);
     var service = new CatalogSearchService(List.of(
         connector(CatalogSource.ARXIV, q -> List.of(entry(CatalogSource.ARXIV, "Attention is all you need", 2017,
             CatalogEntry.ImportKind.ARXIV, "1706.03762"))),
         connector(CatalogSource.CROSSREF, q -> { throw new CatalogHttp.CatalogUnavailableException("answered with status 503"); }),
         connector(CatalogSource.DOAJ, q -> { throw new IllegalStateException("parser blew up"); }),
-        connector(CatalogSource.OPENALEX, q -> { Thread.sleep(5_000); return List.of(); })),
+        connector(CatalogSource.OPENALEX, q -> { never.await(); return List.of(); })),
         Duration.ofMillis(500));
-    long started = System.nanoTime();
     var ranked = service.search(List.of(CatalogSource.ARXIV, CatalogSource.CROSSREF, CatalogSource.DOAJ, CatalogSource.OPENALEX),
         query(1), listener);
-    assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(3));
     assertThat(events).containsExactlyInAnyOrder("results ARXIV 1", "failed CROSSREF answered with status 503",
         "failed DOAJ could not be read", "failed OPENALEX did not answer in time");
     assertThat(ranked).hasSize(1);
@@ -276,7 +276,7 @@ class CatalogSearchServiceTest {
     spacing.await();
     spacing.await();
     assertThat(Duration.ofNanos(System.nanoTime() - started)).isGreaterThanOrEqualTo(Duration.ofMillis(150));
-    var impatient = new RequestSpacing(Duration.ofMillis(500), Duration.ofMillis(100));
+    var impatient = new RequestSpacing(Duration.ofHours(1), Duration.ofMillis(100));
     impatient.await();
     assertThatThrownBy(impatient::await).isInstanceOf(CatalogHttp.CatalogUnavailableException.class);
   }

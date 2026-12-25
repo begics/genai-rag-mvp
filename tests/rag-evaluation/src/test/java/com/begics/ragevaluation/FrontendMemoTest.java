@@ -125,9 +125,8 @@ class FrontendMemoTest extends FrontendSmokeSupport {
   void theMemoAndTheSourcePanelReplaceEachOther() {
     page.setViewportSize(1280, 900);
     answers("Maintenance starts on Sunday [1].");
-    page.route("**/api/documents/doc-1/content*", route -> route.fulfill(new Route.FulfillOptions()
-        .setContentType("application/json").setBody("{\"documentId\":\"doc-1\",\"filename\":\"handbook.pdf\","
-            + "\"text\":\"starts on Sunday\",\"matchOffset\":0}")));
+    routeJson("**/api/documents/doc-1/content*", "{\"documentId\":\"doc-1\",\"filename\":\"handbook.pdf\","
+            + "\"text\":\"starts on Sunday\",\"matchOffset\":0}");
     openAsk();
     ask("When?");
     page.locator("#chat-log .source-reference .source-open").first().click();

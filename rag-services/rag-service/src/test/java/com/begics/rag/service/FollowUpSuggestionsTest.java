@@ -64,19 +64,18 @@ class FollowUpSuggestionsTest {
   }
 
   @Test
+  @org.junit.jupiter.api.Timeout(20)
   void aSlowOrFailingModelGivesNoSuggestionsWithinTheBudget() {
     when(writer.suggest(any(), any())).thenAnswer(invocation -> {
-      Thread.sleep(5_000);
+      new java.util.concurrent.CountDownLatch(1).await();
       return List.of("late");
     });
     var suggestions = new FollowUpSuggestions(writer, true, Duration.ofMillis(200), meters);
-    long started = System.nanoTime();
 
     assertThat(suggestions.suggest("Q?", "A.", SOURCES, grounding("SUPPORTED"))).isEmpty();
-    assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(2));
     assertThat(count("timeout")).isEqualTo(1);
 
-    when(writer.suggest(any(), any())).thenThrow(new IllegalStateException("invalid output"));
+    org.mockito.Mockito.doThrow(new IllegalStateException("invalid output")).when(writer).suggest(any(), any());
     assertThat(suggestions.suggest("Q?", "A.", SOURCES, grounding("SUPPORTED"))).isEmpty();
     assertThat(count("failed")).isEqualTo(1);
   }

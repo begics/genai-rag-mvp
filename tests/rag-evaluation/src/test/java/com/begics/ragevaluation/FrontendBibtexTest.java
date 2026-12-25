@@ -31,10 +31,9 @@ class FrontendBibtexTest extends FrontendSmokeSupport {
   }
 
   private void storage(String papers) {
-    page.route("**/api/storage", route -> route.fulfill(new Route.FulfillOptions().setContentType("application/json")
-        .setBody("{\"s3UsedBytes\":4096,\"s3LimitBytes\":1000000000,\"indexUsedBytes\":1800,"
+    routeJson("**/api/storage", () -> "{\"s3UsedBytes\":4096,\"s3LimitBytes\":1000000000,\"indexUsedBytes\":1800,"
             + "\"indexLimitBytes\":1000000000,\"files\":[" + file("attention.pdf") + "," + file("study.pdf") + ","
-            + file("notes.txt") + "],\"paperSources\":[" + papers + "]}")));
+            + file("notes.txt") + "],\"paperSources\":[" + papers + "]}");
   }
 
   private void allowClipboard() {

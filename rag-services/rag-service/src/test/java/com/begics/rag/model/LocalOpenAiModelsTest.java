@@ -5,10 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.begics.rag.generation.GroundingVerifier;
 import com.begics.rag.observability.ProviderUsageRecorder;
+import com.begics.rag.testsupport.StubServer;
 import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
-import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
@@ -24,8 +23,8 @@ class LocalOpenAiModelsTest {
   private static final ObjectMapper JSON = JsonMapper.builder().build();
   private final AtomicReference<String> chatContent = new AtomicReference<>("Local answer based on the source.");
   private final AtomicReference<String> groundingContent = new AtomicReference<>("{\"grounded\":true}");
-  private HttpServer chatServer;
-  private HttpServer embeddingServer;
+  private StubServer chatServer;
+  private StubServer embeddingServer;
   private String chatUrl;
   private String embeddingUrl;
   private String chatRequest;
@@ -34,16 +33,16 @@ class LocalOpenAiModelsTest {
 
   @BeforeEach
   void startLoopbackServers() throws IOException {
-    chatServer = server("/v1/chat/completions", this::chat);
-    embeddingServer = server("/v1/embeddings", this::embeddings);
-    chatUrl = baseUrl(chatServer);
-    embeddingUrl = baseUrl(embeddingServer);
+    chatServer = new StubServer().on("/v1/chat/completions", this::chat);
+    embeddingServer = new StubServer().on("/v1/embeddings", this::embeddings);
+    chatUrl = chatServer.uri("/v1").toString();
+    embeddingUrl = embeddingServer.uri("/v1").toString();
   }
 
   @AfterEach
   void stopLoopbackServers() {
-    if (chatServer != null) chatServer.stop(0);
-    if (embeddingServer != null) embeddingServer.stop(0);
+    if (chatServer != null) chatServer.close();
+    if (embeddingServer != null) embeddingServer.close();
   }
 
   @Test
@@ -71,16 +70,13 @@ class LocalOpenAiModelsTest {
   @Test
   void doesNotFollowLocalProviderRedirects() {
     var redirectedRequest = new AtomicReference<String>();
-    embeddingServer.createContext("/redirect-target", exchange -> {
+    embeddingServer.on("/redirect-target", exchange -> {
       redirectedRequest.set(exchange.getRequestMethod());
       chat(exchange);
     });
-    chatServer.removeContext("/v1/chat/completions");
-    chatServer.createContext("/v1/chat/completions", exchange -> {
+    chatServer.on("/v1/chat/completions", exchange -> {
       exchange.getRequestBody().readAllBytes();
-      exchange.getResponseHeaders().set("Location", embeddingUrl.replace("/v1", "/redirect-target"));
-      exchange.sendResponseHeaders(302, -1);
-      exchange.close();
+      StubServer.redirect(exchange, embeddingUrl.replace("/v1", "/redirect-target"));
     });
 
     runner().run(context -> {
@@ -179,28 +175,7 @@ class LocalOpenAiModelsTest {
         "usage", Map.of("prompt_tokens", 2, "total_tokens", 2)));
   }
 
-  private static HttpServer server(String path, HttpHandler handler) throws IOException {
-    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    server.createContext(path, handler::handle);
-    server.start();
-    return server;
-  }
-
-  private static String baseUrl(HttpServer server) {
-    return "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
-  }
-
   private static void write(HttpExchange exchange, Object body) throws IOException {
-    byte[] bytes = JSON.writeValueAsBytes(body);
-    exchange.getResponseHeaders().set("Content-Type", "application/json");
-    exchange.sendResponseHeaders(200, bytes.length);
-    try (var output = exchange.getResponseBody()) {
-      output.write(bytes);
-    }
-  }
-
-  @FunctionalInterface
-  private interface HttpHandler {
-    void handle(HttpExchange exchange) throws IOException;
+    StubServer.json(exchange, JSON.writeValueAsString(body));
   }
 }

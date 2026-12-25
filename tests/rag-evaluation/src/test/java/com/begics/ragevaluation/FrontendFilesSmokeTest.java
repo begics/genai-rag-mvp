@@ -46,10 +46,8 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
           }
         })).observe(document, {subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'style', 'inert']});
         """);
-    page.route("**/api/storage", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
-            .setBody("{\"s3UsedBytes\":0,\"s3LimitBytes\":1000000000,\"indexUsedBytes\":0,"
-                + "\"indexLimitBytes\":1000000000,\"files\":[]}")));
+    routeJson("**/api/storage", "{\"s3UsedBytes\":0,\"s3LimitBytes\":1000000000,\"indexUsedBytes\":0,"
+                + "\"indexLimitBytes\":1000000000,\"files\":[]}");
     page.navigate(baseUrl + "/files#upload-panel");
     page.waitForFunction("() => isAuthenticated && !!currentStorage && currentStorage.files.length === 0");
     try {
@@ -76,13 +74,11 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void anIndexedFileOffersAskAndArrivesInAskAsTheOnlySelectedSource() {
-    page.route("**/api/storage", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
-            .setBody("{\"s3UsedBytes\":100,\"s3LimitBytes\":1000000000,\"indexUsedBytes\":100,"
+    routeJson("**/api/storage", "{\"s3UsedBytes\":100,\"s3LimitBytes\":1000000000,\"indexUsedBytes\":100,"
                 + "\"indexLimitBytes\":1000000000,\"files\":[{\"key\":\"" + UPLOADS + "handbook.pdf\","
                 + "\"filename\":\"handbook.pdf\",\"sizeBytes\":100,\"indexed\":true,\"indexable\":true,"
                 + "\"chunks\":1,\"indexedBytes\":100,\"status\":\"COMPLETED\",\"stage\":\"COMPLETED\","
-                + "\"errorMessage\":null}]}")));
+                + "\"errorMessage\":null}]}");
     page.navigate(baseUrl + "/files");
     page.waitForFunction("() => isAuthenticated && !!currentStorage && currentStorage.files.length === 1 && !refreshInProgress");
     var ask = page.getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
@@ -120,9 +116,7 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
   @Test
   void aLargeLibraryRendersAWindowOfRowsAndGrowsOnRequestInBothClients() {
     for (String origin : List.of(baseUrl)) {
-      page.route("**/api/storage", route -> route.fulfill(
-          new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
-              .setBody(library(250))));
+      routeJson("**/api/storage", () -> library(250));
       page.navigate(origin + "/files");
       page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
       page.evaluate("() => { if (typeof defaultLibraryView !== 'undefined') defaultLibraryView = false;"
@@ -161,9 +155,7 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
   void aRefreshRebuildsOnlyTheRowsThatChangedInBothClients() {
     for (String origin : List.of(baseUrl)) {
       AtomicReference<String> storage = new AtomicReference<>(STORAGE);
-      page.route("**/api/storage", route -> route.fulfill(
-          new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
-              .setBody(storage.get())));
+      routeJson("**/api/storage", () -> storage.get());
       page.navigate(origin + "/files");
       page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
       page.evaluate("() => { if (typeof defaultLibraryView !== 'undefined') defaultLibraryView = false;"
@@ -194,9 +186,7 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
   void aTimerPollReadsOnlyTheJobListUnlessAJobChangesStatusInBothClients() {
     for (String origin : List.of(baseUrl)) {
       AtomicReference<String> jobs = new AtomicReference<>("[" + QUEUED_JOB + "]");
-      page.route("**/api/indexing-jobs", route -> route.fulfill(
-          new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
-              .setBody(jobs.get())));
+      routeJson("**/api/indexing-jobs", () -> jobs.get());
       List<String> requested = new CopyOnWriteArrayList<>();
       page.onRequest(request -> {
         String path = java.net.URI.create(request.url()).getPath();
@@ -208,7 +198,7 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
       requested.clear();
       jobs.set("[" + QUEUED_JOB.replace("\"stage\":\"QUEUED\"", "\"stage\":\"SCANNING\"") + "]");
       page.evaluate("() => pollJobs()");
-      page.waitForTimeout(300);
+      page.waitForFunction("() => !refreshInProgress");
       assertEquals(List.of("/api/indexing-jobs"), List.copyOf(requested),
           origin + " a stage change must not refetch storage or documents");
       assertEquals("SCANNING", page.evaluate("() => currentJobs[0].stage"), origin);
@@ -258,10 +248,8 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void displaysAndEnforcesConfiguredUploadLimits() {
-    page.route("**/api/limits", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
-            .setBody("{\"fileBytes\":4,\"batchFiles\":2,\"batchBytes\":6,"
-                + "\"storageBytes\":100,\"indexBytes\":100,\"extractedCharacters\":5}")));
+    routeJson("**/api/limits", "{\"fileBytes\":4,\"batchFiles\":2,\"batchBytes\":6,"
+                + "\"storageBytes\":100,\"indexBytes\":100,\"extractedCharacters\":5}");
     page.navigate(baseUrl + "/files");
     page.waitForFunction("() => isAuthenticated && !!currentStorage");
     assertThat(page.locator("#upload-limits")).containsText("4 B/file · 6 B/batch · 2 files");
@@ -366,10 +354,8 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void nextStorageMetersUseTheReportedQuotaRatherThanTheDefault() {
-    page.route("**/api/storage", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
-            .setBody("{\"s3UsedBytes\":25,\"s3LimitBytes\":100,"
-                + "\"indexUsedBytes\":50,\"indexLimitBytes\":200,\"files\":[]}")));
+    routeJson("**/api/storage", "{\"s3UsedBytes\":25,\"s3LimitBytes\":100,"
+                + "\"indexUsedBytes\":50,\"indexLimitBytes\":200,\"files\":[]}");
     page.navigate(nextBaseUrl + "/files");
     page.waitForFunction("() => isAuthenticated && !!currentStorage");
     assertEquals(100.0, ((Number) page.locator("#s3-usage-bar").evaluate("bar => bar.max")).doubleValue());
@@ -405,13 +391,9 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void administratorCanApproveABudgetRequest() {
-    page.route("**/api/me", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
-            .setBody("{\"subject\":\"admin\",\"authorities\":[\"ROLE_ADMIN\"]}")));
-    page.route("**/api/admin/budgets/requests", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
-            .setBody("[{\"id\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\","
-                + "\"userSubject\":\"alice\",\"requestedChf\":5.00}]")));
+    routeJson("**/api/me", "{\"subject\":\"admin\",\"authorities\":[\"ROLE_ADMIN\"]}");
+    routeJson("**/api/admin/budgets/requests", "[{\"id\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\","
+                + "\"userSubject\":\"alice\",\"requestedChf\":5.00}]");
     page.route("**/api/admin/budgets/requests/*/approve", route -> {
       assertEquals(CSRF_TOKEN, route.request().headers().get("x-xsrf-token"));
       route.fulfill(new com.microsoft.playwright.Route.FulfillOptions().setStatus(204));
@@ -425,9 +407,7 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void stopsStalledScreeningBatchAndCancelsOnlyAttemptedFiles() {
-    page.route("**/api/indexing-jobs", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
-            .setBody("[" + QUEUED_JOB + "]")));
+    routeJson("**/api/indexing-jobs", "[" + QUEUED_JOB + "]");
     List<String> cancelled = new CopyOnWriteArrayList<>();
     page.route("**/api/indexing-jobs/*/cancel", route -> {
       cancelled.add(route.request().url());
@@ -463,10 +443,8 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
   void stopsApprovalBatchWithoutCancellingUnattemptedReview() {
     String first = "aaaaaaaa-0000-0000-0000-000000000001";
     String second = "aaaaaaaa-0000-0000-0000-000000000003";
-    page.route("**/api/indexing-jobs", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
-            .setBody("[" + REVIEW_JOB + ","
-                + REVIEW_JOB.replace(first, second).replace("contract.docx", "notes.txt") + "]")));
+    routeJson("**/api/indexing-jobs", () -> "[" + REVIEW_JOB + ","
+                + REVIEW_JOB.replace(first, second).replace("contract.docx", "notes.txt") + "]");
     List<String> cancelled = new CopyOnWriteArrayList<>();
     page.route("**/api/indexing-jobs/*/cancel", route -> {
       cancelled.add(route.request().url());
@@ -519,9 +497,8 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
     String first = "aaaaaaaa-0000-0000-0000-000000000001";
     String second = "aaaaaaaa-0000-0000-0000-000000000003";
     List<String> approvals = new CopyOnWriteArrayList<>();
-    page.route("**/api/indexing-jobs", route -> route.fulfill(new com.microsoft.playwright.Route.FulfillOptions()
-        .setContentType("application/json").setBody("[" + REVIEW_JOB + ","
-            + REVIEW_JOB.replace(first, second).replace("contract.docx", "notes.txt") + "]")));
+    routeJson("**/api/indexing-jobs", () -> "[" + REVIEW_JOB + ","
+            + REVIEW_JOB.replace(first, second).replace("contract.docx", "notes.txt") + "]");
     page.route("**/api/indexing-jobs/*/approve", route -> {
       approvals.add(route.request().url());
       assertEquals(WORKSPACE_ID, route.request().headers().get("x-workspace-id"));
@@ -554,8 +531,7 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void unreadableScreeningCannotBeBulkApproved() {
-    page.route("**/api/indexing-jobs", route -> route.fulfill(new com.microsoft.playwright.Route.FulfillOptions()
-        .setContentType("application/json").setBody("[" + REVIEW_JOB.replace("\"[]\"", "\"invalid-json\"") + "]")));
+    routeJson("**/api/indexing-jobs", "[" + REVIEW_JOB.replace("\"[]\"", "\"invalid-json\"") + "]");
     page.navigate(baseUrl + "/files");
     page.locator("#select-all").check();
     assertThat(page.locator("#bulk-approve-button")).isDisabled();

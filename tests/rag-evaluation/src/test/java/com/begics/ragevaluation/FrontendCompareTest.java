@@ -18,15 +18,14 @@ class FrontendCompareTest extends FrontendSmokeSupport {
   private final List<String> asked = new CopyOnWriteArrayList<>();
 
   private void library() {
-    page.route("**/api/storage", route -> route.fulfill(new Route.FulfillOptions().setContentType("application/json")
-        .setBody("""
+    routeJson("**/api/storage", """
             {"s3UsedBytes":1,"s3LimitBytes":10,"indexUsedBytes":1,"indexLimitBytes":10,"files":[
              {"key":"%1$salpha.pdf","filename":"alpha.pdf","sizeBytes":1,"indexed":true,"indexable":true,"chunks":4,
               "indexedBytes":1,"status":"COMPLETED","stage":"COMPLETED","errorMessage":null},
              {"key":"%1$s<b>beta</b>.pdf","filename":"<b>beta</b>.pdf","sizeBytes":1,"indexed":true,"indexable":true,
               "chunks":4,"indexedBytes":1,"status":"COMPLETED","stage":"COMPLETED","errorMessage":null},
              {"key":"%1$sdraft.docx","filename":"draft.docx","sizeBytes":1,"indexed":false,"indexable":true,"chunks":0,
-              "indexedBytes":0,"status":"UPLOADED","stage":null,"errorMessage":null}]}""".formatted(UPLOADS))));
+              "indexedBytes":0,"status":"UPLOADED","stage":null,"errorMessage":null}]}""".formatted(UPLOADS));
     // The answer names the document it was limited to, so each cell shows which document answered it.
     page.route("**/api/query", route -> {
       String body = route.request().postData();

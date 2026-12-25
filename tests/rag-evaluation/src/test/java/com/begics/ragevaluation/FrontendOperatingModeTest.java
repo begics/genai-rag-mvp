@@ -12,8 +12,7 @@ import org.junit.jupiter.api.Test;
 @Tag("frontend")
 class FrontendOperatingModeTest extends FrontendSmokeSupport {
   private void mode(String body) {
-    page.route("**/api/operating-mode", route -> route.fulfill(new Route.FulfillOptions()
-        .setContentType("application/json").setBody(body)));
+    routeJson("**/api/operating-mode", () -> body);
   }
 
   @Test

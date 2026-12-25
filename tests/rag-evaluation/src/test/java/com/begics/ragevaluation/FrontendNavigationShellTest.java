@@ -4,7 +4,6 @@ import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertTha
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.microsoft.playwright.Route;
 import java.util.List;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -41,8 +40,7 @@ class FrontendNavigationShellTest extends FrontendSmokeSupport {
 
   @Test
   void signedInUsersWithoutFullAccessSeeAskAndTheLibraryButNotAdmin() {
-    page.route("**/api/me", route -> route.fulfill(new Route.FulfillOptions().setContentType("application/json")
-        .setBody("{\"subject\":\"smoke-user\",\"authorities\":[\"ROLE_USER\"]}")));
+    routeJson("**/api/me", "{\"subject\":\"smoke-user\",\"authorities\":[\"ROLE_USER\"]}");
     openAsk();
     assertEquals(List.of("Ask", "Library"), page.locator(".app-nav a:visible").allInnerTexts());
   }

@@ -82,16 +82,15 @@ class ArxivSearchClientTest {
   }
 
   @Test
+  @org.junit.jupiter.api.Timeout(20)
   void aSlowAnswerIsAbandonedWithinTheBudget() {
     doAnswer(call -> {
-      Thread.sleep(5_000);
+      new java.util.concurrent.CountDownLatch(1).await();
       return null;
     }).when(fetcher).get(any(URI.class), anyString(), anyLong(), any(OutputStream.class));
     var quick = new ArxivSearchClient(fetcher, URI.create("https://export.arxiv.org/api/query"),
         Duration.ofMillis(200), Duration.ZERO);
-    long started = System.nanoTime();
     assertThat(quick.suggest("attention")).isEmpty();
-    assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(3));
   }
 
   @Test

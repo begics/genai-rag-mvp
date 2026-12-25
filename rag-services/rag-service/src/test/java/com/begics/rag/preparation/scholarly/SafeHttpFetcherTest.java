@@ -3,6 +3,7 @@ package com.begics.rag.preparation.scholarly;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.begics.rag.testsupport.StubServer;
 import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
 import java.net.URI;
@@ -23,7 +24,7 @@ class SafeHttpFetcherTest {
   @BeforeEach
   void start() throws Exception {
     server = new StubServer();
-    fetcher = StubServer.loopbackFetcher();
+    fetcher = LoopbackFetcher.create();
   }
 
   @AfterEach
@@ -194,7 +195,7 @@ class SafeHttpFetcherTest {
       exchange.getResponseBody().flush();
       sleep(2_000);
     });
-    try (var impatient = StubServer.loopbackFetcher(Duration.ofMillis(300), Duration.ofSeconds(5))) {
+    try (var impatient = LoopbackFetcher.create(Duration.ofMillis(300), Duration.ofSeconds(5))) {
       assertStatus(catchThrowable(() -> impatient.get(server.uri("/stall"), "*/*", 10_000,
           new ByteArrayOutputStream())), HttpStatus.GATEWAY_TIMEOUT);
     }
@@ -214,7 +215,7 @@ class SafeHttpFetcherTest {
         // expected once the fetcher gives up
       }
     });
-    try (var deadline = StubServer.loopbackFetcher(Duration.ofSeconds(2), Duration.ofMillis(500))) {
+    try (var deadline = LoopbackFetcher.create(Duration.ofSeconds(2), Duration.ofMillis(500))) {
       assertStatus(catchThrowable(() -> deadline.get(server.uri("/trickle"), "*/*", 10_000,
           new ByteArrayOutputStream())), HttpStatus.GATEWAY_TIMEOUT);
     }

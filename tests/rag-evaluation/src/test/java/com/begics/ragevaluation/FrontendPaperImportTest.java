@@ -23,9 +23,7 @@ class FrontendPaperImportTest extends FrontendSmokeSupport {
   private final List<Request> imports = new CopyOnWriteArrayList<>();
 
   private void offer(boolean arxiv, boolean doi) {
-    page.route("**/api/limits", route -> route.fulfill(new Route.FulfillOptions()
-        .setContentType("application/json")
-        .setBody(LIMITS.formatted(",\"paperImport\":{\"arxiv\":" + arxiv + ",\"doi\":" + doi + "}"))));
+    routeJson("**/api/limits", () -> LIMITS.formatted(",\"paperImport\":{\"arxiv\":" + arxiv + ",\"doi\":" + doi + "}"));
   }
 
   private void answerImports(int status, String body) {
@@ -170,11 +168,9 @@ class FrontendPaperImportTest extends FrontendSmokeSupport {
   }
 
   private void storage(String paperSources) {
-    page.route("**/api/storage", route -> route.fulfill(new Route.FulfillOptions()
-        .setContentType("application/json")
-        .setBody("{\"s3UsedBytes\":2053,\"s3LimitBytes\":1000000000,\"indexUsedBytes\":0,"
+    routeJson("**/api/storage", () -> "{\"s3UsedBytes\":2053,\"s3LimitBytes\":1000000000,\"indexUsedBytes\":0,"
             + "\"indexLimitBytes\":1000000000,\"files\":[" + file("notes.txt") + "," + file("paper.pdf") + "]"
-            + paperSources + "}")));
+            + paperSources + "}");
   }
 
   private void select(String origin, String name) {

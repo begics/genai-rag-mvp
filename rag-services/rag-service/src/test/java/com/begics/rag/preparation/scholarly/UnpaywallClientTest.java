@@ -3,6 +3,7 @@ package com.begics.rag.preparation.scholarly;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
+import com.begics.rag.testsupport.StubServer;
 import java.net.URI;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,7 +19,7 @@ class UnpaywallClientTest {
   @BeforeEach
   void start() throws Exception {
     server = new StubServer();
-    fetcher = StubServer.loopbackFetcher();
+    fetcher = LoopbackFetcher.create();
   }
 
   @AfterEach

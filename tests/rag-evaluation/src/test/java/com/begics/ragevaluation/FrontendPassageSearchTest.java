@@ -29,8 +29,7 @@ class FrontendPassageSearchTest extends FrontendSmokeSupport {
   @Test
   void findsPassagesAndOpensOneInItsFile() {
     answer(200, FOUND);
-    page.route("**/api/documents/doc-1/content?chunk=2", route -> route.fulfill(new Route.FulfillOptions()
-        .setContentType("application/json").setBody("{\"text\":\"The notice period is three months.\"}")));
+    routeJson("**/api/documents/doc-1/content?chunk=2", "{\"text\":\"The notice period is three months.\"}");
     openLibrary();
     page.locator("#search-input").fill("notice period");
     var request = page.waitForRequest("**/api/search", () -> page.locator("#passage-search-button").click());

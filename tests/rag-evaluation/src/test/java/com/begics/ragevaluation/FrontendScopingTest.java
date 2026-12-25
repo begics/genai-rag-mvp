@@ -28,9 +28,7 @@ class FrontendScopingTest extends FrontendSmokeSupport {
   private void open() {
     String files = String.join(",", file("handbook.pdf", true), file("hand-tools.md", true),
         file("handover.txt", false), file("budget.xlsx", true));
-    page.route("**/api/storage", route -> route.fulfill(new Route.FulfillOptions().setContentType("application/json")
-        .setBody("{\"s3UsedBytes\":1,\"s3LimitBytes\":1000000000,\"indexUsedBytes\":1,\"indexLimitBytes\":1000000000,"
-            + "\"files\":[" + files + "]}")));
+    routeJson("**/api/storage", () -> storageJson(files));
     page.route("**/api/{query,agent/query}/stream", route -> {
       endpoints.add(route.request().url().replaceAll(".*/api/", ""));
       bodies.add(JsonParser.parseString(route.request().postData()).getAsJsonObject());

@@ -25,6 +25,7 @@ import com.begics.rag.store.UploadedObjectStore;
 import com.begics.rag.testsupport.PostgresDatabase;
 import com.begics.rag.testsupport.SharedPostgres;
 import com.begics.rag.testsupport.StoreTestData;
+import com.begics.rag.testsupport.StubServer;
 import java.io.InputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -73,7 +74,7 @@ class ScholarlyImportIT {
           beforePdf.run();
           StubServer.respond(exchange, 200, "application/pdf", PDF);
         });
-    fetcher = StubServer.loopbackFetcher();
+    fetcher = LoopbackFetcher.create();
   }
 
   @AfterEach

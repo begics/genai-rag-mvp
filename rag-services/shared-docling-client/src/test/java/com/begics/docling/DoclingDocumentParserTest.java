@@ -420,4 +420,37 @@ class DoclingDocumentParserTest {
         .andExpect(method(HttpMethod.GET))
         .andRespond(withSuccess());
   }
+
+  @Test
+  void reportsAConversionThatBreaksOffAsUnavailable() {
+    expectHealthy();
+    server.expect(requestTo("http://localhost:5001/v1/convert/file"))
+        .andRespond(request -> { throw new java.io.IOException("connection reset"); });
+    var parser = new DoclingDocumentParser("http://localhost:5001", builder.build(), JsonMapper.builder().build());
+
+    assertThatThrownBy(() -> parser.extract("scan.pdf", "application/pdf", new byte[] {1}))
+        .isInstanceOfSatisfying(ResponseStatusException.class, failure ->
+            assertThat(failure.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+  }
+
+  @Test
+  void anUnconfiguredServiceIsNotAvailable() {
+    assertThat(new DoclingDocumentParser(" ", 1_000, JsonMapper.builder().build()).available()).isFalse();
+  }
+
+  @ParameterizedTest
+  @org.junit.jupiter.params.provider.CsvSource({"A.PDF,application/pdf", "a.png,image/png", "a.jpeg,image/jpeg",
+      "a.jpg,image/jpeg", "a.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "a.pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "a.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "a.htm,text/html", "a.html,text/html"})
+  void knowsTheMediaTypeOfEverySupportedFile(String filename, String mediaType) {
+    assertThat(DoclingDocumentParser.mediaTypeFor(filename, false)).isEqualTo(mediaType);
+  }
+
+  @Test
+  void goesByThePdfSignatureAndRefusesOtherFormats() {
+    assertThat(DoclingDocumentParser.mediaTypeFor("scan.bin", true)).isEqualTo("application/pdf");
+    assertThatThrownBy(() -> DoclingDocumentParser.mediaTypeFor("a.exe", false))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
 }

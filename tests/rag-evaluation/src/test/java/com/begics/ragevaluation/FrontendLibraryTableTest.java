@@ -38,10 +38,8 @@ class FrontendLibraryTableTest extends FrontendSmokeSupport {
         job("a2", "running.pdf", "PROCESSING", "EMBEDDING", ",\"progressDone\":40,\"progressTotal\":160,\"stageElapsedMillis\":20000"),
         job("a3", "ready.pdf", "COMPLETED", "COMPLETED", ""),
         job("a4", "broken.pdf", "FAILED", "FAILED", ""));
-    page.route("**/api/storage", route -> route.fulfill(new Route.FulfillOptions().setContentType("application/json")
-        .setBody("{\"s3UsedBytes\":10240,\"s3LimitBytes\":1000000000,\"indexUsedBytes\":0,\"indexLimitBytes\":1000000000,\"files\":[" + files + "]}")));
-    page.route("**/api/indexing-jobs", route -> route.fulfill(new Route.FulfillOptions().setContentType("application/json")
-        .setBody("[" + jobs + "]")));
+    routeJson("**/api/storage", () -> storageJson(files));
+    routeJson("**/api/indexing-jobs", () -> "[" + jobs + "]");
     page.navigate(nextBaseUrl + "/files");
     page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
     page.waitForLoadState(LoadState.NETWORKIDLE);
@@ -110,9 +108,7 @@ class FrontendLibraryTableTest extends FrontendSmokeSupport {
 
   private void servingRunning(java.util.function.IntFunction<String> jobAt) {
     jobRequests.set(0);
-    page.route("**/api/storage", route -> route.fulfill(new Route.FulfillOptions().setContentType("application/json")
-        .setBody("{\"s3UsedBytes\":2048,\"s3LimitBytes\":1000000000,\"indexUsedBytes\":0,\"indexLimitBytes\":1000000000,\"files\":["
-            + file("running.pdf", "PROCESSING", "EMBEDDING", false) + "]}")));
+    routeJson("**/api/storage", () -> storageJson(file("running.pdf", "PROCESSING", "EMBEDDING", false)));
     page.route("**/api/indexing-jobs", route -> {
       int poll = jobRequests.incrementAndGet();
       route.fulfill(new Route.FulfillOptions().setContentType("application/json").setBody("[" + jobAt.apply(poll) + "]"));
@@ -135,8 +131,7 @@ class FrontendLibraryTableTest extends FrontendSmokeSupport {
         }
         """);
     int before = jobRequests.get();
-    page.waitForTimeout(3_000);
-    assertTrue(jobRequests.get() - before >= 2, "Expected polls about a second apart, saw " + (jobRequests.get() - before));
+    page.waitForCondition(() -> jobRequests.get() >= before + 3);
     assertEquals("kept|kept", page.evaluate("""
         () => { const row = document.querySelector('#file-rows tr[data-key]');
                 return [row.dataset.marker, row.querySelector('.live-active-name').dataset.marker].join('|'); }
@@ -159,7 +154,8 @@ class FrontendLibraryTableTest extends FrontendSmokeSupport {
     servingRunning(poll -> job("a2", "running.pdf", "PROCESSING", "EMBEDDING",
         ",\"progressDone\":" + Math.min(poll * 10, 100) + ",\"progressTotal\":100,\"stageElapsedMillis\":" + (1000 * poll)));
     page.evaluate("() => { document.querySelector('#file-rows tr[data-key]').dataset.marker = 'kept'; }");
-    page.waitForTimeout(2_500);
+    int before = jobRequests.get();
+    page.waitForCondition(() -> jobRequests.get() >= before + 2);
     assertEquals("kept", page.evaluate("""
         () => { renderFiles(); return document.querySelector('#file-rows tr[data-key]').dataset.marker; }
         """));
@@ -186,9 +182,7 @@ class FrontendLibraryTableTest extends FrontendSmokeSupport {
   @Test
   void aFailedPollIsRetriedSoLiveProgressKeepsGoing() {
     jobRequests.set(0);
-    page.route("**/api/storage", route -> route.fulfill(new Route.FulfillOptions().setContentType("application/json")
-        .setBody("{\"s3UsedBytes\":2048,\"s3LimitBytes\":1000000000,\"indexUsedBytes\":0,\"indexLimitBytes\":1000000000,\"files\":["
-            + file("running.pdf", "PROCESSING", "EMBEDDING", false) + "]}")));
+    routeJson("**/api/storage", () -> storageJson(file("running.pdf", "PROCESSING", "EMBEDDING", false)));
     page.route("**/api/indexing-jobs", route -> {
       int request = jobRequests.incrementAndGet();
       if (request == 3) {
@@ -213,19 +207,19 @@ class FrontendLibraryTableTest extends FrontendSmokeSupport {
   @Test
   void anIdleLibraryDoesNotPoll() {
     jobRequests.set(0);
-    page.route("**/api/storage", route -> route.fulfill(new Route.FulfillOptions().setContentType("application/json")
-        .setBody("{\"s3UsedBytes\":2048,\"s3LimitBytes\":1000000000,\"indexUsedBytes\":0,\"indexLimitBytes\":1000000000,\"files\":["
-            + file("ready.pdf", "COMPLETED", "COMPLETED", true) + "]}")));
+    routeJson("**/api/storage", () -> storageJson(file("ready.pdf", "COMPLETED", "COMPLETED", true)));
     page.route("**/api/indexing-jobs", route -> {
       jobRequests.incrementAndGet();
       route.fulfill(new Route.FulfillOptions().setContentType("application/json")
           .setBody("[" + job("a3", "ready.pdf", "COMPLETED", "COMPLETED", "") + "]"));
     });
+    page.clock().install();
     page.navigate(nextBaseUrl + "/files");
     page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
     page.waitForLoadState(LoadState.NETWORKIDLE);
     int idle = jobRequests.get();
-    page.waitForTimeout(2_500);
+    page.clock().runFor(60_000);
+    page.waitForFunction("() => !refreshInProgress && refreshTimer === undefined");
     assertEquals(idle, jobRequests.get(), "An idle Library must not poll");
   }
 }

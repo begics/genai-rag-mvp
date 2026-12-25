@@ -75,10 +75,8 @@ class FrontendMockupsSmokeTest extends FrontendSmokeSupport {
     page.addInitScript("window.__workspaceReadyIds = [];"
         + "window.addEventListener('rag:workspace-ready', event => "
         + "window.__workspaceReadyIds.push(event.detail.workspaceId));");
-    page.route("**/api/documents/doc-1/content*", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
-            .setBody("{\"documentId\":\"doc-1\",\"filename\":\"handbook.pdf\","
-                + "\"text\":\"First indexed passage for preview.\",\"matchOffset\":0}")));
+    routeJson("**/api/documents/doc-1/content*", "{\"documentId\":\"doc-1\",\"filename\":\"handbook.pdf\","
+                + "\"text\":\"First indexed passage for preview.\",\"matchOffset\":0}");
     page.setViewportSize(375, 812);
     page.navigate(nextBaseUrl + "/mockups/search-library.html");
     page.waitForFunction("() => window.__prototypeLoaded === true");
@@ -181,9 +179,7 @@ class FrontendMockupsSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void searchLibraryShowsAnEmptyStateForAWorkspaceWithoutIndexedDocuments() {
-    page.route("**/api/documents", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
-            .setBody("[]")));
+    routeJson("**/api/documents", "[]");
     page.navigate(nextBaseUrl + "/mockups/search-library.html");
     page.waitForFunction("() => window.__prototypeLoaded === true");
 
@@ -194,9 +190,7 @@ class FrontendMockupsSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void searchLibraryShowsAnErrorAndRetryForAnInvalidDocumentResponse() {
-    page.route("**/api/documents", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
-            .setBody("{}")));
+    routeJson("**/api/documents", "{}");
     page.navigate(nextBaseUrl + "/mockups/search-library.html");
     page.waitForFunction("() => window.__prototypeLoaded === true");
 
@@ -209,9 +203,7 @@ class FrontendMockupsSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void conceptTabsRespectFullAccessAndOperationsLoadsThroughTheConceptRoute() {
-    page.route("**/api/me", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
-            .setBody("{\"subject\":\"reader\",\"authorities\":[\"ROLE_USER\"]}")));
+    routeJson("**/api/me", "{\"subject\":\"reader\",\"authorities\":[\"ROLE_USER\"]}");
     page.navigate(nextBaseUrl + "/mockups/answer-notebook.html?view=ops");
 
     assertThat(page.locator("#prototype-status")).containsText("only available");

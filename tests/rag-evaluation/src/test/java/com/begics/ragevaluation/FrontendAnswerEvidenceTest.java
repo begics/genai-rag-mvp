@@ -33,7 +33,7 @@ class FrontendAnswerEvidenceTest extends FrontendSmokeSupport {
           .setBody("event: result\ndata: " + json + "\n\n")));
     }
     for (String path : List.of("**/api/query", "**/api/agent/query")) {
-      page.route(path, route -> route.fulfill(new Route.FulfillOptions().setContentType("application/json").setBody(json)));
+      routeJson(path, () -> json);
     }
   }
 
@@ -62,9 +62,7 @@ class FrontendAnswerEvidenceTest extends FrontendSmokeSupport {
       assertThat(cards.nth(0).locator(".source-title")).containsText("1 handbook.pdf — passage 3 · PDF page 3");
 
       // A citation now opens its passage in the source panel and still marks its card.
-      page.route("**/api/documents/doc-2/content*", route -> route.fulfill(new Route.FulfillOptions()
-          .setContentType("application/json")
-          .setBody("{\"documentId\":\"doc-2\",\"filename\":\"backup.md\",\"text\":\"Backups run nightly.\",\"matchOffset\":0}")));
+      routeJson("**/api/documents/doc-2/content*", "{\"documentId\":\"doc-2\",\"filename\":\"backup.md\",\"text\":\"Backups run nightly.\",\"matchOffset\":0}");
       answer.locator("a.citation").nth(2).click();
       assertThat(page.locator("#source-panel-title")).isFocused();
       assertThat(page.locator("#source-panel-title")).hasText("2 backup.md — passage 1");

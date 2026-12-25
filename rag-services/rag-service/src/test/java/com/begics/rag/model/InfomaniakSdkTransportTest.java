@@ -7,11 +7,10 @@ import static org.mockito.Mockito.when;
 
 import com.begics.rag.observability.ProviderUsageRecorder;
 import com.begics.rag.observability.TraceOperations;
+import com.begics.rag.testsupport.StubServer;
 import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpServer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
-import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.UUID;
@@ -46,7 +45,7 @@ class InfomaniakSdkTransportTest {
   @Test
   void sendsConfiguredDimensionsInQwenEmbeddingRequest() throws Exception {
     AtomicReference<String> requestBody = new AtomicReference<>();
-    HttpServer server = server(exchange -> {
+    StubServer server = server(exchange -> {
       requestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
       String vector = String.join(",", java.util.Collections.nCopies(800, "0.1"));
       respond(exchange, 200, "{\"object\":\"list\",\"model\":\"model\",\"data\":["
@@ -66,7 +65,7 @@ class InfomaniakSdkTransportTest {
       assertThat(new tools.jackson.databind.ObjectMapper().readTree(requestBody.get())
           .path("dimensions").asInt()).isEqualTo(800);
     } finally {
-      server.stop(0);
+      server.close();
     }
   }
 
@@ -75,7 +74,7 @@ class InfomaniakSdkTransportTest {
     AtomicInteger chats = new AtomicInteger();
     AtomicInteger embeddings = new AtomicInteger();
     AtomicInteger forbiddenHeaders = new AtomicInteger();
-    HttpServer server = server(exchange -> {
+    StubServer server = server(exchange -> {
       if (exchange.getRequestHeaders().keySet().stream().anyMatch(header ->
           header.toLowerCase(java.util.Locale.ROOT).startsWith("x-rag-"))) {
         forbiddenHeaders.incrementAndGet();
@@ -112,14 +111,14 @@ class InfomaniakSdkTransportTest {
       verify(recorder).finish(embeddingId, true, 2L, 0L, 1L);
       verify(recorder).finish(batchId, true, 2L, 0L, 1L);
     } finally {
-      server.stop(0);
+      server.close();
     }
   }
 
   @Test
   void asksForScreeningRoomAndStillReturnsAnAnswerCutOffByTheLimit() throws Exception {
     AtomicReference<String> request = new AtomicReference<>();
-    HttpServer server = server(exchange -> {
+    StubServer server = server(exchange -> {
       request.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
       respond(exchange, 200, CHAT.replace("\"stop\"", "\"length\""), "application/json");
     });
@@ -134,14 +133,14 @@ class InfomaniakSdkTransportTest {
           .isEqualTo("Hello");
       assertThat(request.get()).contains("\"max_completion_tokens\":2048");
     } finally {
-      server.stop(0);
+      server.close();
     }
   }
 
   @Test
   void countsAsynchronousStreamRetryAndMarksCancelledStreamsUnknown() throws Exception {
     AtomicInteger attempts = new AtomicInteger();
-    HttpServer server = server(exchange -> {
+    StubServer server = server(exchange -> {
       if (attempts.incrementAndGet() == 1) {
         exchange.getResponseHeaders().set("Retry-After-Ms", "1");
         respond(exchange, 429, "{\"error\":{\"message\":\"retry\"}}", "application/json");
@@ -163,14 +162,14 @@ class InfomaniakSdkTransportTest {
       })).hasMessage("reader left");
       verify(recorder).finish(cancelled, false, null, null, null);
     } finally {
-      server.stop(0);
+      server.close();
     }
   }
 
   @Test
   void countsFailedSynchronousRetriesButKeepsFailedStreamCountsUnknown() throws Exception {
     AtomicInteger attempts = new AtomicInteger();
-    HttpServer server = server(exchange -> {
+    StubServer server = server(exchange -> {
       attempts.incrementAndGet();
       exchange.getResponseHeaders().set("Retry-After-Ms", "1");
       respond(exchange, 429, "{\"error\":{\"message\":\"retry\"}}", "application/json");
@@ -188,7 +187,7 @@ class InfomaniakSdkTransportTest {
       verify(recorder).finish(stream, false, null, null, null);
       assertThat(attempts).hasValue(4);
     } finally {
-      server.stop(0);
+      server.close();
     }
   }
 
@@ -196,10 +195,7 @@ class InfomaniakSdkTransportTest {
   void isolatesConcurrentCallsWithDifferentRetryCounts() throws Exception {
     AtomicInteger retried = new AtomicInteger();
     CountDownLatch arrived = new CountDownLatch(2);
-    var serverExecutor = Executors.newCachedThreadPool();
-    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    server.setExecutor(serverExecutor);
-    server.createContext("/v1/chat/completions", exchange -> {
+    StubServer server = server(exchange -> {
       String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
       boolean retry = body.contains("retry-this");
       if (!retry || retried.incrementAndGet() == 1) {
@@ -220,7 +216,6 @@ class InfomaniakSdkTransportTest {
         respond(exchange, 200, STREAM, "text/event-stream");
       }
     });
-    server.start();
     UUID fast = UUID.randomUUID();
     UUID slow = UUID.randomUUID();
     ProviderUsageRecorder fastRecorder = Mockito.mock(ProviderUsageRecorder.class);
@@ -235,8 +230,7 @@ class InfomaniakSdkTransportTest {
       verify(fastRecorder).finish(fast, true, 11L, 7L, 1L);
       verify(slowRecorder).finish(slow, true, 11L, 7L, 2L);
     } finally {
-      server.stop(0);
-      serverExecutor.shutdownNow();
+      server.close();
     }
   }
 
@@ -244,11 +238,8 @@ class InfomaniakSdkTransportTest {
   @Test
   void shortCallsStopAtTheirOwnTimeLimitAndWrittenAnswersKeepTheRequestTimeout() throws Exception {
     CountDownLatch release = new CountDownLatch(1);
-    var threads = Executors.newCachedThreadPool();
     AtomicInteger answers = new AtomicInteger();
-    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    server.setExecutor(threads);
-    server.createContext("/v1/", exchange -> {
+    StubServer server = server(exchange -> {
       String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
       if (body.contains("written answer")) {
         answers.incrementAndGet();
@@ -262,7 +253,6 @@ class InfomaniakSdkTransportTest {
       }
       exchange.close();
     });
-    server.start();
     ProviderUsageRecorder recorder = Mockito.mock(ProviderUsageRecorder.class);
     var limits = properties().withTimeouts(InfomaniakAiModels.CallTimeouts.all(Duration.ofMillis(300)));
     var limiter = new ProviderCallLimiter(new SimpleMeterRegistry(), 4);
@@ -279,8 +269,7 @@ class InfomaniakSdkTransportTest {
       assertThat(answers).hasValue(1);
     } finally {
       release.countDown();
-      server.stop(0);
-      threads.shutdownNow();
+      server.close();
     }
   }
 
@@ -294,24 +283,16 @@ class InfomaniakSdkTransportTest {
         1, "test-key", "model", "model", "model", "model", 3, 512);
   }
 
-  private static InfomaniakSdkTransport sdk(HttpServer server, int retries) {
-    return new InfomaniakSdkTransport("http://127.0.0.1:" + server.getAddress().getPort() + "/v1",
+  private static InfomaniakSdkTransport sdk(StubServer server, int retries) {
+    return new InfomaniakSdkTransport(server.uri("/v1").toString(),
         "test-key", Duration.ofSeconds(10), retries);
   }
 
-  private static HttpServer server(com.sun.net.httpserver.HttpHandler handler) throws IOException {
-    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    server.createContext("/v1/", handler);
-    server.start();
-    return server;
+  private static StubServer server(StubServer.Handler handler) throws IOException {
+    return new StubServer().on("/v1/", handler);
   }
 
   private static void respond(HttpExchange exchange, int status, String body, String contentType) throws IOException {
-    byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-    exchange.getResponseHeaders().set("Content-Type", contentType);
-    exchange.sendResponseHeaders(status, bytes.length);
-    try (var output = exchange.getResponseBody()) {
-      output.write(bytes);
-    }
+    StubServer.respond(exchange, status, contentType, body);
   }
 }

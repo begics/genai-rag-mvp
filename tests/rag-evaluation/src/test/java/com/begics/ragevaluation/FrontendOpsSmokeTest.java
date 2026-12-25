@@ -15,17 +15,14 @@ import org.junit.jupiter.api.Test;
 class FrontendOpsSmokeTest extends FrontendSmokeSupport {
   @Test
   void operationsShowsInterruptedRunsAfterRefresh() {
-    page.route("**/api/ops/evaluations", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
-            .setBody("""
+    routeJson("**/api/ops/evaluations", """
                 [{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab","dataset":"all","mode":"ALL",
                   "status":"FAILED","errorType":"InterruptedRun","totalCases":3,"completedCases":1,
                   "events":[{"message":"Worker heartbeat expired."}]},
                  {"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaac","dataset":"example","status":"COMPLETED",
                   "totalCases":2,"completedCases":2,"report":{"source_retrieval":{"cases":2,"hits":1,"mrr":0.25}}}]
-                """)));
-    page.route("**/api/ops/evaluations/datasets", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json").setBody("[]")));
+                """);
+    routeJson("**/api/ops/evaluations/datasets", "[]");
     page.navigate(baseUrl + "/ops");
     assertThat(page.locator("#evaluation-runs")).containsText("FAILED");
     // Reloading while the page's other first requests (such as the budget) are in flight would abort them.
@@ -55,10 +52,8 @@ class FrontendOpsSmokeTest extends FrontendSmokeSupport {
             .setContentType("application/json").setBody("[]"));
       }
     });
-    page.route("**/api/ops/evaluations/datasets", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
-            .setBody("[{\"id\":\"all\",\"description\":\"All datasets\",\"mode\":\"ALL\","
-                + "\"documentCount\":34,\"questionCount\":515,\"available\":true}]")));
+    routeJson("**/api/ops/evaluations/datasets", "[{\"id\":\"all\",\"description\":\"All datasets\",\"mode\":\"ALL\","
+                + "\"documentCount\":34,\"questionCount\":515,\"available\":true}]");
     page.navigate(baseUrl + "/ops");
     page.locator("#evaluation-dataset").selectOption("all");
     page.locator("#evaluation-paid-confirmed").check();
@@ -73,13 +68,10 @@ class FrontendOpsSmokeTest extends FrontendSmokeSupport {
   @Test
   void operationsKeepsTheChosenDatasetWhenTheCatalogIsRefreshed() {
     AtomicInteger datasetAvailable = new AtomicInteger(1);
-    page.route("**/api/ops/evaluations", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json").setBody("[]")));
-    page.route("**/api/ops/evaluations/datasets", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
-            .setBody("[{\"id\":\"a\",\"description\":\"Dataset A\",\"mode\":\"GOLDEN\",\"available\":true},"
+    routeJson("**/api/ops/evaluations", "[]");
+    routeJson("**/api/ops/evaluations/datasets", () -> "[{\"id\":\"a\",\"description\":\"Dataset A\",\"mode\":\"GOLDEN\",\"available\":true},"
                 + "{\"id\":\"b\",\"description\":\"Dataset B\",\"mode\":\"GOLDEN\",\"available\":"
-                + (datasetAvailable.get() == 1) + "}]")));
+                + (datasetAvailable.get() == 1) + "}]");
     page.navigate(baseUrl + "/ops");
     assertThat(page.locator("#evaluation-dataset")).hasValue("a");
     page.locator("#evaluation-dataset").selectOption("b");
@@ -138,10 +130,8 @@ class FrontendOpsSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void incidentNotesUseWorkspaceAndCsrfAndShowRecordedStage() {
-    page.route("**/api/ops/signals?*", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
-            .setBody("[{\"type\":\"FEEDBACK\",\"id\":1,\"createdAt\":\"2026-01-01T00:00:00Z\","
-                + "\"description\":\"Wrong answer\",\"diagnosticId\":null,\"failureMode\":null}]")));
+    routeJson("**/api/ops/signals?*", "[{\"type\":\"FEEDBACK\",\"id\":1,\"createdAt\":\"2026-01-01T00:00:00Z\","
+                + "\"description\":\"Wrong answer\",\"diagnosticId\":null,\"failureMode\":null}]");
     page.route("**/api/ops/incidents", route -> {
       if (route.request().method().equals("POST")) {
         assertEquals(WORKSPACE_ID, route.request().headers().get("x-workspace-id"));
@@ -174,13 +164,10 @@ class FrontendOpsSmokeTest extends FrontendSmokeSupport {
   @Test
   void incidentWorkspaceSwitchDiscardsLateResponses() {
     String other = "22222222-2222-3333-4444-555555555555";
-    page.route("**/api/workspaces", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
-            .setBody("[{\"id\":\"" + WORKSPACE_ID + "\",\"name\":\"First\"},"
-                + "{\"id\":\"" + other + "\",\"name\":\"Second\"}]")));
-    page.route("**/api/ops/incidents", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
-            .setBody(route.request().headers().get("x-workspace-id").equals(other) ? "[]" :
+    routeJson("**/api/workspaces", () -> "[{\"id\":\"" + WORKSPACE_ID + "\",\"name\":\"First\"},"
+                + "{\"id\":\"" + other + "\",\"name\":\"Second\"}]");
+    page.route("**/api/ops/incidents", route -> route.fulfill(new com.microsoft.playwright.Route.FulfillOptions()
+        .setContentType("application/json").setBody(route.request().headers().get("x-workspace-id").equals(other) ? "[]" :
                 "[{\"id\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\",\"stage\":\"unknown\","
                     + "\"symptom\":\"first workspace private note\",\"status\":\"OPEN\","
                     + "\"updatedAt\":\"2026-01-01T00:00:00Z\"}]")));
@@ -207,10 +194,8 @@ class FrontendOpsSmokeTest extends FrontendSmokeSupport {
   @Test
   void debriefMapsOnlyUnambiguousRecordedFileStages() {
     page.setViewportSize(1280, 800);
-    page.route("**/api/indexing-jobs", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
-            .setBody("[{\"source\":\"safe.txt\",\"status\":\"FAILED\",\"stage\":\"EMBEDDING\"},"
-                + "{\"source\":\"other.txt\",\"status\":\"FAILED\",\"stage\":\"READING\"}]")));
+    routeJson("**/api/indexing-jobs", "[{\"source\":\"safe.txt\",\"status\":\"FAILED\",\"stage\":\"EMBEDDING\"},"
+                + "{\"source\":\"other.txt\",\"status\":\"FAILED\",\"stage\":\"READING\"}]");
     page.navigate(baseUrl + "/ops");
     assertThat(page.locator("#incident-debrief")).containsText("embed: 0 open note(s), 1 file outcome(s)");
     assertThat(page.locator("#incident-debrief")).containsText("Unknown stage: 0 open note(s), 1 file outcome(s)");
@@ -232,11 +217,9 @@ class FrontendOpsSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void failedQueryShowsObservedStageWithoutClaimingCause() {
-    page.route("**/api/ops/signals?*", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
-            .setBody("[{\"type\":\"QUERY_FAILURE\",\"id\":1,\"createdAt\":\"2026-01-01T00:00:00Z\","
+    routeJson("**/api/ops/signals?*", "[{\"type\":\"QUERY_FAILURE\",\"id\":1,\"createdAt\":\"2026-01-01T00:00:00Z\","
                 + "\"description\":\"Query execution failed\",\"failureStage\":\"rerank\","
-                + "\"failureStageDurationMs\":12}]")));
+                + "\"failureStageDurationMs\":12}]");
     page.navigate(baseUrl + "/ops");
     assertThat(page.locator("#incident-signals")).containsText("Failed during rerank (12 ms); cause not established");
     page.getByText("Create note").click();
@@ -262,15 +245,11 @@ class FrontendOpsSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void opsDiagnosticShowsRecordedDurationsWithoutInventingOtherStages() {
-    page.route("**/api/ops/signals?*", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
-            .setBody("[{\"type\":\"QUERY_FAILURE\",\"id\":1,\"createdAt\":\"2026-01-01T00:00:00Z\","
-                + "\"description\":\"Query execution failed\",\"diagnosticId\":\"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\"}]")));
-    page.route("**/api/query-diagnostics/*", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
-            .setBody("{\"verification\":\"REJECTED\",\"answerDurationMs\":123,\"groundingDurationMs\":45,"
+    routeJson("**/api/ops/signals?*", "[{\"type\":\"QUERY_FAILURE\",\"id\":1,\"createdAt\":\"2026-01-01T00:00:00Z\","
+                + "\"description\":\"Query execution failed\",\"diagnosticId\":\"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\"}]");
+    routeJson("**/api/query-diagnostics/*", "{\"verification\":\"REJECTED\",\"answerDurationMs\":123,\"groundingDurationMs\":45,"
                 + "\"searchDurationMs\":56,\"rerankDurationMs\":7,"
-                + "\"plannerDurationMs\":88,\"plannerModelId\":\"planner-test\"}")));
+                + "\"plannerDurationMs\":88,\"plannerModelId\":\"planner-test\"}");
     page.navigate(baseUrl + "/ops");
     page.locator("#incident-signals summary").click();
     assertThat(page.locator("#incident-signals [data-step=answer]")).containsText("123 ms");
@@ -335,15 +314,13 @@ class FrontendOpsSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void operationsShowsNotMeasuredWhenThereAreNoAttempts() {
-    page.route("**/api/ops/metrics?*", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
-            .setBody("""
+    routeJson("**/api/ops/metrics?*", """
                 {"from":"2026-01-01T00:00:00Z","until":"2026-01-08T00:00:00Z",
                  "feedback":{"helpfulPercent":null,"helpful":0,"sampleSize":0},
                  "cost":{"medianChf":null,"meanChf":null,"knownTotalChf":0,"pricedQueries":0,"sampleSize":0,"calls":0,"unpricedCalls":0},
                  "speed":{"medianMs":null,"p95Ms":null,"sampleSize":0},
                  "answered":{"completedPercent":null,"completed":0,"sampleSize":0}}
-                """)));
+                """);
     page.navigate(baseUrl + "/ops");
     assertThat(page.locator("#ops-feedback")).hasText("Not measured");
     assertThat(page.locator("#ops-speed")).hasText("Not measured");
@@ -454,16 +431,14 @@ class FrontendOpsSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void operationsDistinguishesRecordedTuningInputFromUnknownHistory() {
-    page.route("**/api/self-improvement/events?*", route -> route.fulfill(
-        new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json")
-            .setBody("""
+    routeJson("**/api/self-improvement/events?*", """
                 [{"eventType":"RETRIEVAL_TUNED","detail":"{\\"from\\":{\\"maxResults\\":5,\\"candidateResults\\":20},\\"to\\":{\\"maxResults\\":6,\\"candidateResults\\":24}}","createdAt":"2026-01-01T00:00:00Z"},
                  {"eventType":"RETRIEVAL_TUNED","detail":"not-json","createdAt":"2026-01-02T00:00:00Z"},
                  {"eventType":"RETRIEVAL_CONFIG_SET","detail":"{\\"maxResults\\":8}","createdAt":"2026-01-03T00:00:00Z"},
                  {"eventType":"RETRIEVAL_CONFIG_SET","detail":"{\\"atomic\\":true,\\"from\\":{\\"maxResults\\":6,\\"candidateResults\\":24},\\"to\\":{\\"maxResults\\":7,\\"candidateResults\\":30}}","createdAt":"2026-01-04T00:00:00Z"},
                  {"eventType":"PROMPT_PROMOTED","detail":"{\\"version\\":\\"v2\\"}","createdAt":"2026-01-05T00:00:00Z"},
                  {"eventType":"PROMPT_PROMOTED","detail":"{\\"atomic\\":true,\\"from\\":\\"v2\\",\\"to\\":\\"v3\\"}","createdAt":"2026-01-06T00:00:00Z"}]
-                """)));
+                """);
     page.navigate(baseUrl + "/ops");
     assertThat(page.locator("#ops-events")).containsText(
         "Tuning input: maximum results 5, candidates 20. Proposed: maximum results 6, candidates 24.");
