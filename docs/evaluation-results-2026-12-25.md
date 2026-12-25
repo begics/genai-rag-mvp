@@ -20,8 +20,9 @@ The owner stopped the series after 14 of 36 planned runs. **The hard question se
 - Against A3 the router had a 33 % lower p50 and 8 % lower known cost. On the 60 questions whose preset it changed,
   2 got better and 2 worse. This is no evidence of a loss, but not a proof of equal quality either. Two of D's calls
   have no recorded cost.
-- This set cannot show what the corrective steps gain on hard questions. **P2 decision:** the router stays off by
-  default until A3 and D are compared on the hard set.
+- This set cannot show what the corrective steps gain on hard questions. **P2 decision:** first kept off for that
+  reason; the owner then chose to use the router. It is on in Compose, behind the Ask page's default Auto depth. The
+  hard set remains unmeasured.
 - Known cost CHF 2.10; killed and stopped runs add roughly CHF 0.25.
 
 ## Local answers: Qwen3.8-27B on the owner's Mac, release `191a285`

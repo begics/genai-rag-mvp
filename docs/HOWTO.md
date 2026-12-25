@@ -28,7 +28,8 @@ file uploaded twice is stored once.
 
 ### Ask
 
-1. Open **Ask** and type a question. Scope it to particular files with `@`, or choose a preset: **Fast** (three
+1. Open **Ask** and type a question. Scope it to particular files with `@`, or choose a depth. **Auto**, the default, picks one of the
+   others for each question by simple rules; the answer's details show which. **Fast** (three
    passages, no second search), **Balanced** (the workspace's settings) or **Deep** (agent mode with more passages
    and surrounding text).
 2. The answer cites its passages as [1], [2], …. If the documents do not support an answer, it says so instead.

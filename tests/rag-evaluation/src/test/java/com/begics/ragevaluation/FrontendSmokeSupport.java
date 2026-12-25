@@ -606,7 +606,7 @@ abstract class FrontendSmokeSupport {
                   "excerpt":"The quarterly maintenance window starts on Sunday at 02:00.",
                   "pageNumber":3,"statistics":{"physicalPages":4,"slideCount":3,"detectedPictures":0,"detectedTables":null,
                     "characters":100,"letters":70,"words":20}}],
-      "executionMetadata":{"answerModelId":"<img src=x onerror=alert(1)>","plannerModelId":null,
+      "executionMetadata":{"preset":"FAST","answerModelId":"<img src=x onerror=alert(1)>","plannerModelId":null,
                            "groundingModelId":"grounding-effective","answerCacheHit":true,
                            "diagnosticId":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
                            "traceId":"0123456789abcdef0123456789abcdef"}

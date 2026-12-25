@@ -20,7 +20,7 @@ they do not hold the answer.
   scanned for malware, screened by a model with quoted findings and indexed only after a person approves it.
 - **Ask** in chats with follow-ups (chats are kept in this browser): hybrid keyword and vector search, reranking, a corrective second search when the
   passages do not fit, and a grounding check (with one stricter retry) before an answer is shown. Presets Fast,
-  Balanced and Deep; an optional difficulty router chooses one per question.
+  Balanced and Deep; with **Auto**, the default, a rule-based router chooses one per question.
 - **Check every answer** against its passages and the original PDF page; collect answers in a memo (kept in this browser), compare documents
   side by side, check a draft claim by claim, export BibTeX.
 - **Find and import** from 31 public catalogs (papers, data, books, code, law, medicine, filings, security), including

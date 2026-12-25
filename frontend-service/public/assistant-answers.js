@@ -150,6 +150,10 @@
         const details = [`${(elapsedMs / 1000).toFixed(2)} s in browser`,
           `${sourceCount} source passage${sourceCount === 1 ? "" : "s"}`];
         executionMetadata ||= {};
+        if (executionMetadata.preset) {
+          const depth = String(executionMetadata.preset).toLowerCase();
+          details.push(`Answer depth: ${depth.charAt(0).toUpperCase()}${depth.slice(1)}`);
+        }
         if (executionMetadata.answerModelId) details.push(`Answer model: ${executionMetadata.answerModelId}`);
         if (executionMetadata.plannerModelId) details.push(`Planner model: ${executionMetadata.plannerModelId}`);
         if (executionMetadata.groundingModelId) details.push(`Grounding model: ${executionMetadata.groundingModelId}`);

@@ -184,7 +184,7 @@ Where each capability lives in `rag-service` (packages under `com.begics.rag`), 
 |---|---|---|---|
 | Corrective retrieval: check the passages, rewrite and search once more | `retrieval.CorrectiveRetriever` | part of `/api/query` | `rag.corrective.*` |
 | Grounding check and one stricter retry | `generation.GroundedGenerator`, `GroundingVerifier` | part of `/api/query` | `rag.generation.grounding-retry` |
-| Difficulty router: FAST, BALANCED or DEEP per question when none is requested | `retrieval.DifficultyRouter` | part of `/api/query` and `/api/agent/query` (response `preset`) | `rag.router.*`, off by default |
+| Difficulty router: FAST, BALANCED or DEEP per question when none is requested | `retrieval.DifficultyRouter` | part of `/api/query` and `/api/agent/query` (response `preset`) | `rag.router.*`, on in Compose; the Ask page sends `auto` unless a depth is chosen |
 | Catalog search over 31 public catalogs and one webpage, automatic routing including "RAG and IR research" | `catalog.CatalogSearchService`, `CatalogRoute`, one connector per source | `POST /api/catalog/search/stream` | `rag.catalog.*`, on in Compose |
 | Paper and open-text import (arXiv, DOI, Gutenberg, Internet Archive, ClinicalTrials.gov, openFDA, EUR-Lex, Fedlex) | `preparation.scholarly.ScholarlyImportService`, `OpenTextSources` | `POST /api/uploads/arxiv`, `/doi`, `/catalog-text` | `rag.scholarly-import.*` |
 | MCP server for AI agents | `api.McpController` | `POST /api/mcp` (JSON-RPC 2.0) | – |

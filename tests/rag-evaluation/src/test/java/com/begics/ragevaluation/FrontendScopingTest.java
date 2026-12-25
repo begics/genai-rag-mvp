@@ -135,7 +135,16 @@ class FrontendScopingTest extends FrontendSmokeSupport {
     open();
     page.locator(".advanced-settings > summary").click();
     var agentToggle = page.locator("#agentic-enabled");
-    assertThat(page.locator("[data-preset=balanced]")).hasAttribute("aria-pressed", "true");
+    assertThat(page.locator("[data-preset=auto]")).hasAttribute("aria-pressed", "true");
+    assertThat(page.locator("[data-preset=balanced]")).hasAttribute("aria-pressed", "false");
+    assertThat(agentToggle).isEnabled();
+    assertThat(page.locator("#effective-research")).containsText("chosen for each question");
+    send("Auto question");
+    assertEquals("auto", bodies.getLast().get("preset").getAsString());
+    assertEquals("agent/query/stream", endpoints.getLast(), "Auto follows the Agent switch, which is on");
+
+    page.locator("[data-preset=balanced]").click();
+    assertThat(page.locator("[data-preset=auto]")).hasAttribute("aria-pressed", "false");
     assertThat(agentToggle).isEnabled();
     assertThat(agentToggle).isChecked();
     assertThat(page.locator("#effective-research")).isVisible();

@@ -329,6 +329,7 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
     var provenance = page.locator("#chat-log .message.assistant .model-provenance");
     assertThat(provenance).containsText("s in browser");
     assertThat(provenance).containsText("1 source passage");
+    assertThat(provenance).containsText("Answer depth: Fast");
     assertThat(provenance).containsText("Answer model: <img src=x onerror=alert(1)>");
     assertThat(provenance).containsText("Grounding model: grounding-effective");
     assertThat(provenance).containsText("Answer cache: hit");

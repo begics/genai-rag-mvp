@@ -1,11 +1,12 @@
 // What a question on Ask covers: documents named with @ (shown as removable chips, at most ten, sent as `sources`)
-// and the answer depth preset (Fast, Balanced or Deep, sent as `preset`; Deep also uses Agent mode, Fast does not).
+// and the answer depth preset (Auto, Fast, Balanced or Deep, sent as `preset`; Auto lets the server choose per
+// question; Deep also uses Agent mode, Fast does not).
 // Document names come from the workspace's searchable files; everything is shown as text.
 (() => {
   const MAX_MENTIONS = 10;
   const MAX_SUGGESTIONS = 8;
   const PRESET_KEY = "rag-preset";
-  const PRESETS = ["fast", "balanced", "deep"];
+  const PRESETS = ["auto", "fast", "balanced", "deep"];
 
   let input;
   let files = () => [];
@@ -30,7 +31,7 @@
   function storedPreset() {
     try {
       const value = localStorage.getItem(PRESET_KEY);
-      return PRESETS.includes(value) ? value : "balanced";
+      return PRESETS.includes(value) ? value : "auto";
     } catch {
       return "balanced";
     }
@@ -222,7 +223,7 @@
     document.querySelectorAll("[data-preset]").forEach(button => {
       button.setAttribute("aria-pressed", String(button.dataset.preset === currentPreset));
     });
-    const forced = currentPreset !== "balanced";
+    const forced = currentPreset === "fast" || currentPreset === "deep";
     if (agentToggle) agentToggle.disabled = forced;
     if (balancedAgentControl) balancedAgentControl.hidden = forced;
     if (effectiveResearch) effectiveResearch.hidden = false;
@@ -236,7 +237,7 @@
       ? "Fast preset · agent-assisted research is off."
       : currentPreset === "deep"
         ? "Deep preset · agent-assisted research is on for focused searches."
-        : `Balanced preset · agent-assisted research is ${agentToggle?.checked ? "on" : "off"}.`;
+        : `${currentPreset === "auto" ? "Auto · the depth is chosen for each question" : "Balanced preset"} · agent-assisted research is ${agentToggle?.checked ? "on" : "off"}.`;
   }
 
   function init(questionInput, filesProvider) {
@@ -329,7 +330,7 @@
     select,
     sources: () => [...mentioned.keys()],
     preset: () => currentPreset,
-    // Deep always uses Agent mode and Fast never does; Balanced follows the Agent switch.
+    // Deep always uses Agent mode and Fast never does; Auto and Balanced follow the Agent switch.
     agentic: switchedOn => currentPreset === "deep" ? true : currentPreset === "fast" ? false : switchedOn
   });
 })();
