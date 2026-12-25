@@ -317,18 +317,12 @@ outside the maintained local Compose stack requires a separately reviewed
 operator configuration; never place provider credentials in workflow inputs
 or logs.
 
-The separate `Scheduled RAG evaluation` workflow runs the synthetic `rag-live`
-suite weekly on Monday at 04:17 UTC against an already-running `dev_test_2`
-stack. It requires a repository-scoped Linux self-hosted runner labelled
-`dev-test`, with Docker access and Java 27; register it only for trusted
-workflows because it can access the local deployment. Keep ignored `.env` and
-`.env.dev_test_2` files (mode 600) in the runner's checkout directory; the
-workflow preserves these files and verifies that the checkout has no tracked
-changes before running. The suite creates and cleans up its own synthetic
-workspace, checks grounded answers, citations, and abstention, and makes paid
-Infomaniak calls. It does not evaluate user conversations. Run it manually from
-the `main` branch with **Actions → Scheduled RAG evaluation → Run workflow**;
-the benchmark command remains `sh scripts/testing/test.sh eval rag-live`.
+The synthetic `rag-live` suite is run manually against an already-running
+`dev_test_2` stack; no GitHub workflow or self-hosted runner is involved. It
+creates and cleans up its own synthetic workspace, checks grounded answers,
+citations, and abstention, and makes paid Infomaniak calls. It does not
+evaluate user conversations. Start it with
+`RAG_CONFIRM_PAID_EVALUATION=YES RAG_EVAL_ENV_FILE=.env.dev_test_2 sh scripts/testing/test.sh eval rag-live`.
 
 Each user has a 1 GB (1,000,000,000-byte) S3 object quota and a separate 1 GB indexed-data quota, aggregated across all owned workspaces. The UI shows both totals and lets users delete stored files (including their index) or submit supported files for AI screening and human approval before indexing. Indexed-data usage counts persisted chunk text, embeddings, and full-text search vectors; it does not include PostgreSQL table, WAL, or vector-index overhead.
 
