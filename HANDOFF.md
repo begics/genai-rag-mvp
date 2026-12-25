@@ -29,6 +29,17 @@ only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- Both were updated in place to `5238403` on 2026-12-25 after CI passed: phase 1 of
+  [optimization plan round 3](docs/optimization-plan-3.md) (Qwen3 embedding price row; `hnsw.ef_search` 200; 2048
+  output tokens for screening; the corrective merge without a third rerank; Keycloak brute-force detection and events;
+  backups before every VM release with a restore drill; limits per signed-in account, 200 questions a day without full
+  access, an optional spend guard; virtual threads and a connection ceiling in the gateway; two browser test JVMs and
+  coverage floors in every module). Migrations V55 and V56. dev_test_2 was backed up first with
+  `scripts/ops/backup.sh` (workstation, `~/.local/share/genai-rag-mvp-backups/dev-test-2`); the VM release took its
+  own backup (`~/backups/genai-rag-mvp/20261225T092314Z-before-5238403`), which was fetched to the workstation and
+  passed `restore-drill.sh`. The VM runs `integration-20261225-5238403` with `integration-20261224-121af7d` kept for
+  rollback. On both: initializers exit 0, structured 401 on the three APIs, Flyway 56, the assets served, no error
+  logs. `KEYCLOAK_REALM_ADMIN_PASSWORD` and `RAG_SPEND_SUSPEND_AT_CHF` are not set on either. No paid suite was run.
 - Both were updated in place to `121af7d` on 2026-12-24 after CI passed: the rest of phase 0 of
   [optimization plan round 3](docs/optimization-plan-3.md) (cache hits keep answer metadata and the retry mode is part
   of the cache key; a document deleted mid-query is left out instead of failing it; approval comes after the screening
