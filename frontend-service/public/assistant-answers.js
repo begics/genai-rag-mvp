@@ -1,15 +1,12 @@
 // Assistant page: streamed answers and the chat transcript. Declarations only; assistant.js holds the shared state, wires the events and starts the page.
 
-    // Questions the server suggests after a grounded answer, as chips that put the question in the box.
+    // Questions the server suggests after a grounded answer replace the answer's own follow-ups, three in all.
     function showSuggestedQuestions(message, questions) {
       if (!message?.isConnected || !questions?.length || message.querySelector(".follow-ups.suggested")) return;
-      const group = AnswerEvidence.followUpGroup(
-        questions.map(question => ({ kind: "ask", label: question, question })), "Suggested questions");
-      group.classList.add("suggested");
-      const body = message.querySelector(".message-body");
-      const after = body?.querySelector(".follow-ups");
-      if (after) after.after(group);
-      else (body || message).append(group);
+      const group = AnswerEvidence.followUpGroupWith(questions, message.ownFollowUps || []);
+      const current = message.querySelector(".follow-ups");
+      if (current) current.replaceWith(group);
+      else message.querySelector(".message-actions")?.before(group);
     }
 
     // Reads a query as server-sent events. Steps and draft text are reported while it runs; the returned promise
@@ -82,6 +79,53 @@
       });
     }
 
+    const actionIcons = {
+      copy: "M9 9h10v11H9zM5 15V4h10",
+      memo: "M6 3h9l4 4v14H6zM9 13h7M12.5 9.5v7",
+      helpful: "M7 11v9H4v-9zM7 11l4-8c1.5 0 2.5 1 2.5 2.5V9H19l-1.5 11H7",
+      unhelpful: "M7 13V4H4v9zM7 13l4 8c1.5 0 2.5-1 2.5-2.5V15H19L17.5 4H7",
+      regenerate: "M20 11a8 8 0 1 0-2 6M20 4v7h-7"
+    };
+
+    // An action of the icon bar: a drawn icon with its name as tooltip and accessible name.
+    function setAction(button, name, icon) {
+      if (icon) {
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("aria-hidden", "true");
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        path.setAttribute("d", actionIcons[icon]);
+        svg.append(path);
+        const label = document.createElement("span");
+        label.className = "message-action-label";
+        button.replaceChildren(svg, label);
+        button.classList.add("is-icon");
+      }
+      button.title = name;
+      button.querySelector(".message-action-label").textContent = name;
+    }
+
+    function actionButton(name, icon, onClick) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "message-action";
+      setAction(button, name, icon);
+      button.addEventListener("click", () => onClick(button));
+      return button;
+    }
+
+    // Shows an outcome on the button for two seconds, then its name again.
+    function flashAction(button, outcome, name) {
+      setAction(button, outcome);
+      button.classList.add("has-outcome");
+      window.setTimeout(() => {
+        setAction(button, name);
+        button.classList.remove("has-outcome");
+      }, 2000);
+    }
+
+    // An answer is its text, one trust badge, the sources, up to three follow-ups and a bar of actions. Everything
+    // about how it was made is in one closed "Technical details".
     function addMessage(text, kind, sources, question, agentResult, executionMetadata, elapsedMs, answerWorkspaceId) {
       document.getElementById("empty-state")?.remove();
       const message = document.createElement("article");
@@ -91,40 +135,43 @@
       meta.textContent = kind === "user" ? "You" : "Assistant";
       const body = document.createElement("div");
       body.className = "message-body";
-      const evidenceKey = AnswerEvidence.nextKey();
-      let cited = new Set();
-      let technical;
+      message.append(meta, body);
       if (kind === "assistant") {
-        const answerText = document.createElement("div");
-        answerText.className = "answer-text";
-        cited = AnswerEvidence.fillAnswer(answerText, text, sources || [], evidenceKey);
-        body.append(answerText);
-        const check = AnswerEvidence.reliability(executionMetadata, sources);
-        if (check) {
-          const line = document.createElement("p");
-          line.className = "answer-reliability";
-          line.dataset.tone = check.tone;
-          line.textContent = check.text;
-          body.append(line);
-        }
-        if (executionMetadata?.standaloneQuestion) {
-          const line = document.createElement("p");
-          line.className = "answer-reliability answer-standalone";
-          line.dataset.tone = "corrected";
-          line.textContent = `Searched for: ${executionMetadata.standaloneQuestion}`;
-          body.append(line);
-        }
-        const note = AnswerEvidence.retrievalNote(executionMetadata);
-        if (note) {
-          const line = document.createElement("p");
-          line.className = "answer-reliability answer-retrieval";
-          line.dataset.tone = note.tone;
-          line.textContent = note.text;
-          body.append(line);
-        }
+        fillAssistantAnswer(message, body, {
+          text, sources: sources || [], question, agentResult, metadata: executionMetadata || {}, elapsedMs, answerWorkspaceId
+        });
       } else {
         body.textContent = text;
       }
+      chatLog.append(message);
+      message.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      return message;
+    }
+
+    function fillAssistantAnswer(message, body, answer) {
+      const { text, sources, question, metadata, answerWorkspaceId } = answer;
+      const evidenceKey = AnswerEvidence.nextKey();
+      const answerText = document.createElement("div");
+      answerText.className = "answer-text";
+      const cited = AnswerEvidence.fillAnswer(answerText, text, sources, evidenceKey);
+      body.append(answerText);
+
+      const refused = AnswerEvidence.refused(metadata, sources);
+      const badge = AnswerEvidence.trust(metadata, sources)
+        || (refused ? { tone: "warning", text: "No supporting passages were found in your documents." } : null);
+      if (badge) {
+        const line = document.createElement("p");
+        line.className = "answer-reliability";
+        line.dataset.tone = badge.tone;
+        line.textContent = badge.text;
+        body.append(line);
+      }
+      if (refused) {
+        body.append(refusalActions());
+        const papers = AnswerEvidence.suggestionSection(metadata.retrieval?.suggestions, answerWorkspaceId);
+        if (papers) body.append(papers);
+      }
+
       const sendFeedback = async (isHelpful, commentText, sourceIds) => responseJson(await apiFetch("/api/feedback", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -134,176 +181,10 @@
           helpful: isHelpful,
           comment: commentText || null,
           sourceIds,
-          diagnosticId: executionMetadata?.diagnosticId || null
+          diagnosticId: metadata.diagnosticId || null
         })
       }));
-      if (kind === "assistant" && (!sources || sources.length === 0)) {
-        const notice = document.createElement("p");
-        notice.className = "source-empty";
-        notice.textContent = "No supporting passages were returned. Try rephrasing or check that the relevant files have been indexed.";
-        body.append(notice);
-        const papers = AnswerEvidence.suggestionSection(executionMetadata?.retrieval?.suggestions, answerWorkspaceId);
-        if (papers) body.append(papers);
-      }
-      if (kind === "assistant") {
-        const sourceCount = sources?.length ?? 0;
-        const details = [`${(elapsedMs / 1000).toFixed(2)} s in browser`,
-          `${sourceCount} source passage${sourceCount === 1 ? "" : "s"}`];
-        executionMetadata ||= {};
-        if (executionMetadata.preset) {
-          const depth = String(executionMetadata.preset).toLowerCase();
-          details.push(`Answer depth: ${depth.charAt(0).toUpperCase()}${depth.slice(1)}`);
-        }
-        if (executionMetadata.answerModelId) details.push(`Answer model: ${executionMetadata.answerModelId}`);
-        if (executionMetadata.plannerModelId) details.push(`Planner model: ${executionMetadata.plannerModelId}`);
-        if (executionMetadata.groundingModelId) details.push(`Grounding model: ${executionMetadata.groundingModelId}`);
-        if (executionMetadata.retrieval?.verdict) {
-          details.push(`Evidence check: ${executionMetadata.retrieval.verdict.toLowerCase()}`
-            + (executionMetadata.retrieval.searchedAgain ? " after a second search" : ""));
-        }
-        if (executionMetadata.traceId) details.push(`Trace: ${executionMetadata.traceId}`);
-        if (executionMetadata.diagnosticId) {
-          details.push(`Diagnostics: ${executionMetadata.diagnosticId}`);
-          details.push("Verification: inspect diagnostic");
-        } else {
-          details.push("Verification: not available here");
-        }
-        if (executionMetadata.answerCacheHit !== null && executionMetadata.answerCacheHit !== undefined) {
-          details.push(`Answer cache: ${executionMetadata.answerCacheHit ? "hit" : "miss"}`);
-        }
-        if (details.length) {
-          // Model ids, timings and references are for checking and support, so they stay folded.
-          technical = document.createElement("details");
-          technical.className = "technical-details";
-          const technicalSummary = document.createElement("summary");
-          technicalSummary.textContent = "Technical details";
-          const provenance = document.createElement("p");
-          provenance.className = "model-provenance";
-          provenance.textContent = details.join(" · ");
-          technical.append(technicalSummary, provenance);
-        }
-      }
-      message.append(meta, body);
-      if (kind === "assistant" && executionMetadata.diagnosticId && answerWorkspaceId) {
-        const trace = document.createElement("details");
-        trace.className = "diagnostic-trace";
-        const summary = document.createElement("summary");
-        summary.textContent = "Inspect recorded diagnostic";
-        const status = document.createElement("p");
-        status.textContent = "Open to load the workspace-scoped diagnostic.";
-        const mapRoot = document.createElement("div");
-        mapRoot.id = `diagnostic-map-${executionMetadata.diagnosticId}`;
-        trace.append(summary, status, mapRoot);
-        let loaded = false;
-        trace.addEventListener("toggle", async () => {
-          if (!trace.open || loaded) return;
-          loaded = true;
-          status.textContent = "Loading diagnostic…";
-          try {
-            const id = encodeURIComponent(executionMetadata.diagnosticId);
-            const response = await fetch(`/api/query-diagnostics/${id}`, {
-              credentials: "same-origin", headers: { "X-Workspace-ID": answerWorkspaceId }
-            });
-            const diagnostic = await responseJson(response);
-            const observed = {};
-            if (Number.isFinite(diagnostic.plannerDurationMs) && diagnostic.plannerDurationMs >= 0) {
-              observed.plan = `Planner call · ${diagnostic.plannerDurationMs} ms`;
-            }
-            if (Number.isFinite(diagnostic.searchDurationMs) && diagnostic.searchDurationMs >= 0) {
-              observed.search = `Search including embedding · ${diagnostic.searchDurationMs} ms`;
-            }
-            if (Number.isFinite(diagnostic.rerankDurationMs) && diagnostic.rerankDurationMs >= 0) {
-              observed.rerank = `${diagnostic.rerankDurationMs} ms`;
-            }
-            if (diagnostic.verification === "CACHE_HIT_NO_NEW_VERIFICATION") {
-              observed.answer = "Cached answer";
-            } else if (diagnostic.verification === "ACCEPTED_NOT_PROOF_OF_CORRECTNESS"
-                || diagnostic.verification === "ACCEPTED_AFTER_RETRY_NOT_PROOF_OF_CORRECTNESS"
-                || diagnostic.verification === "REJECTED") {
-              observed.answer = "Draft recorded";
-              observed.check = diagnostic.verification === "REJECTED" ? "Withheld"
-                : diagnostic.verification === "ACCEPTED_NOT_PROOF_OF_CORRECTNESS" ? "Supported" : "Supported after a retry";
-            } else if (diagnostic.verification === "ERROR") {
-              if (diagnostic.groundingDurationMs != null) {
-                observed.answer = "Draft recorded";
-                observed.check = "Grounding error";
-              } else {
-                observed.answer = "Generation-stage error";
-              }
-            }
-            if (observed.answer && Number.isFinite(diagnostic.answerDurationMs) && diagnostic.answerDurationMs >= 0) {
-              observed.answer += ` · ${diagnostic.answerDurationMs} ms`;
-            }
-            if (observed.check && Number.isFinite(diagnostic.groundingDurationMs) && diagnostic.groundingDurationMs >= 0) {
-              observed.check += ` · ${diagnostic.groundingDurationMs} ms`;
-            }
-            window.HowMap.mount(mapRoot, { path: observed, unobservedAreUnknown: true });
-            const observedModels = [
-              diagnostic.answerModelId && `Answer model: ${diagnostic.answerModelId}`,
-              diagnostic.groundingModelId && `Grounding model: ${diagnostic.groundingModelId}`,
-              diagnostic.plannerModelId && `Planner model: ${diagnostic.plannerModelId}`,
-              diagnostic.errorType && `Recorded error type: ${diagnostic.errorType}`
-            ].filter(Boolean).join(" · ");
-            status.textContent = `Recorded verification: ${diagnostic.verification}. ${observedModels ? observedModels + ". " : ""}`
-              + "Unmarked steps were not recorded here, not necessarily skipped. Some stage timings are unavailable; "
-              + "support is not proof of correctness. Diagnostics expire after seven days.";
-          } catch (error) {
-            loaded = false;
-            status.textContent = `Diagnostic could not be loaded: ${error.message}. Close and reopen to retry.`;
-          }
-        });
-        message.append(trace);
-      }
-      if (agentResult) {
-        const trace = document.createElement("details");
-        trace.className = "agent-trace";
-        const summary = document.createElement("summary");
-        const completed = agentResult.steps.filter(step => step.status === "completed").length;
-        summary.textContent = `How this answer was found · ${completed} completed step${completed === 1 ? "" : "s"}`;
-        const searchSteps = agentResult.steps.filter(step => step.tool === "workspace-search");
-        const planSummary = document.createElement("p");
-        planSummary.className = "agent-summary";
-        const planLabel = document.createElement("strong");
-        planLabel.textContent = "Plan summary: ";
-        const queries = searchSteps.map(step => step.detail
-          .replace(/^Planned query: /, "")
-          .replace(/\. Executed in the bounded combined search run\.$/, ""));
-        planSummary.append(planLabel, document.createTextNode(
-          queries.length ? `searched the workspace for ${queries.join("; ")}` : "no workspace searches were run"));
-        planSummary.append(document.createTextNode("."));
-
-        const evidenceSummary = document.createElement("p");
-        evidenceSummary.className = "agent-summary";
-        const evidenceLabel = document.createElement("strong");
-        evidenceLabel.textContent = "Evidence summary: ";
-        const sourceCount = sources?.length ?? 0;
-        const documentCount = new Set((sources ?? []).map(source => source.documentId)).size;
-        evidenceSummary.append(evidenceLabel, document.createTextNode(sourceCount
-          ? `returned ${sourceCount} source passage${sourceCount === 1 ? "" : "s"} from ${documentCount} document${documentCount === 1 ? "" : "s"}. Expand the source cards below to inspect them.`
-          : "no source passages were returned for this answer."));
-        const explanationNote = document.createElement("small");
-        explanationNote.className = "agent-summary-note";
-        explanationNote.textContent = "This summarizes application actions and returned sources; it is not raw model reasoning.";
-        evidenceSummary.append(explanationNote);
-        const steps = document.createElement("ol");
-        for (const step of agentResult.steps) {
-          const item = document.createElement("li");
-          const title = document.createElement("strong");
-          title.textContent = `${step.title} · ${step.status}`;
-          const detail = document.createElement("div");
-          detail.textContent = step.detail;
-          item.append(title, detail);
-          if (step.durationMillis > 0) {
-            const duration = document.createElement("small");
-            duration.textContent = `${step.durationMillis} ms`;
-            item.append(duration);
-          }
-          steps.append(item);
-        }
-        trace.append(summary, planSummary, evidenceSummary, steps);
-        message.append(trace);
-      }
-      if (sources && sources.length) {
+      if (sources.length) {
         body.append(AnswerEvidence.sourceSection(sources, evidenceKey, {
           loadContext: async source => responseJson(await apiFetch(
             `/api/documents/${encodeURIComponent(source.documentId)}/content?${new URLSearchParams({ chunk: source.chunk, excerpt: source.excerpt })}`)),
@@ -320,85 +201,246 @@
             `Wrong source: [${number}] ${source.source}, passage ${source.chunk + 1}`, [source.documentId])
         }));
       }
-      if (kind === "assistant") {
-        const items = AnswerEvidence.followUps(question, sources || [], cited);
-        if (items.length) body.append(AnswerEvidence.followUpGroup(items));
-      }
-      if (technical) body.append(technical);
-      if (kind === "assistant") {
-        // Visible by default: feedback hidden behind a disclosure is rarely given.
-        const feedbackDetails = document.createElement("div");
-        feedbackDetails.className = "feedback-details";
-        const feedbackSummary = document.createElement("p");
-        feedbackSummary.className = "feedback-question";
-        feedbackSummary.textContent = "Was this answer helpful?";
-        const controls = document.createElement("div");
-        controls.className = "feedback-controls";
-        const helpful = document.createElement("button");
-        helpful.type = "button";
-        helpful.className = "feedback-button";
-        helpful.textContent = "Helpful";
-        const unhelpful = document.createElement("button");
-        unhelpful.type = "button";
-        unhelpful.className = "feedback-button";
-        unhelpful.textContent = "Not helpful";
-        const comment = document.createElement("input");
-        comment.className = "feedback-comment";
-        comment.maxLength = 2000;
-        comment.setAttribute("aria-label", "Optional feedback comment");
-        comment.placeholder = "Optional comment";
-        controls.append(helpful, unhelpful, comment);
-        feedbackDetails.append(feedbackSummary, controls);
-        message.append(feedbackDetails);
-        for (const [button, isHelpful] of [[helpful, true], [unhelpful, false]]) {
-          button.addEventListener("click", async () => {
-            button.disabled = true;
-            try {
-              await sendFeedback(isHelpful, comment.value.trim(), (sources || []).map(source => source.documentId));
-              helpful.classList.toggle("selected", isHelpful);
-              unhelpful.classList.toggle("selected", !isHelpful);
-              comment.disabled = true;
-              await loadFeedbackSummary();
-            } catch (error) {
-              button.disabled = false;
-              chatStatus.textContent = error.message;
-              chatStatus.classList.add("error");
-            }
-          });
+      message.ownFollowUps = AnswerEvidence.followUps(question, sources, cited);
+      if (message.ownFollowUps.length) message.append(AnswerEvidence.followUpGroupWith([], message.ownFollowUps));
+      message.append(...answerActions(answer, sendFeedback), technicalDetails(answer));
+    }
+
+    // What to do when the documents did not give an answer. Catalog search is offered only where it can be used.
+    function refusalActions() {
+      const group = document.createElement("div");
+      group.className = "refusal-actions";
+      const choose = document.createElement("button");
+      choose.type = "button";
+      choose.className = "follow-up";
+      choose.textContent = "Choose files";
+      choose.addEventListener("click", () => AskScope.openPicker());
+      const search = document.createElement("a");
+      search.className = "follow-up";
+      search.href = "/files#catalog-search";
+      search.textContent = "Search catalogs";
+      search.hidden = true;
+      group.append(choose, search);
+      catalogSearchOffered().then(offered => { search.hidden = !offered; });
+      return group;
+    }
+
+    let catalogSearchAnswer;
+
+    function catalogSearchOffered() {
+      if (document.querySelector("[data-full-access]")?.hidden !== false) return Promise.resolve(false);
+      catalogSearchAnswer ||= apiFetch("/api/limits").then(responseJson)
+        .then(limits => limits.catalogSearch === true)
+        .catch(() => { catalogSearchAnswer = undefined; return false; });
+      return catalogSearchAnswer;
+    }
+
+    // Copy, memo and rating. "Not helpful" first asks what was wrong; the rating is sent once, with the comment.
+    function answerActions({ text, sources, question }, sendFeedback) {
+      const actions = document.createElement("div");
+      actions.className = "message-actions";
+      const copy = actionButton("Copy", "copy", async button => {
+        const list = sources.map((source, index) =>
+          `[${index + 1}] ${AnswerEvidence.fileName(source)}, passage ${source.chunk + 1}`
+          + (Number.isInteger(source.pageNumber) && source.pageNumber > 0 ? `, page ${source.pageNumber}` : ""));
+        try {
+          await navigator.clipboard.writeText(list.length ? `${text}\n\nSources:\n${list.join("\n")}` : text);
+          flashAction(button, "Copied", "Copy");
+        } catch {
+          flashAction(button, "Copy not available", "Copy");
         }
+      });
+      copy.title = sources.length ? "Copy the answer with its sources" : "Copy the answer";
+      const memo = actionButton("Add to memo", "memo", button => {
+        const outcome = RagMemo.add(question, text, sources);
+        flashAction(button,
+          outcome === "added" ? "Added to memo" : outcome === "full" ? "Memo is full" : "Memo not saved", "Add to memo");
+      });
+      const form = document.createElement("form");
+      form.className = "feedback-form";
+      form.hidden = true;
+      const label = document.createElement("label");
+      label.textContent = "What was wrong? (optional)";
+      const comment = document.createElement("input");
+      comment.className = "feedback-comment";
+      comment.maxLength = 2000;
+      label.append(comment);
+      const send = document.createElement("button");
+      send.type = "submit";
+      send.className = "follow-up";
+      send.textContent = "Send feedback";
+      form.append(label, send);
+      const status = document.createElement("p");
+      status.className = "feedback-status";
+      status.setAttribute("role", "status");
+      const rate = async isHelpful => {
+        for (const button of [helpful, unhelpful, send]) button.disabled = true;
+        try {
+          await sendFeedback(isHelpful, isHelpful ? null : comment.value.trim(), sources.map(source => source.documentId));
+          (isHelpful ? helpful : unhelpful).classList.add("selected");
+          (isHelpful ? helpful : unhelpful).setAttribute("aria-pressed", "true");
+          form.hidden = true;
+          status.textContent = "Thank you. Your rating was saved.";
+          await loadFeedbackSummary();
+        } catch (error) {
+          for (const button of [helpful, unhelpful, send]) button.disabled = false;
+          status.textContent = `Your rating was not saved. ${error.message}`;
+        }
+      };
+      const helpful = actionButton("Helpful", "helpful", () => rate(true));
+      const unhelpful = actionButton("Not helpful", "unhelpful", () => {
+        form.hidden = !form.hidden;
+        if (!form.hidden) comment.focus();
+      });
+      form.addEventListener("submit", event => {
+        event.preventDefault();
+        rate(false);
+      });
+      actions.append(copy, memo, helpful, unhelpful);
+      return [actions, form, status];
+    }
+
+    function technicalDetails({ sources, agentResult, metadata, elapsedMs, answerWorkspaceId }) {
+      const technical = document.createElement("details");
+      technical.className = "technical-details";
+      const summary = document.createElement("summary");
+      summary.textContent = "Technical details";
+      technical.append(summary);
+      const line = (className, text) => {
+        const node = document.createElement("p");
+        node.className = className;
+        node.textContent = text;
+        technical.append(node);
+      };
+      if (metadata.standaloneQuestion) line("answer-standalone", `Searched for: ${metadata.standaloneQuestion}`);
+      const note = AnswerEvidence.retrievalNote(metadata);
+      if (note?.tone === "corrected") line("answer-retrieval", note.text);
+      const details = [`${(elapsedMs / 1000).toFixed(2)} s in browser`,
+        `${sources.length} source passage${sources.length === 1 ? "" : "s"}`];
+      if (metadata.preset) {
+        const depth = String(metadata.preset).toLowerCase();
+        details.push(`Answer depth: ${depth.charAt(0).toUpperCase()}${depth.slice(1)}`);
       }
-      if (kind === "assistant") {
-        const actions = document.createElement("div");
-        actions.className = "message-actions";
-        const copy = document.createElement("button");
-        copy.type = "button";
-        copy.className = "message-action";
-        copy.textContent = "Copy";
-        copy.addEventListener("click", async () => {
-          const list = (sources || []).map((source, index) => `[${index + 1}] ${source.source}, passage ${source.chunk + 1}`);
-          try {
-            await navigator.clipboard.writeText(list.length ? `${text}\n\nSources:\n${list.join("\n")}` : text);
-            copy.textContent = "Copied";
-          } catch {
-            copy.textContent = "Copy not available";
+      if (metadata.answerModelId) details.push(`Answer model: ${metadata.answerModelId}`);
+      if (metadata.plannerModelId) details.push(`Planner model: ${metadata.plannerModelId}`);
+      if (metadata.groundingModelId) details.push(`Grounding model: ${metadata.groundingModelId}`);
+      if (metadata.retrieval?.verdict) {
+        details.push(`Evidence check: ${metadata.retrieval.verdict.toLowerCase()}`
+          + (metadata.retrieval.searchedAgain ? " after a second search" : ""));
+      }
+      if (metadata.traceId) details.push(`Trace: ${metadata.traceId}`);
+      if (metadata.diagnosticId) {
+        details.push(`Diagnostics: ${metadata.diagnosticId}`);
+        details.push("Verification: inspect diagnostic");
+      } else {
+        details.push("Verification: not available here");
+      }
+      if (metadata.answerCacheHit !== null && metadata.answerCacheHit !== undefined) {
+        details.push(`Answer cache: ${metadata.answerCacheHit ? "hit" : "miss"}`);
+      }
+      line("model-provenance", details.join(" · "));
+      if (agentResult?.steps?.length) technical.append(agentSteps(agentResult.steps));
+      if (metadata.diagnosticId && answerWorkspaceId) {
+        technical.append(diagnosticTrace(metadata.diagnosticId, answerWorkspaceId));
+      }
+      return technical;
+    }
+
+    // What the application did, step by step; it is not raw model reasoning.
+    function agentSteps(agentStepList) {
+      const trace = document.createElement("section");
+      trace.className = "agent-trace";
+      const heading = document.createElement("h4");
+      const completed = agentStepList.filter(step => step.status === "completed").length;
+      heading.textContent = `How this answer was found · ${completed} completed step${completed === 1 ? "" : "s"}`;
+      const steps = document.createElement("ol");
+      for (const step of agentStepList) {
+        const item = document.createElement("li");
+        const title = document.createElement("strong");
+        title.textContent = `${step.title} · ${step.status}`;
+        const detail = document.createElement("div");
+        detail.textContent = step.detail;
+        item.append(title, detail);
+        if (step.durationMillis > 0) {
+          const duration = document.createElement("small");
+          duration.textContent = `${step.durationMillis} ms`;
+          item.append(duration);
+        }
+        steps.append(item);
+      }
+      trace.append(heading, steps);
+      return trace;
+    }
+
+    function diagnosticTrace(diagnosticId, answerWorkspaceId) {
+      const trace = document.createElement("details");
+      trace.className = "diagnostic-trace";
+      const summary = document.createElement("summary");
+      summary.textContent = "Inspect recorded diagnostic";
+      const status = document.createElement("p");
+      status.textContent = "Open to load the workspace-scoped diagnostic.";
+      const mapRoot = document.createElement("div");
+      mapRoot.id = `diagnostic-map-${diagnosticId}`;
+      trace.append(summary, status, mapRoot);
+      let loaded = false;
+      trace.addEventListener("toggle", async () => {
+        if (!trace.open || loaded) return;
+        loaded = true;
+        status.textContent = "Loading diagnostic…";
+        try {
+          const id = encodeURIComponent(diagnosticId);
+          const response = await fetch(`/api/query-diagnostics/${id}`, {
+            credentials: "same-origin", headers: { "X-Workspace-ID": answerWorkspaceId }
+          });
+          const diagnostic = await responseJson(response);
+          const observed = {};
+          if (Number.isFinite(diagnostic.plannerDurationMs) && diagnostic.plannerDurationMs >= 0) {
+            observed.plan = `Planner call · ${diagnostic.plannerDurationMs} ms`;
           }
-          window.setTimeout(() => { copy.textContent = "Copy"; }, 2000);
-        });
-        const memo = document.createElement("button");
-        memo.type = "button";
-        memo.className = "message-action";
-        memo.textContent = "Add to memo";
-        memo.addEventListener("click", () => {
-          const outcome = RagMemo.add(question, text, sources || []);
-          memo.textContent = outcome === "added" ? "Added to memo" : outcome === "full" ? "Memo is full" : "Memo not saved";
-          window.setTimeout(() => { memo.textContent = "Add to memo"; }, 2000);
-        });
-        actions.append(copy, memo);
-        message.append(actions);
-      }
-      chatLog.append(message);
-      message.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      return message;
+          if (Number.isFinite(diagnostic.searchDurationMs) && diagnostic.searchDurationMs >= 0) {
+            observed.search = `Search including embedding · ${diagnostic.searchDurationMs} ms`;
+          }
+          if (Number.isFinite(diagnostic.rerankDurationMs) && diagnostic.rerankDurationMs >= 0) {
+            observed.rerank = `${diagnostic.rerankDurationMs} ms`;
+          }
+          if (diagnostic.verification === "CACHE_HIT_NO_NEW_VERIFICATION") {
+            observed.answer = "Cached answer";
+          } else if (diagnostic.verification === "ACCEPTED_NOT_PROOF_OF_CORRECTNESS"
+              || diagnostic.verification === "ACCEPTED_AFTER_RETRY_NOT_PROOF_OF_CORRECTNESS"
+              || diagnostic.verification === "REJECTED") {
+            observed.answer = "Draft recorded";
+            observed.check = diagnostic.verification === "REJECTED" ? "Withheld"
+              : diagnostic.verification === "ACCEPTED_NOT_PROOF_OF_CORRECTNESS" ? "Supported" : "Supported after a retry";
+          } else if (diagnostic.verification === "ERROR") {
+            if (diagnostic.groundingDurationMs != null) {
+              observed.answer = "Draft recorded";
+              observed.check = "Grounding error";
+            } else {
+              observed.answer = "Generation-stage error";
+            }
+          }
+          if (observed.answer && Number.isFinite(diagnostic.answerDurationMs) && diagnostic.answerDurationMs >= 0) {
+            observed.answer += ` · ${diagnostic.answerDurationMs} ms`;
+          }
+          if (observed.check && Number.isFinite(diagnostic.groundingDurationMs) && diagnostic.groundingDurationMs >= 0) {
+            observed.check += ` · ${diagnostic.groundingDurationMs} ms`;
+          }
+          window.HowMap.mount(mapRoot, { path: observed, unobservedAreUnknown: true });
+          const observedModels = [
+            diagnostic.answerModelId && `Answer model: ${diagnostic.answerModelId}`,
+            diagnostic.groundingModelId && `Grounding model: ${diagnostic.groundingModelId}`,
+            diagnostic.plannerModelId && `Planner model: ${diagnostic.plannerModelId}`,
+            diagnostic.errorType && `Recorded error type: ${diagnostic.errorType}`
+          ].filter(Boolean).join(" · ");
+          status.textContent = `Recorded verification: ${diagnostic.verification}. ${observedModels ? observedModels + ". " : ""}`
+            + "Unmarked steps were not recorded here, not necessarily skipped. Some stage timings are unavailable; "
+            + "support is not proof of correctness. Diagnostics expire after seven days.";
+        } catch (error) {
+          loaded = false;
+          status.textContent = `Diagnostic could not be loaded: ${error.message}. Close and reopen to retry.`;
+        }
+      });
+      return trace;
     }
 
     function addThinkingIndicator() {

@@ -44,6 +44,11 @@ public class DifficultyRouter {
     return enabled;
   }
 
+  /** The caller asked for the automatic choice by name, rather than leaving the preset out. */
+  public static boolean isAuto(String requestedPreset) {
+    return requestedPreset != null && AUTO.equalsIgnoreCase(requestedPreset.strip());
+  }
+
   public static boolean isAutoOrBlank(String requestedPreset) {
     return requestedPreset == null || requestedPreset.isBlank()
         || AUTO.equalsIgnoreCase(requestedPreset.strip());

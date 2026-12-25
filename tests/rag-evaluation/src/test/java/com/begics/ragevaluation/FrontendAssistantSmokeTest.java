@@ -253,7 +253,8 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
     assertThat(page.locator("nav a[href='/ops']")).isHidden();
     page.locator("#question").fill("When is the maintenance window?");
     page.locator("#ask-button").click();
-    assertThat(page.locator("#chat-status")).containsText("Agent completed");
+    assertThat(page.locator("#chat-log .message.assistant")).hasCount(1);
+    assertThat(page.locator("#ask-button")).isEnabled();
     assertEquals(1, apiCalls.stream().filter(call -> call.path().equals("/api/agent/query/stream")).count());
     assertThat(page.locator("#logout-button")).isVisible();
   }
@@ -265,11 +266,12 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
     assertThat(page.locator(".advanced-options")).containsText("fixed by deployment configuration");
     page.locator("#question").fill("Selected models?");
     page.locator("#ask-button").click();
-    assertThat(page.locator("#chat-status")).containsText("Agent completed");
+    assertThat(page.locator("#chat-log .message.assistant")).hasCount(1);
+    assertThat(page.locator("#ask-button")).isEnabled();
     var agentBody = new ObjectMapper().readTree(singleCall("POST", "/api/agent/query/stream").body());
     assertFalse(agentBody.has("chatModel"));
     assertFalse(agentBody.has("plannerModel"));
-    page.locator("#agentic-enabled").uncheck();
+    page.locator("[data-preset=balanced]").click();
     page.locator("#question").fill("Direct models?");
     page.locator("#ask-button").click();
     assertThat(page.locator("#chat-log .message.assistant")).hasCount(2);
@@ -286,20 +288,23 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
     assertThat(page.locator("#login-link")).isHidden();
     assertThat(page.locator("#workspace-select")).hasValue(WORKSPACE_ID);
     assertThat(page.locator("[data-pipeline-model=embedding-summary]")).containsText("Offline test mode");
-    assertThat(page.locator("#agentic-enabled")).isChecked();
+    assertThat(page.locator("[data-preset=auto]")).hasAttribute("aria-pressed", "true");
 
     page.locator("#question").fill("When does the maintenance window start?");
     page.locator("#ask-button").click();
 
     assertThat(page.locator("#chat-log .message.assistant .message-body"))
         .containsText("The maintenance window starts on Sunday at 02:00.");
-    assertThat(page.locator("#chat-log .message.assistant .agent-trace summary"))
+    assertThat(page.locator("#chat-log .message.assistant .agent-trace h4"))
         .hasText("How this answer was found · 2 completed steps");
     assertThat(page.locator("#chat-log .message.assistant .model-provenance"))
         .containsText("Planner model: planner-effective");
     assertThat(page.locator("#chat-log .message.assistant .sources li")).containsText(
         new String[] {"handbook.pdf"});
-    assertThat(page.locator("#chat-status")).containsText("Agent completed 2 trace steps");
+    // Everything about how the answer was made is in one closed disclosure.
+    assertThat(page.locator("#chat-log .message.assistant > details, #chat-log .message.assistant .message-body > details"))
+        .hasCount(1);
+    assertThat(page.locator("#chat-log .message.assistant .agent-trace")).isHidden();
     assertThat(page.locator("#chat-log")).not().containsText("Unverified draft text");
     assertThat(page.locator("#chat-log .draft-text")).hasCount(0);
     ApiCall query = singleCall("POST", "/api/agent/query/stream");
@@ -314,8 +319,7 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
     page.navigate(baseUrl + "/assistant");
     assertThat(page.locator("#account-name")).hasText("smoke-user");
 
-    page.locator("details.advanced-settings summary").click();
-    page.locator("#agentic-enabled").uncheck();
+    page.locator("[data-preset=balanced]").click();
     page.locator("#question").fill("When does the maintenance window start?");
     page.locator("#ask-button").click();
 
@@ -340,6 +344,7 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
             .setBody("{\"verification\":\"CACHE_HIT_NO_NEW_VERIFICATION\","
                 + "\"searchDurationMs\":56,\"rerankDurationMs\":7,"
                 + "\"plannerDurationMs\":88,\"plannerModelId\":\"planner-test\"}")));
+    page.locator(".technical-details > summary").click();
     page.locator(".diagnostic-trace summary").click();
     assertThat(page.locator(".diagnostic-trace")).containsText("Unmarked steps were not recorded");
     assertThat(page.locator(".diagnostic-trace [data-step=search]")).containsText("56 ms");
@@ -357,14 +362,18 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
     page.route("**/api/feedback", route -> route.fulfill(
         new com.microsoft.playwright.Route.FulfillOptions().setStatus(200)
             .setContentType("application/json").setBody("{}")));
-    assertThat(page.locator("#chat-log .message.assistant .feedback-question")).isVisible();
     // The answer, its sources, diagnostics and feedback controls are also touch-sized on a phone.
     page.setViewportSize(375, 812);
     assertEquals("[]", String.valueOf(page.evaluate(SMALL_TARGETS)));
     page.setViewportSize(1280, 812);
+    page.getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+        new Page.GetByRoleOptions().setName("Not helpful").setExact(true)).click();
+    page.getByLabel("What was wrong? (optional)").fill("Wrong day");
     var feedbackRequest = page.waitForRequest("**/api/feedback", () ->
         page.getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
-            new Page.GetByRoleOptions().setName("Not helpful").setExact(true)).click());
+            new Page.GetByRoleOptions().setName("Send feedback")).click());
+    assertEquals("Wrong day", new ObjectMapper().readTree(feedbackRequest.postData()).path("comment").asText());
+    assertThat(page.locator(".feedback-status")).hasText("Thank you. Your rating was saved.");
     assertEquals("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
         new ObjectMapper().readTree(feedbackRequest.postData()).path("diagnosticId").asText());
   }

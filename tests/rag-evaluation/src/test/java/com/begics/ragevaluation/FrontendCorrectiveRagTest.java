@@ -48,7 +48,6 @@ class FrontendCorrectiveRagTest extends FrontendSmokeSupport {
     ask("When do we go live?");
     var note = page.locator("#chat-log .message.assistant .answer-retrieval");
     assertThat(note).hasText("The first search did not match the question, so it searched again with: launch schedule; go-live date.");
-    assertThat(note).hasAttribute("data-tone", "corrected");
     assertThat(page.locator("#chat-log .message.assistant .answer-reliability").first()).containsText("Checked against 1 passage");
     assertThat(page.locator("#chat-log .message.assistant")).containsText("Evidence check: correct after a second search");
   }
@@ -65,11 +64,14 @@ class FrontendCorrectiveRagTest extends FrontendSmokeSupport {
     answerWith("I could not find an answer in the indexed sources.", "[]", null,
         check("INCORRECT", true, "[\"1988 convention city\"]", "the <i>city</i> of the 1988 convention", "[]"));
     ask("Which city hosted the 1988 convention?");
-    var note = page.locator("#chat-log .message.assistant .answer-retrieval");
+    var note = page.locator("#chat-log .message.assistant .answer-reliability");
     assertThat(note).hasText("Your documents do not seem to cover this: the <i>city</i> of the 1988 convention. "
         + "It searched again with: 1988 convention city.");
     assertThat(note).hasAttribute("data-tone", "warning");
     assertThat(note.locator("i")).hasCount(0);
+    // A refusal offers two ways on: other files, or a catalog search where this account may use it.
+    page.locator("#chat-log .refusal-actions button").click();
+    assertThat(page.locator("#source-picker-search")).isFocused();
     assertThat(page.locator("#chat-log .paper-suggestions")).hasCount(0);
   }
 
@@ -77,8 +79,10 @@ class FrontendCorrectiveRagTest extends FrontendSmokeSupport {
   void partlyFittingEvidenceIsNamedAsSuch() {
     answerWith("Probably April [1].", SOURCES, "SUPPORTED", check("AMBIGUOUS", false, "[]", null, "[]"));
     ask("When exactly is the launch?");
-    assertThat(page.locator("#chat-log .message.assistant .answer-retrieval"))
-        .hasText("The passages found only partly answer the question.");
+    var badge = page.locator("#chat-log .message.assistant .answer-reliability");
+    assertThat(badge).hasText("Checked against 1 passage from 1 document. This is not proof; open the sources to verify."
+        + " The passages found only partly answer the question.");
+    assertThat(badge).hasAttribute("data-tone", "warning");
   }
 
   @Test

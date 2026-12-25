@@ -146,8 +146,6 @@
       sessionStorage.setItem("rag-workspace-id", activeWorkspaceId);
       currentStorage = undefined;
       workspaceHasSearchableDocuments = false;
-      document.getElementById("source-filter").value = "";
-      document.getElementById("document-type-filter").value = "";
       AskScope.reset();
       RagMemo.refresh();
       loadStorage();
@@ -313,7 +311,6 @@
         headers: { "Content-Type": "application/json", "Accept": "application/json" },
         body: JSON.stringify({
           question,
-          source: document.getElementById("source-filter").value.trim() || null,
           documentType: document.getElementById("document-type-filter").value || null,
           assistantMode: document.getElementById("assistant-mode").value,
           sources: AskScope.sources().length ? AskScope.sources() : null
@@ -375,7 +372,7 @@
       const regenerate = document.createElement("button");
       regenerate.type = "button";
       regenerate.className = "message-action turn-action-latest";
-      regenerate.textContent = "Regenerate";
+      setAction(regenerate, "Regenerate", "regenerate");
       regenerate.addEventListener("click", () => {
         const chat = ChatStore.get(activeWorkspaceId, currentChatId);
         const last = chat?.turns[chat.turns.length - 1];
@@ -432,9 +429,9 @@
       stopButton.hidden = false;
       chatStatus.classList.remove("error");
       chatStatus.textContent = "Searching your knowledge...";
-      const agentic = AskScope.agentic(document.getElementById("agentic-enabled").checked);
+      const agentic = AskScope.agentic();
       if (agentic) {
-        chatStatus.textContent = "Agent is planning workspace tools, searching evidence, and preparing an answer…";
+        chatStatus.textContent = "Planning the searches…";
       }
       const thinking = addThinkingIndicator();
       const started = performance.now();
@@ -444,11 +441,9 @@
       // Suggested follow-up questions can arrive after the answer is shown.
       const suggested = {};
       try {
-        const sourceFilter = document.getElementById("source-filter").value.trim();
         const documentTypeFilter = document.getElementById("document-type-filter").value;
         const result = await streamAnswer(agentic ? "/api/agent/query/stream" : "/api/query/stream", {
           question,
-          source: sourceFilter || null,
           documentType: documentTypeFilter || null,
           assistantMode: document.getElementById("assistant-mode").value,
           history: history.length ? history : null,
@@ -486,9 +481,7 @@
           ChatStore.setCurrent(answerWorkspaceId, currentChatId);
         }
         updateTurnActions();
-        chatStatus.textContent = agentic
-          ? `Agent completed ${result.steps.length} trace steps. Review the plan, tools, and source passages below.`
-          : "";
+        chatStatus.textContent = "";
       } catch (error) {
         if (controller.signal.aborted) {
           stopAnswer(thinking, question, regenerate);

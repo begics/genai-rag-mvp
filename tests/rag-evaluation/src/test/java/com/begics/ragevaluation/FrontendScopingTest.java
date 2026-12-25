@@ -2,7 +2,6 @@ package com.begics.ragevaluation;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonObject;
@@ -100,19 +99,25 @@ class FrontendScopingTest extends FrontendSmokeSupport {
     handbook.check();
     assertThat(page.locator("#mention-chips .mention-chip")).hasText("handbook.pdf ×");
 
+    assertThat(page.locator("#source-picker-summary")).containsText("1 selected file");
+
     page.locator(".advanced-settings > summary").click();
-    page.locator("#source-filter").fill("handbook.pdf");
     page.locator("#document-type-filter").selectOption("pdf");
     page.locator(".advanced-settings > summary").click();
-    assertThat(page.locator("#scope-summary")).containsText("1 selected");
-    assertThat(page.locator("#scope-summary")).containsText("handbook.pdf");
-    assertThat(page.locator("#scope-summary")).containsText("PDF");
+    // Everything that limits the search is one row of chips, also after the settings are closed again.
+    assertThat(page.locator("#mention-chips .mention-chip"))
+        .hasText(new String[] {"handbook.pdf ×", "PDF files only ×"});
 
     send("Summarize this file");
     JsonObject request = bodies.getLast();
     assertEquals(UPLOADS + "handbook.pdf", request.getAsJsonArray("sources").get(0).getAsString());
-    assertEquals("handbook.pdf", request.get("source").getAsString());
     assertEquals("pdf", request.get("documentType").getAsString());
+
+    page.getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+        new com.microsoft.playwright.Page.GetByRoleOptions().setName("Stop searching only PDF files")).click();
+    assertThat(page.locator("#mention-chips .mention-chip")).hasText("handbook.pdf ×");
+    send("And now?");
+    assertTrue(bodies.getLast().get("documentType").isJsonNull());
   }
 
   @Test
@@ -131,65 +136,29 @@ class FrontendScopingTest extends FrontendSmokeSupport {
   }
 
   @Test
-  void presetsChooseTheDepthAndDeepAndFastOverrideTheAgentSwitch() {
+  void eachDepthSaysWhatItDoesAndOnlyAutoAndDeepMayPlanSearches() {
     open();
-    page.locator(".advanced-settings > summary").click();
-    var agentToggle = page.locator("#agentic-enabled");
+    String[][] depths = {
+        {"auto", "for each question", "agent/query/stream"},
+        {"fast", "3 passages", "query/stream"},
+        {"balanced", "usual settings", "query/stream"},
+        {"deep", "Plans up to 3 searches", "agent/query/stream"}};
     assertThat(page.locator("[data-preset=auto]")).hasAttribute("aria-pressed", "true");
-    assertThat(page.locator("[data-preset=balanced]")).hasAttribute("aria-pressed", "false");
-    assertThat(agentToggle).isEnabled();
-    assertThat(page.locator("#effective-research")).containsText("chosen for each question");
-    send("Auto question");
-    assertEquals("auto", bodies.getLast().get("preset").getAsString());
-    assertEquals("agent/query/stream", endpoints.getLast(), "Auto follows the Agent switch, which is on");
+    for (String[] depth : depths) {
+      page.locator("[data-preset=" + depth[0] + "]").click();
+      assertThat(page.locator("[data-preset][aria-pressed=true]")).hasCount(1);
+      assertThat(page.locator("[data-preset=" + depth[0] + "]")).hasAttribute("aria-pressed", "true");
+      assertThat(page.locator("#preset-description")).containsText(depth[1]);
+      send("Question for " + depth[0]);
+      assertEquals(depth[0], bodies.getLast().get("preset").getAsString());
+      assertEquals(depth[2], endpoints.getLast(), depth[0]);
+    }
 
-    page.locator("[data-preset=balanced]").click();
-    assertThat(page.locator("[data-preset=auto]")).hasAttribute("aria-pressed", "false");
-    assertThat(agentToggle).isEnabled();
-    assertThat(agentToggle).isChecked();
-    assertThat(page.locator("#effective-research")).isVisible();
-    assertThat(page.locator("#effective-research")).containsText("on");
-    send("Balanced question");
-    assertEquals("balanced", bodies.getLast().get("preset").getAsString());
-    assertEquals("agent/query/stream", endpoints.getLast(), "Balanced follows the Agent switch, which is on");
-
-    agentToggle.uncheck();
-    assertThat(page.locator("#agent-balanced-description")).containsText("Off");
-    assertThat(page.locator("#effective-research")).containsText("off");
-    page.locator("[data-preset=fast]").click();
-    assertThat(page.locator("[data-preset=fast]")).hasAttribute("aria-pressed", "true");
-    assertThat(page.locator("[data-preset=balanced]")).hasAttribute("aria-pressed", "false");
-    assertThat(agentToggle).isDisabled();
-    assertFalse((Boolean) page.evaluate("() => document.getElementById('agentic-enabled').checked"));
-    assertThat(page.locator("#effective-research")).isVisible();
-    assertThat(page.locator("#effective-research")).containsText("off");
-    send("Fast question");
-    assertEquals("fast", bodies.getLast().get("preset").getAsString());
-    assertEquals("query/stream", endpoints.getLast(), "Fast never uses Agent mode");
-
-    page.locator("[data-preset=deep]").click();
-    assertThat(agentToggle).isDisabled();
-    assertFalse((Boolean) page.evaluate("() => document.getElementById('agentic-enabled').checked"));
-    assertThat(page.locator("#effective-research")).isVisible();
-    assertThat(page.locator("#effective-research")).containsText("on");
-    send("Deep question");
-    assertEquals("deep", bodies.getLast().get("preset").getAsString());
-    assertEquals("agent/query/stream", endpoints.getLast(), "Deep always uses Agent mode");
-
-    page.locator("[data-preset=balanced]").click();
-    assertThat(agentToggle).isEnabled();
-    assertFalse((Boolean) page.evaluate("() => document.getElementById('agentic-enabled').checked"));
-    assertThat(page.locator("#agent-balanced-description")).containsText("Off");
-    assertThat(page.locator("#effective-research")).containsText("off");
-    send("Balanced without agent");
-    assertEquals("query/stream", endpoints.getLast());
-
-    page.locator("[data-preset=deep]").click();
     page.reload();
     assertThat(page.locator("#account-name")).hasText("smoke-user");
     page.waitForLoadState(LoadState.NETWORKIDLE);
     assertThat(page.locator("[data-preset=deep]")).hasAttribute("aria-pressed", "true");
-    assertThat(page.locator("#effective-research")).containsText("on");
+    assertThat(page.locator("#preset-description")).containsText("Plans up to 3 searches");
   }
 
   @Test

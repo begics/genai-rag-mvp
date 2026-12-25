@@ -2,6 +2,7 @@
 // the answer was checked, and follow-up questions. Shared by both clients; every text from the server is set as text.
 (() => {
   const MARKER = /\[(\d{1,3}(?:\s*,\s*\d{1,3})*)\]/g;
+  const MAX_FOLLOW_UPS = 3;
   let answers = 0;
 
   // Splits answer text into text and citation parts. A marker cites only if every number in it names a source.
@@ -23,20 +24,39 @@
     return `${count} ${word}${count === 1 ? "" : "s"}`;
   }
 
+  // A source is named by its storage key; people know the file by its name.
+  function fileName(source) {
+    const name = String(source?.source ?? source ?? "");
+    return name.slice(name.lastIndexOf("/") + 1) || name;
+  }
+
+  // The one trust badge of an answer: how it was checked and, when the evidence was weak, what was missing.
+  function trust(metadata, sources) {
+    const check = reliability(metadata, sources);
+    const note = retrievalNote(metadata);
+    if (note?.tone !== "warning") return check;
+    if (!sources?.length || !check) return note;
+    return { tone: "warning", text: `${check.text} ${note.text}` };
+  }
+
+  // True when the documents did not give an answer, so the person needs another way forward.
+  function refused(metadata, sources) {
+    return !sources?.length || metadata?.grounding === "NOT_SUPPORTED";
+  }
+
   // One plain sentence about how this answer was checked; null when the server did not say.
   function reliability(metadata, sources) {
     const passages = sources?.length ?? 0;
     const documents = new Set((sources || []).map(source => source.documentId ?? source.source)).size;
     switch (metadata?.grounding) {
       case "SUPPORTED":
-        return { tone: "checked", text: `Checked against ${plural(passages, "passage")} from ${plural(documents, "document")} `
-          + "before it was shown. The check lowers the risk of unsupported claims; it is not proof." };
+        return { tone: "checked", text: `Checked against ${plural(passages, "passage")} from ${plural(documents, "document")}. `
+          + "This is not proof; open the sources to verify." };
       case "REUSED":
-        return { tone: "reused", text: "Reused from an earlier answer to the same question, which was checked against "
+        return { tone: "reused", text: "Reused from an earlier answer to the same question, checked against "
           + `the same ${plural(passages, "passage")}.` };
       case "NOT_SUPPORTED":
-        return { tone: "warning", text: "The passages found did not support a reliable answer, so none is shown. "
-          + "Rephrase the question, ask in a specific file, or add the documents that cover it." };
+        return { tone: "warning", text: "The passages found did not support a reliable answer, so none is shown." };
       default:
         return null;
     }
@@ -136,7 +156,7 @@
     const add = name => { if (name && !files.includes(name) && files.length < 2) files.push(name); };
     [...(cited || [])].sort((a, b) => a - b).forEach(number => add(sources[number - 1]?.source));
     (sources || []).forEach(source => add(source.source));
-    const items = files.map(file => ({ kind: "scope", file, label: `Ask only in ${file}` }));
+    const items = files.map(file => ({ kind: "scope", file, label: `Ask only in ${fileName(file)}` }));
     if (question) items.push({ kind: "deeper", label: "Explain in more detail", question: `Explain in more detail: ${question}` });
     return items;
   }
@@ -179,14 +199,14 @@
     link.className = "citation";
     link.href = `#${cardId(key, number)}`;
     link.textContent = String(number);
-    link.setAttribute("aria-label", `Source ${number}: ${source.source}`);
+    link.setAttribute("aria-label", `Source ${number}: ${fileName(source)}`);
     const preview = document.createElement("span");
     preview.className = "citation-preview";
     preview.id = `citation-preview-${++previews}`;
     preview.setAttribute("role", "tooltip");
     preview.hidden = true;
     const title = document.createElement("strong");
-    title.textContent = `${number} ${source.source}`;
+    title.textContent = `${number} ${fileName(source)}`;
     const excerpt = document.createElement("span");
     const text = String(source.excerpt || "").replace(/\s+/g, " ").trim();
     excerpt.textContent = text.length > 220 ? `${text.slice(0, 220)}…` : text;
@@ -274,7 +294,7 @@
   const answersByKey = new Map();
 
   function sourceLabel(source, number) {
-    return `${number} ${source.source} — passage ${source.chunk + 1}`
+    return `${number} ${fileName(source)} — passage ${source.chunk + 1}`
       + (Number.isInteger(source.pageNumber) && source.pageNumber > 0 ? ` · PDF page ${source.pageNumber}` : "");
   }
 
@@ -452,7 +472,7 @@
       const badge = document.createElement("span");
       badge.className = "source-number";
       badge.textContent = String(number);
-      title.append(badge, document.createTextNode(` ${source.source} — passage ${source.chunk + 1}`
+      title.append(badge, document.createTextNode(` ${fileName(source)} — passage ${source.chunk + 1}`
         + (Number.isInteger(source.pageNumber) && source.pageNumber > 0 ? ` · PDF page ${source.pageNumber}` : "")));
       const excerpt = document.createElement("p");
       excerpt.className = "source-excerpt";
@@ -507,12 +527,8 @@
       group.append(button(item.label, "follow-up", () => {
         const question = document.getElementById("question");
         if (item.kind === "scope") {
-          const filter = document.getElementById("source-filter");
-          if (filter) {
-            filter.value = item.file;
-            filter.dispatchEvent(new Event("input", { bubbles: true }));
-            filter.dispatchEvent(new Event("change", { bubbles: true }));
-          }
+          // The file becomes a chip above the depth choice, where it can be removed again.
+          AskScope.only(item.file);
         } else if (question) {
           question.value = item.question;
         }
@@ -522,13 +538,23 @@
     return group;
   }
 
+  // Questions suggested by the server come first; the answer's own follow-ups fill the group up to three.
+  function followUpGroupWith(questions, items) {
+    const suggested = questions.map(question => ({ kind: "ask", label: question, question }));
+    const group = followUpGroup([...suggested, ...items].slice(0, MAX_FOLLOW_UPS),
+      suggested.length ? "Suggested questions" : undefined);
+    if (suggested.length) group.classList.add("suggested");
+    return group;
+  }
+
   function nextKey() {
     answers += 1;
     return String(answers);
   }
 
   window.AnswerEvidence = Object.freeze({
-    segments, reliability, retrievalNote, suggestionSection, followUps, fillAnswer, sourceSection, followUpGroup,
+    segments, reliability, retrievalNote, trust, refused, fileName, suggestionSection, followUps, fillAnswer, sourceSection,
+    followUpGroupWith,
     nextKey, openSource
   });
 })();

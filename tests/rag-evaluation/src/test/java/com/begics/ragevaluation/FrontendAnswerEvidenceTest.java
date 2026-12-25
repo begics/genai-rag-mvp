@@ -93,7 +93,7 @@ class FrontendAnswerEvidenceTest extends FrontendSmokeSupport {
   void eachAnswerSaysInPlainWordsHowItWasChecked() {
     for (String origin : List.of(baseUrl)) {
       String[][] cases = {
-          {"SUPPORTED", "checked", "Checked against 2 passages from 2 documents before it was shown."},
+          {"SUPPORTED", "checked", "Checked against 2 passages from 2 documents. This is not proof; open the sources to verify."},
           {"REUSED", "reused", "Reused from an earlier answer to the same question"},
           {"NOT_SUPPORTED", "warning", "The passages found did not support a reliable answer"}};
       for (String[] expected : cases) {
@@ -120,8 +120,9 @@ class FrontendAnswerEvidenceTest extends FrontendSmokeSupport {
       assertThat(followUps).hasText(new String[] {"Ask only in backup.md", "Ask only in handbook.pdf", "Explain in more detail"});
       int queries = apiCalls.size();
 
+      page.evaluate("() => { currentStorage.files.push({key: 'uploads/w/backup.md', filename: 'backup.md', indexed: true}); }");
       followUps.nth(0).click();
-      assertEquals("backup.md", page.locator("#source-filter").inputValue());
+      assertThat(page.locator("#mention-chips .mention-chip")).hasText("backup.md ×");
       assertThat(page.locator("#question")).isFocused();
       followUps.nth(2).click();
       assertEquals("Explain in more detail: When do backups run?", page.locator("#question").inputValue());
@@ -137,7 +138,8 @@ class FrontendAnswerEvidenceTest extends FrontendSmokeSupport {
       page.route("**/api/feedback", route -> route.fulfill(new Route.FulfillOptions()
           .setStatus(200).setContentType("application/json").setBody("{}")));
       ask(origin, "When do backups run?");
-      assertThat(page.locator("#chat-log .message.assistant .feedback-question")).isVisible();
+      assertThat(page.getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+          new com.microsoft.playwright.Page.GetByRoleOptions().setName("Helpful").setExact(true))).isVisible();
       assertThat(page.locator("#chat-log .message.assistant .technical-details")).not().hasAttribute("open", "");
       assertThat(page.locator("#chat-log .message.assistant .model-provenance")).isHidden();
 

@@ -114,16 +114,28 @@ public class QueryCoordinator {
       agentSpan.setAttribute("rag.router.source", "explicit");
       agentSpan.setAttribute("rag.router.preset", preset.name());
     }
-    long planningStarted = System.nanoTime();
-    AgentService.PlanningResult plan = agent.plan(question, workspaceId);
-    List<String> queries = plan.searchQueries();
-    String plannerModelId = plan.plannerModelId();
-    agentSpan.setAttribute("agent.planner_document_count", plan.documentCount());
-
     List<ApiModels.AgentStepResponse> steps = new ArrayList<>();
-    addStep(steps, progress, step("planner", "completed", "Plan the task",
-        "Selected " + queries.size() + (queries.size() == 1
-            ? " workspace search query." : " workspace search queries."), planningStarted));
+    List<String> queries;
+    String plannerModelId = null;
+    // Planning belongs to Deep. When the caller asked for "auto" and the router chose less, one search with the
+    // question itself is enough, and the planner call is saved. A request without a preset still plans, as before.
+    boolean planned = explicitPreset || preset == AnswerPreset.DEEP || !DifficultyRouter.isAuto(request.preset());
+    agentSpan.setAttribute("agent.planned", planned);
+    if (planned) {
+      long planningStarted = System.nanoTime();
+      AgentService.PlanningResult plan = agent.plan(question, workspaceId);
+      queries = plan.searchQueries();
+      plannerModelId = plan.plannerModelId();
+      agentSpan.setAttribute("agent.planner_document_count", plan.documentCount());
+      addStep(steps, progress, step("planner", "completed", "Plan the task",
+          "Selected " + queries.size() + (queries.size() == 1
+              ? " workspace search query." : " workspace search queries."), planningStarted));
+    } else {
+      queries = List.of(question);
+      addStep(steps, progress, new ApiModels.AgentStepResponse("router", "completed", "Choose the depth",
+          "Chose " + preset.name().charAt(0) + preset.name().substring(1).toLowerCase(java.util.Locale.ROOT)
+              + ": one focused search, without planning.", 0));
+    }
 
     long searchStarted = System.nanoTime();
     QueryCommand command = new QueryCommand(question, queries, workspaceId,

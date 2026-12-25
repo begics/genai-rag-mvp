@@ -41,7 +41,8 @@ class FrontendSuggestedQuestionsTest extends FrontendSmokeSupport {
     var group = page.locator("#chat-log .message.assistant .follow-ups.suggested");
     assertThat(group).hasAttribute("aria-label", "Suggested questions");
     assertThat(group.locator("button.follow-up")).hasText(new String[] {
-        "How long does maintenance take?", "<img src=x onerror=window.pwned=1>"});
+        "How long does maintenance take?", "<img src=x onerror=window.pwned=1>", "Ask only in handbook.pdf"});
+    assertThat(page.locator("#chat-log .message.assistant .follow-ups")).hasCount(1);
     assertThat(group.locator("img")).hasCount(0);
 
     group.locator("button.follow-up").first().click();

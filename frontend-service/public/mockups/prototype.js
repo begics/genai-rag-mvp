@@ -228,10 +228,6 @@
     });
     const workspaceId = main.querySelector("#workspace-select")?.value;
     if (workspaceId) refreshDocuments(workspaceId);
-    main.querySelector("#ask-form")?.addEventListener("submit", () => {
-      const sourceFilter = main.querySelector("#source-filter");
-      if (sourceFilter) sourceFilter.value = "";
-    }, true);
     section.querySelector("#prototype-ask-workspace").addEventListener("click", () => {
       const question = main.querySelector("#question");
       question?.focus();

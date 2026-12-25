@@ -51,12 +51,9 @@ final class BrowserEvaluation {
     page.locator("#workspace-select").selectOption(session.currentWorkspaceId());
     String question = "What is the reference code for the fictional project LUMEN?";
     page.locator("#question").fill(question);
-    // -Drag.evaluation.agentic=false asks directly instead of invoking the planner.
-    if (!Boolean.parseBoolean(System.getProperty("rag.evaluation.agentic", "true"))) {
-      page.locator("details.advanced-settings summary").click();
-      page.locator("#agentic-enabled").uncheck();
-    }
-    boolean agentic = page.locator("#agentic-enabled").isChecked();
+    // Deep always plans its searches; -Drag.evaluation.agentic=false asks directly instead of invoking the planner.
+    boolean agentic = Boolean.parseBoolean(System.getProperty("rag.evaluation.agentic", "true"));
+    page.locator(agentic ? "[data-preset=deep]" : "[data-preset=balanced]").click();
     String endpoint = agentic ? "/api/agent/query/stream" : "/api/query/stream";
     Response response = page.waitForResponse(
         candidate -> candidate.url().endsWith(endpoint) && "POST".equals(candidate.request().method()),

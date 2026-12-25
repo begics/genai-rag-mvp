@@ -97,7 +97,7 @@ class FrontendMockupsSmokeTest extends FrontendSmokeSupport {
             && response.request().method().equals("POST"),
         () -> page.locator("#ask-button").click());
     assertTrue(apiCalls.stream().anyMatch(call -> call.path().equals("/api/agent/query/stream")
-        && call.body().contains("\"source\":null")));
+        && call.body().contains("\"sources\":null") && !call.body().contains("\"source\":")));
     assertTrue((Boolean) page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"));
   }
 

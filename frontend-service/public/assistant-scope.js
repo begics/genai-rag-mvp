@@ -1,12 +1,18 @@
 // What a question on Ask covers: documents named with @ (shown as removable chips, at most ten, sent as `sources`)
-// and the answer depth preset (Auto, Fast, Balanced or Deep, sent as `preset`; Auto lets the server choose per
-// question; Deep also uses Agent mode, Fast does not).
+// a file type (a chip as well), and the answer depth (Auto, Fast, Balanced or Deep, sent as `preset`). Deep plans
+// several searches (Agent mode); Auto lets the server choose per question, and plans only when it chooses Deep.
 // Document names come from the workspace's searchable files; everything is shown as text.
 (() => {
   const MAX_MENTIONS = 10;
   const MAX_SUGGESTIONS = 8;
   const PRESET_KEY = "rag-preset";
-  const PRESETS = ["auto", "fast", "balanced", "deep"];
+  const PRESET_DESCRIPTIONS = {
+    auto: "Chooses Fast, Balanced or Deep for each question.",
+    fast: "One search and 3 passages. The quickest answer.",
+    balanced: "The workspace's usual settings, with a second search when the first one misses.",
+    deep: "Plans up to 3 searches and reads 8 passages with more surrounding text. Takes longest."
+  };
+  const PRESETS = Object.keys(PRESET_DESCRIPTIONS);
 
   let input;
   let files = () => [];
@@ -17,13 +23,8 @@
   let sourcePickerSearch;
   let sourcePickerOptions;
   let sourcePickerNote;
-  let scopeSummary;
-  let sourceFilter;
   let documentTypeFilter;
-  let agentToggle;
-  let balancedAgentControl;
-  let balancedAgentDescription;
-  let effectiveResearch;
+  let presetDescription;
   let options = [];
   let active = -1;
   const mentioned = new Map();
@@ -33,7 +34,7 @@
       const value = localStorage.getItem(PRESET_KEY);
       return PRESETS.includes(value) ? value : "auto";
     } catch {
-      return "balanced";
+      return "auto";
     }
   }
 
@@ -55,13 +56,13 @@
   }
 
   function updateSourcePickerSummary() {
-    if (!sourcePickerSummary || !sourcePickerNote || !sourcePickerSearch || !sourcePickerOptions
-        || !scopeSummary || !sourceFilter || !documentTypeFilter) return;
+    if (!sourcePickerSummary || !sourcePickerNote || !sourcePickerSearch || !sourcePickerOptions) return;
     const available = indexedFiles();
     const hasSearch = sourcePickerSearch.value.trim().length > 0;
     sourcePickerSummary.textContent = mentioned.size
-      ? `Sources · ${mentioned.size} selected${mentioned.size <= 3 ? `: ${[...mentioned.values()].join(", ")}` : ""}`
-      : available.length ? `Sources · All ${available.length} searchable files` : "Sources · No searchable files";
+      ? `${mentioned.size} selected file${mentioned.size === 1 ? "" : "s"}`
+      : available.length === 1 ? "The one searchable file"
+        : available.length ? `All ${available.length} searchable files` : "No searchable files yet";
     const limitReached = mentioned.size >= MAX_MENTIONS;
     sourcePickerNote.textContent = limitReached
       ? `${MAX_MENTIONS} files selected. Remove a file before choosing another.`
@@ -76,19 +77,6 @@
       checkbox.checked = mentioned.has(checkbox.value);
       checkbox.disabled = limitReached && !checkbox.checked;
     });
-    updateScopeSummary(available);
-  }
-
-  function updateScopeSummary(available = indexedFiles()) {
-    if (!scopeSummary || !sourceFilter || !documentTypeFilter) return;
-    const parts = [mentioned.size
-      ? `Sources: ${mentioned.size} selected${mentioned.size <= 3 ? ` (${[...mentioned.values()].join(", ")})` : ""}`
-      : `Sources: all ${available.length} searchable files`];
-    const name = sourceFilter.value.trim();
-    if (name) parts.push(`Name filter: ${name}`);
-    const type = documentTypeFilter.value;
-    if (type) parts.push(`File type: ${documentTypeFilter.selectedOptions[0]?.textContent || type}`);
-    scopeSummary.textContent = parts.join(" · ");
   }
 
   function renderSourcePicker() {
@@ -195,49 +183,36 @@
   function renderChips() {
     chips.replaceChildren();
     updateSourcePickerSummary();
-    if (!mentioned.size) {
-      chips.hidden = true;
-      return;
-    }
-    chips.hidden = false;
-    const label = document.createElement("span");
-    label.className = "mention-label";
-    label.textContent = "Only in:";
-    chips.append(label);
     for (const [key, filename] of mentioned) {
-      const chip = document.createElement("button");
-      chip.type = "button";
-      chip.className = "mention-chip";
-      chip.textContent = `${filename} ×`;
-      chip.setAttribute("aria-label", `Stop searching only in ${filename}`);
-      chip.addEventListener("click", () => {
-        mentioned.delete(key);
-        renderChips();
-        input.focus();
-      });
-      chips.append(chip);
+      addChip(filename, `Stop searching only in ${filename}`, () => mentioned.delete(key));
     }
+    if (documentTypeFilter?.value) {
+      const type = documentTypeFilter.selectedOptions[0]?.textContent || documentTypeFilter.value;
+      addChip(`${type} files only`, `Stop searching only ${type} files`, () => { documentTypeFilter.value = ""; });
+    }
+    chips.hidden = !chips.childElementCount;
+  }
+
+  function addChip(text, label, remove) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "mention-chip";
+    chip.textContent = `${text} ×`;
+    chip.setAttribute("aria-label", label);
+    chip.addEventListener("click", () => {
+      remove();
+      renderChips();
+      input.focus();
+    });
+    chips.append(chip);
   }
 
   function renderPresets() {
     document.querySelectorAll("[data-preset]").forEach(button => {
       button.setAttribute("aria-pressed", String(button.dataset.preset === currentPreset));
+      button.title = PRESET_DESCRIPTIONS[button.dataset.preset];
     });
-    const forced = currentPreset === "fast" || currentPreset === "deep";
-    if (agentToggle) agentToggle.disabled = forced;
-    if (balancedAgentControl) balancedAgentControl.hidden = forced;
-    if (effectiveResearch) effectiveResearch.hidden = false;
-    if (balancedAgentDescription && agentToggle) {
-      balancedAgentDescription.textContent = agentToggle.checked
-        ? "On for this question. Plans focused, read-only searches."
-        : "Off for this question. Uses one focused search.";
-    }
-    if (!effectiveResearch) return;
-    effectiveResearch.textContent = currentPreset === "fast"
-      ? "Fast preset · agent-assisted research is off."
-      : currentPreset === "deep"
-        ? "Deep preset · agent-assisted research is on for focused searches."
-        : `${currentPreset === "auto" ? "Auto · the depth is chosen for each question" : "Balanced preset"} · agent-assisted research is ${agentToggle?.checked ? "on" : "off"}.`;
+    if (presetDescription) presetDescription.textContent = PRESET_DESCRIPTIONS[currentPreset];
   }
 
   function init(questionInput, filesProvider) {
@@ -250,13 +225,8 @@
     sourcePickerSearch = document.getElementById("source-picker-search");
     sourcePickerOptions = document.getElementById("source-picker-options");
     sourcePickerNote = document.getElementById("source-picker-note");
-    scopeSummary = document.getElementById("scope-summary");
-    sourceFilter = document.getElementById("source-filter");
     documentTypeFilter = document.getElementById("document-type-filter");
-    agentToggle = document.getElementById("agentic-enabled");
-    balancedAgentControl = document.getElementById("agent-balanced-control");
-    balancedAgentDescription = document.getElementById("agent-balanced-description");
-    effectiveResearch = document.getElementById("effective-research");
+    presetDescription = document.getElementById("preset-description");
     input.setAttribute("role", "combobox");
     input.setAttribute("aria-autocomplete", "list");
     input.setAttribute("aria-controls", "mention-menu");
@@ -281,9 +251,7 @@
       }
     }, true);
     sourcePickerSearch?.addEventListener("input", renderSourcePicker);
-    sourceFilter?.addEventListener("input", () => updateScopeSummary());
-    documentTypeFilter?.addEventListener("change", () => updateScopeSummary());
-    agentToggle?.addEventListener("change", renderPresets);
+    documentTypeFilter?.addEventListener("change", renderChips);
     document.querySelectorAll("[data-preset]").forEach(button => {
       button.addEventListener("click", () => {
         currentPreset = button.dataset.preset;
@@ -302,6 +270,7 @@
 
   function reset() {
     mentioned.clear();
+    if (documentTypeFilter) documentTypeFilter.value = "";
     if (sourcePickerSearch) sourcePickerSearch.value = "";
     if (chips) renderChips();
     if (sourcePicker) renderSourcePicker();
@@ -323,14 +292,34 @@
     return true;
   }
 
+  // Limits the next questions to one file, named by its key or its file name, as an answer names its sources.
+  function only(name) {
+    const file = indexedFiles().find(candidate => candidate.key === name || candidate.filename === name);
+    if (!file) return false;
+    mentioned.clear();
+    mentioned.set(file.key, file.filename);
+    renderSourcePicker();
+    renderChips();
+    return true;
+  }
+
+  function openPicker() {
+    if (!sourcePicker) return;
+    sourcePicker.open = true;
+    sourcePicker.scrollIntoView({ block: "nearest" });
+    sourcePickerSearch.focus();
+  }
+
   window.AskScope = Object.freeze({
     init,
     reset,
     refresh,
     select,
+    only,
+    openPicker,
     sources: () => [...mentioned.keys()],
     preset: () => currentPreset,
-    // Deep always uses Agent mode and Fast never does; Auto and Balanced follow the Agent switch.
-    agentic: switchedOn => currentPreset === "deep" ? true : currentPreset === "fast" ? false : switchedOn
+    // The Agent endpoint plans the searches for Deep, and for Auto when the server chooses Deep.
+    agentic: () => currentPreset === "deep" || currentPreset === "auto"
   });
 })();

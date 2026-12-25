@@ -60,6 +60,40 @@ class QueryCoordinatorRouterTest {
   }
 
   @Test
+  void autoPlansOnlyWhenTheRouterChoosesDeepAndARequestWithoutAPresetStillPlans() {
+    RagService rag = mock(RagService.class);
+    AgentService agent = mock(AgentService.class);
+    when(rag.execute(any())).thenReturn(new QueryExecutionResult(
+        new ApiModels.QueryResponse("ok", List.of()), QueryExecutionResult.Outcome.ANSWERED));
+    when(agent.plan(any(), any())).thenReturn(new AgentService.PlanningResult(List.of("a", "b"), "planner", 1));
+    QueryCoordinator coordinator = new QueryCoordinator(rag, agent, OpenTelemetry.noop(), null, new DifficultyRouter(
+        true, new HeuristicDifficultyClassifier(), null, DifficultyRouter.DEFAULT_MIN_CONFIDENCE,
+        new SimpleMeterRegistry()));
+
+    var simple = coordinator.agentQuery(agentRequest("What is revDSG?", "auto"), WORKSPACE, AnswerProgress.NONE, false);
+
+    verify(agent, org.mockito.Mockito.never()).plan(any(), any());
+    assertThat(simple.executionMetadata().preset()).isEqualTo("FAST");
+    assertThat(simple.executionMetadata().plannerModelId()).isNull();
+    assertThat(simple.steps().getFirst().tool()).isEqualTo("router");
+    assertThat(simple.steps().getFirst().detail()).isEqualTo("Chose Fast: one focused search, without planning.");
+    ArgumentCaptor<QueryCommand> command = ArgumentCaptor.forClass(QueryCommand.class);
+    verify(rag).execute(command.capture());
+    assertThat(command.getValue().searchQueries()).containsExactly("What is revDSG?");
+
+    var complex = coordinator.agentQuery(agentRequest("Compare GDPR and revDSG.", "auto"), WORKSPACE,
+        AnswerProgress.NONE, false);
+    assertThat(complex.executionMetadata().preset()).isEqualTo("DEEP");
+    assertThat(complex.steps().getFirst().tool()).isEqualTo("planner");
+    coordinator.agentQuery(agentRequest("What is revDSG?", null), WORKSPACE, AnswerProgress.NONE, false);
+    verify(agent, org.mockito.Mockito.times(2)).plan(any(), any());
+  }
+
+  private static ApiModels.AgentQueryRequest agentRequest(String question, String preset) {
+    return new ApiModels.AgentQueryRequest(question, null, null, null, List.of(), false, null, preset);
+  }
+
+  @Test
   void disabledRouterKeepsBlankAndAutoOnBalanced() {
     RagService rag = mock(RagService.class);
     AgentService agent = mock(AgentService.class);
