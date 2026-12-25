@@ -28,7 +28,7 @@ below was measured unless it says so.
    vector side of the hybrid search already uses a multilingual model. Needed first: a multilingual set of at least
    about 100 questions over real German and French documents.
 4. **Operations that need the owner.** Verify against the real `begic-ai` organization that a removed member is denied
-   (the access boundary for provider-charged actions). Prove a backup restore into a scratch stack.
+   (the access boundary for provider-charged actions); dropped by the owner on 2026-12-25, not tested. Prove a backup restore into a scratch stack.
 
 ## P2
 

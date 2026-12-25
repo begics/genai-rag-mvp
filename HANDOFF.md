@@ -24,8 +24,8 @@ tokens at most every 15 minutes (`GithubOrganizationAdmission`, `GithubOrganizat
 `GithubOrganizationBearerFilter`); a lookup failure denies access. The behaviour is covered by unit and integration
 tests against stubs and described in the [README](README.md#sign-in-with-github) and the
 [security-service README](rag-services/security-service/README.md). It has not been verified against the real GitHub
-organization in any environment recorded here, so confirm a removed member is denied before relying on it as the
-only access boundary for actions that incur provider charges.
+organization in any environment recorded here: the owner decided on 2026-12-25 not to test it. Do not rely on it as
+the only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
