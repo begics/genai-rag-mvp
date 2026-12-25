@@ -45,8 +45,8 @@ function statusOf(file) {
   return file.status || (file.indexed ? "COMPLETED" : "UPLOADED");
 }
 
-function statusLabel(status, indexed) {
-  if (status === "COMPLETED" && indexed) return "Searchable";
+function statusLabel(status, indexed, replaced = false) {
+  if (status === "COMPLETED" && indexed) return replaced ? "Replaced" : "Searchable";
   if (status === "AWAITING_APPROVAL") return "Needs review";
   if (status === "RETRY_WAIT") return "Retry scheduled";
   if (status === "CANCELLED") return "Stopped";
@@ -87,6 +87,15 @@ function reviewJobForFile(file) {
 
 function indexedDocumentForFile(file) {
   return sourceIndex(currentDocuments, "any").get(file.key);
+}
+
+// A file whose indexed document was marked as replaced by a newer version: Ask no longer searches it.
+function isReplaced(file) {
+  return Boolean(indexedDocumentForFile(file)?.replacedBy);
+}
+
+function badgeClass(status, file) {
+  return `status-badge status-${status.toLowerCase().replaceAll("_", "-")}${isReplaced(file) ? " status-replaced" : ""}`;
 }
 
 function statusDetail(file, job) {
@@ -250,8 +259,9 @@ function exportLibraryCsv() {
   const files = filteredFiles();
   const columns = ["File", "Status", "Type", "Size (bytes)", "Searchable", "Chunks", "Error"];
   RagCharts.download(`files-${new Date().toISOString().slice(0, 10)}.csv`, RagCharts.csv(columns,
-    files.map(file => [file.filename, statusLabel(statusOf(file), file.indexed), fileTypeLabel(file),
-      file.sizeBytes ?? "", file.indexed ? "yes" : "no", file.chunks ?? "", file.errorMessage || ""])));
+    files.map(file => [file.filename, statusLabel(statusOf(file), file.indexed, isReplaced(file)), fileTypeLabel(file),
+      file.sizeBytes ?? "", file.indexed && !isReplaced(file) ? "yes" : "no", file.chunks ?? "",
+      file.errorMessage || ""])));
   showNotice(`Exported ${files.length} file${files.length === 1 ? "" : "s"} as CSV.`);
 }
 
@@ -431,8 +441,8 @@ function buildFileRow(file, status, job) {
   const statusCell = document.createElement("td");
   statusCell.className = "status-cell";
   const badge = document.createElement("span");
-  badge.className = `status-badge status-${status.toLowerCase().replaceAll("_", "-")}`;
-  badge.textContent = statusLabel(status, file.indexed);
+  badge.className = badgeClass(status, file);
+  badge.textContent = statusLabel(status, file.indexed, isReplaced(file));
   statusCell.append(badge);
   if (job && (job.status === "QUEUED" || job.status === "PROCESSING")) {
     // The running step and its progress live in the row and are kept up to date by updateRowProgress.
@@ -540,7 +550,7 @@ function renderFiles() {
     // so a refresh does not drop focus, hover or an open control on the other rows of a large library.
     const stableJob = job ? ProgressModel.withoutProgress([job])[0] : job;
     const signature = JSON.stringify([file, stableJob, reviewJobForFile(file)?.id, file.key === selectedFileKey,
-      selectedKeys.has(file.key), bulkInProgress]);
+      selectedKeys.has(file.key), bulkInProgress, isReplaced(file)]);
     let cached = rowCache.get(file.key);
     if (!cached || cached.signature !== signature) {
       cached = { signature, row: buildFileRow(file, status, job) };

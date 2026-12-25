@@ -224,6 +224,8 @@ tbody tr.is-selected { background: #f3f6ff; box-shadow: inset 3px 0 #5278f4; }
 .status-processing { color: #2852b9; border-color: #d9e3ff; background: #eff3ff; }
 .status-awaiting-approval { color: #805500; border-color: #f4e3b8; background: #fff8e6; }
 .status-completed { color: #18764f; border-color: #d0ecdf; background: #effaf4; }
+.status-completed.status-replaced { color: #5b6470; border-color: #dde1e6; background: #f4f5f7; }
+.version-picker { display: inline-flex; align-items: center; gap: 8px; }
 .status-retry-wait { color: #805500; border-color: #f2dfad; background: #fff9e8; }
 .status-failed, .status-dead-letter, .status-rejected { color: #9c2c32; border-color: #f0d7d6; background: #fff4f3; }
 .file-detail { max-width: 290px; color: #5f6b7b; font-size: .68rem; line-height: 1.45; overflow-wrap: anywhere; }

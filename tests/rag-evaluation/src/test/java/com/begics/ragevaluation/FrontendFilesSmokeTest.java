@@ -575,7 +575,8 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
             new com.microsoft.playwright.Locator.GetByRoleOptions().setName("Screen").setExact(true))
         .click();
 
-    assertThat(page.locator("#page-status")).hasText("3 files in this workspace.");
+    // The outcome stays readable after the refresh instead of being replaced by the file count.
+    assertThat(page.locator("#page-status")).hasText("notes.txt was submitted. Review it after screening completes.");
     ApiCall submission = singleCall("POST", "/api/indexing-jobs/s3");
     assertEquals(CSRF_TOKEN, submission.headers().get("x-xsrf-token"));
     assertEquals(WORKSPACE_ID, submission.headers().get("x-workspace-id"));

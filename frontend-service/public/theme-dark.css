@@ -1565,6 +1565,11 @@
   border-color: #2c3833;
   background: #1c231f;
 }
+:where(:root[data-theme="dark"]) .status-completed.status-replaced {
+  color: #9fa7b1;
+  border-color: #2a2f35;
+  background: #1b1e23;
+}
 :where(:root[data-theme="dark"]) .status-retry-wait {
   color: #ffcc66;
   border-color: #464237;
