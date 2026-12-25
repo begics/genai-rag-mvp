@@ -196,6 +196,31 @@ controls, retention, recovery point and recovery time objectives before
 operationalizing this procedure. Keep secret material separately protected;
 never write it into a release manifest or test report.
 
+## Scripted backups and restore drill
+
+- `scripts/ops/backup.sh` runs on the Docker host of a stack. It writes
+  `rag.dump` (pg_dump of the RAG database, checked with `pg_restore -l`),
+  `rustfs.tar.gz` and `keycloak.tar.gz` (the volumes, copied while the
+  container is paused for a few seconds), a `manifest.txt` with the release,
+  Flyway version and images, and `SHA256SUMS`. The database is dumped first,
+  so every object it references was already stored. It keeps the newest five
+  backups (`--keep`) in `~/backups/genai-rag-mvp`, mode 700. Langfuse is not
+  included.
+- `release-integration-test.sh` runs it on the VM before every release; a
+  failed backup stops the release before anything changes. `--reset` always
+  takes the backup first, and `--skip-backup` is refused with it.
+- `scripts/ops/fetch-backup.sh` copies the newest VM backup to
+  `~/.local/share/genai-rag-mvp-backups` on the workstation and checks it.
+- `scripts/ops/restore-drill.sh <backup>` restores into throwaway containers
+  on an internal network and checks the checksums, the database restore with
+  pgvector and the recorded Flyway version, that every object the database
+  references is in the RustFS copy, and that Keycloak serves the `rag` realm
+  from the copied data. It fails on a corrupted file and on a missing object.
+
+Still the owner's decision, so not set up: a schedule (cron or a systemd
+timer) on the VM, an encrypted destination off the VM other than the
+workstation, and how long copies are kept there.
+
 ## Manual backup and isolated restore rehearsal
 
 1. Obtain explicit approval for the data, destination and any downtime.
