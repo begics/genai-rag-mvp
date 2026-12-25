@@ -52,11 +52,52 @@ class FrontendSuggestedQuestionsTest extends FrontendSmokeSupport {
 
   @Test
   void withoutSuggestionsOrWhenTheStreamFailsAfterTheResultTheAnswerStands() {
+    pageMayCancelAnswerStream = true;
     stream("event: result\ndata: " + RESULT + "\n\nevent: error\ndata: {\"status\":500,\"message\":\"late\"}\n\n");
     ask();
 
     assertThat(page.locator("#chat-log .follow-ups.suggested")).hasCount(0);
     assertThat(page.locator("#chat-status")).not().containsText("late");
     assertThat(page.locator("#chat-log .message.error")).hasCount(0);
+  }
+
+  /** The server would otherwise go on writing an answer nobody reads. */
+  @Test
+  void anErrorOnAStreamThatIsStillOpenMakesThePageCancelIt() throws Exception {
+    pageMayCancelAnswerStream = true;
+    var release = new java.util.concurrent.CountDownLatch(1);
+    var threads = java.util.concurrent.Executors.newCachedThreadPool();
+    var open = com.sun.net.httpserver.HttpServer.create(
+        new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
+    open.setExecutor(threads);
+    open.createContext("/", exchange -> {
+      exchange.getRequestBody().readAllBytes();
+      exchange.getResponseHeaders().set("Content-Type", "text/event-stream;charset=UTF-8");
+      exchange.sendResponseHeaders(200, 0);
+      exchange.getResponseBody().write(("event: result\ndata: " + RESULT
+          + "\n\nevent: error\ndata: {\"status\":500,\"message\":\"late\"}\n\n")
+          .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+      exchange.getResponseBody().flush();
+      try {
+        release.await(30, java.util.concurrent.TimeUnit.SECONDS);
+      } catch (InterruptedException stopped) {
+        Thread.currentThread().interrupt();
+      }
+      exchange.close();
+    });
+    open.start();
+    try {
+      for (String path : List.of("/api/query/stream", "/api/agent/query/stream")) {
+        page.route("**" + path, route -> route.resume(new Route.ResumeOptions()
+            .setUrl("http://127.0.0.1:" + open.getAddress().getPort() + path)));
+      }
+      ask();
+      page.waitForCondition(() -> cancelledStreams.size() == 1);
+      assertThat(page.locator("#chat-log .message.error")).hasCount(0);
+    } finally {
+      release.countDown();
+      open.stop(0);
+      threads.shutdownNow();
+    }
   }
 }

@@ -407,6 +407,7 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void assistantReplacesTheDraftWithTheErrorWhenTheStreamFailsAndKeepsTheQuestion() {
+    pageMayCancelAnswerStream = true;
     page.navigate(baseUrl + "/assistant");
     assertThat(page.locator("#account-name")).hasText("smoke-user");
     page.route("**/api/agent/query/stream", route -> route.resume(

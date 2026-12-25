@@ -148,6 +148,15 @@ abstract class FrontendSmokeSupport {
     if (server != null) server.stop(0);
   }
 
+  /**
+   * Set by a test whose answer stream reports an error: the page then cancels the stream, which the browser reports
+   * as an aborted request unless the whole response had already arrived.
+   */
+  volatile boolean pageMayCancelAnswerStream;
+
+  /** Answer streams the page cancelled in this test. */
+  final List<String> cancelledStreams = new CopyOnWriteArrayList<>();
+
   @BeforeEach
   void openPage() {
     signedIn = true;
@@ -170,7 +179,14 @@ abstract class FrontendSmokeSupport {
         browserErrors.add("console error: " + message.text());
       }
     });
-    page.onRequestFailed(request -> browserErrors.add("request failed: " + request.url()));
+    page.onRequestFailed(request -> {
+      if (pageMayCancelAnswerStream && "net::ERR_ABORTED".equals(request.failure())
+          && URI.create(request.url()).getPath().matches("/api/(agent/)?query/stream(-failure)?")) {
+        cancelledStreams.add(request.url());
+      } else {
+        browserErrors.add("request failed: " + request.url());
+      }
+    });
     page.onResponse(response -> {
       if (response.status() >= 400 && response.status() != 401) {
         browserErrors.add("HTTP " + response.status() + ": " + response.url());
