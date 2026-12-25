@@ -46,11 +46,11 @@ check stands behind every answer, but it confirms support in the passages, not t
 
 ### Find material in public catalogs
 
-Accounts with full access can search catalogs from the Library's **Add documents** area:
+Accounts with full access can search catalogs in the Library: choose **Add files**, then **Search catalogs**.
 
-1. Enter a topic, optionally an author and years, and choose catalogs: a group (scientific papers and data, theses,
-   books and reference, code, law, medicine, company filings, security), **RAG and IR research**, one catalog, **All**
-   or **Automatic**, which picks a field from your topic.
+1. Enter a topic, optionally an author and years. **Automatic** picks a field from your topic; or choose a group
+   (scientific papers, RAG research, theses, books and reference, code, law, medicine, company filings, security), **All**, or
+   single catalogs under **Choose catalogs**. **Find links on a webpage** needs only the page's address.
 2. Results stream in per catalog and are then merged and ranked; a catalog that does not answer in time is named.
 3. **Import** a paper (by arXiv id or DOI) or an open text (for example a Swiss federal act from Fedlex by its SR
    number, such as 235.1 for the Data Protection Act). Imported items go through the same screening and approval as

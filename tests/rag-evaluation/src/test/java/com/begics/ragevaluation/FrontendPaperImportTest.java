@@ -39,6 +39,7 @@ class FrontendPaperImportTest extends FrontendSmokeSupport {
   private void openFiles(String origin) {
     page.navigate(origin + "/files");
     page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+    openAddFiles("import"); // falls back to Upload where import is not offered
   }
 
   private void importPaper(String value) {

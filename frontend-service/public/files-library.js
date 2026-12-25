@@ -223,36 +223,6 @@ function toggleLibrarySort(column) {
   setLibrarySort(cycle.includes(librarySort) ? next : cycle[0]);
 }
 
-// Files by latest status, each file counted once. The cards above count by workflow step, so a searchable file whose
-// latest run failed shows here as failed.
-function renderStatusChart(storage) {
-  const host = document.getElementById("status-chart");
-  const files = storage?.files || [];
-  if (!files.length) {
-    RagCharts.clear(host);
-    return;
-  }
-  const buckets = { searchable: 0, review: 0, active: 0, failed: 0, other: 0 };
-  for (const file of files) {
-    const status = statusOf(file);
-    if (status === "COMPLETED" && file.indexed) buckets.searchable++;
-    else if (status === "AWAITING_APPROVAL") buckets.review++;
-    else if (activeStatuses.has(status)) buckets.active++;
-    else if (["FAILED", "DEAD_LETTER", "REJECTED", "CANCELLED"].includes(status)) buckets.failed++;
-    else buckets.other++;
-  }
-  RagCharts.stackedBar(host, {
-    title: "Files by status",
-    caption: "Each file is counted once, by its latest status.",
-    segments: [
-      { label: "Searchable", value: buckets.searchable, tone: 1 },
-      { label: "Needs review", value: buckets.review, tone: 2 },
-      { label: "In progress", value: buckets.active, tone: 3 },
-      { label: "Failed, rejected or stopped", value: buckets.failed, tone: 4 },
-      { label: "Uploaded, not screened", value: buckets.other, tone: 5 }
-    ]
-  });
-}
 
 // Every file that matches the current filters and sort, not only the rows on screen.
 function exportLibraryCsv() {
@@ -315,51 +285,17 @@ function inProgressHeading(count) {
 
 function renderStats(storage) {
   const files = storage?.files || [];
-  let uploaded = 0;
-  let screenable = 0;
-  let active = 0;
-  let review = 0;
-  let searchable = 0;
-  let attention = 0;
-  let failed = 0;
-  for (const file of files) {
-    if (needsYou(file)) attention++;
-    if (isFailed(file)) failed++;
-    const status = statusOf(file);
-    if (status === "UPLOADED") {
-      uploaded++;
-      if (canSubmitForScreening(file)) screenable++;
-    }
-    if (activeStatuses.has(status)) active++;
-    if (status === "AWAITING_APPROVAL") review++;
-    if (file.indexed) searchable++;
+  // The tabs carry the only counts of the page.
+  const counts = {
+    all: files.length,
+    "needs-you": files.filter(needsYou).length,
+    active: files.filter(file => activeStatuses.has(statusOf(file))).length,
+    indexed: files.filter(file => file.indexed).length,
+    failed: files.filter(isFailed).length
+  };
+  for (const [view, count] of Object.entries(counts)) {
+    document.getElementById(`${view}-tab-count`).textContent = storage ? String(count) : "—";
   }
-  for (const [id, count] of Object.entries({
-    "workflow-uploaded": uploaded, "workflow-active": active,
-    "workflow-review": review, "workflow-searchable": searchable
-  })) document.getElementById(id).textContent = storage ? String(count) : "—";
-  document.getElementById("workflow-next").textContent = !storage
-    ? "Load a workspace to see the next step."
-    : review ? "Next: open Needs review, inspect the evidence, and decide whether to approve."
-    : screenable ? "Next: select the uploaded files in the library and choose Screen selected."
-    : active ? "Nothing to do now. Files being screened appear under Needs you when they are ready for review."
-    : searchable ? "Searchable files are ready to use in Ask."
-    : files.length ? "Inspect file statuses in the library for available actions."
-    : "Next: choose files to upload.";
-  document.getElementById("total-count").textContent = storage ? String(files.length) : "—";
-  document.getElementById("active-count").textContent =
-    storage ? String(active) : "—";
-  document.getElementById("approval-count").textContent =
-    storage ? String(review) : "—";
-  document.getElementById("indexed-count").textContent =
-    storage ? String(searchable) : "—";
-  document.getElementById("all-tab-count").textContent = storage ? String(files.length) : "—";
-  document.getElementById("needs-you-tab-count").textContent = storage ? String(attention) : "—";
-  document.getElementById("failed-tab-count").textContent = storage ? String(failed) : "—";
-  document.getElementById("active-tab-count").textContent =
-    storage ? String(active) : "—";
-  document.getElementById("indexed-tab-count").textContent =
-    storage ? String(searchable) : "—";
   document.getElementById("s3-usage-label").textContent = storage
     ? `${formatBytes(storage.s3UsedBytes)} / ${formatBytes(storage.s3LimitBytes)}` : "—";
   document.getElementById("index-usage-label").textContent = storage
@@ -370,7 +306,6 @@ function renderStats(storage) {
   indexBar.max = storage?.indexLimitBytes || 1;
   s3Bar.value = storage?.s3UsedBytes || 0;
   indexBar.value = storage?.indexUsedBytes || 0;
-  renderStatusChart(storage);
   document.getElementById("export-csv").disabled = !files.length;
   const papers = storage?.paperSources || [];
   const bibtex = document.getElementById("export-bibtex");

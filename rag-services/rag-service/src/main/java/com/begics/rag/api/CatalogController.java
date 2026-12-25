@@ -42,7 +42,7 @@ public class CatalogController {
 
   public record CatalogSearchRequest(
       @Size(max = 300) String topic, @Size(max = 300) String author, Integer yearFrom, Integer yearTo,
-      @Size(max = 40) String sources, Integer limit, Integer page, @Size(max = 2000) String siteUrl) {}
+      @Size(max = 500) String sources, Integer limit, Integer page, @Size(max = 2000) String siteUrl) {}
 
   public record CatalogResult(String source, String sourceLabel, boolean fullText, String id, String title,
                               List<String> authors, Integer year, String snippet, String url, String importKind,
@@ -78,6 +78,9 @@ public class CatalogController {
     }
     if (sources.contains(CatalogSource.WEBPAGE) && query.siteUrl() == null) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enter the https address of the webpage");
+    }
+    if (query.combined().isEmpty() && !sources.equals(List.of(CatalogSource.WEBPAGE))) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enter a topic or an author");
     }
     Events events = new Events(response, objectMapper);
     List<CatalogEntry> ranked = service.search(sources, query, new CatalogSearchService.Listener() {

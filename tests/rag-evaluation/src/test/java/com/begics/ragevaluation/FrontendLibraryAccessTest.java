@@ -48,7 +48,10 @@ class FrontendLibraryAccessTest extends FrontendSmokeSupport {
   void anAdministratorGetsPaperImportInTheLibraryButNoBudgetThere() {
     signedInAs("\"ROLE_USER\",\"ROLE_ADMIN\",\"ROLE_FULL_ACCESS\"");
     openLibrary();
+    page.locator("#add-files").click();
+    page.locator("#add-tab-import").click();
     assertThat(page.locator("#paper-import-form")).isVisible();
+    page.locator("#add-files-close").click();
     assertThat(page.locator("#budget-heading")).hasCount(0);
     assertThat(page.locator(".app-nav a:visible")).hasText(new String[] {"Ask", "Library", "Admin"});
   }

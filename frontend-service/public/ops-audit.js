@@ -6,7 +6,28 @@
   const refresh = document.getElementById("audit-refresh");
   const download = document.getElementById("audit-download");
   if (!status || !table) return;
+  const workspaces = document.getElementById("ops-workspace");
   let last = null;
+
+  // The records hold workspace ids; the workspace list of the page knows the names. The id stays as a tooltip and
+  // in the JSON download, and it is shown for a workspace this account cannot list.
+  function workspaceCell(id) {
+    const name = [...(workspaces?.options || [])].find(option => id && option.value === id)?.textContent;
+    const td = cell(name || id || "–");
+    if (name) td.title = id;
+    return td;
+  }
+
+  function showEvents() {
+    const events = last?.events || [];
+    table.querySelector("tbody").replaceChildren(...events.map(event => {
+      const row = document.createElement("tr");
+      row.append(cell(new Date(event.occurredAt).toLocaleString()), cell(event.actor), workspaceCell(event.workspaceId),
+        cell(`${event.action} ${event.target}`), cell(String(event.status)));
+      return row;
+    }));
+    table.hidden = !events.length;
+  }
 
   function cell(text) {
     const td = document.createElement("td");
@@ -25,14 +46,7 @@
         ? `Chain intact: ${check.checked} record${check.checked === 1 ? "" : "s"} checked.`
         : `Chain broken at record ${check.firstBrokenId}: a record was changed or inserted outside the application.`;
       status.classList.toggle("error", !check.valid);
-      const body = table.querySelector("tbody");
-      body.replaceChildren(...(last.events || []).map(event => {
-        const row = document.createElement("tr");
-        row.append(cell(new Date(event.occurredAt).toLocaleString()), cell(event.actor), cell(event.workspaceId || "–"),
-          cell(`${event.action} ${event.target}`), cell(String(event.status)));
-        return row;
-      }));
-      table.hidden = !(last.events || []).length;
+      showEvents();
       download.disabled = false;
     } catch (error) {
       status.textContent = error.status === 403 ? "The audit trail needs full access."
@@ -44,6 +58,7 @@
   }
 
   refresh.addEventListener("click", load);
+  window.addEventListener("ops-workspaces-ready", showEvents);
   download.addEventListener("click", () => {
     if (!last) return;
     const url = URL.createObjectURL(new Blob([JSON.stringify(last, null, 2)], { type: "application/json" }));

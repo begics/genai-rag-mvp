@@ -277,7 +277,7 @@
 }
 :where(:root[data-theme="dark"]) .model-provenance {
   border-top: 1px solid #202329;
-  color: #9ea6b3;
+  color: #9ea7b3;
 }
 :where(:root[data-theme="dark"]) .sources {
   border-top: 1px solid #202329;
@@ -1179,7 +1179,7 @@
   --blue-dark: #244bc2;
   --panel: #171717;
   --green: #18764f;
-  --amber: #ffcc66;
+  --amber: #805500;
   --red: #dd888c;
   color-scheme: dark;
 }
@@ -1378,14 +1378,6 @@
   border: 1px solid var(--line);
   background: #15171b;
 }
-:where(:root[data-theme="dark"]) .workflow-ribbon {
-  color: #9ea6b3;
-}
-:where(:root[data-theme="dark"]) .workflow-ribbon li span {
-  border: 1px solid #21232a;
-  color: var(--blue-dark);
-  background: #191b20;
-}
 :where(:root[data-theme="dark"]) .upload-progress {
   color: #9ea7b3;
 }
@@ -1407,22 +1399,6 @@
 }
 :where(:root[data-theme="dark"]) .privacy-note {
   color: #9fa7b1;
-}
-:where(:root[data-theme="dark"]) .summary-card {
-  border: 1px solid var(--line);
-  background: #171717;
-}
-:where(:root[data-theme="dark"]) .summary-card span {
-  color: var(--muted);
-}
-:where(:root[data-theme="dark"]) .summary-card strong {
-  color: #91a6d4;
-}
-:where(:root[data-theme="dark"]) .summary-card.needs-review strong {
-  color: var(--amber);
-}
-:where(:root[data-theme="dark"]) .summary-card.searchable strong {
-  color: var(--green);
 }
 :where(:root[data-theme="dark"]) .catalog-bibtex {
   border: 0;
@@ -1713,8 +1689,50 @@
 :where(:root[data-theme="dark"]) #paper-import-form {
   border-top: 1px solid #22262b;
 }
-:where(:root[data-theme="dark"]) .catalog-search {
-  border-top: 1px solid #22262b;
+:where(:root[data-theme="dark"]) dialog.upload-panel {
+  color: inherit;
+}
+:where(:root[data-theme="dark"]) #upload-heading:focus {
+  outline: none;
+}
+:where(:root[data-theme="dark"]) dialog.upload-panel::backdrop {
+  background: #c6cad280;
+}
+:where(:root[data-theme="dark"]) .add-files-tabs {
+  border-bottom: 1px solid #22262b;
+}
+:where(:root[data-theme="dark"]) .add-files-tabs [role=tab] {
+  border: 0;
+  border-bottom: 3px solid transparent;
+  color: #9ea7b3;
+  background: none;
+}
+:where(:root[data-theme="dark"]) .add-files-tabs [role=tab][aria-selected=true] {
+  border-bottom-color: #96aa93;
+  color: #adbfae;
+}
+:where(:root[data-theme="dark"]) .add-files-status {
+  color: #a1a9b5;
+}
+:where(:root[data-theme="dark"]) .add-files-status.error {
+  color: #e98a7c;
+}
+:where(:root[data-theme="dark"]) .drop-zone:has(#file-input:focus-visible) .choose-files {
+  outline: 3px solid #96aa93;
+}
+:where(:root[data-theme="dark"]) .field-error {
+  color: #e98a7c;
+}
+:where(:root[data-theme="dark"]) .catalog-fields input[aria-invalid=true], :where(:root[data-theme="dark"]) #webpage-form input[aria-invalid=true] {
+  border-color: #9a2a1a;
+}
+:where(:root[data-theme="dark"]) .catalog-choose summary {
+  color: #a1a9b5;
+}
+:where(:root[data-theme="dark"]) #webpage-form input {
+  border: 1px solid #30363d;
+  color: #a6aeb9;
+  background: #171717;
 }
 :where(:root[data-theme="dark"]) .catalog-fields label, :where(:root[data-theme="dark"]) .catalog-toolbar label {
   color: #a1a9b5;
@@ -1750,6 +1768,12 @@
 }
 :where(:root[data-theme="dark"]) .catalog-details, :where(:root[data-theme="dark"]) .catalog-snippet, :where(:root[data-theme="dark"]) .catalog-import-status {
   color: #9fa7b1;
+}
+@media (max-width: 580px) {
+:where(:root[data-theme="dark"]) .page-status:not(.is-idle) {
+  border: 1px solid #2c3038;
+  background: #171717;
+}
 }
 
 /* ops-metrics.css */

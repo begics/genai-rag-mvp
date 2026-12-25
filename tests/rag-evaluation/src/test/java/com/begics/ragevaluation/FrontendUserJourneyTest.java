@@ -133,6 +133,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
     // 1. Upload
     page.navigate(origin + "/files");
     page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+    openAddFiles("upload");
     page.locator("#auto-screen").uncheck();
     page.locator("#file-input").setInputFiles(new FilePayload(
         "journey.txt", "text/plain", "A short document about the maintenance window.".getBytes(StandardCharsets.UTF_8)));
@@ -193,6 +194,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
     confirmEveryDialog();
     page.navigate(origin + "/files");
     page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+    openAddFiles("upload");
     page.locator("#auto-screen").uncheck();
     page.locator("#file-input").setInputFiles(new FilePayload(
         "journey.txt", "text/plain", "Content that will be rejected.".getBytes(StandardCharsets.UTF_8)));
@@ -231,6 +233,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
     backend.failNextApproval = true;
     page.navigate(origin + "/files");
     page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+    openAddFiles("upload");
     page.locator("#auto-screen").uncheck();
     page.locator("#file-input").setInputFiles(new FilePayload(
         "journey.txt", "text/plain", "A document whose indexing fails once.".getBytes(StandardCharsets.UTF_8)));
@@ -283,6 +286,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
       backend.failNextApproval = true;
       page.navigate(origin + "/files");
       page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+      openAddFiles("upload");
       page.locator("#auto-screen").uncheck();
       page.locator("#file-input").setInputFiles(new FilePayload(
           "journey.txt", "text/plain", "A document whose indexing fails once.".getBytes(StandardCharsets.UTF_8)));
@@ -514,6 +518,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
     page.waitForFunction("() => isAuthenticated && !!currentStorage");
     assertThat(page.locator("#workspace")).hasAttribute("data-view", "prepare");
     assertThat(page.locator("#wizard-upload-step")).isVisible();
+    openAddFiles("upload");
     page.locator("#auto-screen").uncheck();
     page.locator("#file-input").setInputFiles(new FilePayload(
         "journey.txt", "text/plain", text.getBytes(StandardCharsets.UTF_8)));
@@ -702,6 +707,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
     confirmEveryDialog();
     page.navigate(origin + "/files");
     page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+    openAddFiles("upload");
     page.locator("#auto-screen").uncheck();
     page.locator("#file-input").setInputFiles(new FilePayload[] {
         new FilePayload("alpha.txt", "text/plain", "First document.".getBytes(StandardCharsets.UTF_8)),
@@ -757,6 +763,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
     BatchBackend backend = installBatch();
     page.navigate(baseUrl + "/files");
     page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+    assertThat(page.locator("#upload-panel")).hasClass(java.util.regex.Pattern.compile("is-inline"));
     assertThat(page.locator("#auto-screen")).isChecked();
     page.locator("#file-input").setInputFiles(new FilePayload[] {
         new FilePayload("alpha.txt", "text/plain", "First document.".getBytes(StandardCharsets.UTF_8)),
@@ -790,6 +797,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
     BatchBackend backend = installBatch();
     page.navigate(baseUrl + "/files");
     page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+    openAddFiles("upload");
     page.locator("#auto-screen").uncheck();
     page.reload();
     page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
@@ -826,6 +834,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
     confirmEveryDialog();
     page.navigate(origin + "/files");
     page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+    openAddFiles("upload");
     page.locator("#auto-screen").uncheck();
     page.locator("#file-input").setInputFiles(new FilePayload[] {
         new FilePayload("alpha.txt", "text/plain", "First document.".getBytes(StandardCharsets.UTF_8)),
@@ -924,6 +933,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
     page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
     FilePayload[] payloads = backend.names.stream().map(name -> new FilePayload(
         name, "text/plain", ("Document " + name + ".").getBytes(StandardCharsets.UTF_8))).toArray(FilePayload[]::new);
+    openAddFiles("upload");
     page.locator("#auto-screen").uncheck();
     page.locator("#file-input").setInputFiles(payloads);
     page.locator("#upload-button").click();
@@ -966,6 +976,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
     backend.names = java.util.stream.IntStream.rangeClosed(1, count).mapToObj(i -> String.format("doc-%02d.txt", i)).toList();
     page.navigate(origin + "/files");
     page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+    openAddFiles("upload");
     page.locator("#auto-screen").uncheck();
     page.locator("#file-input").setInputFiles(backend.names.stream().map(name -> new FilePayload(
         name, "text/plain", ("Document " + name + ".").getBytes(StandardCharsets.UTF_8))).toArray(FilePayload[]::new));
@@ -1147,6 +1158,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
       assertThat(page.locator("#selected-count")).hasText("0 selected");
 
       // An upload goes to the workspace that is active, and appears only there.
+      openAddFiles("upload");
       page.locator("#auto-screen").uncheck();
       page.locator("#file-input").setInputFiles(new FilePayload(
           "uploaded.txt", "text/plain", "Belongs to Project Alpha.".getBytes(StandardCharsets.UTF_8)));

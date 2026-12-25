@@ -62,6 +62,7 @@ class FrontendCatalogSearchTest extends FrontendSmokeSupport {
   private void openLibrary() {
     page.navigate(baseUrl + "/files");
     page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+    openAddFiles("catalog"); // falls back to Upload where catalog search is not offered
   }
 
   private void search(String topic) {
@@ -95,7 +96,8 @@ class FrontendCatalogSearchTest extends FrontendSmokeSupport {
     page.locator("#catalog-author").fill("Vaswani");
     page.locator("#catalog-year-from").fill("2015");
     page.locator("#catalog-year-to").fill("2022");
-    page.locator("#catalog-sources").selectOption("all");
+    page.locator("[data-catalog-group=all]").click();
+    page.locator("#catalog-choose > summary").click();
     page.locator("#catalog-limit").selectOption("6");
     search("attention");
 
@@ -263,21 +265,58 @@ class FrontendCatalogSearchTest extends FrontendSmokeSupport {
     answerSearches(page -> firstPage());
     openLibrary();
     page.locator("#catalog-submit").click();
-    assertThat(page.locator("#catalog-status")).hasText("Enter a topic or an author.");
+    assertThat(page.locator("#catalog-topic-error")).hasText("Enter a topic or an author.");
+    assertThat(page.locator("#catalog-topic")).isFocused();
     page.locator("#catalog-year-from").fill("20x5");
     search("attention");
-    assertThat(page.locator("#catalog-status")).hasText("Enter years as four digits, for example 2020.");
-    page.locator("#catalog-year-from").fill("");
-    assertThat(page.locator("#catalog-site-field")).isHidden();
-    page.locator("#catalog-sources").selectOption("webpage");
-    assertThat(page.locator("#catalog-site-field")).isVisible();
+    assertThat(page.locator("#catalog-topic-error")).isHidden();
+    assertThat(page.locator("#catalog-year-from-error")).hasText("Enter four digits, for example 2020.");
+    assertThat(page.locator("#catalog-year-from")).hasAttribute("aria-invalid", "true");
+    assertThat(page.locator("#catalog-year-from")).isFocused();
+    page.locator("#catalog-year-from").fill("2020");
+    page.locator("#catalog-year-to").fill("2010");
     search("attention");
-    assertThat(page.locator("#catalog-status")).hasText("Enter the https address of the webpage.");
+    assertThat(page.locator("#catalog-year-to-error")).hasText("This is before the first year.");
     assertEquals(0, searches.size());
-    page.locator("#catalog-site").fill("https://course.example/");
+  }
+
+  @Test
+  void singleCatalogsReplaceTheGroupAndAGroupReplacesThem() {
+    offer(true, true);
+    answerSearches(page -> firstPage());
+    openLibrary();
+    page.locator("#catalog-choose > summary").click();
+    page.locator("#catalog-single input[value=arxiv]").check();
+    page.locator("#catalog-single input[value=crossref]").check();
+    assertThat(page.locator("#catalog-choose-summary")).hasText("Choose catalogs (2 chosen)");
+    assertThat(page.locator("[data-catalog-group][aria-pressed=true]")).hasCount(0);
     search("attention");
     assertThat(page.locator("#catalog-status")).containsText("3 results");
+    assertEquals("arxiv,crossref", searches.getLast().get("sources").getAsString());
+
+    page.locator("[data-catalog-group=legal]").click();
+    assertThat(page.locator("#catalog-single input:checked")).hasCount(0);
+    search("attention");
+    assertThat(page.locator("#catalog-status")).containsText("3 results");
+    assertEquals("legal", searches.getLast().get("sources").getAsString());
+  }
+
+  @Test
+  void aWebpageNeedsOnlyItsAddress() {
+    offer(true, true);
+    answerSearches(page -> firstPage());
+    openLibrary();
+    page.locator("#webpage-links > summary").click();
+    page.locator("#catalog-site").fill("http://course.example/");
+    page.locator("#webpage-submit").click();
+    assertThat(page.locator("#catalog-site-error")).hasText("Enter an address that starts with https://");
+    assertEquals(0, searches.size());
+    page.locator("#catalog-site").fill("https://course.example/");
+    page.locator("#webpage-submit").click();
+    assertThat(page.locator("#catalog-status")).containsText("3 results");
     assertEquals("https://course.example/", searches.getFirst().get("siteUrl").getAsString());
+    assertEquals("webpage", searches.getFirst().get("sources").getAsString());
+    assertTrue(!searches.getFirst().has("topic"));
   }
 
   @Test
@@ -287,7 +326,8 @@ class FrontendCatalogSearchTest extends FrontendSmokeSupport {
         + WIKI + "]}") + event("done", "{\"asked\":[\"EUR-Lex\",\"Wikipedia\"],\"route\":\"Legal\",\"results\":["
         + WIKI + "]}"));
     openLibrary();
-    page.locator("#catalog-sources").selectOption("auto");
+    assertThat(page.locator("[data-catalog-group]").first()).hasText("Automatic");
+    assertThat(page.locator("[data-catalog-group][aria-pressed=true]")).hasText("Automatic");
     search("GDPR fines");
 
     assertThat(page.locator("#catalog-status")).hasText("Automatic chose Legal: EUR-Lex, Wikipedia. 1 result from 2 catalogs.");

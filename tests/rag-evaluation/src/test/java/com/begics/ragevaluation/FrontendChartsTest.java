@@ -11,7 +11,7 @@ import java.util.List;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
-/** The status chart, sortable columns and CSV export on Files, and the charts on Operations, in both clients. */
+/** Sortable columns and CSV export on Files, and the charts on Operations, in both clients. */
 @Tag("frontend")
 class FrontendChartsTest extends FrontendSmokeSupport {
   private void openFiles(String origin) {
@@ -23,36 +23,6 @@ class FrontendChartsTest extends FrontendSmokeSupport {
 
   private List<String> fileNames() {
     return page.locator("#file-rows tr .file-cell strong, #file-rows tr .file-name").allInnerTexts();
-  }
-
-  @Test
-  void filesShowAStatusChartWithItsNumbersAndADataTableInBothClients() {
-    for (String origin : List.of(baseUrl)) {
-      openFiles(origin);
-      assertThat(page.locator("#status-chart")).isVisible();
-      assertThat(page.locator("#status-chart .chart-legend")).containsText("Searchable 1");
-      assertThat(page.locator("#status-chart .chart-legend")).containsText("Needs review 1");
-      assertThat(page.locator("#status-chart .chart-legend")).containsText("Uploaded, not screened 1");
-      assertThat(page.locator("#status-chart .chart-legend")).containsText("In progress 0");
-      assertEquals(3, page.locator("#status-chart .chart-segment").count(), origin + " empty parts draw no segment");
-
-      page.locator("#status-chart .chart-table-toggle").click();
-      assertThat(page.locator("#status-chart .chart-table")).isVisible();
-      assertThat(page.locator("#status-chart .chart-table tbody tr")).hasCount(5);
-      assertThat(page.locator("#status-chart .chart-table tbody tr").first()).containsText("33 %");
-
-      // Drawing the same numbers again keeps the chart: the open table and the focus on its button survive.
-      page.locator("#status-chart .chart-table-toggle").focus();
-      page.evaluate("() => { renderStats(currentStorage); renderStats(currentStorage); }");
-      assertThat(page.locator("#status-chart .chart-table")).isVisible();
-      assertThat(page.locator("#status-chart .chart-table-toggle")).isFocused();
-
-      // New numbers redraw the chart, and the table the user opened stays open.
-      page.evaluate("() => { const storage = structuredClone(currentStorage); storage.files[2].status = 'QUEUED';"
-          + " renderStats(storage); }");
-      assertThat(page.locator("#status-chart .chart-legend")).containsText("In progress 1");
-      assertThat(page.locator("#status-chart .chart-table")).isVisible();
-    }
   }
 
   @Test

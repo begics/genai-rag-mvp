@@ -68,7 +68,6 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
 
     assertThat(page.locator("#upload-panel")).isVisible();
     assertThat(page.locator(".library-layout")).isHidden();
-    assertThat(page.locator(".summary-grid")).isHidden();
     assertThat(page.locator(".usage-grid")).isHidden();
     assertTrue((Boolean) page.evaluate("() => document.querySelector('main').classList.contains('is-empty-library')"));
     assertTrue((Boolean) page.evaluate("() => (document.querySelector('#upload-panel').compareDocumentPosition("
@@ -278,6 +277,30 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
   }
 
   @Test
+  void addFilesIsADialogThatRepeatsMessagesAndReturnsTheFocus() {
+    page.navigate(baseUrl + "/files");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+    assertThat(page.locator("#upload-panel")).isHidden();
+    page.locator("#add-files").click();
+    assertThat(page.locator("#upload-heading")).isFocused();
+    assertThat(page.locator("#drop-zone")).isVisible();
+    assertThat(page.locator("#add-tab-import")).isHidden(); // the default limits offer no import and no catalogs
+    assertThat(page.locator("#add-tab-catalog")).isHidden();
+    page.evaluate("() => showNotice('Something went wrong.', true)");
+    assertThat(page.locator("#add-files-status")).hasText("Something went wrong.");
+    page.keyboard().press("Escape");
+    assertThat(page.locator("#upload-panel")).isHidden();
+    assertThat(page.locator("#add-files")).isFocused();
+
+    // A link from another page opens it at once; a file list exists, so the page stays behind the dialog.
+    page.navigate(baseUrl + "/files#upload-panel");
+    page.reload();
+    assertThat(page.locator("#upload-heading")).isFocused();
+    page.locator("#add-files-close").click();
+    assertThat(page.locator("#upload-panel")).isHidden();
+  }
+
+  @Test
   void splitsLargeUploadSelectionIntoSmallerRequests() {
     page.navigate(baseUrl + "/files");
     page.waitForFunction("() => isAuthenticated && !!currentStorage");
@@ -295,6 +318,7 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
         }
         """);
 
+    openAddFiles("upload");
     page.locator("#upload-button").click();
     page.waitForFunction("() => !isUploading");
 
@@ -328,6 +352,7 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
         }
         """);
 
+    openAddFiles("upload");
     page.locator("#upload-button").click();
     page.waitForFunction("() => !isUploading");
 
@@ -547,7 +572,7 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
     assertThat(page.locator("#sign-in-link")).hasAttribute("href", "/sign-in?returnTo=files");
     assertThat(page.locator("#upload-button")).isDisabled();
     assertThat(page.locator("#file-rows")).containsText("Sign in to view workspace files.");
-    assertThat(page.locator("#total-count")).hasText("—");
+    assertThat(page.locator("#all-tab-count")).hasText("—");
   }
 
   @Test
@@ -556,14 +581,8 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
 
     assertThat(page.locator("#page-status")).hasText("3 files in this workspace.");
     assertThat(page.locator("#workspace-select")).hasValue(WORKSPACE_ID);
-    assertThat(page.locator("#total-count")).hasText("3");
-    assertThat(page.locator("#approval-count")).hasText("1");
-    assertThat(page.locator("#indexed-count")).hasText("1");
-    assertThat(page.locator("#workflow-uploaded")).hasText("1");
-    assertThat(page.locator("#workflow-active")).hasText("0");
-    assertThat(page.locator("#workflow-review")).hasText("1");
-    assertThat(page.locator("#workflow-searchable")).hasText("1");
-    assertThat(page.locator("#workflow-next")).containsText("open Needs review");
+    assertThat(page.locator("[data-library-view]"))
+        .hasText(new String[] {"All 3", "Needs you 2", "Running 0", "Searchable 1", "Failed 0"});
     assertThat(page.locator("#file-rows .status-badge")).hasText(new String[] {
         "Searchable", "Needs review", "Uploaded"});
     assertThat(page.locator("#file-rows tr").first()).containsText("4 searchable chunks");

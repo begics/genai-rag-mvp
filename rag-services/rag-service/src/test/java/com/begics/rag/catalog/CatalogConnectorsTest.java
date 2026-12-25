@@ -250,6 +250,8 @@ class CatalogConnectorsTest {
         .containsExactly("https://cdn.example/attention-transformer.pdf", "https://course.example/notes/attention-transformer.html");
     assertThat(items.getFirst().title()).isEqualTo("Slides [PDF]");
     assertThat(items.getFirst().snippet()).isEqualTo("Linked from Course & papers");
+    // Without search words every https link of the page is listed.
+    assertThat(new WebpageConnector(http).search(new CatalogQuery("", "", null, null, 10, 1, site))).hasSize(3);
     assertThat(new WebpageConnector(http).search(TOPIC)).isEmpty();
   }
 

@@ -149,6 +149,7 @@ async function uploadSelectedFiles() {
     fileInput.value = "";
     folderInput.value = "";
     renderUploadQueue();
+    closeAddFiles();
   }
   const stored = files.length - duplicates.length;
   const outcome = failure || (`${stored} file${stored === 1 ? "" : "s"} uploaded.` + (duplicates.length
@@ -179,6 +180,7 @@ function configurePaperImport(availability) {
     arxiv: availability?.arxiv === true, doi: availability?.doi === true, catalogText: availability?.catalogText === true
   };
   document.getElementById("paper-import-form").hidden = !paperImportAvailability.arxiv;
+  offerAddFilesTab("import", paperImportAvailability.arxiv);
   document.getElementById("paper-import-help").textContent = (paperImportAvailability.doi
     ? "An arXiv identifier such as 2401.01234, or a DOI such as 10.1371/journal.pone.0000308."
     : "An arXiv identifier such as 2401.01234.")

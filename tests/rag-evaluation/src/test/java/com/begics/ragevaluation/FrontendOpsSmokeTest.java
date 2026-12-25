@@ -358,7 +358,7 @@ class FrontendOpsSmokeTest extends FrontendSmokeSupport {
   }
 
   @Test
-  void nextOperationsLeadsWithGuideAndRefreshesOverallReadiness() {
+  void operationsLeadsWithReadinessAndRefreshesIt() {
     AtomicInteger checks = new AtomicInteger();
     page.route("**/api/ops/readiness", route -> {
       String state = switch (checks.incrementAndGet()) {
@@ -397,7 +397,7 @@ class FrontendOpsSmokeTest extends FrontendSmokeSupport {
           const guide = document.querySelector('#ops-overview').getBoundingClientRect();
           const readiness = document.querySelector('#ops-readiness').getBoundingClientRect();
           const metrics = document.querySelector('#ops-tiles').getBoundingClientRect();
-          return guide.top < readiness.top && readiness.top < metrics.top;
+          return readiness.top < guide.top && guide.top < metrics.top;
         }
         """));
 

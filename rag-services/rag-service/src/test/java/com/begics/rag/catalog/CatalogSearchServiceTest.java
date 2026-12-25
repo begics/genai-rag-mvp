@@ -194,6 +194,9 @@ class CatalogSearchServiceTest {
     assertThat(CatalogSource.forChoice("all")).hasSize(31).doesNotContain(CatalogSource.WEBPAGE);
     assertThat(CatalogSource.forChoice("gutenberg")).containsExactly(CatalogSource.GUTENBERG);
     assertThat(CatalogSource.forChoice("hacker_news")).containsExactly(CatalogSource.HACKER_NEWS);
+    assertThat(CatalogSource.forChoice("arxiv, hacker_news,arxiv"))
+        .containsExactly(CatalogSource.ARXIV, CatalogSource.HACKER_NEWS);
+    assertThatThrownBy(() -> CatalogSource.forChoice("arxiv,books")).isInstanceOf(IllegalArgumentException.class);
     assertThat(CatalogSource.values()).hasSize(32);
     assertThatThrownBy(() -> CatalogSource.forChoice("everything")).isInstanceOf(IllegalArgumentException.class);
   }
@@ -202,10 +205,10 @@ class CatalogSearchServiceTest {
   void everyCatalogChoiceInTheLibraryFormIsOneTheServerAccepts() throws Exception {
     String page = java.nio.file.Files.readString(
         java.nio.file.Path.of("../../frontend-service/public/files.html"), java.nio.charset.StandardCharsets.UTF_8);
-    String select = page.substring(page.indexOf("<select id=\"catalog-sources\">"),
-        page.indexOf("</select>", page.indexOf("<select id=\"catalog-sources\">")));
-    var options = java.util.regex.Pattern.compile("<option value=\"([a-z_]+)\"").matcher(select).results()
-        .map(match -> match.group(1)).toList();
+    var options = java.util.regex.Pattern
+        .compile("data-catalog-group=\"([a-z_]+)\"|name=\"catalog-source\" value=\"([a-z_]+)\"").matcher(page).results()
+        .map(match -> match.group(1) != null ? match.group(1) : match.group(2)).toList();
+    assertThat(options).hasSize(11 + 31);
     assertThat(options).contains("rag_ir", "openreview", "hf_datasets", "swisscovery");
     // "auto" is resolved by CatalogRoute; every other choice names a group, a curated list or one source.
     options.stream().filter(choice -> !"auto".equals(choice))

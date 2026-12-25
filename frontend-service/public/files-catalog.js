@@ -16,6 +16,7 @@ function configureCatalogSearch(enabled) {
   const section = document.getElementById("catalog-search");
   if (!section) return;
   section.hidden = !enabled;
+  offerAddFilesTab("catalog", enabled);
   if (!enabled) {
     catalogAbort?.abort();
     catalogResults = [];
@@ -34,27 +35,66 @@ function catalogCanImport(result) {
   return false;
 }
 
-function catalogYear(value) {
-  const text = value.trim();
-  if (!text) return null;
-  if (!/^\d{4}$/.test(text)) throw new Error("Enter years as four digits, for example 2020.");
-  return Number(text);
+// Shows what is wrong at the field itself; an empty message clears it. Returns whether the field is fine.
+function catalogFieldError(id, message) {
+  const field = document.getElementById(id);
+  document.getElementById(`${id}-error`).textContent = message;
+  if (message) field.setAttribute("aria-invalid", "true");
+  else field.removeAttribute("aria-invalid");
+  return !message;
 }
 
-function catalogRequest(page) {
-  const sources = document.getElementById("catalog-sources").value;
-  const site = document.getElementById("catalog-site").value.trim();
-  const request = {
-    topic: document.getElementById("catalog-topic").value.trim(),
-    author: document.getElementById("catalog-author").value.trim(),
-    yearFrom: catalogYear(document.getElementById("catalog-year-from").value),
-    yearTo: catalogYear(document.getElementById("catalog-year-to").value),
-    sources,
-    limit: Number(document.getElementById("catalog-limit").value),
-    page
+function catalogYear(id) {
+  const text = document.getElementById(id).value.trim();
+  const valid = !text || /^[12]\d{3}$/.test(text);
+  catalogFieldError(id, valid ? "" : "Enter four digits, for example 2020.");
+  return valid ? (text ? Number(text) : null) : undefined;
+}
+
+function chosenCatalogs() {
+  return [...document.querySelectorAll("#catalog-single input:checked")].map(box => box.value);
+}
+
+function catalogGroup() {
+  return document.querySelector("[data-catalog-group][aria-pressed=true]")?.dataset.catalogGroup;
+}
+
+// Either one group or a set of single catalogs is searched.
+function chooseCatalogGroup(group) {
+  document.querySelectorAll("[data-catalog-group]").forEach(chip =>
+    chip.setAttribute("aria-pressed", String(chip.dataset.catalogGroup === group)));
+  if (group) document.querySelectorAll("#catalog-single input:checked").forEach(box => { box.checked = false; });
+  const count = chosenCatalogs().length;
+  document.getElementById("catalog-choose-summary").textContent =
+    count ? `Choose catalogs (${count} chosen)` : "Choose catalogs";
+}
+
+// The request of the form, or null after marking what is wrong; the first wrong field gets the focus.
+function catalogRequest() {
+  const topic = document.getElementById("catalog-topic").value.trim();
+  const author = document.getElementById("catalog-author").value.trim();
+  catalogFieldError("catalog-topic", topic || author ? "" : "Enter a topic or an author.");
+  const yearFrom = catalogYear("catalog-year-from");
+  const yearTo = catalogYear("catalog-year-to");
+  if (yearFrom && yearTo && yearFrom > yearTo) catalogFieldError("catalog-year-to", "This is before the first year.");
+  const wrong = document.querySelector("#catalog-form [aria-invalid=true]");
+  if (wrong) {
+    wrong.focus();
+    return null;
+  }
+  return {
+    topic, author, yearFrom, yearTo, sources: chosenCatalogs().join(",") || catalogGroup(),
+    limit: Number(document.getElementById("catalog-limit").value), page: 1
   };
-  if (sources === "webpage") request.siteUrl = site;
-  return request;
+}
+
+function webpageRequest() {
+  const siteUrl = document.getElementById("catalog-site").value.trim();
+  if (!catalogFieldError("catalog-site", /^https:\/\/[^\s/]+/i.test(siteUrl) ? "" : "Enter an address that starts with https://")) {
+    document.getElementById("catalog-site").focus();
+    return null;
+  }
+  return { sources: "webpage", siteUrl, limit: 10, page: 1 };
 }
 
 function setCatalogStatus(text, isError = false) {
@@ -63,22 +103,9 @@ function setCatalogStatus(text, isError = false) {
   status.classList.toggle("error", isError);
 }
 
-async function searchCatalogs(page) {
-  let request;
-  try {
-    request = page === 1 ? catalogRequest(1) : { ...catalogLastSearch, page };
-  } catch (error) {
-    setCatalogStatus(error.message, true);
-    return;
-  }
-  if (!request.topic && !request.author) {
-    setCatalogStatus("Enter a topic or an author.", true);
-    return;
-  }
-  if (request.sources === "webpage" && !request.siteUrl) {
-    setCatalogStatus("Enter the https address of the webpage.", true);
-    return;
-  }
+async function searchCatalogs(request) {
+  if (!request) return;
+  const page = request.page;
   catalogAbort?.abort();
   const controller = new AbortController();
   catalogAbort = controller;
@@ -125,7 +152,7 @@ async function searchCatalogs(page) {
     setCatalogStatus(route + (added === 0 && before === 0 ? "No results." : `${catalogResults.length} result${catalogResults.length === 1 ? "" : "s"}`
       + ` from ${done.asked.length} catalog${done.asked.length === 1 ? "" : "s"}.`)
       + (failures.length ? ` Not answered: ${failures.join(", ")}.` : ""));
-    more.hidden = added === 0;
+    more.hidden = added === 0 || request.sources === "webpage";
   } catch (error) {
     if (controller.signal.aborted) return;
     if (error.status === 401) {
@@ -321,11 +348,16 @@ async function importCatalogResult(result, button, status) {
 
 document.getElementById("catalog-form")?.addEventListener("submit", event => {
   event.preventDefault();
-  searchCatalogs(1);
+  searchCatalogs(catalogRequest());
 });
-document.getElementById("catalog-more")?.addEventListener("click", () => searchCatalogs(catalogPage + 1));
-document.getElementById("catalog-sources")?.addEventListener("change", event => {
-  document.getElementById("catalog-site-field").hidden = event.target.value !== "webpage";
+document.getElementById("webpage-form")?.addEventListener("submit", event => {
+  event.preventDefault();
+  searchCatalogs(webpageRequest());
 });
+document.querySelectorAll("[data-catalog-group]").forEach(chip =>
+  chip.addEventListener("click", () => chooseCatalogGroup(chip.dataset.catalogGroup)));
+document.getElementById("catalog-single")?.addEventListener("change", () =>
+  chooseCatalogGroup(chosenCatalogs().length ? undefined : "auto"));
+document.getElementById("catalog-more")?.addEventListener("click", () => searchCatalogs({ ...catalogLastSearch, page: catalogPage + 1 }));
 document.getElementById("catalog-sort")?.addEventListener("change", renderCatalogResults);
 document.getElementById("catalog-full-text")?.addEventListener("change", renderCatalogResults);

@@ -561,6 +561,11 @@ abstract class FrontendSmokeSupport {
     return json.replaceAll("\\s*\\R\\s*", "");
   }
 
+  /** Opens the Library's "Add files" dialog on a tab: upload, import or catalog. */
+  void openAddFiles(String tab) {
+    page.evaluate("tab => openAddFiles(tab)", tab);
+  }
+
   /** Chooses the named action in every dialog the page opens from now on, also after a navigation. */
   void confirmEveryDialog() {
     String script = """

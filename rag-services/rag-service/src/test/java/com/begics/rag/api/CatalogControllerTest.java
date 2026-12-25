@@ -85,7 +85,7 @@ class CatalogControllerTest {
   void aWebpageAddressAloneSearchesThatPage() throws Exception {
     when(search.search(any(), any(), any())).thenReturn(List.of());
     mvc(search).perform(post("/api/catalog/search/stream").contentType(MediaType.APPLICATION_JSON)
-        .content("{\"topic\":\"notes\",\"siteUrl\":\"https://course.example/\"}")).andExpect(status().isOk());
+        .content("{\"siteUrl\":\"https://course.example/\"}")).andExpect(status().isOk());
     verify(search).search(eq(List.of(CatalogSource.WEBPAGE)), any(), any());
   }
 
@@ -94,6 +94,7 @@ class CatalogControllerTest {
     var mvc = mvc(search);
     for (String bad : List.of("{\"topic\":\"\"}", "{\"topic\":\"x\",\"limit\":50}", "{\"topic\":\"x\",\"sources\":\"everything\"}",
         "{\"topic\":\"x\",\"yearFrom\":2020,\"yearTo\":2010}", "{\"topic\":\"x\",\"sources\":\"webpage\"}",
+        "{\"sources\":\"arxiv\",\"siteUrl\":\"https://course.example/\"}", "{\"topic\":\"x\",\"sources\":\"arxiv,\"}",
         "{\"topic\":\"x\",\"siteUrl\":\"http://insecure.example\"}", "{\"topic\":\"x\",\"siteUrl\":\"https://bad host\"}")) {
       mvc.perform(post("/api/catalog/search/stream").contentType(MediaType.APPLICATION_JSON).content(bad))
           .andExpect(status().isBadRequest());

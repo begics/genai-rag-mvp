@@ -106,7 +106,7 @@
     .chat-retry { display: inline-block; margin-top: 10px; margin-left: 0; padding: 7px 12px; border: 1px solid #e8b9b6; border-radius: 7px; color: #84252a; background: #fff; font-size: .8rem; font-weight: 650; cursor: pointer; }
     .chat-retry:disabled { cursor: default; opacity: .75; }
     .chat-auth-link:focus-visible { outline: 3px solid #9db5ff; outline-offset: 2px; }
-    .model-provenance { margin: 12px 0 0; padding-top: 8px; border-top: 1px solid #e9edf4; color: #78869a; font-size: .72rem; line-height: 1.45; }
+    .model-provenance { margin: 12px 0 0; padding-top: 8px; border-top: 1px solid #e9edf4; color: #5f6b7b; font-size: .72rem; line-height: 1.45; }
     .sources { margin: 2px 0 0; padding: 12px 0 0 18px; border-top: 1px solid #e9edf4; color: #607087; font-size: .78rem; }
     .sources li + li { margin-top: 5px; }
     .source-reference summary { cursor: pointer; }
@@ -147,7 +147,7 @@
     .agent-trace ol { display: grid; gap: 8px; margin: 10px 0; padding-left: 22px; }
     .agent-trace li { padding-left: 2px; color: #526174; line-height: 1.45; }
     .agent-trace li strong { color: #283b66; }
-    .agent-trace small { color: #8290a2; }
+    .agent-trace small { color: #5f6b7b; }
     .ask { display: flex; align-items: flex-end; gap: 10px; padding: 8px 8px 8px 15px; border: 1px solid #dfe5ef; border-radius: 13px; background: #fff; box-shadow: 0 3px 12px #253c5c08; }
     .ask:focus-within { border-color: #9bb0ff; box-shadow: 0 0 0 3px #eaf0ff; }
     .ask textarea { flex: 1; min-width: 0; max-height: 150px; resize: vertical; border: 0; outline: 0; padding: 7px 0; color: var(--ink); background: transparent; line-height: 1.5; }

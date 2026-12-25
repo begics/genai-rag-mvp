@@ -66,7 +66,7 @@
         <h1>Library</h1>
         <p id="library-description">Review pending approvals first, then manage the rest of your workspace files.</p>
       </div>
-      <a class="primary-link" href="#upload-panel">Add files</a>
+      <a class="primary-link" id="add-files" href="#upload-panel" aria-haspopup="dialog">Add files</a>
     </div>
 
     <section class="panel workspace-panel" aria-label="Workspace controls">
@@ -110,30 +110,22 @@
     </section>
 
 
-    <section class="summary-grid" aria-label="Library overview">
-      <article class="summary-card"><span>All files</span><strong id="total-count">—</strong></article>
-      <article class="summary-card"><span>In progress</span><strong id="active-count">—</strong></article>
-      <article class="summary-card needs-review"><span>Needs review</span><strong id="approval-count">—</strong></article>
-      <article class="summary-card searchable"><span>Searchable</span><strong id="indexed-count">—</strong></article>
-    </section>
-
-    <section class="panel status-chart" id="status-chart" aria-label="Files by status" hidden></section>
-
-    <section class="panel upload-panel" id="upload-panel" aria-labelledby="upload-heading">
+    <dialog class="panel upload-panel" id="upload-panel" aria-labelledby="upload-heading">
       <div class="section-heading">
         <div>
-          <h2 id="upload-heading" tabindex="-1">Add knowledge sources</h2>
-          <p id="upload-description">Upload files once, then review and approve them before they can be searched.</p>
+          <h2 id="upload-heading" tabindex="-1">Add files</h2>
+          <p id="upload-description">New files are screened first. You approve each one before it can be searched.</p>
         </div>
-        <span class="limit-pill" id="upload-limits">Loading upload limits…</span>
+        <button class="button secondary" id="add-files-close" type="button">Close</button>
       </div>
-      <ol class="workflow-ribbon" aria-label="File processing steps">
-        <li><span>1</span>Uploaded: <strong id="workflow-uploaded">—</strong></li>
-        <li><span>2</span>Screening or indexing in progress: <strong id="workflow-active">—</strong></li>
-        <li><span>3</span>Needs review: <strong id="workflow-review">—</strong></li>
-        <li><span>4</span>Searchable: <strong id="workflow-searchable">—</strong></li>
-      </ol>
-      <p class="privacy-note" id="workflow-next" aria-live="polite">Load a workspace to see the next step.</p>
+      <div class="add-files-tabs" id="add-files-tabs" role="tablist" aria-label="Ways to add files">
+        <button type="button" role="tab" id="add-tab-upload" aria-controls="add-panel-upload" aria-selected="true">Upload</button>
+        <button type="button" role="tab" id="add-tab-import" aria-controls="add-panel-import" aria-selected="false" tabindex="-1" hidden>Import by ID</button>
+        <button type="button" role="tab" id="add-tab-catalog" aria-controls="add-panel-catalog" aria-selected="false" tabindex="-1" hidden>Search catalogs</button>
+      </div>
+      <p class="add-files-status" id="add-files-status" role="status" aria-live="polite"></p>
+      <div role="tabpanel" id="add-panel-upload" aria-labelledby="add-tab-upload">
+      <p class="limit-pill" id="upload-limits">Loading upload limits…</p>
       <div class="drop-zone" id="drop-zone">
         <div class="drop-symbol" aria-hidden="true">↑</div>
         <div>
@@ -163,6 +155,9 @@
         <progress aria-label="Uploading selected files"></progress>
         <span id="upload-progress-label">Uploading files. Keep this page open.</span>
       </div>
+      <p class="privacy-note">Audio/video transcription uses the configured service (Infomaniak Whisper or local MLX Whisper when enabled); original media sent for transcription is not redacted. A file becomes searchable only after screening and your approval.</p>
+      </div>
+      <div role="tabpanel" id="add-panel-import" aria-labelledby="add-tab-import" hidden>
       <form id="paper-import-form" hidden>
         <label for="paper-import-id">Import an open-access paper</label>
         <input id="paper-import-id" type="text" autocomplete="off" spellcheck="false" maxlength="400" required
@@ -170,74 +165,85 @@
         <p class="privacy-note" id="paper-import-help">An arXiv identifier such as 2401.01234.</p>
         <button class="button secondary" id="paper-import-button" type="submit">Import paper</button>
       </form>
+      </div>
+      <div role="tabpanel" id="add-panel-catalog" aria-labelledby="add-tab-catalog" hidden>
       <section class="catalog-search" id="catalog-search" aria-labelledby="catalog-heading" hidden>
         <h3 id="catalog-heading">Search catalogs</h3>
-        <p class="privacy-note" id="catalog-note">Searches open catalogs such as arXiv, OpenAlex, Crossref, Gutenberg or Wikipedia.
-          Your search words are sent to the catalogs you choose. Papers with an arXiv id or DOI can be imported; the
-          import checks the licence and the paper is screened like any upload. Other results open at their source.</p>
-        <form id="catalog-form">
+        <p class="privacy-note" id="catalog-note">Your search words are sent to the catalogs you choose. Papers and open texts can be
+          imported after a licence check; other results open at their source.</p>
+        <form id="catalog-form" novalidate>
           <div class="catalog-fields">
-            <label>Topic or title<input id="catalog-topic" type="search" maxlength="300" autocomplete="off"></label>
+            <label>Topic or title<input id="catalog-topic" type="search" maxlength="300" autocomplete="off" aria-describedby="catalog-topic-error">
+              <span class="field-error" id="catalog-topic-error"></span></label>
             <label>Author<input id="catalog-author" type="text" maxlength="300" autocomplete="off"></label>
-            <label>From year<input id="catalog-year-from" type="text" inputmode="numeric" maxlength="4"></label>
-            <label>To year<input id="catalog-year-to" type="text" inputmode="numeric" maxlength="4"></label>
-            <label>Catalogs<select id="catalog-sources">
-              <optgroup label="Groups">
-                <option value="auto">Automatic (chosen from the topic)</option>
-                <option value="scientific" selected>Scientific papers and data (10 catalogs)</option>
-                <option value="rag_ir">RAG and IR research (arXiv, OpenReview, Semantic Scholar, Hugging Face, GitHub)</option>
-                <option value="theses">Theses (OpenAlex, HAL)</option>
-                <option value="books">Books and reference (8 catalogs)</option>
-                <option value="code">Code and engineering (GitHub, Stack Overflow, Maven Central, Hacker News)</option>
-                <option value="legal">Law (EUR-Lex, Fedlex, CourtListener)</option>
-                <option value="biomed">Medicine (ClinicalTrials.gov, openFDA)</option>
-                <option value="finance">Company filings (SEC EDGAR)</option>
-                <option value="security">Security (NIST NVD)</option>
-                <option value="all">All catalogs</option>
-                <option value="webpage">One webpage</option>
-              </optgroup>
-              <optgroup label="One catalog">
-                <option value="arxiv">arXiv</option>
-                <option value="openalex">OpenAlex</option>
-                <option value="crossref">Crossref</option>
-                <option value="doaj">DOAJ</option>
-                <option value="europe_pmc">Europe PMC</option>
-                <option value="semantic_scholar">Semantic Scholar</option>
-                <option value="hugging_face">Hugging Face Papers</option>
-                <option value="zenodo">Zenodo</option>
-                <option value="openreview">OpenReview</option>
-                <option value="hf_datasets">Hugging Face datasets</option>
-                <option value="openalex_theses">OpenAlex theses</option>
-                <option value="hal_theses">HAL theses</option>
-                <option value="gutenberg">Project Gutenberg</option>
-                <option value="internet_archive">Internet Archive</option>
-                <option value="open_library">Open Library</option>
-                <option value="librivox">LibriVox</option>
-                <option value="wikipedia">Wikipedia</option>
-                <option value="wikisource">Wikisource</option>
-                <option value="wikidata">Wikidata</option>
-                <option value="swisscovery">swisscovery (Swiss academic libraries)</option>
-                <option value="github">GitHub</option>
-                <option value="stack_overflow">Stack Overflow</option>
-                <option value="maven_central">Maven Central</option>
-                <option value="hacker_news">Hacker News</option>
-                <option value="eur_lex">EUR-Lex</option>
-                <option value="fedlex">Fedlex (Swiss federal law)</option>
-                <option value="courtlistener">CourtListener (needs a server token)</option>
-                <option value="clinical_trials">ClinicalTrials.gov</option>
-                <option value="openfda">openFDA drug labels</option>
-                <option value="sec_edgar">SEC EDGAR</option>
-                <option value="nvd">NIST NVD</option>
-              </optgroup>
-            </select></label>
-            <label>Results per catalog<select id="catalog-limit">
+            <label>From year<input id="catalog-year-from" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="2015" aria-describedby="catalog-year-from-error">
+              <span class="field-error" id="catalog-year-from-error"></span></label>
+            <label>To year<input id="catalog-year-to" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="2026" aria-describedby="catalog-year-to-error">
+              <span class="field-error" id="catalog-year-to-error"></span></label>
+          </div>
+          <div class="catalog-groups" id="catalog-groups" role="group" aria-label="Where to search">
+              <button type="button" class="catalog-chip" data-catalog-group="auto" aria-pressed="true">Automatic</button>
+              <button type="button" class="catalog-chip" data-catalog-group="scientific" aria-pressed="false">Scientific papers</button>
+              <button type="button" class="catalog-chip" data-catalog-group="rag_ir" aria-pressed="false">RAG research</button>
+              <button type="button" class="catalog-chip" data-catalog-group="theses" aria-pressed="false">Theses</button>
+              <button type="button" class="catalog-chip" data-catalog-group="books" aria-pressed="false">Books and reference</button>
+              <button type="button" class="catalog-chip" data-catalog-group="code" aria-pressed="false">Code</button>
+              <button type="button" class="catalog-chip" data-catalog-group="legal" aria-pressed="false">Law</button>
+              <button type="button" class="catalog-chip" data-catalog-group="biomed" aria-pressed="false">Medicine</button>
+              <button type="button" class="catalog-chip" data-catalog-group="finance" aria-pressed="false">Company filings</button>
+              <button type="button" class="catalog-chip" data-catalog-group="security" aria-pressed="false">Security</button>
+              <button type="button" class="catalog-chip" data-catalog-group="all" aria-pressed="false">All</button>
+          </div>
+          <details class="catalog-choose" id="catalog-choose">
+            <summary id="catalog-choose-summary">Choose catalogs</summary>
+            <div class="catalog-single" id="catalog-single" role="group" aria-label="Single catalogs">
+              <label><input type="checkbox" name="catalog-source" value="arxiv"> arXiv</label>
+              <label><input type="checkbox" name="catalog-source" value="openalex"> OpenAlex</label>
+              <label><input type="checkbox" name="catalog-source" value="crossref"> Crossref</label>
+              <label><input type="checkbox" name="catalog-source" value="doaj"> DOAJ</label>
+              <label><input type="checkbox" name="catalog-source" value="europe_pmc"> Europe PMC</label>
+              <label><input type="checkbox" name="catalog-source" value="semantic_scholar"> Semantic Scholar</label>
+              <label><input type="checkbox" name="catalog-source" value="hugging_face"> Hugging Face Papers</label>
+              <label><input type="checkbox" name="catalog-source" value="zenodo"> Zenodo</label>
+              <label><input type="checkbox" name="catalog-source" value="openreview"> OpenReview</label>
+              <label><input type="checkbox" name="catalog-source" value="hf_datasets"> Hugging Face datasets</label>
+              <label><input type="checkbox" name="catalog-source" value="openalex_theses"> OpenAlex theses</label>
+              <label><input type="checkbox" name="catalog-source" value="hal_theses"> HAL theses</label>
+              <label><input type="checkbox" name="catalog-source" value="gutenberg"> Project Gutenberg</label>
+              <label><input type="checkbox" name="catalog-source" value="internet_archive"> Internet Archive</label>
+              <label><input type="checkbox" name="catalog-source" value="open_library"> Open Library</label>
+              <label><input type="checkbox" name="catalog-source" value="librivox"> LibriVox</label>
+              <label><input type="checkbox" name="catalog-source" value="wikipedia"> Wikipedia</label>
+              <label><input type="checkbox" name="catalog-source" value="wikisource"> Wikisource</label>
+              <label><input type="checkbox" name="catalog-source" value="wikidata"> Wikidata</label>
+              <label><input type="checkbox" name="catalog-source" value="swisscovery"> swisscovery (Swiss academic libraries)</label>
+              <label><input type="checkbox" name="catalog-source" value="github"> GitHub</label>
+              <label><input type="checkbox" name="catalog-source" value="stack_overflow"> Stack Overflow</label>
+              <label><input type="checkbox" name="catalog-source" value="maven_central"> Maven Central</label>
+              <label><input type="checkbox" name="catalog-source" value="hacker_news"> Hacker News</label>
+              <label><input type="checkbox" name="catalog-source" value="eur_lex"> EUR-Lex</label>
+              <label><input type="checkbox" name="catalog-source" value="fedlex"> Fedlex (Swiss federal law)</label>
+              <label><input type="checkbox" name="catalog-source" value="courtlistener"> CourtListener (needs a server token)</label>
+              <label><input type="checkbox" name="catalog-source" value="clinical_trials"> ClinicalTrials.gov</label>
+              <label><input type="checkbox" name="catalog-source" value="openfda"> openFDA drug labels</label>
+              <label><input type="checkbox" name="catalog-source" value="sec_edgar"> SEC EDGAR</label>
+              <label><input type="checkbox" name="catalog-source" value="nvd"> NIST NVD</label>
+            </div>
+            <label class="catalog-limit">Results per catalog<select id="catalog-limit">
               <option value="4" selected>4</option><option value="6">6</option><option value="10">10</option>
             </select></label>
-            <label class="catalog-site" id="catalog-site-field" hidden>Webpage address (https)<input id="catalog-site" type="url"
-              maxlength="2000" placeholder="https://"></label>
-          </div>
-          <button class="button secondary" id="catalog-submit" type="submit">Search</button>
+          </details>
+          <button class="button primary" id="catalog-submit" type="submit">Search</button>
         </form>
+        <details class="catalog-choose" id="webpage-links">
+          <summary>Find links on a webpage</summary>
+          <form id="webpage-form" novalidate>
+            <label>Webpage address<input id="catalog-site" type="url" maxlength="2000" placeholder="https://" autocomplete="off" aria-describedby="catalog-site-error">
+              <span class="field-error" id="catalog-site-error"></span></label>
+            <p class="privacy-note">Lists up to 10 links on the page, PDFs first. Download what you need and upload it here.</p>
+            <button class="button secondary" id="webpage-submit" type="submit">Find links</button>
+          </form>
+        </details>
         <p class="catalog-status" id="catalog-status" role="status" aria-live="polite"></p>
         <div class="catalog-toolbar" id="catalog-toolbar" hidden>
           <label>Sort<select id="catalog-sort">
@@ -249,8 +255,8 @@
         <ul class="catalog-results" id="catalog-results" aria-label="Catalog results"></ul>
         <button class="button text-button" id="catalog-more" type="button" hidden>Load more</button>
       </section>
-      <p class="privacy-note">Audio/video transcription uses the configured service (Infomaniak Whisper or local MLX Whisper when enabled); original media sent for transcription is not redacted. A file becomes searchable only after screening and your approval.</p>
-    </section>
+      </div>
+    </dialog>
 
     <section class="library-layout">
       <section class="panel files-panel" aria-labelledby="files-heading">

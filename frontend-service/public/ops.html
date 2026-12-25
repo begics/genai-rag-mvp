@@ -69,6 +69,17 @@
     <p id="ops-status" role="status" aria-live="polite">Loading workspace metrics…</p>
     <a id="ops-login" href="/sign-in?returnTo=ops" hidden>Sign in</a>
     <div class="admin-section" id="health" data-section-label="Health">
+    <section class="panel ops-readiness" id="ops-readiness" aria-labelledby="ops-readiness-heading">
+      <div class="readiness-heading">
+        <div>
+          <div class="eyebrow">Application signal</div>
+          <h2 id="ops-readiness-heading">Overall readiness</h2>
+        </div>
+        <span id="ops-readiness-state" class="readiness-state unknown" role="status" aria-live="polite">Unknown</span>
+      </div>
+      <p id="ops-readiness-copy">The readiness check has not completed yet.</p>
+      <p id="ops-readiness-checked-at">Last checked: not available</p>
+    </section>
     <section class="panel ops-overview" id="ops-overview" aria-labelledby="ops-overview-heading">
       <div>
         <div class="eyebrow">A compact guide</div>
@@ -85,17 +96,6 @@
         <summary>Explore the stages</summary>
         <div id="ops-guide-map"></div>
       </details>
-    </section>
-    <section class="panel ops-readiness" id="ops-readiness" aria-labelledby="ops-readiness-heading">
-      <div class="readiness-heading">
-        <div>
-          <div class="eyebrow">Application signal</div>
-          <h2 id="ops-readiness-heading">Overall readiness</h2>
-        </div>
-        <span id="ops-readiness-state" class="readiness-state unknown" role="status" aria-live="polite">Unknown</span>
-      </div>
-      <p id="ops-readiness-copy">The readiness check has not completed yet.</p>
-      <p id="ops-readiness-checked-at">Last checked: not available</p>
     </section>
     </div>
     <section class="ops-records admin-section" id="operating-mode" data-section-label="Operating mode" aria-labelledby="operating-mode-title">

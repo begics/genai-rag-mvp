@@ -83,6 +83,11 @@ let bulkAttempted = new Set();
 function showNotice(message, isError = false) {
   pageStatus.textContent = message;
   pageStatus.classList.toggle("error", isError);
+  pageStatus.classList.remove("is-idle");
+  // The page behind an open dialog cannot be read, so the dialog repeats the message.
+  const dialogStatus = document.getElementById("add-files-status");
+  dialogStatus.textContent = document.getElementById("upload-panel").open ? message : "";
+  dialogStatus.classList.toggle("error", isError);
 }
 
 function askAboutFile(file) {
@@ -94,38 +99,75 @@ function askAboutFile(file) {
 
 let uploadAnchorHandled = false;
 
+// An empty library shows the "Add files" panel in the page; otherwise it is a dialog.
 function arrangeFilesLanding(storage = currentStorage) {
   const library = document.querySelector(".library-layout");
   const upload = document.getElementById("upload-panel");
-  const summary = document.querySelector(".summary-grid");
   const usage = document.querySelector(".usage-grid");
-  const headingAction = document.querySelector(".page-heading .primary-link");
-  const libraryDescription = document.getElementById("library-description");
   const uploadHeading = document.getElementById("upload-heading");
-  const uploadDescription = document.getElementById("upload-description");
-  if (!mainContent || !actionPanel || !library || !upload || !summary || !usage) return;
-  if (!headingAction || !libraryDescription || !uploadHeading || !uploadDescription) {
-    actionPanel.after(library, upload, summary, usage);
-    return;
-  }
   const empty = Boolean(storage && storage.files.length === 0);
   mainContent.classList.toggle("is-empty-library", empty);
   library.hidden = empty;
-  summary.hidden = empty;
   usage.hidden = empty;
-  headingAction.hidden = empty;
-  libraryDescription.textContent = empty
+  document.getElementById("add-files").hidden = empty;
+  document.getElementById("library-description").textContent = empty
     ? "Add a document to begin. It will be screened and reviewed before it becomes searchable."
-    : "Review pending approvals first, then manage the rest of your workspace files.";
-  uploadHeading.textContent = empty ? "Add your first document" : "Add knowledge sources";
-  uploadDescription.textContent = empty
-    ? "Upload a document, review its screening, and approve it before it becomes searchable in Ask."
-    : "Upload files once, then review and approve them before they can be searched.";
-  placeAfterActionPanel(empty ? [upload, library, summary, usage] : [library, upload, summary, usage]);
-  if (storage && location.hash === "#upload-panel" && !uploadAnchorHandled) {
-    uploadAnchorHandled = true;
-    focusUploadAnchor(upload, uploadHeading, 60);
+    : "Review what needs you first, then manage the rest of your files.";
+  uploadHeading.textContent = empty ? "Add your first document" : "Add files";
+  placeAfterActionPanel(empty ? [upload, library, usage] : [library, upload, usage]);
+  if (empty !== upload.classList.contains("is-inline")) {
+    const hadFocus = upload.contains(document.activeElement);
+    if (upload.open) upload.close();
+    upload.classList.toggle("is-inline", empty);
+    if (empty) upload.setAttribute("open", "");
+    else if (hadFocus) filesHeading.focus();
   }
+  if (storage && addFilesTabFor(location.hash) && !uploadAnchorHandled) {
+    uploadAnchorHandled = true;
+    if (empty) {
+      selectAddFilesTab(addFilesTabFor(location.hash));
+      focusUploadAnchor(upload, uploadHeading, 60);
+    } else {
+      openAddFiles(addFilesTabFor(location.hash));
+    }
+  }
+}
+
+function addFilesTabFor(hash) {
+  return { "#upload-panel": "upload", "#catalog-search": "catalog" }[hash];
+}
+
+function selectAddFilesTab(name) {
+  const wanted = document.getElementById(`add-tab-${name}`);
+  const chosen = wanted && !wanted.hidden ? name : "upload";
+  for (const tab of document.querySelectorAll("#add-files-tabs [role=tab]")) {
+    const selected = tab.id === `add-tab-${chosen}`;
+    tab.setAttribute("aria-selected", String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    document.getElementById(tab.getAttribute("aria-controls")).hidden = !selected;
+  }
+}
+
+function openAddFiles(tab = "upload") {
+  const panel = document.getElementById("upload-panel");
+  selectAddFilesTab(tab);
+  if (!panel.open) {
+    document.getElementById("add-files-status").textContent = "";
+    panel.showModal();
+  }
+  document.getElementById("upload-heading").focus();
+}
+
+function closeAddFiles() {
+  const panel = document.getElementById("upload-panel");
+  if (panel.open && !panel.classList.contains("is-inline")) panel.close();
+}
+
+// A tab is offered only where this account and server can use it.
+function offerAddFilesTab(name, offered) {
+  const tab = document.getElementById(`add-tab-${name}`);
+  tab.hidden = !offered;
+  if (!offered && tab.getAttribute("aria-selected") === "true") selectAddFilesTab("upload");
 }
 
 // The heading may not take focus at once (the page can still be settling); try again on the next frames, but never
@@ -217,6 +259,7 @@ function handleActionError(error) {
 }
 
 function showAuthenticationRequired() {
+  closeAddFiles();
   configurePaperImport(null);
   configureCatalogSearch(false);
   stopPolling();
@@ -418,8 +461,9 @@ async function refreshData() {
     document.getElementById("folder-button").disabled = !isAuthenticated;
     lastUpdated.textContent = `Updated ${new Date().toLocaleTimeString()}`;
     actionPanel.hidden = true;
-    showNotice(screeningFinishedNotice(storage.files)
-      || `${storage.files.length} file${storage.files.length === 1 ? "" : "s"} in this workspace.`);
+    const finished = screeningFinishedNotice(storage.files);
+    showNotice(finished || `${storage.files.length} file${storage.files.length === 1 ? "" : "s"} in this workspace.`);
+    pageStatus.classList.toggle("is-idle", !finished);
     hasActiveJobs = storage.files.some(file => activeStatuses.has(statusOf(file)));
     pollFailures = 0;
     if (hasActiveJobs) {
@@ -595,6 +639,27 @@ document.getElementById("clear-queue-button").addEventListener("click", () => {
 });
 document.getElementById("upload-button").addEventListener("click", uploadSelectedFiles);
 document.getElementById("paper-import-form").addEventListener("submit", importPaper);
+document.getElementById("add-files").addEventListener("click", event => {
+  event.preventDefault();
+  openAddFiles();
+});
+document.getElementById("add-files-close").addEventListener("click", closeAddFiles);
+window.addEventListener("hashchange", () => {
+  if (currentStorage && addFilesTabFor(location.hash)) openAddFiles(addFilesTabFor(location.hash));
+});
+document.getElementById("add-files-tabs").addEventListener("click", event => {
+  const tab = event.target.closest("[role=tab]");
+  if (tab) selectAddFilesTab(tab.id.replace("add-tab-", ""));
+});
+document.getElementById("add-files-tabs").addEventListener("keydown", event => {
+  const tabs = [...event.currentTarget.querySelectorAll("[role=tab]:not([hidden])")];
+  const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  const next = tabs[(tabs.indexOf(document.activeElement) + step + tabs.length) % tabs.length];
+  selectAddFilesTab(next.id.replace("add-tab-", ""));
+  next.focus();
+});
 const autoScreenBox = document.getElementById("auto-screen");
 autoScreenBox.checked = RagApi.autoScreen.enabled();
 autoScreenBox.addEventListener("change", () => RagApi.autoScreen.set(autoScreenBox.checked));

@@ -16,7 +16,8 @@ public record CatalogQuery(String topic, String author, Integer yearFrom, Intege
   public CatalogQuery {
     topic = clean(topic);
     author = clean(author);
-    if (topic.isEmpty() && author.isEmpty()) throw new IllegalArgumentException("Enter a topic or an author");
+    // A webpage is read by its address alone; every other source needs something to search for.
+    if (siteUrl == null && topic.isEmpty() && author.isEmpty()) throw new IllegalArgumentException("Enter a topic or an author");
     if (limit < 1 || limit > MAX_LIMIT) throw new IllegalArgumentException("Results per source must be 1 to " + MAX_LIMIT);
     if (page < 1 || page > MAX_PAGE) throw new IllegalArgumentException("Page must be 1 to " + MAX_PAGE);
     if (yearFrom != null && (yearFrom < 1000 || yearFrom > 2999)) throw new IllegalArgumentException("Year from is not a year");

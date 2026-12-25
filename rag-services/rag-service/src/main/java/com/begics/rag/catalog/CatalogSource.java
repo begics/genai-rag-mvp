@@ -70,7 +70,7 @@ public enum CatalogSource {
    * The sources for a form choice: a group name ({@code scientific}, {@code theses}, {@code books}, {@code code},
    * {@code legal}, {@code biomed}, {@code finance}, {@code security}, {@code webpage}), {@code all} (every source but
    * the webpage, which needs a page address), {@code rag_ir} (the sources for retrieval and RAG research, across groups),
-   * or one source name. {@code auto} is resolved by {@link CatalogRoute}.
+   * one source name, or several source names separated by commas. {@code auto} is resolved by {@link CatalogRoute}.
    */
   public static List<CatalogSource> forChoice(String choice) {
     String value = choice == null || choice.isBlank() ? "SCIENTIFIC" : choice.strip().toUpperCase(Locale.ROOT);
@@ -85,8 +85,12 @@ public enum CatalogSource {
         return Arrays.stream(values()).filter(source -> source.group == group).toList();
       }
     }
+    return Arrays.stream(value.split(",", -1)).map(name -> named(name.strip())).distinct().toList();
+  }
+
+  private static CatalogSource named(String name) {
     for (CatalogSource source : values()) {
-      if (source.name().equals(value)) return List.of(source);
+      if (source.name().equals(name)) return source;
     }
     throw new IllegalArgumentException("Unknown catalog choice");
   }
