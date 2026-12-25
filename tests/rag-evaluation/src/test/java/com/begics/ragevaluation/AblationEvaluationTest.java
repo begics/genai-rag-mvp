@@ -32,6 +32,32 @@ class AblationEvaluationTest {
   }
 
   @Test
+  void theGroundingSetRunsOnItsOwnWithTheSameRenderedQuestionsForEveryArm() {
+    assertEquals("hard", AblationEvaluation.requireSet(""));
+    assertEquals("hard", AblationEvaluation.requireSet(null));
+    assertEquals("grounding", AblationEvaluation.requireSet(" Grounding "));
+    assertThrows(IllegalArgumentException.class, () -> AblationEvaluation.requireSet("all"));
+    // Its reports go to their own folder, so the comparison never mixes the two sets.
+    assertEquals(java.nio.file.Path.of("target", "ablation-grounding", "ablation-A0-r3-report.json"),
+        AblationEvaluation.reportPath("A0", "3", "grounding"));
+    assertEquals(AblationEvaluation.reportPath("A0", "3"), AblationEvaluation.reportPath("A0", "3", "hard"));
+
+    var cases = AblationEvaluation.groundingCases();
+    assertEquals(200, cases.size());
+    assertEquals(cases, AblationEvaluation.groundingCases(), "every arm must get identical questions");
+    for (JsonNode item : cases) {
+      String question = item.path("question").asText();
+      assertFalse(question.matches("(?s).*\\{(project|other|absent)}.*"),
+          item.path("id").asText() + " still has a placeholder: " + question);
+      assertTrue(item.has("required") && item.has("negative") && item.has("category"));
+    }
+    var documents = AblationEvaluation.groundingDocuments();
+    assertEquals(5, documents.size());
+    documents.values().forEach(text -> assertFalse(text.contains("{project}")));
+    assertTrue(documents.values().stream().anyMatch(text -> text.contains(AblationEvaluation.GROUNDING_PROJECT)));
+  }
+
+  @Test
   void requiresExplicitSelectionOfAValidArm() {
     assertThrows(IllegalArgumentException.class, () -> AblationEvaluation.requireArm(""));
     assertThrows(IllegalArgumentException.class, () -> AblationEvaluation.requireArm("A5"));
@@ -53,6 +79,10 @@ class AblationEvaluationTest {
         "case-2", "out-of-corpus", true, true, true, null, null, true, null, 4_000, "I could not find an answer.");
 
     var report = AblationEvaluation.report("A2", "/api/query", "run-1", List.of(fast, slow));
+    var grounding = AblationEvaluation.report("A2", "/api/query", "run-1", List.of(fast, slow), "grounding");
+    assertEquals("grounding", grounding.path("set").asText());
+    assertEquals(List.of("grounding"), grounding.path("datasets").valueStream().map(JsonNode::asText).toList());
+    assertEquals("hard", report.path("set").asText());
 
     assertEquals("A2", report.path("arm").asText());
     assertEquals("run-1", report.path("usageRunId").asText());

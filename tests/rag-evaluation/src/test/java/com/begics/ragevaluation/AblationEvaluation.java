@@ -28,6 +28,14 @@ final class AblationEvaluation {
    */
   static final List<String> DATASETS = java.util.stream.Stream.concat(CorrectiveEvaluation.DATASETS.stream(),
       java.util.stream.Stream.of("ablation-hard-grounding-v1.json")).toList();
+  /**
+   * The question sets an arm can run (RAG_EVALUATION_ABLATION_SET): {@code hard}, the datasets above, or
+   * {@code grounding}, the 200 cases of grounding-v1 on their own. They never share a workspace: grounding-v1 asks for
+   * a refusal on a calibration date that the hard set's documents state for another instrument.
+   */
+  static final List<String> SETS = List.of("hard", "grounding");
+  /** One fixed project name, so every arm and run gets identical grounding-v1 questions. */
+  static final String GROUNDING_PROJECT = "EVAL-ABLATION-7";
 
   private AblationEvaluation() {}
 
@@ -38,7 +46,16 @@ final class AblationEvaluation {
     String arm = requireArm(session.setting("RAG_EVALUATION_ABLATION_ARM", ""));
     verifyDeploymentArm(arm, session.activeAblationArm());
     String endpoint = endpoint(arm);
-    List<JsonNode> cases = CorrectiveEvaluation.indexDatasets(session, DATASETS);
+    String set = requireSet(session.setting("RAG_EVALUATION_ABLATION_SET", ""));
+    List<JsonNode> cases;
+    if ("grounding".equals(set)) {
+      for (var document : groundingDocuments().entrySet()) {
+        session.indexText("grounding-" + document.getKey() + ".txt", document.getValue());
+      }
+      cases = groundingCases();
+    } else {
+      cases = CorrectiveEvaluation.indexDatasets(session, DATASETS);
+    }
 
     List<CorrectiveEvaluation.Outcome> outcomes = new ArrayList<>();
     for (JsonNode item : cases) {
@@ -50,9 +67,9 @@ final class AblationEvaluation {
     }
     // Repeated runs of one arm are labelled (RAG_EVALUATION_ABLATION_RUN=1, 2, ...) so each keeps its own report.
     String run = runLabel(session.setting("RAG_EVALUATION_ABLATION_RUN", ""));
-    ObjectNode report = report(arm, endpoint, session.usageRunId(), outcomes);
+    ObjectNode report = report(arm, endpoint, session.usageRunId(), outcomes, set);
     report.put("run", run);
-    Path reportPath = reportPath(arm, run);
+    Path reportPath = reportPath(arm, run, set);
     Files.createDirectories(reportPath.getParent());
     Files.writeString(reportPath, JSON.writerWithDefaultPrettyPrinter().writeValueAsString(report));
     System.out.println("Ablation report for " + arm + ": " + reportPath.toAbsolutePath());
@@ -94,17 +111,67 @@ final class AblationEvaluation {
         : Path.of("target", "ablation-" + requireArm(arm) + "-r" + label + "-report.json");
   }
 
+  static String requireSet(String value) {
+    String set = value == null || value.isBlank() ? "hard" : value.strip().toLowerCase(Locale.ROOT);
+    if (!SETS.contains(set)) {
+      throw new IllegalArgumentException("RAG_EVALUATION_ABLATION_SET must be one of " + SETS + ".");
+    }
+    return set;
+  }
+
+  /** The hard set keeps its report names; the grounding set writes to its own folder. */
+  static Path reportPath(String arm, String run, String set) {
+    Path path = reportPath(arm, run);
+    return "grounding".equals(requireSet(set)) ? Path.of("target", "ablation-grounding").resolve(path.getFileName())
+        : path;
+  }
+
+  /** grounding-v1's documents, rendered for {@link #GROUNDING_PROJECT}, by document id. */
+  static java.util.Map<String, String> groundingDocuments() {
+    java.util.Map<String, String> documents = new java.util.LinkedHashMap<>();
+    for (var document : AbstentionEvaluation.documents(GROUNDING_PROJECT)) {
+      documents.put(document.id(), document.content());
+    }
+    return documents;
+  }
+
+  /** grounding-v1's cases with rendered questions, in the shape the corrective scorer reads. */
+  static List<JsonNode> groundingCases() {
+    List<JsonNode> cases = new ArrayList<>();
+    for (var scenario : AbstentionEvaluation.scenarios(GROUNDING_PROJECT, "ABSENT")) {
+      ObjectNode item = JSON.createObjectNode();
+      item.put("id", scenario.id());
+      item.put("category", scenario.category());
+      item.put("question", scenario.question());
+      item.put("negative", scenario.negative());
+      ArrayNode required = item.putArray("required");
+      scenario.required().forEach(required::add);
+      cases.add(item);
+    }
+    return cases;
+  }
+
   static Path reportPath(String arm) {
     return Path.of("target", "ablation-" + requireArm(arm) + "-report.json");
   }
 
   static ObjectNode report(String arm, String endpoint, String usageRunId, List<CorrectiveEvaluation.Outcome> outcomes) {
+    return report(arm, endpoint, usageRunId, outcomes, "hard");
+  }
+
+  static ObjectNode report(String arm, String endpoint, String usageRunId, List<CorrectiveEvaluation.Outcome> outcomes,
+      String set) {
     ObjectNode report = JSON.createObjectNode();
     report.put("arm", requireArm(arm));
     report.put("endpoint", endpoint);
     report.put("usageRunId", usageRunId);
+    report.put("set", requireSet(set));
     ArrayNode datasets = report.putArray("datasets");
-    DATASETS.forEach(name -> datasets.add(name.replace("-grounding-v1.json", "")));
+    if ("grounding".equals(requireSet(set))) {
+      datasets.add("grounding");
+    } else {
+      DATASETS.forEach(name -> datasets.add(name.replace("-grounding-v1.json", "")));
+    }
     ArrayNode cases = report.putArray("cases");
     outcomes.forEach(outcome -> cases.add(JSON.valueToTree(outcome)));
     ObjectNode summary = report.putObject("summary");
