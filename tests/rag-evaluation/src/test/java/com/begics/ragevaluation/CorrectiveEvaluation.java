@@ -29,9 +29,17 @@ final class CorrectiveEvaluation {
    * {@code groundingRetry}: null when no second answer was needed or allowed, else ACCEPTED or REJECTED;
    * {@code preset}: the answer preset the question ran with, as the service reported it.
    */
+  /** {@code firstTopScore}: the first search's best score, which the thresholds act on (null on older servers). */
   record Outcome(String id, String category, boolean negative, boolean correct, boolean abstained, String verdict,
                  String firstVerdict, boolean searchedAgain, Double topScore, long millis, String answer,
-                 String groundingRetry, String preset) {
+                 String groundingRetry, String preset, Double firstTopScore) {
+    Outcome(String id, String category, boolean negative, boolean correct, boolean abstained, String verdict,
+            String firstVerdict, boolean searchedAgain, Double topScore, long millis, String answer,
+            String groundingRetry, String preset) {
+      this(id, category, negative, correct, abstained, verdict, firstVerdict, searchedAgain, topScore, millis, answer,
+          groundingRetry, preset, null);
+    }
+
     Outcome(String id, String category, boolean negative, boolean correct, boolean abstained, String verdict,
             String firstVerdict, boolean searchedAgain, Double topScore, long millis, String answer) {
       this(id, category, negative, correct, abstained, verdict, firstVerdict, searchedAgain, topScore, millis, answer,
@@ -132,7 +140,8 @@ final class CorrectiveEvaluation {
         check.path("topScore").isNumber() ? check.path("topScore").asDouble() : null, millis,
         answer.length() <= 300 ? answer : answer.substring(0, 300) + "…",
         text(response.path("executionMetadata").path("groundingRetry")),
-        text(response.path("executionMetadata").path("preset")));
+        text(response.path("executionMetadata").path("preset")),
+        check.path("firstTopScore").isNumber() ? check.path("firstTopScore").asDouble() : null);
   }
 
   private static String text(JsonNode node) {
