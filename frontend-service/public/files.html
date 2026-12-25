@@ -30,6 +30,8 @@
   <script src="/files-bulk.js" defer></script>
   <script src="/files-upload.js" defer></script>
   <script src="/files-catalog.js" defer></script>
+  <script src="/files-search.js" defer></script>
+  <script src="/files-samples.js" defer></script>
   <script src="/files-progress.js" defer></script>
   <script src="/files.js" defer></script>
 </head>
@@ -143,6 +145,7 @@
         <input id="auto-screen" type="checkbox" checked>
         <span>Screen new files automatically. You still approve each file before it can be searched.</span>
       </label>
+      <p class="sample-offer">New here? <button class="button text-button" id="add-samples" type="button" disabled>Try it with three sample files</button></p>
       <div class="upload-queue" id="upload-queue" hidden>
         <div class="queue-heading">
           <strong id="queue-count">0 files selected</strong>
@@ -283,6 +286,7 @@
             <span aria-hidden="true">⌕</span>
             <input id="search-input" type="search" placeholder="Search by filename…" autocomplete="off">
           </label>
+          <button type="button" class="button secondary" id="passage-search-button">Search inside files</button>
           <label class="filter-field">
             <span class="visually-hidden">Filter by status</span>
             <select id="status-filter">
@@ -320,6 +324,14 @@
             </select>
           </label>
         </div>
+        <section class="passage-results" id="passage-results" aria-labelledby="passage-heading" hidden>
+          <div class="passage-head">
+            <h3 id="passage-heading">Passages</h3>
+            <button type="button" class="button secondary" id="passage-close">Back to files</button>
+          </div>
+          <p class="passage-status" id="passage-status" role="status" aria-live="polite"></p>
+          <ol class="passage-list" id="passage-list"></ol>
+        </section>
         <div class="bulk-toolbar" id="bulk-toolbar" hidden>
           <label class="select-all"><input id="select-all" type="checkbox"> Select all matching files · <span id="selected-count">0 selected</span></label>
           <div>

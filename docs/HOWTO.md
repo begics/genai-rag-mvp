@@ -21,7 +21,17 @@ organization the deployment admits).
 2. Each file is scanned for malware, its text extracted (audio and video are transcribed), and a model screens it and
    lists what it noticed, with quotes. It gives no safe/unsafe verdict.
 3. Review the findings and **approve** the file. Only approved files become searchable; rejecting clears the text.
-4. The file shows as ready once it is indexed.
+4. The Library says when screening and indexing have finished; if you are looking at another browser tab, the tab title
+   shows it. The file is then marked **Searchable**.
+
+An empty library also offers three short, invented sample files to try the app with. They are ordinary files: you approve them,
+and you can delete them.
+
+### Find a passage without asking
+
+Type in the Library's search field and choose **Search inside files** (or press Enter). The best passages of the searchable
+files are listed with file, passage and page; no answer is written. A search counts as a question for the per-minute and
+daily limits.
 
 File names are stored in ASCII: letters such as ü or é are spelt out ("Prüfung.pdf" becomes "Pruefung.pdf"). The same
 file uploaded twice is stored once.

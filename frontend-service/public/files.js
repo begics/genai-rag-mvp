@@ -86,7 +86,7 @@ function showNotice(message, isError = false) {
   pageStatus.classList.remove("is-idle");
   // The page behind an open dialog cannot be read, so the dialog repeats the message.
   const dialogStatus = document.getElementById("add-files-status");
-  dialogStatus.textContent = document.getElementById("upload-panel").open ? message : "";
+  dialogStatus.textContent = addFilesIsDialog() ? message : "";
   dialogStatus.classList.toggle("error", isError);
 }
 
@@ -158,9 +158,14 @@ function openAddFiles(tab = "upload") {
   document.getElementById("upload-heading").focus();
 }
 
-function closeAddFiles() {
+// In an empty library the panel is part of the page and the page's own status line is visible.
+function addFilesIsDialog() {
   const panel = document.getElementById("upload-panel");
-  if (panel.open && !panel.classList.contains("is-inline")) panel.close();
+  return panel.open && !panel.classList.contains("is-inline");
+}
+
+function closeAddFiles() {
+  if (addFilesIsDialog()) document.getElementById("upload-panel").close();
 }
 
 // A tab is offered only where this account and server can use it.
@@ -335,15 +340,17 @@ let pollFailures = 0;
 
 function schedulePolling() {
   stopPolling();
-  if (!hasActiveJobs || !activeWorkspaceId || !isAuthenticated || document.visibilityState !== "visible") {
+  // A hidden tab is asked rarely, and only while it has a result to announce.
+  const hidden = document.visibilityState !== "visible";
+  if (!hasActiveJobs || !activeWorkspaceId || !isAuthenticated || (hidden && !watchedWorkRemains())) {
     return;
   }
   refreshTimer = window.setTimeout(() => {
     refreshTimer = undefined;
-    if (document.visibilityState === "visible") {
+    if (document.visibilityState === "visible" || watchedWorkRemains()) {
       pollJobs();
     }
-  }, Math.min(1_000 * 2 ** pollFailures, 30_000));
+  }, hidden ? 15_000 : Math.min(1_000 * 2 ** pollFailures, 30_000));
 }
 
 /** A failed refresh or poll is retried with backoff, so one network blip does not stop live progress. */
@@ -415,11 +422,12 @@ async function pollJobs() {
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
+    markTitle("");
     if (hasActiveJobs && activeWorkspaceId && isAuthenticated) {
       refreshData();
     }
   } else {
-    stopPolling();
+    schedulePolling();
   }
 });
 
@@ -461,7 +469,9 @@ async function refreshData() {
     document.getElementById("folder-button").disabled = !isAuthenticated;
     lastUpdated.textContent = `Updated ${new Date().toLocaleTimeString()}`;
     actionPanel.hidden = true;
-    const finished = screeningFinishedNotice(storage.files);
+    const finished = [screeningFinishedNotice(storage.files), indexingFinishedNotice(storage.files)]
+      .filter(Boolean).join(" ");
+    if (finished) markTitle(finished);
     showNotice(finished || `${storage.files.length} file${storage.files.length === 1 ? "" : "s"} in this workspace.`);
     pageStatus.classList.toggle("is-idle", !finished);
     hasActiveJobs = storage.files.some(file => activeStatuses.has(statusOf(file)));
@@ -532,6 +542,7 @@ async function loadWorkspaces() {
     refreshButton.disabled = false;
     document.getElementById("file-input").disabled = false;
     document.getElementById("folder-button").disabled = false;
+    document.getElementById("add-samples").disabled = false;
     await refreshData();
   } catch (error) {
     fileRows.setAttribute("aria-busy", "false");
@@ -548,6 +559,7 @@ async function loadWorkspaces() {
 
 workspaceSelect.addEventListener("change", () => {
   resetShownFiles();
+  closePassageSearch();
   activeWorkspaceId = workspaceSelect.value;
   sessionStorage.setItem("rag-workspace-id", activeWorkspaceId);
   currentStorage = undefined;
@@ -571,7 +583,17 @@ workspaceSelect.addEventListener("change", () => {
 refreshButton.addEventListener("click", refreshData);
 retryButton.addEventListener("click", loadWorkspaces);
 searchInput.addEventListener("input", () => { resetShownFiles(); renderFiles(); });
+searchInput.addEventListener("keydown", event => {
+  if (event.key === "Enter" && searchInput.value.trim()) searchPassages();
+});
+document.getElementById("passage-search-button").addEventListener("click", searchPassages);
+document.getElementById("passage-close").addEventListener("click", () => {
+  closePassageSearch();
+  searchInput.focus();
+});
+document.getElementById("add-samples").addEventListener("click", addSampleFiles);
 statusFilter.addEventListener("change", () => {
+  closePassageSearch();
   resetShownFiles();
   activeLibraryView = "all";
   defaultLibraryView = false;
@@ -583,7 +605,7 @@ statusFilter.addEventListener("change", () => {
   });
   renderFiles();
 });
-typeFilter.addEventListener("change", () => { resetShownFiles(); renderFiles(); });
+typeFilter.addEventListener("change", () => { closePassageSearch(); resetShownFiles(); renderFiles(); });
 document.getElementById("sort-select").addEventListener("change", event => setLibrarySort(event.target.value));
 document.querySelectorAll("[data-sort-toggle]").forEach(button => {
   button.addEventListener("click", () => toggleLibrarySort(button.dataset.sortToggle));
@@ -593,6 +615,7 @@ document.getElementById("export-bibtex").addEventListener("click", exportLibrary
 document.getElementById("show-more-files").addEventListener("click", showMoreFiles);
 document.querySelectorAll("[data-library-view]").forEach(button => {
   button.addEventListener("click", () => {
+    closePassageSearch();
     activeLibraryView = button.dataset.libraryView;
     resetShownFiles();
     defaultLibraryView = false;

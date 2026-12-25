@@ -398,6 +398,27 @@ th[aria-sort=descending] .sort-button::after { content: " ↓"; opacity: 1; }
 .row-progress .live-active-name { font-size: .78rem; }
 .row-progress .live-active-text { font-size: .74rem; }
 
+/* Passages found inside the files; they take the place of the file table until "Back to files". */
+.files-panel.is-passage-search :is(.bulk-toolbar, .privacy-note, .table-wrap, .table-more) { display: none; }
+#passage-search-button { min-height: 40px; }
+.passage-results { padding: 14px 18px 18px; border-top: 1px solid #edf0f5; }
+.passage-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.passage-head h3 { margin: 0; font-size: .92rem; overflow-wrap: anywhere; }
+.passage-status { margin: 6px 0 10px; color: #394a61; font-size: .8rem; }
+.passage-status.error { color: #9a2a1a; }
+.passage-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.passage-list li { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid #e6ebf2; border-radius: 10px; background: #fff; }
+.passage-list strong { font-size: .84rem; overflow-wrap: anywhere; }
+.passage-place { color: #616b78; font-size: .74rem; }
+.passage-list p { display: -webkit-box; margin: 2px 0; -webkit-line-clamp: 5; line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; font-size: .8rem; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-line; }
+.passage-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.sample-offer { margin: 8px 0; color: #394a61; font-size: .8rem; }
+dialog.upload-panel:not(.is-inline) .sample-offer { display: none; }
+@media (max-width: 580px) {
+  #passage-search-button { grid-column: 1 / -1; min-height: 44px; }
+  .passage-actions .row-action, #add-samples { min-height: 44px; }
+}
+
 /* Catalog search in the Add files dialog. */
 dialog.upload-panel:not([open]) { display: none; }
 dialog.upload-panel { color: inherit; }

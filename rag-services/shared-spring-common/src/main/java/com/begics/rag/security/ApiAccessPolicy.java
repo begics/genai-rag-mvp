@@ -15,7 +15,7 @@ public final class ApiAccessPolicy {
   private static final String[] POST = {
       "/api/workspaces", "/api/uploads", "/api/uploads/batch", "/api/indexing-jobs/s3",
       "/api/indexing-jobs/*/approve", "/api/indexing-jobs/*/reject", "/api/indexing-jobs/*/cancel",
-      "/api/mcp", "/api/drafts/verify", "/api/query", "/api/query/stream", "/api/agent/query", "/api/agent/query/stream", "/api/feedback"
+      "/api/mcp", "/api/search", "/api/drafts/verify", "/api/query", "/api/query/stream", "/api/agent/query", "/api/agent/query/stream", "/api/feedback"
   };
   private static final String[] PUT = {"/api/documents/*/replaced-by"};
   private static final String[] DELETE = {"/api/uploads"};

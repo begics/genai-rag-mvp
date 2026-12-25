@@ -378,7 +378,8 @@ async function reviewJobAction(job, action) {
   try {
     showNotice(isReject ? "Rejecting file…" : "Approving file for indexing…");
     await apiRequest(`/api/indexing-jobs/${encodeURIComponent(job.id)}/${action}`, { method: "POST" });
-    showNotice(isReject ? "File rejected; it was not indexed." : "Approved. Indexing has started.");
+    if (!isReject) indexingWatch.add(job.source);
+    showNotice(isReject ? "File rejected; it was not indexed." : "Approved. Indexing has started; you will be told here when it is searchable.");
     await refreshData();
   } catch (error) {
     handleActionError(error);

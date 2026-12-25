@@ -232,7 +232,47 @@ function screeningFinishedNotice(files) {
   return parts.join(" ");
 }
 
+// Files approved from this page, until indexing has ended; the last one announces that they are searchable.
+const indexingWatch = new Set();
+let indexedReady = 0;
+let indexedFailed = 0;
+
+function indexingFinishedNotice(files) {
+  if (!indexingWatch.size) return "";
+  const byKey = new Map(files.map(file => [file.key, file]));
+  for (const key of [...indexingWatch]) {
+    const file = byKey.get(key);
+    const status = file ? statusOf(file) : null;
+    // Still waiting for a decision means the list was read before the approval was visible.
+    if (activeStatuses.has(status) || status === "AWAITING_APPROVAL") continue;
+    indexingWatch.delete(key);
+    if (status === "COMPLETED") indexedReady++;
+    else if (status === "FAILED" || status === "DEAD_LETTER") indexedFailed++;
+  }
+  if (indexingWatch.size) return "";
+  const parts = [];
+  if (indexedReady) parts.push(`${indexedReady} file${indexedReady === 1 ? " is" : "s are"} now searchable.`);
+  if (indexedFailed) parts.push(`${indexedFailed} could not be indexed; see Failed.`);
+  indexedReady = 0;
+  indexedFailed = 0;
+  return parts.join(" ");
+}
+
+function watchedWorkRemains() {
+  return screeningWatch.size > 0 || indexingWatch.size > 0;
+}
+
+// The tab title carries the message while the person is looking at another tab.
+const pageTitle = document.title;
+
+function markTitle(message) {
+  document.title = message && document.visibilityState === "hidden" ? `✓ ${message}` : pageTitle;
+}
+
 function forgetScreeningWatch() {
+  indexingWatch.clear();
+  indexedReady = 0;
+  indexedFailed = 0;
   screeningWatch.clear();
   screenedReady = 0;
   screenedFailed = 0;
@@ -288,6 +328,7 @@ async function approveBulkReviewed() {
         bulkJobs.set(file.key, updated || job);
         selectedKeys.delete(file.key);
         approved++;
+        indexingWatch.add(file.key);
       } catch (error) {
         if (bulkController.signal.aborted) break;
         failures.push(`${file.filename}: ${error.message}`);

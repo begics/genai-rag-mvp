@@ -308,11 +308,11 @@ class RateLimitFilterTest {
   @Test
   void capsQuestionsPerPersonAndDayButNotForFullAccess() throws Exception {
     MutableClock clock = new MutableClock(Instant.parse("2026-11-25T08:00:00Z"));
-    RateLimitFilter filter = new RateLimitFilter(clock, 30, 3);
+    RateLimitFilter filter = new RateLimitFilter(clock, 30, 4);
     FilterChain chain = mock(FilterChain.class);
     try {
       signIn("member", "ROLE_USER");
-      for (String path : new String[] {"/api/query", "/api/agent/query/stream", "/api/mcp"}) {
+      for (String path : new String[] {"/api/query", "/api/agent/query/stream", "/api/mcp", "/api/search"}) {
         MockHttpServletResponse allowed = new MockHttpServletResponse();
         filter.doFilter(request(path, "192.0.2.1"), allowed, chain);
         assertThat(allowed.getStatus()).isEqualTo(200);
@@ -321,7 +321,7 @@ class RateLimitFilterTest {
       MockHttpServletResponse capped = new MockHttpServletResponse();
       filter.doFilter(request("/api/query/stream", "192.0.2.1"), capped, chain);
       assertThat(capped.getStatus()).isEqualTo(429);
-      assertThat(capped.getContentAsString()).contains("DAILY_LIMIT").contains("3 questions a day");
+      assertThat(capped.getContentAsString()).contains("DAILY_LIMIT").contains("4 questions a day");
       // Seconds until the next UTC day.
       assertThat(capped.getHeader("Retry-After")).isEqualTo(Long.toString(14 * 3600));
       // Other routes are not capped.

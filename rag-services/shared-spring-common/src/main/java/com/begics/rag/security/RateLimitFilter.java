@@ -22,7 +22,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
   private static final long DAY_MILLIS = 86_400_000;
   // Routes that run an answer through the models; the daily cap counts these.
   private static final java.util.Set<String> QUESTION_ROUTES =
-      java.util.Set.of("/api/query", "/api/agent/query", "/api/mcp", "/api/drafts/verify");
+      java.util.Set.of("/api/query", "/api/agent/query", "/api/mcp", "/api/search", "/api/drafts/verify");
   private static final int MAX_TRACKED_CLIENTS = 10_000;
   private static final int GLOBAL_LIMIT = 300;
   private static final Pattern INDEXING_JOB_ACTION =
@@ -192,7 +192,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
     if (!path.startsWith("/api/")) {
       return 0;
     }
-    if ("POST".equalsIgnoreCase(method) && ("/api/query".equals(path) || "/api/mcp".equals(path))) {
+    if ("POST".equalsIgnoreCase(method) && ("/api/query".equals(path) || "/api/mcp".equals(path)
+        || "/api/search".equals(path))) {
       return 30;
     }
     if ("POST".equalsIgnoreCase(method) && "/api/agent/query".equals(path)) {

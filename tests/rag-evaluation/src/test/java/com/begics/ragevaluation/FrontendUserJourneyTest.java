@@ -793,6 +793,68 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
   }
 
   @Test
+  void theEndOfIndexingIsAnnouncedAlsoInTheTitleOfAHiddenTab() {
+    BatchBackend backend = installBatch();
+    for (String name : List.of("alpha.txt", "beta.txt")) {
+      backend.status.put(UPLOADS + name, "AWAITING_APPROVAL");
+      backend.jobIds.put(UPLOADS + name, "bbbbbbbb-0000-0000-0000-00000000000" + (backend.jobIds.size() + 1));
+    }
+    page.navigate(baseUrl + "/files");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+    String title = page.title();
+    page.locator("#select-all").check();
+    page.locator("#bulk-approve-button").click();
+    page.locator("#bulk-review-confirmation").check();
+    // Indexing takes a while: the approved files are running when the list is read again.
+    page.route("**/api/indexing-jobs/*/approve", route -> {
+      backend.calls.add("approve");
+      String id = route.request().url().replaceAll(".*/indexing-jobs/([^/]+)/approve.*", "$1");
+      backend.jobIds.forEach((key, jobId) -> { if (jobId.equals(id)) backend.status.put(key, "PROCESSING"); });
+      json(route, 200, "{}");
+    });
+    page.locator("#bulk-review-submit").click();
+    assertThat(page.locator("#page-status")).containsText("2 approved for indexing; 0 failed");
+
+    page.evaluate("""
+        () => {
+          Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+          document.dispatchEvent(new Event('visibilitychange'));
+        }
+        """);
+    assertTrue((Boolean) page.evaluate("() => refreshTimer !== undefined"), "a hidden tab with a pending result keeps asking");
+    backend.status.put(UPLOADS + "alpha.txt", "COMPLETED");
+    backend.status.put(UPLOADS + "beta.txt", "FAILED");
+    page.evaluate("() => refreshData()");
+    assertThat(page.locator("#page-status")).hasText("1 file is now searchable. 1 could not be indexed; see Failed.");
+    assertThat(page).hasTitle("✓ 1 file is now searchable. 1 could not be indexed; see Failed.");
+    assertTrue((Boolean) page.evaluate("() => refreshTimer === undefined"), "nothing left to announce");
+    page.evaluate("""
+        () => {
+          delete document.visibilityState;
+          document.dispatchEvent(new Event('visibilitychange'));
+        }
+        """);
+    assertThat(page).hasTitle(title);
+  }
+
+  @Test
+  void anEmptyLibraryOffersSampleFilesThatGoThroughTheNormalReview() {
+    BatchBackend backend = installBatch();
+    page.navigate(baseUrl + "/files");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+    assertThat(page.locator("#add-files-status")).isHidden(); // the page's own status line is in view
+    var request = page.waitForRequest("**/api/uploads/batch", () -> page.locator("#add-samples").click());
+    String body = new String(request.postDataBuffer(), StandardCharsets.UTF_8);
+    assertTrue(body.contains("sample-travel-expenses.md") && body.contains("sample-holiday-rules.md")
+        && body.contains("sample-bike-service.md"));
+    assertThat(page.locator("#page-status")).containsText("Three sample files added.");
+    assertThat(page.locator("#page-status")).containsText("Screening has started");
+    assertEquals(List.of("upload", "screen", "screen", "screen"), List.copyOf(backend.calls));
+    page.locator("#add-files").click();
+    assertThat(page.locator("#add-samples")).isHidden(); // offered only while the library is empty
+  }
+
+  @Test
   void switchingAutomaticScreeningOffIsRememberedAndLeavesTheFileForAManualStart() {
     BatchBackend backend = installBatch();
     page.navigate(baseUrl + "/files");

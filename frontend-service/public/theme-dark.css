@@ -1689,6 +1689,25 @@
 :where(:root[data-theme="dark"]) #paper-import-form {
   border-top: 1px solid #22262b;
 }
+:where(:root[data-theme="dark"]) .passage-results {
+  border-top: 1px solid #1e2227;
+}
+:where(:root[data-theme="dark"]) .passage-status {
+  color: #a1a9b5;
+}
+:where(:root[data-theme="dark"]) .passage-status.error {
+  color: #e98a7c;
+}
+:where(:root[data-theme="dark"]) .passage-list li {
+  border: 1px solid #22262b;
+  background: #171717;
+}
+:where(:root[data-theme="dark"]) .passage-place {
+  color: #9fa7b1;
+}
+:where(:root[data-theme="dark"]) .sample-offer {
+  color: #a1a9b5;
+}
 :where(:root[data-theme="dark"]) dialog.upload-panel {
   color: inherit;
 }

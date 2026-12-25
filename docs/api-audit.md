@@ -53,6 +53,7 @@ Columns:
 | POST `/api/documents/reindex-embeddings` | IndexingController:83 | FA / WS | 429 at 2/min | Ctl IndexingControllerTest:77; no frontend calls it |
 | POST `/api/query` and `/api/query/stream` | RagController:36,46 | auth / WS | 400, 403, 429 (30/min), 502/503; stream: error event after first event | Ctl RagControllerTest:45-102 |
 | POST `/api/agent/query` and `/stream` | AgentController:34,43 | auth / WS | as above | Ctl WSCT:312; stream: Stub and RateLimitFilterTest only |
+| POST `/api/search` | PassageSearchController | auth / WS | 400, 403, 429 (30/min, daily question cap), 502/503 | Ctl PassageSearchControllerTest |
 | GET `/api/query-diagnostics/{id}` | QueryDiagnosticsController:23 | auth / WS | 404 "not found or expired" | Ctl WSCT:95 |
 | POST `/api/feedback` | FeedbackController:29 | auth / WS | 400, 403 | Ctl WSCT:223 |
 | GET `/api/feedback/summary` | FeedbackController:38 | auth / WS | 403 | Ctl WSCT:223 |
