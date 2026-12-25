@@ -5,7 +5,10 @@
 # all have run, or when it is interrupted, rag-service is recreated with the ablation switched off again.
 #
 #   RAG_CONFIRM_PAID_EVALUATION=YES ablation-rounds.sh [--arms "A0 A1 A2 A3 A4 D"] [--rounds 3] [--first-round 1]
-#                                                       [--set hard|grounding]
+#                                                       [--set hard|grounding] [--max-chf 6 --since YYYY-MM-DD]
+#
+# --max-chf stops before the next arm (exit 3) once the known cost of all ablation runs started on or after --since
+# (UTC, default today) reaches that amount. A run that was killed leaves no usage report, so its cost is not counted.
 #
 # Each arm writes tests/rag-evaluation/target/[ablation-grounding/]ablation-<arm>-r<round>-report.json. A failed arm
 # is logged and the next one runs; the exit status is 1 if any failed. Compare afterwards with ablation-compare.sh.
@@ -15,12 +18,16 @@ arms="A0 A1 A2 A3 A4 D"
 rounds=3
 first=1
 set_name=hard
+max_chf=""
+since=$(date -u +%Y-%m-%d)
 while [ $# -gt 0 ]; do
   case "$1" in
     --arms) arms=${2:?--arms needs a value}; shift ;;
     --rounds) rounds=${2:?--rounds needs a value}; shift ;;
     --first-round) first=${2:?--first-round needs a value}; shift ;;
     --set) set_name=${2:?--set needs a value}; shift ;;
+    --max-chf) max_chf=${2:?--max-chf needs a value}; shift ;;
+    --since) since=${2:?--since needs a value}; shift ;;
     *) echo "Unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
@@ -80,6 +87,22 @@ rotate() {
   done
 }
 
+# Prints the known cost since $since and fails when it has reached $max_chf.
+within_budget() {
+  python3 - "$since" "$max_chf" <<'PY'
+import glob, json, sys
+since, limit = sys.argv[1], float(sys.argv[2])
+total = 0.0
+for path in glob.glob("tests/results/usage/*-ablation-live.json"):
+    with open(path) as report:
+        suite = json.load(report)["suite"]
+    if any((call.get("startedAt") or "") >= since for call in suite.get("calls", [])):
+        total += suite["totals"].get("estimatedChf") or 0
+print(f"Known ablation cost since {since}: CHF {total:.2f} of {limit:.2f}")
+sys.exit(0 if total < limit else 3)
+PY
+}
+
 failed=0
 round=$first
 last=$((first + rounds - 1))
@@ -88,6 +111,10 @@ while [ "$round" -le "$last" ]; do
   # shellcheck disable=SC2086 # the arm list is split on purpose
   order=$(rotate $((round - 1)) $arms)
   for arm in $order; do
+    if [ -n "$max_chf" ] && ! within_budget >> "$summary"; then
+      echo "Stopped before round $round arm $arm: the cost limit is reached or could not be checked" | tee -a "$summary"
+      exit 3
+    fi
     started=$(date +%s)
     status=passed
     if ! recreate true "$arm"; then
