@@ -289,6 +289,8 @@ services:
       RAG_ENRICHMENT_PASSES: ${RAG_ENRICHMENT_PASSES:-2}
       RAG_PROVIDER: infomaniak
       RAG_RELEASE_SHA: ${RAG_RELEASE_SHA:-unknown}
+      # Suspends the service when this month's known provider spend reaches this many CHF; 0 is off.
+      RAG_SPEND_SUSPEND_AT_CHF: ${RAG_SPEND_SUSPEND_AT_CHF:-0}
       RAG_DB_POOL_MAX_SIZE: ${RAG_DB_POOL_MAX_SIZE:-20}
       RAG_INDEXING_WORKER_THREADS: ${RAG_INDEXING_WORKER_THREADS:-2}
       RAG_INDEXING_QUEUE_CAPACITY: ${RAG_INDEXING_QUEUE_CAPACITY:-100}

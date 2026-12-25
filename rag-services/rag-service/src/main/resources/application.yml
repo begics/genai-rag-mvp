@@ -82,6 +82,9 @@ management.tracing.sampling.probability: ${RAG_TRACING_SAMPLING_PROBABILITY:1.0}
 management.otlp.metrics.export.enabled: false
 server.forward-headers-strategy: framework
 rag:
+  spend:
+    # Suspends the service once a month when this month's known provider spend reaches this many CHF; 0 is off.
+    suspend-at-chf: ${RAG_SPEND_SUSPEND_AT_CHF:0}
   evaluation:
     ablation:
       enabled: ${RAG_EVALUATION_ABLATION_ENABLED:false}

@@ -18,6 +18,16 @@ only). Takes effect on every rag-service instance within three seconds.
 | Suspended | reading, feedback, Admin | every other write, including questions; the indexing retry loop pauses |
 
 Use Suspended when a provider misbehaves or costs run away, Read-only during an index rebuild or a storage incident.
+
+**Spend guard** (off by default). With `RAG_SPEND_SUSPEND_AT_CHF` set above 0, rag-service checks every five minutes
+and switches to Suspended, as `spend-guard` with the amounts as the reason, once this UTC month's known provider spend
+reaches that amount. Known spend is the estimated cost of priced calls, so the bill can be higher. The guard acts once
+a month: after an administrator switches back, it does not suspend again until the next month.
+
+**Limits per account.** The gateway counts its per-minute limits per signed-in account, and per client address only
+for requests without one, so people behind one address no longer share them. Accounts without full access may ask 200
+questions a UTC day (`RAG_DAILY_QUESTIONS_PER_USER`, 0 turns the cap off); beyond that the gateway answers 429
+`DAILY_LIMIT` until midnight UTC. These counts live in memory and start afresh when the gateway restarts.
 `/api/ops/**`, `/api/csrf` and `/api/feedback` are never refused, so an administrator can always switch back.
 
 **Audit trail** (Admin → Audit trail, or `GET /api/ops/audit?limit=`). Every signed-in non-GET call under `/api`
