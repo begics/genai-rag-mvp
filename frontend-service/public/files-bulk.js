@@ -139,39 +139,103 @@ async function bulkSubmit() {
     && canSubmitForScreening(file)
     && !activeStatuses.has(statusOf(file)) && statusOf(file) !== "AWAITING_APPROVAL") || [];
   if (!files.length) return;
-  if (!window.confirm(`Submit ${files.length} selected file${files.length === 1 ? "" : "s"} for screening? Each will need your approval before indexing.`)) return;
+  if (!await RagDialog.confirm({
+    title: `Screen ${files.length} selected file${files.length === 1 ? "" : "s"}?`,
+    message: "Each file will need your approval before it can be searched.", confirmLabel: "Start screening"
+  }) || bulkInProgress) return;
+  await submitBatchForScreening(files, ({ submitted, failures }) => showNotice(failures.length
+    ? `${submitted} submitted; ${failures.length} failed. ${failures.slice(0, 3).join(" · ")}`
+    : `${submitted} file${submitted === 1 ? "" : "s"} submitted for screening.`, failures.length > 0));
+}
+
+// Submits the files one after another. The outcome is announced after the refresh, which rewrites the status line;
+// a stopped batch announces itself.
+async function submitBatchForScreening(files, announce) {
   const failures = [];
   let submitted = 0;
   beginBulk();
   try {
-  for (const file of files) {
-    if (bulkController.signal.aborted) break;
-    showNotice(`Submitting ${submitted + failures.length + 1} of ${files.length} for screening…`);
-    try {
-      bulkAttempted.add(file.key);
-      const job = await requestWithRateLimitRetry("/api/indexing-jobs/s3", {
-        method: "POST",
-        signal: bulkController.signal,
-        headers: { "Content-Type": "application/json", "Idempotency-Key": screeningIdempotencyKey(file) },
-        body: JSON.stringify({ key: file.key })
-      }, `Submitting ${submitted + failures.length + 1} of ${files.length}`);
-      bulkJobs.set(file.key, job);
-      submitted++;
-    } catch (error) {
+    for (const file of files) {
       if (bulkController.signal.aborted) break;
-      failures.push(`${file.filename}: ${error.message}`);
-      if (error.status === 401) { showAuthenticationRequired(); break; }
+      const progress = `Submitting ${submitted + failures.length + 1} of ${files.length} for screening`;
+      showNotice(`${progress}…`);
+      try {
+        bulkAttempted.add(file.key);
+        const job = await requestWithRateLimitRetry("/api/indexing-jobs/s3", {
+          method: "POST",
+          signal: bulkController.signal,
+          headers: { "Content-Type": "application/json", "Idempotency-Key": screeningIdempotencyKey(file) },
+          body: JSON.stringify({ key: file.key })
+        }, progress);
+        bulkJobs.set(file.key, job);
+        screeningWatch.add(file.key);
+        submitted++;
+      } catch (error) {
+        if (bulkController.signal.aborted) break;
+        failures.push(`${file.filename}: ${error.message}`);
+        if (error.status === 401) { showAuthenticationRequired(); break; }
+      }
     }
-  }
-  if (!bulkController.signal.aborted) {
-  await refreshData();
-  if (isAuthenticated) showNotice(failures.length
-    ? `${submitted} submitted; ${failures.length} failed. ${failures.slice(0, 3).join(" · ")}`
-    : `${submitted} file${submitted === 1 ? "" : "s"} submitted for screening.`, failures.length > 0);
-  }
+    if (!bulkController.signal.aborted) {
+      await refreshData();
+      if (isAuthenticated) announce({ submitted, failures });
+    }
   } finally {
     await finishBulk(files);
   }
+}
+
+// Files just added (the upload or import answers). Sends them to screening unless the person switched that off, and
+// announces `outcome` together with what happens next. Files are taken from the answers, not from the library list,
+// because a refresh may still be running.
+async function screenAddedFiles(added, workspaceId, outcome, isError = false) {
+  const files = added.map(file => ({ ...file, sizeBytes: file.sizeBytes ?? 0 })).filter(canSubmitForScreening);
+  if (workspaceId !== activeWorkspaceId || !isAuthenticated) return;
+  if (!files.length) {
+    showNotice(added.length ? `${outcome} This format cannot be screened, so it is stored only.` : outcome, isError);
+    return;
+  }
+  if (!RagApi.autoScreen.enabled() || bulkInProgress) {
+    showNotice(`${outcome} Choose “Screen” on a supported file to start review.`, isError);
+    return;
+  }
+  await submitBatchForScreening(files, ({ submitted, failures }) => showNotice(failures.length
+    ? `${outcome} Screening could not start for ${failures.length} of ${files.length}: `
+      + `${failures.slice(0, 3).join(" · ")}. Choose “Screen” to try again.`
+    : `${outcome} Screening has started; you will be told here when ${submitted === 1 ? "it is" : "they are"} ready for review.`,
+  isError || failures.length > 0));
+}
+
+// Files sent to screening from this page, until screening has ended. When the last one ends, one message says so.
+const screeningWatch = new Set();
+let screenedReady = 0;
+let screenedFailed = 0;
+
+function screeningFinishedNotice(files) {
+  if (!screeningWatch.size) return "";
+  const byKey = new Map(files.map(file => [file.key, file]));
+  for (const key of [...screeningWatch]) {
+    const file = byKey.get(key);
+    const status = file ? statusOf(file) : null;
+    // "Uploaded" here means the list was read before the new job was visible; the next one will show it.
+    if (activeStatuses.has(status) || status === "UPLOADED") continue;
+    screeningWatch.delete(key);
+    if (status === "AWAITING_APPROVAL") screenedReady++;
+    else if (status === "FAILED" || status === "DEAD_LETTER") screenedFailed++;
+  }
+  if (screeningWatch.size) return "";
+  const parts = [];
+  if (screenedReady) parts.push(`${screenedReady} file${screenedReady === 1 ? "" : "s"} ready for review.`);
+  if (screenedFailed) parts.push(`${screenedFailed} could not be screened; see Failed.`);
+  screenedReady = 0;
+  screenedFailed = 0;
+  return parts.join(" ");
+}
+
+function forgetScreeningWatch() {
+  screeningWatch.clear();
+  screenedReady = 0;
+  screenedFailed = 0;
 }
 
 function reviewBulkApproval() {
@@ -244,7 +308,11 @@ async function bulkDelete() {
   const files = currentStorage?.files.filter(file => selectedKeys.has(file.key)
     && !activeStatuses.has(statusOf(file)) && statusOf(file) !== "AWAITING_APPROVAL") || [];
   if (!files.length) return;
-  if (!window.confirm(`Permanently delete ${files.length} selected file${files.length === 1 ? "" : "s"} and their indexed data?`)) return;
+  if (!await RagDialog.confirm({
+    title: `Delete ${files.length} selected file${files.length === 1 ? "" : "s"}?`,
+    message: "The files and their indexed data are removed permanently. This cannot be undone.",
+    confirmLabel: files.length === 1 ? "Delete file" : `Delete ${files.length} files`, danger: true
+  }) || bulkInProgress) return;
   let deleted = 0;
   const failures = [];
   for (const file of files) {

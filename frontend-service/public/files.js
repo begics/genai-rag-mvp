@@ -418,7 +418,8 @@ async function refreshData() {
     document.getElementById("folder-button").disabled = !isAuthenticated;
     lastUpdated.textContent = `Updated ${new Date().toLocaleTimeString()}`;
     actionPanel.hidden = true;
-    showNotice(`${storage.files.length} file${storage.files.length === 1 ? "" : "s"} in this workspace.`);
+    showNotice(screeningFinishedNotice(storage.files)
+      || `${storage.files.length} file${storage.files.length === 1 ? "" : "s"} in this workspace.`);
     hasActiveJobs = storage.files.some(file => activeStatuses.has(statusOf(file)));
     pollFailures = 0;
     if (hasActiveJobs) {
@@ -513,6 +514,7 @@ workspaceSelect.addEventListener("change", () => {
   defaultLibraryView = true;
   activeLibraryView = "needs-you";
   selectedKeys.clear();
+  forgetScreeningWatch();
   selectedFileKey = undefined;
   previewText = undefined;
   stopPolling();
@@ -593,6 +595,9 @@ document.getElementById("clear-queue-button").addEventListener("click", () => {
 });
 document.getElementById("upload-button").addEventListener("click", uploadSelectedFiles);
 document.getElementById("paper-import-form").addEventListener("submit", importPaper);
+const autoScreenBox = document.getElementById("auto-screen");
+autoScreenBox.checked = RagApi.autoScreen.enabled();
+autoScreenBox.addEventListener("change", () => RagApi.autoScreen.set(autoScreenBox.checked));
 const dropZone = document.getElementById("drop-zone");
 for (const eventName of ["dragenter", "dragover"]) {
   dropZone.addEventListener(eventName, event => {

@@ -170,3 +170,84 @@ body {
 .operating-banner { margin: 0 0 14px; padding: 10px 14px; border: 1px solid #e3c46b; border-radius: 10px;
   background: #fff6dc; color: #4f3a00; font-weight: 600; overflow-wrap: anywhere; }
 .operating-banner.mode-suspended { border-color: #e2a3a3; background: #fdeaea; color: #6d1c1c; }
+
+/* The one dialog for confirmations and short text input (dialog.js). */
+.app-dialog {
+  width: min(440px, calc(100vw - 32px));
+  padding: 22px;
+  border: 1px solid #e5ddce;
+  border-radius: 16px;
+  color: #263126;
+  background: #fffdf8;
+  box-shadow: 0 24px 60px #17203340;
+}
+
+.app-dialog::backdrop {
+  background: #17203380;
+}
+
+.app-dialog h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  overflow-wrap: anywhere;
+}
+
+.app-dialog p {
+  margin: 10px 0 0;
+  color: #4b574b;
+  font-size: .86rem;
+  line-height: 1.5;
+}
+
+.app-dialog label {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+  font-size: .82rem;
+  font-weight: 650;
+}
+
+.app-dialog input {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 11px;
+  border: 1px solid #b9b09d;
+  border-radius: 9px;
+  color: inherit;
+  background: #fff;
+  font: inherit;
+  font-size: 16px;
+}
+
+.app-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.app-dialog-actions .button {
+  min-height: 44px;
+  padding: 9px 16px;
+  border: 1px solid #b9b09d;
+  border-radius: 10px;
+  color: #263126;
+  background: #fffdf8;
+  font: inherit;
+  font-size: .86rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.app-dialog-actions .button.primary {
+  border-color: #4d7048;
+  color: #fff;
+  background: #4d7048;
+}
+
+.app-dialog-actions .button.app-dialog-danger {
+  border-color: #a12622;
+  color: #fff;
+  background: #a12622;
+}

@@ -333,6 +333,10 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
 
     assertThat(page.getByText("1 file uploaded. Not stored again because the same file is already in this "
         + "workspace: <b>copy</b>.txt (already here as report.txt).")).isVisible();
+    List<ApiCall> screened = apiCalls.stream()
+        .filter(call -> call.path().equals("/api/indexing-jobs/s3") && call.method().equals("POST")).toList();
+    assertEquals(1, screened.size(), "only the new file is screened, never the copy that was already there");
+    assertTrue(screened.getFirst().body().contains("uploads/w/1/a.txt"));
   }
 
   @Test
@@ -420,7 +424,7 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
             : original(url, options);
         }
         """);
-    page.onDialog(dialog -> dialog.accept());
+    confirmEveryDialog();
     page.locator("#bulk-index-button").click();
     page.locator("#bulk-stop-button").click();
     assertThat(page.locator("#page-status")).containsText("1 jobs cancelled");
@@ -474,7 +478,7 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
     page.locator("#search-input").fill("notes");
     page.locator("#select-all").check();
     assertThat(page.locator("#selected-count")).hasText("1 selected");
-    page.onDialog(dialog -> dialog.accept());
+    confirmEveryDialog();
     page.locator("#bulk-index-button").click();
     assertThat(page.locator("#page-status")).containsText("1 file submitted for screening");
     List<ApiCall> submissions = apiCalls.stream()

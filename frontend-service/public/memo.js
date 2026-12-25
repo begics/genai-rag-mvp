@@ -126,8 +126,11 @@
         window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
       }),
       ...(verify ? [button("Check against sources", "memo-verify", event => runCheck(event.currentTarget))] : []),
-      button("Clear", "memo-clear", () => {
-        if (!text.value || !window.confirm("Clear the memo? This cannot be undone.")) return;
+      button("Clear", "memo-clear", async () => {
+        if (!text.value || !await RagDialog.confirm({
+          title: "Clear the memo?", message: "The text is removed from this browser. This cannot be undone.",
+          confirmLabel: "Clear memo", danger: true
+        })) return;
         text.value = "";
         write("");
         updateCount();

@@ -103,8 +103,11 @@ async function uploadSelectedFiles() {
   isUploading = true;
   renderUploadQueue();
   showNotice(`Uploading ${files.length} files (${formatUploadBytes(files.reduce((total, file) => total + file.size, 0))})…`);
+  const workspaceId = activeWorkspaceId;
   let uploadedFiles = 0;
+  let failure = "";
   const duplicates = [];
+  const added = [];
   try {
     const batches = uploadRequestBatches(files);
     for (const [index, batch] of batches.entries()) {
@@ -122,6 +125,7 @@ async function uploadSelectedFiles() {
       // Files whose bytes are already in the workspace are not stored again; the server names the existing file.
       for (const upload of Array.isArray(stored) ? stored : []) {
         if (upload?.duplicateOf) duplicates.push(`${upload.filename} (already here as ${upload.duplicateOf})`);
+        else if (upload?.key) added.push(upload);
       }
       uploadedFiles += batch.length;
     }
@@ -134,27 +138,27 @@ async function uploadSelectedFiles() {
     const outcome = uploadedFiles
       ? `Upload partially completed: ${uploadedFiles} of ${files.length} files were confirmed.`
       : "Upload batch failed.";
-    showNotice(`${outcome} ${error.message} Refresh the library to confirm the result.`, true);
-    return;
+    failure = `${outcome} ${error.message} Refresh the library to confirm the result.`;
+    showNotice(failure, true);
+    if (!added.length) return;
   } finally {
     isUploading = false;
     renderUploadQueue();
   }
-  fileInput.value = "";
-  folderInput.value = "";
-  const added = files.length - duplicates.length;
-  const outcome = duplicates.length
-    ? `${added} file${added === 1 ? "" : "s"} uploaded. Not stored again because the same file is already in this workspace: `
-      + `${duplicates.slice(0, 5).join(", ")}${duplicates.length > 5 ? ` and ${duplicates.length - 5} more` : ""}.`
-    : `${files.length} file${files.length === 1 ? "" : "s"} uploaded. Choose “Screen” on a supported file to start review.`;
-  showNotice(outcome);
-  try {
-    await refreshData();
-    // The refresh reports the file count; the upload's outcome is what the person needs to read now.
-    showNotice(outcome);
-  } catch (error) {
-    showNotice(`Uploads completed, but the library could not be refreshed: ${error.message}`, true);
+  if (!failure) {
+    fileInput.value = "";
+    folderInput.value = "";
+    renderUploadQueue();
   }
+  const stored = files.length - duplicates.length;
+  const outcome = failure || (`${stored} file${stored === 1 ? "" : "s"} uploaded.` + (duplicates.length
+    ? ` Not stored again because the same file is already in this workspace: ${duplicates.slice(0, 5).join(", ")}${
+      duplicates.length > 5 ? ` and ${duplicates.length - 5} more` : ""}.` : ""));
+  showNotice(outcome, Boolean(failure));
+  // The refresh reports the file count; the outcome is announced after it, where it stays readable.
+  await refreshData();
+  if (pageStatus.classList.contains("error") && !failure) return;
+  await screenAddedFiles(added, workspaceId, outcome, Boolean(failure));
 }
 
 function formatUploadBytes(bytes) {
@@ -195,7 +199,9 @@ async function importPaper(event) {
   paperImportInProgress = true;
   button.disabled = true;
   showNotice("Importing the paper. This can take up to a minute…");
+  const workspaceId = activeWorkspaceId;
   let outcome;
+  let added = [];
   try {
     const response = await RagApi.request(isDoi ? "/api/uploads/doi" : "/api/uploads/arxiv", {
       method: "POST",
@@ -204,8 +210,9 @@ async function importPaper(event) {
     }, activeWorkspaceId);
     const upload = await RagApi.responseJson(response);
     input.value = "";
+    if (response.status === 201) added = [upload];
     outcome = response.status === 201
-      ? `Imported “${upload.filename}”. Choose “Screen” on it to start review.`
+      ? `Imported “${upload.filename}”.`
       : `“${upload.filename}” is already in this workspace.`;
   } catch (error) {
     if (error.status === 401) {
@@ -224,5 +231,5 @@ async function importPaper(event) {
   }
   // The refresh rewrites the status line, so the outcome is shown after it, unless the refresh failed.
   await refreshData();
-  if (!pageStatus.classList.contains("error")) showNotice(outcome);
+  if (!pageStatus.classList.contains("error")) await screenAddedFiles(added, workspaceId, outcome);
 }

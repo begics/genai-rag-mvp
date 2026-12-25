@@ -121,7 +121,8 @@ The system ingests text, PDF, DOCX/XLSX/PPTX, PNG/JPEG, and supported audio/vide
 The Files library supports individual checkboxes and **Select all matching files**
 (every file that matches the search/status/type filters, including files beyond the first 100 rows
 shown), including folder-uploaded files.
-**Screen selected** submits eligible files without automatically approving them.
+New uploads and imports are sent to screening automatically (switch this off with the checkbox under the drop zone;
+the choice is kept in the browser). Approval always stays with a person. **Screen selected** submits other eligible files without automatically approving them.
 **Review and approve selected** shows completed screening results together and
 requires explicit acknowledgement before starting indexing. Unready/unreadable
 items are skipped; partial failures are reported and failed files stay selected.

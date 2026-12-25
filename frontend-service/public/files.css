@@ -139,6 +139,8 @@ progress::-moz-progress-bar { border-radius: 999px; background: #315ee8; }
 .drop-zone strong { display: block; color: #354359; font-size: .8rem; }
 .drop-zone p { margin: 4px 0 0; color: var(--muted); font-size: .69rem; line-height: 1.45; }
 .choose-files { flex: 0 0 auto; }
+.auto-screen { display: flex; align-items: center; gap: 9px; width: fit-content; min-height: 32px; margin-top: 10px; color: #45566e; font-size: .74rem; cursor: pointer; }
+.auto-screen input { flex: 0 0 auto; width: 17px; height: 17px; }
 .upload-queue { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 11px; background: #fcfdff; }
 .workflow-ribbon {
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px;
@@ -237,6 +239,7 @@ tbody tr.is-selected { background: #f3f6ff; box-shadow: inset 3px 0 #5278f4; }
 .row-action.ask-file-action { color: #385836; border-color: #d3ddcb; background: #f5f8f0; }
 .row-action.ask-file-action:hover { border-color: #9caf91; background: #eef3e8; }
 .row-action.danger-action { color: var(--red); border-color: #f0d7d6; background: #fff8f7; }
+.group-row th { padding: 12px 14px 7px; color: #5f6b7b; background: #f8fafc; font-size: .72rem; font-weight: 700; text-align: left; }
 .empty-row { padding: 34px 20px; color: #8290a2; text-align: center; }
 .detail-panel { position: sticky; top: 16px; min-height: 340px; padding: 18px; }
 .detail-empty { display: grid; min-height: 300px; align-content: center; justify-items: center; text-align: center; }

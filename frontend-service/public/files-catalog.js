@@ -291,6 +291,7 @@ function catalogItem(result) {
 async function importCatalogResult(result, button, status) {
   button.disabled = true;
   status.textContent = "Importing…";
+  const workspaceId = activeWorkspaceId;
   const request = result.importKind === "DOI" ? ["/api/uploads/doi", { doi: result.importId }]
     : result.importKind === "TEXT" ? ["/api/uploads/catalog-text", { source: result.source, id: result.importId }]
       : ["/api/uploads/arxiv", { arxivId: result.importId }];
@@ -304,9 +305,10 @@ async function importCatalogResult(result, button, status) {
     catalogImported.add(catalogKey(result));
     button.textContent = "Imported";
     status.textContent = response.status === 201
-      ? `Imported as “${upload.filename}”. Choose “Screen” on it to start review.`
+      ? `Imported as “${upload.filename}”. Its progress is shown in the library.`
       : "Already in this workspace.";
     await refreshData();
+    if (response.status === 201) await screenAddedFiles([upload], workspaceId, `Imported “${upload.filename}”.`);
   } catch (error) {
     if (error.status === 401) {
       showAuthenticationRequired();

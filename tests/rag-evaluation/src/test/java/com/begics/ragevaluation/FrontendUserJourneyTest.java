@@ -128,11 +128,12 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
   }
 
   private void runJourney(String origin, Backend backend) {
-    page.onDialog(dialog -> dialog.accept());
+    confirmEveryDialog();
 
     // 1. Upload
     page.navigate(origin + "/files");
     page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+    page.locator("#auto-screen").uncheck();
     page.locator("#file-input").setInputFiles(new FilePayload(
         "journey.txt", "text/plain", "A short document about the maintenance window.".getBytes(StandardCharsets.UTF_8)));
     page.locator("#upload-button").click();
@@ -189,9 +190,10 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
 
   /** Upload and screen a file, then reject it at review: it must never become searchable. */
   private void runRejection(String origin, Backend backend) {
-    page.onDialog(dialog -> dialog.accept());
+    confirmEveryDialog();
     page.navigate(origin + "/files");
     page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+    page.locator("#auto-screen").uncheck();
     page.locator("#file-input").setInputFiles(new FilePayload(
         "journey.txt", "text/plain", "Content that will be rejected.".getBytes(StandardCharsets.UTF_8)));
     page.locator("#upload-button").click();
@@ -225,10 +227,11 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
 
   /** Indexing fails after approval: the failure is visible, nothing is searchable, and a retry recovers. */
   private void runFailedIndexing(String origin, Backend backend) {
-    page.onDialog(dialog -> dialog.accept());
+    confirmEveryDialog();
     backend.failNextApproval = true;
     page.navigate(origin + "/files");
     page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+    page.locator("#auto-screen").uncheck();
     page.locator("#file-input").setInputFiles(new FilePayload(
         "journey.txt", "text/plain", "A document whose indexing fails once.".getBytes(StandardCharsets.UTF_8)));
     page.locator("#upload-button").click();
@@ -274,12 +277,13 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
    */
   @Test
   void tryAgainNeverCreatesTwoJobsInBothClients() {
-    page.onDialog(dialog -> dialog.accept());
+    confirmEveryDialog();
     for (String origin : List.of(baseUrl)) {
       Backend backend = install();
       backend.failNextApproval = true;
       page.navigate(origin + "/files");
       page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+      page.locator("#auto-screen").uncheck();
       page.locator("#file-input").setInputFiles(new FilePayload(
           "journey.txt", "text/plain", "A document whose indexing fails once.".getBytes(StandardCharsets.UTF_8)));
       page.locator("#upload-button").click();
@@ -331,8 +335,6 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
    */
   @Test
   void creatingAWorkspaceAgainAfterALostAnswerReusesTheKeyInBothClients() {
-    java.util.concurrent.atomic.AtomicReference<String> name = new java.util.concurrent.atomic.AtomicReference<>();
-    page.onDialog(dialog -> dialog.accept(name.get())); // registered once: the page outlives the loop
     for (String origin : List.of(baseUrl)) {
       currentOrigin = origin;
       java.util.concurrent.atomic.AtomicBoolean answerLost = new java.util.concurrent.atomic.AtomicBoolean(true);
@@ -351,17 +353,20 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
       page.waitForFunction("() => isAuthenticated && !!currentStorage");
       page.waitForFunction("() => !document.getElementById('workspace-create').disabled");
 
-      name.set("Project Alpha");
       page.locator("#workspace-create").click();
+      page.locator("#app-dialog-input").fill("Project Alpha");
+      page.locator("#app-dialog-confirm").click();
       waitForRequests(keys, 1);
       page.waitForFunction("() => document.querySelector('#chat-status').classList.contains('error')");
-      name.set("Project Beta");
       page.locator("#workspace-create").click();
+      page.locator("#app-dialog-input").fill("Project Beta");
+      page.locator("#app-dialog-confirm").click();
       waitForRequests(keys, 2);
       page.waitForFunction("() => document.querySelector('#chat-status').classList.contains('error')");
-      name.set("Project Beta");
       answerLost.set(false);
       page.locator("#workspace-create").click();
+      page.locator("#app-dialog-input").fill("Project Beta");
+      page.locator("#app-dialog-confirm").click();
       waitForRequests(keys, 3);
 
       assertTrue(keys.stream().noneMatch(key -> key.equals("null") || key.isBlank()), origin + " " + keys);
@@ -509,6 +514,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
     page.waitForFunction("() => isAuthenticated && !!currentStorage");
     assertThat(page.locator("#workspace")).hasAttribute("data-view", "prepare");
     assertThat(page.locator("#wizard-upload-step")).isVisible();
+    page.locator("#auto-screen").uncheck();
     page.locator("#file-input").setInputFiles(new FilePayload(
         "journey.txt", "text/plain", text.getBytes(StandardCharsets.UTF_8)));
     page.locator("#upload-button").click();
@@ -693,9 +699,10 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
 
   /** Three files in one upload: screen them together, approve them together, then delete them together. */
   private void runBatch(String origin, BatchBackend backend) {
-    page.onDialog(dialog -> dialog.accept());
+    confirmEveryDialog();
     page.navigate(origin + "/files");
     page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+    page.locator("#auto-screen").uncheck();
     page.locator("#file-input").setInputFiles(new FilePayload[] {
         new FilePayload("alpha.txt", "text/plain", "First document.".getBytes(StandardCharsets.UTF_8)),
         new FilePayload("beta.txt", "text/plain", "Second document.".getBytes(StandardCharsets.UTF_8)),
@@ -746,6 +753,56 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
   }
 
   @Test
+  void uploadedFilesAreScreenedWithoutAClickAndTheirCompletionIsAnnounced() {
+    BatchBackend backend = installBatch();
+    page.navigate(baseUrl + "/files");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+    assertThat(page.locator("#auto-screen")).isChecked();
+    page.locator("#file-input").setInputFiles(new FilePayload[] {
+        new FilePayload("alpha.txt", "text/plain", "First document.".getBytes(StandardCharsets.UTF_8)),
+        new FilePayload("beta.txt", "text/plain", "Second document.".getBytes(StandardCharsets.UTF_8)),
+        new FilePayload("gamma.txt", "text/plain", "Third document.".getBytes(StandardCharsets.UTF_8))});
+    page.locator("#upload-button").click();
+    assertThat(page.locator("#page-status")).hasText(
+        "3 files uploaded. Screening has started; you will be told here when they are ready for review.");
+    assertEquals(List.of("upload", "screen", "screen", "screen"), List.copyOf(backend.calls));
+
+    // One file is ready while two still run: the running ones stay visible in their own group, below the decision.
+    backend.status.put(UPLOADS + "gamma.txt", "AWAITING_APPROVAL");
+    page.evaluate("() => refreshData()");
+    assertThat(page.locator("#files-heading")).hasText("Needs you");
+    assertThat(page.locator("#needs-you-tab-count")).hasText("1");
+    assertThat(page.locator("#file-rows tr")).hasCount(4);
+    assertThat(page.locator("#file-rows tr").first()).containsText("gamma.txt");
+    assertThat(page.locator("#file-rows tr").nth(1)).hasText("In progress (2). Nothing to do yet.");
+
+    backend.status.put(UPLOADS + "alpha.txt", "AWAITING_APPROVAL");
+    backend.status.put(UPLOADS + "beta.txt", "FAILED");
+    page.evaluate("() => refreshData()");
+    assertThat(page.locator("#page-status"))
+        .hasText("2 files ready for review. 1 could not be screened; see Failed.");
+    assertThat(page.locator("#file-rows .group-row")).hasCount(0);
+    assertTrue(!backend.calls.contains("approve"), "screening never approves a file");
+  }
+
+  @Test
+  void switchingAutomaticScreeningOffIsRememberedAndLeavesTheFileForAManualStart() {
+    BatchBackend backend = installBatch();
+    page.navigate(baseUrl + "/files");
+    page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+    page.locator("#auto-screen").uncheck();
+    page.reload();
+    page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+    assertThat(page.locator("#auto-screen")).not().isChecked();
+    page.locator("#file-input").setInputFiles(
+        new FilePayload("alpha.txt", "text/plain", "First document.".getBytes(StandardCharsets.UTF_8)));
+    page.locator("#upload-button").click();
+    assertThat(page.locator("#page-status")).hasText(
+        "1 file uploaded. Choose “Screen” on a supported file to start review.");
+    assertEquals(List.of("upload"), List.copyOf(backend.calls));
+  }
+
+  @Test
   void aThreeFileBatchIsScreenedApprovedAndDeletedTogetherInTheNextClient() {
     runBatch(nextBaseUrl, installBatch());
   }
@@ -766,9 +823,10 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
    * fails at screening and is retried. Each outcome must stay on its own file.
    */
   private void runMixedBatch(String origin, BatchBackend backend) {
-    page.onDialog(dialog -> dialog.accept());
+    confirmEveryDialog();
     page.navigate(origin + "/files");
     page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+    page.locator("#auto-screen").uncheck();
     page.locator("#file-input").setInputFiles(new FilePayload[] {
         new FilePayload("alpha.txt", "text/plain", "First document.".getBytes(StandardCharsets.UTF_8)),
         new FilePayload("beta.txt", "text/plain", "Second document.".getBytes(StandardCharsets.UTF_8)),
@@ -866,6 +924,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
     page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
     FilePayload[] payloads = backend.names.stream().map(name -> new FilePayload(
         name, "text/plain", ("Document " + name + ".").getBytes(StandardCharsets.UTF_8))).toArray(FilePayload[]::new);
+    page.locator("#auto-screen").uncheck();
     page.locator("#file-input").setInputFiles(payloads);
     page.locator("#upload-button").click();
     page.waitForFunction("(n) => currentStorage.files.length === n", count);
@@ -887,7 +946,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
   /** The server allows ten approvals a minute per client; a bulk approve of more files must wait, not fail. */
   @Test
   void aBulkApproveWaitsOutARateLimitAndFinishesEveryFileInBothClients() {
-    page.onDialog(dialog -> dialog.accept());
+    confirmEveryDialog();
     for (String origin : List.of(baseUrl)) {
       BatchBackend backend = installBatch();
       backend.rateLimitedApprovals.add(11); // the eleventh approval is refused once
@@ -907,6 +966,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
     backend.names = java.util.stream.IntStream.rangeClosed(1, count).mapToObj(i -> String.format("doc-%02d.txt", i)).toList();
     page.navigate(origin + "/files");
     page.waitForFunction("() => isAuthenticated && !!currentStorage && !refreshInProgress");
+    page.locator("#auto-screen").uncheck();
     page.locator("#file-input").setInputFiles(backend.names.stream().map(name -> new FilePayload(
         name, "text/plain", ("Document " + name + ".").getBytes(StandardCharsets.UTF_8))).toArray(FilePayload[]::new));
     page.locator("#upload-button").click();
@@ -919,7 +979,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
   /** The server allows 30 deletes a minute per client; a bulk delete of more files must wait, not fail. */
   @Test
   void aBulkDeleteWaitsOutARateLimitAndDeletesEveryFileInBothClients() {
-    page.onDialog(dialog -> dialog.accept());
+    confirmEveryDialog();
     for (String origin : List.of(baseUrl)) {
       BatchBackend backend = installBatch();
       backend.rateLimitedDeletes.add(2);
@@ -936,7 +996,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
   /** Stopping many jobs hits the 30 a minute cancel limit the same way. */
   @Test
   void aBulkStopWaitsOutARateLimitAndCancelsEveryJobInBothClients() {
-    page.onDialog(dialog -> dialog.accept());
+    confirmEveryDialog();
     for (String origin : List.of(baseUrl)) {
       BatchBackend backend = installBatch();
       backend.rateLimitedCancels.add(2);
@@ -958,7 +1018,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
   /** A limit that does not clear after one wait is reported for that file, and the others still finish. */
   @Test
   void aRateLimitThatDoesNotClearIsReportedForThatFileInBothClients() {
-    page.onDialog(dialog -> dialog.accept());
+    confirmEveryDialog();
     for (String origin : List.of(baseUrl)) {
       BatchBackend backend = installBatch();
       backend.rateLimitedApprovals.addAll(List.of(2, 3)); // the second file is refused, and so is its retry
@@ -1087,6 +1147,7 @@ class FrontendUserJourneyTest extends FrontendSmokeSupport {
       assertThat(page.locator("#selected-count")).hasText("0 selected");
 
       // An upload goes to the workspace that is active, and appears only there.
+      page.locator("#auto-screen").uncheck();
       page.locator("#file-input").setInputFiles(new FilePayload(
           "uploaded.txt", "text/plain", "Belongs to Project Alpha.".getBytes(StandardCharsets.UTF_8)));
       page.locator("#upload-button").click();

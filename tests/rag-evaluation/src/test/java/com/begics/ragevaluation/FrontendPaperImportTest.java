@@ -87,7 +87,7 @@ class FrontendPaperImportTest extends FrontendSmokeSupport {
       importPaper(" 2401.01234 ");
 
       assertThat(page.locator("#page-status"))
-          .hasText("Imported “arxiv-2401.01234.pdf”. Choose “Screen” on it to start review.");
+          .hasText("Imported “arxiv-2401.01234.pdf”. Screening has started; you will be told here when it is ready for review.");
       assertThat(page.locator("#page-status")).not().hasClass(java.util.regex.Pattern.compile("\\berror\\b"));
       assertThat(page.locator("#paper-import-id")).hasValue("");
       assertThat(page.locator("#paper-import-button")).isEnabled();
@@ -118,7 +118,7 @@ class FrontendPaperImportTest extends FrontendSmokeSupport {
 
       importPaper("10.48550/arXiv.1706.03762");
       assertThat(page.locator("#page-status")).hasText(
-          "Imported “arxiv-1706.03762.pdf”. Choose “Screen” on it to start review.");
+          "Imported “arxiv-1706.03762.pdf”. Screening has started; you will be told here when it is ready for review.");
       assertEquals(1, imports.size());
       assertTrue(imports.getFirst().url().endsWith("/api/uploads/doi"), imports.getFirst().url());
       assertEquals("{\"doi\":\"10.48550/arXiv.1706.03762\"}", bodyOf(imports.getFirst()));

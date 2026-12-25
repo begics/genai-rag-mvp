@@ -35,7 +35,7 @@ function emptyRow(message) {
   const row = document.createElement("tr");
   const cell = document.createElement("td");
   cell.className = "empty-row";
-  cell.colSpan = 6;
+  cell.colSpan = 7;
   cell.textContent = message;
   row.append(cell);
   return row;
@@ -280,10 +280,10 @@ function filteredFiles() {
   const search = searchInput.value.trim().toLocaleLowerCase();
   const status = statusFilter.value;
   const type = typeFilter.value;
-  return sortedFiles((currentStorage?.files || []).filter(file => {
+  const matching = sortedFiles((currentStorage?.files || []).filter(file => {
     const fileStatus = statusOf(file);
     const matchesView = activeLibraryView === "all"
-      || (activeLibraryView === "needs-you" && needsYou(file))
+      || (activeLibraryView === "needs-you" && (needsYou(file) || activeStatuses.has(fileStatus)))
       || (activeLibraryView === "active" && activeStatuses.has(fileStatus))
       || (activeLibraryView === "indexed" && file.indexed)
       || (activeLibraryView === "failed" && isFailed(file));
@@ -293,6 +293,24 @@ function filteredFiles() {
     const matchesType = type === "all" || classifyFile(file) === type;
     return matchesView && matchesSearch && matchesStatus && matchesType;
   }));
+  // "Needs you" also lists what is still running, below the files waiting for a decision.
+  return activeLibraryView === "needs-you"
+    ? [...matching.filter(needsYou), ...matching.filter(file => !needsYou(file))] : matching;
+}
+
+const inProgressRow = document.createElement("tr");
+
+function inProgressHeading(count) {
+  if (!inProgressRow.firstChild) {
+    inProgressRow.className = "group-row";
+    const heading = document.createElement("th");
+    heading.colSpan = 7;
+    heading.scope = "colgroup";
+    inProgressRow.append(heading);
+  }
+  const text = `In progress (${count}). Nothing to do yet.`;
+  if (inProgressRow.firstChild.textContent !== text) inProgressRow.firstChild.textContent = text;
+  return inProgressRow;
 }
 
 function renderStats(storage) {
@@ -323,8 +341,8 @@ function renderStats(storage) {
   document.getElementById("workflow-next").textContent = !storage
     ? "Load a workspace to see the next step."
     : review ? "Next: open Needs review, inspect the evidence, and decide whether to approve."
-    : screenable ? "Next: select supported uploaded files in the library and choose Screen selected."
-    : active ? "Processing is in progress; refresh or wait for the next update."
+    : screenable ? "Next: select the uploaded files in the library and choose Screen selected."
+    : active ? "Nothing to do now. Files being screened appear under Needs you when they are ready for review."
     : searchable ? "Searchable files are ready to use in Ask."
     : files.length ? "Inspect file statuses in the library for available actions."
     : "Next: choose files to upload.";
@@ -543,7 +561,9 @@ function renderFiles() {
 
   const desired = [];
   const liveKeys = new Set();
+  const running = activeLibraryView === "needs-you" ? visibleFiles.filter(file => !needsYou(file)) : [];
   for (const file of shownFiles) {
+    if (file === running[0]) desired.push(inProgressHeading(running.length));
     const status = statusOf(file);
     const job = jobForFile(file);
     // A row is rebuilt only when something it shows or does has changed; otherwise the same element is kept,

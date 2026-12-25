@@ -27,6 +27,22 @@
 
   form.addEventListener("submit", async event => {
     event.preventDefault();
+    if (select.value === "SUSPENDED") {
+      if (!reason.value.trim()) {
+        status.textContent = "Not changed. Enter a reason: everyone sees it while the service is suspended.";
+        reason.focus();
+        return;
+      }
+      if (!await RagDialog.confirm({
+        title: "Suspend the service for everyone?",
+        message: "Questions, uploads, imports and searches are refused and indexing pauses until you choose another mode. "
+          + "Nothing is deleted. Everyone sees your reason.",
+        confirmLabel: "Suspend service", danger: true
+      })) {
+        status.textContent = "Not changed.";
+        return;
+      }
+    }
     apply.disabled = true;
     status.textContent = "Applying…";
     try {

@@ -32,7 +32,11 @@ public class OperatingModeController {
   public OperatingModeStore.State change(Authentication authentication,
       @jakarta.validation.Valid @RequestBody ModeChange change) {
     try {
-      return modes.set(OperatingMode.parse(change.mode()), change.reason(), authentication.getName());
+      OperatingMode mode = OperatingMode.parse(change.mode());
+      if (mode == OperatingMode.SUSPENDED && (change.reason() == null || change.reason().isBlank())) {
+        throw new IllegalArgumentException("Suspending the service needs a reason; everyone sees it");
+      }
+      return modes.set(mode, change.reason(), authentication.getName());
     } catch (IllegalArgumentException invalid) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, invalid.getMessage());
     }

@@ -561,6 +561,19 @@ abstract class FrontendSmokeSupport {
     return json.replaceAll("\\s*\\R\\s*", "");
   }
 
+  /** Chooses the named action in every dialog the page opens from now on, also after a navigation. */
+  void confirmEveryDialog() {
+    String script = """
+        (() => {
+          if (window.__confirmsDialogs) return;
+          window.__confirmsDialogs = true;
+          new MutationObserver(() => document.querySelector('#app-dialog[open] #app-dialog-confirm')?.click())
+            .observe(document, {subtree: true, childList: true, attributes: true, attributeFilter: ['open']});
+        })()""";
+    page.addInitScript(script);
+    page.evaluate(script);
+  }
+
   static void json(HttpExchange exchange, int status, String body) throws IOException {
     respond(exchange, status, "application/json", body);
   }

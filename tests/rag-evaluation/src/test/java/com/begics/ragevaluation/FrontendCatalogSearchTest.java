@@ -158,7 +158,7 @@ class FrontendCatalogSearchTest extends FrontendSmokeSupport {
     var items = page.locator("#catalog-results .catalog-result");
     items.first().locator("button.catalog-import").click();
     assertThat(items.first().locator(".catalog-import-status"))
-        .hasText("Imported as “paper.pdf”. Choose “Screen” on it to start review.");
+        .hasText("Imported as “paper.pdf”. Its progress is shown in the library.");
     assertThat(items.first().locator("button.catalog-import")).hasText("Imported");
     assertThat(items.first().locator("button.catalog-import")).isDisabled();
     items.nth(1).locator("button.catalog-import").click();
@@ -188,7 +188,7 @@ class FrontendCatalogSearchTest extends FrontendSmokeSupport {
     item.locator("button.catalog-import").click();
 
     assertThat(item.locator(".catalog-import-status"))
-        .hasText("Imported as “Pride and Prejudice - gutenberg-1342.txt”. Choose “Screen” on it to start review.");
+        .hasText("Imported as “Pride and Prejudice - gutenberg-1342.txt”. Its progress is shown in the library.");
     assertEquals(List.of("{\"source\":\"GUTENBERG\",\"id\":\"1342\"}"), imports);
 
     page.unrouteAll();

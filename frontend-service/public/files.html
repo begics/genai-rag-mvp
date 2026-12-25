@@ -21,6 +21,7 @@
   <link rel="stylesheet" href="/app-shell.css">
   <link rel="stylesheet" href="/theme-dark.css">
   <script src="/api-client.js" defer></script>
+  <script src="/dialog.js" defer></script>
   <script src="/progress-model.js" defer></script>
   <script src="/charts.js" defer></script>
   <script src="/files-library.js" defer></script>
@@ -146,6 +147,10 @@
         <input id="folder-input" class="visually-hidden" type="file" tabindex="-1" webkitdirectory directory multiple
                aria-label="Choose a folder to upload">
       </div>
+      <label class="auto-screen">
+        <input id="auto-screen" type="checkbox" checked>
+        <span>Screen new files automatically. You still approve each file before it can be searched.</span>
+      </label>
       <div class="upload-queue" id="upload-queue" hidden>
         <div class="queue-heading">
           <strong id="queue-count">0 files selected</strong>
@@ -325,7 +330,7 @@
             <thead>
               <tr><th scope="col"><span class="visually-hidden">Select</span></th><th scope="col" aria-sort="none" data-sort-column="name"><button type="button" class="sort-button" data-sort-toggle="name">File</button></th><th scope="col" aria-sort="none" data-sort-column="status"><button type="button" class="sort-button" data-sort-toggle="status">Status</button></th><th scope="col" aria-sort="none" data-sort-column="size"><button type="button" class="sort-button" data-sort-toggle="size">Size</button></th><th scope="col">Details</th><th scope="col">Next</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
             </thead>
-            <tbody id="file-rows"><tr><td class="empty-row" colspan="6">Loading files…</td></tr></tbody>
+            <tbody id="file-rows"><tr><td class="empty-row" colspan="7">Loading files…</td></tr></tbody>
           </table>
         </div>
         <div class="table-more" id="files-more" hidden>

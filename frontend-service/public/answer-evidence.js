@@ -42,6 +42,21 @@
     }
   }
 
+  // Sends an imported paper to screening, as the Library does. False when it is switched off or could not start.
+  async function startScreening(upload, workspaceId) {
+    if (!RagApi.autoScreen.enabled() || !upload?.key) return false;
+    try {
+      await RagApi.responseJson(await RagApi.request("/api/indexing-jobs/s3", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify({ key: upload.key })
+      }, workspaceId));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   // One plain sentence about the evidence check before the answer was written; null when there is nothing to say.
   function retrievalNote(metadata) {
     const check = metadata?.retrieval;
@@ -95,10 +110,11 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ arxivId: paper.arxivId })
           }, workspaceId);
-          await RagApi.responseJson(response);
-          status.textContent = response.status === 201
-            ? "Imported. Screen it in the Library to make it searchable."
-            : "Already in this workspace.";
+          const upload = await RagApi.responseJson(response);
+          status.textContent = response.status !== 201 ? "Already in this workspace."
+            : await startScreening(upload, workspaceId)
+              ? "Imported and being screened. Approve it in the Library to make it searchable."
+              : "Imported. Screen it in the Library to make it searchable.";
         } catch (error) {
           importButton.disabled = false;
           status.textContent = `Not imported. ${error.message || "Try again."}`;

@@ -62,7 +62,10 @@ class FrontendLibraryTableTest extends FrontendSmokeSupport {
     chip("all");
     assertEquals(5, shownFiles().size());
     chip("needs-you");
-    assertEquals(List.of("broken.pdf", "new.txt", "review.pdf"), shownFiles().stream().sorted().toList());
+    // The three counted files come first; what still runs follows under its own heading.
+    assertEquals(List.of("broken.pdf", "new.txt", "review.pdf"), shownFiles().stream().limit(3).sorted().toList());
+    assertThat(page.locator("#file-rows tr").nth(3)).hasText("In progress (1). Nothing to do yet.");
+    assertEquals("running.pdf", shownFiles().get(3));
     chip("active");
     assertEquals(List.of("running.pdf"), shownFiles());
     chip("indexed");

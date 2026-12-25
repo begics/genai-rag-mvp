@@ -1396,6 +1396,9 @@
 :where(:root[data-theme="dark"]) .drop-zone p {
   color: var(--muted);
 }
+:where(:root[data-theme="dark"]) .auto-screen {
+  color: #9ea7b3;
+}
 :where(:root[data-theme="dark"]) .upload-queue {
   border: 1px solid var(--line);
   background: #15171b;
@@ -1614,6 +1617,10 @@
   color: var(--red);
   border-color: #342929;
   background: #1d1817;
+}
+:where(:root[data-theme="dark"]) .group-row th {
+  color: #9ea7b3;
+  background: #181b1e;
 }
 :where(:root[data-theme="dark"]) .empty-row {
   color: #9ea7b3;
@@ -2176,4 +2183,36 @@
   border-color: #524040;
   background: #241d1d;
   color: #e08585;
+}
+:where(:root[data-theme="dark"]) .app-dialog {
+  border: 1px solid #3d3830;
+  color: #c0cdc0;
+  background: #1d1b17;
+  box-shadow: 0 24px 60px #c6cad240;
+}
+:where(:root[data-theme="dark"]) .app-dialog::backdrop {
+  background: #c6cad280;
+}
+:where(:root[data-theme="dark"]) .app-dialog p {
+  color: #a2afa2;
+}
+:where(:root[data-theme="dark"]) .app-dialog input {
+  border: 1px solid #686152;
+  color: inherit;
+  background: #171717;
+}
+:where(:root[data-theme="dark"]) .app-dialog-actions .button {
+  border: 1px solid #686152;
+  color: #c0cdc0;
+  background: #1d1b17;
+}
+:where(:root[data-theme="dark"]) .app-dialog-actions .button.primary {
+  border-color: #96aa93;
+  color: #fff;
+  background: #4d7048;
+}
+:where(:root[data-theme="dark"]) .app-dialog-actions .button.app-dialog-danger {
+  border-color: #a12622;
+  color: #fff;
+  background: #a12622;
 }

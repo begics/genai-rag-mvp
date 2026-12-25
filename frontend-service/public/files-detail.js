@@ -356,6 +356,7 @@ async function submitForScreening(file) {
       headers: { "Content-Type": "application/json", "Idempotency-Key": screeningIdempotencyKey(file) },
       body: JSON.stringify({ key: file.key })
     });
+    screeningWatch.add(file.key);
     // A refresh announces the file count, so the outcome is announced after it, where it stays readable.
     await refreshData();
     showNotice(`${file.filename} was submitted. Review it after screening completes.`);
@@ -369,7 +370,11 @@ async function submitForScreening(file) {
 async function reviewJobAction(job, action) {
   if (bulkInProgress) return;
   const isReject = action === "reject";
-  if (isReject && !window.confirm("Reject this file? Its extracted text will be discarded and not indexed.")) return;
+  if (isReject && !await RagDialog.confirm({
+    title: "Reject this file?", message: "Its extracted text is discarded and the file is not indexed.",
+    confirmLabel: "Reject file", danger: true
+  })) return;
+  if (bulkInProgress) return;
   try {
     showNotice(isReject ? "Rejecting file…" : "Approving file for indexing…");
     await apiRequest(`/api/indexing-jobs/${encodeURIComponent(job.id)}/${action}`, { method: "POST" });
@@ -447,7 +452,11 @@ async function markReplaced(indexedDocument, replacementId, notice) {
 }
 
 async function deleteFile(file) {
-  if (!window.confirm(`Delete "${file.filename}" from storage and remove its indexed data? This cannot be undone.`)) return;
+  if (!await RagDialog.confirm({
+    title: `Delete “${file.filename}”?`,
+    message: "The file is removed from storage together with its indexed data. This cannot be undone.",
+    confirmLabel: "Delete file", danger: true
+  })) return;
   try {
     await apiRequest(`/api/uploads?${new URLSearchParams({ key: file.key })}`, { method: "DELETE" });
     selectedKeys.delete(file.key);

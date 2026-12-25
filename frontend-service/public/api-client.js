@@ -81,5 +81,26 @@
     return send();
   }
 
-  window.RagApi = Object.freeze({ responseJson, getCsrfToken, request });
+  // Whether an added file is sent to screening straight away: on unless this browser switched it off in the Library.
+  // Screening only prepares the review; a person still approves every file before it can be searched.
+  const autoScreenKey = "rag-auto-screen";
+  const autoScreen = Object.freeze({
+    enabled() {
+      try {
+        return localStorage.getItem(autoScreenKey) !== "off";
+      } catch {
+        return true;
+      }
+    },
+    set(on) {
+      try {
+        if (on) localStorage.removeItem(autoScreenKey);
+        else localStorage.setItem(autoScreenKey, "off");
+      } catch {
+        // Without browser storage the choice lasts until the page is closed.
+      }
+    }
+  });
+
+  window.RagApi = Object.freeze({ responseJson, getCsrfToken, request, autoScreen });
 })();

@@ -101,7 +101,7 @@ class FrontendCorrectiveRagTest extends FrontendSmokeSupport {
     assertThat(section.locator("a[href='/files']")).hasText("Open the Library");
 
     section.locator("button.paper-import").click();
-    assertThat(section.locator(".paper-status")).hasText("Imported. Screen it in the Library to make it searchable.");
+    assertThat(section.locator(".paper-status")).hasText("Imported and being screened. Approve it in the Library to make it searchable.");
     assertThat(section.locator("button.paper-import")).isDisabled();
     assertEquals(1, imports.size());
     assertTrue(imports.getFirst().startsWith("{\"arxivId\":\"1706.03762\"}|" + WORKSPACE_ID + "|"), imports.getFirst());

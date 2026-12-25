@@ -62,7 +62,7 @@ class FrontendLibraryVersionsTest extends FrontendSmokeSupport {
   void aDeletedFileIsStillAnnouncedAfterTheLibraryRefreshes() {
     library();
     page.route("**/api/uploads?*", route -> route.fulfill(new Route.FulfillOptions().setStatus(204)));
-    page.onDialog(dialog -> dialog.accept());
+    confirmEveryDialog();
     open("policy-v3.txt");
     page.locator("#detail-content").getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
         new com.microsoft.playwright.Locator.GetByRoleOptions().setName("Delete file")).click();

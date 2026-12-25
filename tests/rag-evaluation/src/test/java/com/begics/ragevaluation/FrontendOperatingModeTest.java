@@ -47,8 +47,19 @@ class FrontendOperatingModeTest extends FrontendSmokeSupport {
     assertThat(page.locator("#operating-mode-status")).containsText("Current mode: Normal");
 
     page.locator("#operating-mode-select").selectOption("SUSPENDED");
+    page.locator("#operating-mode-apply").click();
+    assertThat(page.locator("#operating-mode-status")).containsText("Enter a reason");
+    assertThat(page.locator("#app-dialog")).hasCount(0);
+
     page.locator("#operating-mode-reason").fill("  Provider outage ");
     page.locator("#operating-mode-apply").click();
+    assertThat(page.locator("#app-dialog")).containsText("Questions, uploads, imports and searches are refused");
+    page.locator("#app-dialog-cancel").click();
+    assertThat(page.locator("#operating-mode-status")).hasText("Not changed.");
+    assertEquals(null, sent.get());
+
+    page.locator("#operating-mode-apply").click();
+    page.locator("#app-dialog-confirm").click();
 
     assertThat(page.locator("#operating-mode-status")).containsText("Current mode: Suspended. Set by smoke-user");
     assertEquals("{\"mode\":\"SUSPENDED\",\"reason\":\"Provider outage\"}", sent.get());

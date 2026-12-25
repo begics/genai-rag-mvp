@@ -35,6 +35,7 @@ final class BrowserEvaluation {
     page.navigate(session.baseUrl() + "/files");
     page.locator("#workspace-select:not([disabled])").waitFor();
     page.locator("#workspace-select").selectOption(workspace);
+    page.locator("#auto-screen").uncheck(); // the session screens and approves the file below
     page.locator("#file-input").setInputFiles(new FilePayload(filename, "text/plain",
         body.getBytes(StandardCharsets.UTF_8)));
     Response upload = page.waitForResponse(

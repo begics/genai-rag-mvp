@@ -107,11 +107,15 @@ class FrontendMemoTest extends FrontendSmokeSupport {
     assertEquals("memo.md", download.suggestedFilename());
     assertEquals("# Findings\n\nThe clinic opens at eight.", Files.readString(download.path()));
 
-    page.onceDialog(dialog -> dialog.dismiss());
     page.locator("#memo-panel .memo-clear").click();
+    assertThat(page.locator("#app-dialog")).containsText("This cannot be undone.");
+    assertThat(page.locator("#app-dialog-cancel")).isFocused();
+    page.keyboard().press("Escape");
+    assertThat(page.locator("#app-dialog")).hasCount(0);
+    assertThat(page.locator("#memo-panel .memo-clear")).isFocused();
     assertThat(text).hasValue("# Findings\n\nThe clinic opens at eight.");
-    page.onceDialog(dialog -> dialog.accept());
     page.locator("#memo-panel .memo-clear").click();
+    page.locator("#app-dialog-confirm").click();
     assertThat(text).hasValue("");
     assertThat(page.locator("#memo-panel .memo-status")).hasText("Memo cleared.");
     assertEquals(null, page.evaluate("() => Object.keys(localStorage).find(key => key.startsWith('rag-memo:')) ?? null"));

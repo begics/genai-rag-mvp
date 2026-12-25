@@ -17,6 +17,7 @@ only). Takes effect on every rag-service instance within three seconds.
 | Read-only | reading, questions, MCP, feedback, Admin | uploads, imports, catalog search, document changes, indexing requests, self-improvement |
 | Suspended | reading, feedback, Admin | every other write, including questions; the indexing retry loop pauses |
 
+Suspending needs a reason (everyone sees it) and a confirmation in Admin; the API answers 400 without one.
 Use Suspended when a provider misbehaves or costs run away, Read-only during an index rebuild or a storage incident.
 
 **Spend guard** (off by default; CHF 5 a month on the integration VM, set in `compose.integration_test.yaml`). With `RAG_SPEND_SUSPEND_AT_CHF` set above 0, rag-service checks every five minutes
