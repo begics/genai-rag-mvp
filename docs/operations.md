@@ -19,7 +19,7 @@ only). Takes effect on every rag-service instance within three seconds.
 
 Use Suspended when a provider misbehaves or costs run away, Read-only during an index rebuild or a storage incident.
 
-**Spend guard** (off by default). With `RAG_SPEND_SUSPEND_AT_CHF` set above 0, rag-service checks every five minutes
+**Spend guard** (off by default; CHF 5 a month on the integration VM, set in `compose.integration_test.yaml`). With `RAG_SPEND_SUSPEND_AT_CHF` set above 0, rag-service checks every five minutes
 and switches to Suspended, as `spend-guard` with the amounts as the reason, once this UTC month's known provider spend
 reaches that amount. Known spend is the estimated cost of priced calls, so the bill can be higher. The guard acts once
 a month: after an administrator switches back, it does not suspend again until the next month.

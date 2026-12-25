@@ -39,7 +39,9 @@ only access boundary for actions that incur provider charges.
   own backup (`~/backups/genai-rag-mvp/20261225T092314Z-before-5238403`), which was fetched to the workstation and
   passed `restore-drill.sh`. The VM runs `integration-20261225-5238403` with `integration-20261224-121af7d` kept for
   rollback. On both: initializers exit 0, structured 401 on the three APIs, Flyway 56, the assets served, no error
-  logs. `KEYCLOAK_REALM_ADMIN_PASSWORD` and `RAG_SPEND_SUSPEND_AT_CHF` are not set on either. No paid suite was run.
+  logs. `KEYCLOAK_REALM_ADMIN_PASSWORD` is not set on either. No paid suite was run.
+  Later that day the owner set the monthly spend limit to CHF 5; it is on for the VM (`compose.integration_test.yaml`)
+  and still off on dev_test_2, where the running ablation would reach it.
 - Both were updated in place to `121af7d` on 2026-12-24 after CI passed: the rest of phase 0 of
   [optimization plan round 3](docs/optimization-plan-3.md) (cache hits keep answer metadata and the retry mode is part
   of the cache key; a document deleted mid-query is left out instead of failing it; approval comes after the screening

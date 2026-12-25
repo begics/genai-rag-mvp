@@ -5,6 +5,8 @@ services:
     environment:
       RAG_TEST_ENVIRONMENT: ${RAG_TEST_ENVIRONMENT:?set RAG_TEST_ENVIRONMENT in the selected environment file}
       RAG_PROVIDER: infomaniak
+      # Suspends the service once this month's known provider spend reaches CHF 5 (docs/operations.md, spend guard).
+      RAG_SPEND_SUSPEND_AT_CHF: ${RAG_SPEND_SUSPEND_AT_CHF:-5}
       INFOMANIAK_AI_API_KEY: ${INFOMANIAK_AI_API_KEY:?set INFOMANIAK_AI_API_KEY in .env.integration_test}
       INFOMANIAK_AI_PRODUCT_ID: ${INFOMANIAK_AI_PRODUCT_ID:?set INFOMANIAK_AI_PRODUCT_ID in .env.integration_test}
       INFOMANIAK_AI_CHAT_MODEL: ${INFOMANIAK_AI_CHAT_MODEL:?set INFOMANIAK_AI_CHAT_MODEL in .env.integration_test}
