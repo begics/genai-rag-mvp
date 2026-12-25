@@ -480,6 +480,22 @@ class RagEvaluationSupportTest {
     assertThrows(AssertionError.class, () -> EvaluationAssertions.assertProvider(suite, pipeline));
   }
 
+  @Test
+  void acceptsALocalAnswerModelOnlyWhenTheRunNamesIt() {
+    var suite = EvaluationSuites.require("ablation-live");
+    var local = (com.fasterxml.jackson.databind.node.ObjectNode) pipeline("Infomaniak AI",
+        "OpenAI-compatible Embeddings API", "Local OpenAI-compatible Chat Completions API",
+        "Cohere-compatible Rerank API", "");
+    local.put("chatModel", "local-model");
+    var hosted = pipeline("Infomaniak AI", "OpenAI-compatible Embeddings API",
+        "OpenAI-compatible Chat Completions API", "Cohere-compatible Rerank API", "");
+
+    EvaluationAssertions.assertProvider(suite, local, "local-model");
+    assertThrows(AssertionError.class, () -> EvaluationAssertions.assertProvider(suite, local, "other-model"));
+    assertThrows(AssertionError.class, () -> EvaluationAssertions.assertProvider(suite, local, null));
+    assertThrows(AssertionError.class, () -> EvaluationAssertions.assertProvider(suite, hosted, "local-model"));
+  }
+
   static Stream<String> infomaniakSuites() {
     return EvaluationSuites.all().values().stream()
         .filter(suite -> suite.provider() == EvaluationSuites.Provider.INFOMANIAK)

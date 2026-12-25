@@ -16,10 +16,21 @@ final class EvaluationAssertions {
   private EvaluationAssertions() {}
 
   static void assertProvider(EvaluationSuites.Suite suite, JsonNode pipeline) {
+    assertProvider(suite, pipeline, System.getenv("RAG_LOCAL_ANSWERS_MODEL"));
+  }
+
+  /**
+   * With a local answer model named for the run, the deployment must answer with exactly that model; without one it
+   * must answer with Infomaniak. So a run never measures another model than the one it was started for.
+   */
+  static void assertProvider(EvaluationSuites.Suite suite, JsonNode pipeline, String localAnswerModel) {
+    boolean local = localAnswerModel != null && !localAnswerModel.isBlank();
     switch (suite.provider()) {
       case INFOMANIAK -> {
         assertEquals("Infomaniak AI", pipeline.path("provider").asText());
-        assertEquals("OpenAI-compatible Chat Completions API", pipeline.path("chatService").asText());
+        assertEquals((local ? "Local " : "") + "OpenAI-compatible Chat Completions API",
+            pipeline.path("chatService").asText());
+        if (local) assertEquals(localAnswerModel.strip(), pipeline.path("chatModel").asText());
         assertEquals("OpenAI-compatible Embeddings API", pipeline.path("embeddingService").asText());
         assertEquals("Cohere-compatible Rerank API", pipeline.path("rerankService").asText());
       }
