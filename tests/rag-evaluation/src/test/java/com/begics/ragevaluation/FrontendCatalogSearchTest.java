@@ -190,6 +190,10 @@ class FrontendCatalogSearchTest extends FrontendSmokeSupport {
         .hasText("Imported as “Pride and Prejudice - gutenberg-1342.txt”. Its progress is shown in the library.");
     assertEquals(List.of("{\"source\":\"GUTENBERG\",\"id\":\"1342\"}"), imports);
 
+    // The import status appears before automatic screening. Wait for screening before navigating away.
+    assertThat(page.locator("#page-status")).containsText("Screening has started");
+    assertEquals(UPLOADS + "pride.txt", JsonParser.parseString(singleCall("POST", "/api/indexing-jobs/s3").body())
+        .getAsJsonObject().get("key").getAsString());
     page.unrouteAll();
     offer(true, true); // a server without the catalog-text import
     answerSearches(page -> event("done", "{\"asked\":[\"Project Gutenberg\"],\"results\":[" + book + "]}"));
