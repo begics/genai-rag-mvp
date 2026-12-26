@@ -29,10 +29,13 @@ the only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
-- dev_test_2 only was updated in place to `5e99564` on 2026-12-26 after CI passed, with a backup, a restore drill and the
+- The VM was updated in place to `5e99564` on 2026-12-26 with the images CI tested; the backup before it passed a restore
+  drill, and all checks and the watch script passed. `d36eb89` is kept for rollback, but RustFS is now 1.1.0 and reading
+  its data with 1.0.7 is untested, so a rollback should also restore the backup `20261226T161710Z-before-5e99564`.
+- Before that, dev_test_2 was updated in place to `5e99564` on 2026-12-26 after CI passed, with a backup, a restore drill and the
   usual checks: the dark theme contrast fix and 12 dependency updates, among them RustFS 1.1.0. One full round of the 200
   grounding questions: 181 correct, inside the earlier range
-  ([results](docs/evaluation-results-2026-12-26.md)). The VM stays on `d36eb89`.
+  ([results](docs/evaluation-results-2026-12-26.md)).
 - Before that, dev_test_2 only was updated in place to `1043115` on 2026-12-26 after CI passed, with a backup, a restore drill and the
   usual checks: a gender is no longer inferred from a name, plus the newer handling of questions about historical
   policies. **Partly measured:** one round with 60 names had no refusals, no "he" or "she", and none of 12 questions
