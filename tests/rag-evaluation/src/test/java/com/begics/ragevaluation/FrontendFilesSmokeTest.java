@@ -346,6 +346,8 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
 
     assertThat(page.getByText("1 file uploaded. Not stored again because the same file is already in this "
         + "workspace: <b>copy</b>.txt (already here as report.txt).")).isVisible();
+    // That message comes first; screening starts only after the list has been read again.
+    assertThat(page.locator("#page-status")).containsText("Screening has started");
     List<ApiCall> screened = apiCalls.stream()
         .filter(call -> call.path().equals("/api/indexing-jobs/s3") && call.method().equals("POST")).toList();
     assertEquals(1, screened.size(), "only the new file is screened, never the copy that was already there");
