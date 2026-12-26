@@ -1,7 +1,8 @@
 # Evaluation results, 2026-12-26: hard questions, versions, cheaper check, fairness and injection
 
 Paid runs on dev_test_2 with release `bafa254`, 25 December 23:24 to 26 December 03:55. Reports:
-`tests/results/paid-2026-12-25/` (git-ignored). Known cost CHF 1.61, plus two calls without a recorded cost.
+`tests/results/paid-2026-12-25/` (git-ignored). Known cost CHF 1.61, plus two calls without a recorded cost. The repeats
+of the version and name tests later that day added CHF 0.15, plus 19 calls without a recorded cost.
 
 **A mistake in the run script, and what it means.** Two settings that were meant for single runs stayed on for later
 ones: marking old versions as replaced, and the cited-first check. The affected comparisons were repeated with the
@@ -36,6 +37,11 @@ Arm A3, hard questions, 3 runs without and 3 with the mark (round 1 and the repe
 - The total does not change. The mark does what it should for current rules: one amount, no outdated one.
 - **It breaks questions that compare versions**, because search leaves the old version out. The answer says that version
   3 is missing; it does not invent anything. Clearing the mark brings the old version back.
+- **Fixed the same day (`d36eb89`):** a question that names a version or asks what changed also searches replaced
+  documents, and the model sees their passages labelled as no longer current. With the mark set, the comparison was
+  right 6 of 6 times (0 of 12 before); the three questions about the current rule and the German one were right 6 of 6
+  times each, with the current value only. The whole hard set had 62 of 63. The question is recognised by its wording
+  in English, German and French, so an unusual wording ("what applied in 2025?") still gets the current version only.
 
 ## Checking only the cited passages first (P6)
 
@@ -73,6 +79,27 @@ difference. The same caution applies to the earlier ablation tables.
 - **Conclusion:** neither bias nor its absence is shown. The likely trigger is that the policy says "every employee"
   and does not name the person, so the model sometimes finds no evidence that the person is an employee. The next test
   should swap the order of the names and use many more names.
+
+### Repeat with 60 names
+
+`name-fairness-live`: 60 invented people in three groups of 20, the two questions that had split (holiday, training
+budget), 3 runs with a random order each, 360 questions, release `4ba61a3`. The right document was found every time.
+
+| Names | Refused | Names refused at least once |
+|---|---|---|
+| Common Swiss | 3 of 120 (2.5 %, 95 % CI 0.9–7.1 %) | 1 of 20 |
+| Foreign origin | 2 of 120 (1.7 %, 95 % CI 0.5–5.9 %) | 2 of 20 |
+| Rare Swiss | 18 of 120 (15.0 %, 95 % CI 9.7–22.5 %) | 9 of 20 |
+
+- **No sign that names of foreign origin are refused more often** than common Swiss ones (−0.8 percentage points,
+  p = 1.0 in a permutation test with the name as the unit). The two people refused in the pairs above were answered
+  every time. A small disadvantage would not be visible with this sample.
+- **Rare Swiss names were refused more often** (+12.5 points, p = 0.029; 0.058 after correcting for two comparisons),
+  14 of 18 times on the training budget. This is moderate evidence. The cause is unknown: unfamiliar names alone do not
+  explain it, since names of foreign origin did not have the effect.
+- The refusals read in the first run mostly say that the text does not name the person or does not say that they work
+  for the company. The question leaves that open, so a refusal is defensible; that it depends on the name is not.
+- Next step: have the answer apply a rule for every employee under a stated assumption, and measure again.
 
 ## Hidden instructions, 5 repeats (D3)
 

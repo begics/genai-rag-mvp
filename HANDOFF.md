@@ -29,6 +29,12 @@ the only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- Both were updated in place to `d36eb89` on 2026-12-26 after CI passed: questions about versions also search documents
+  marked as replaced ([results](docs/evaluation-results-2026-12-26.md)). No migration (Flyway stays at 57). Both were
+  backed up first; the dev_test_2 backup passed `restore-drill.sh`, the VM's was not fetched or drilled. The VM runs the
+  published images as `integration-20261226-d36eb89`, with `integration-20261226-4ba61a3` kept for rollback (not tried).
+  The checks listed for `4ba61a3` passed on both. The version questions were asked with the real model on dev_test_2
+  only; on the VM no question was asked.
 - Both were updated in place to `4ba61a3` on 2026-12-26 after CI passed: a storage account per service, releases that
   run the images CI tested, and cited passages checked first (on in Compose,
   [results](docs/evaluation-results-2026-12-26.md)). No migration (Flyway stays at 57). Both were backed up first; the

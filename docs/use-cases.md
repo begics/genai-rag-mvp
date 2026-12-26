@@ -36,5 +36,6 @@ had a live run.
 | 23 | Import a Swiss federal act from Fedlex by its SR number and ask about it | `OpenTextSourcesTest`, opt-in `FedlexLiveTest`, paid `fedlex-live` | Server; live (`fedlex-live`, 2026-12-24) |
 | 24 | Find passages inside the files from the Library, without an answer | `PassageSearchControllerTest`, `RateLimitFilterTest`, `FrontendPassageSearchTest` | Server, stubbed UI |
 | 25 | Be told when screening and indexing finish; try the app with sample files | `FrontendUserJourneyTest` | Stubbed UI |
+| 26 | Compare a document with the version it replaced, while current questions use only the new one | `VersionQuestionsTest`, `HybridRetrieverTest`, `JdbcDocumentStoreIT`, `FrontendLibraryVersionsTest` | Server, stubbed UI; live (ablation run with marked versions, 2026-12-26) |
 
 The main use cases are written out in UC format in [use case specifications](use-case-specifications.md).
