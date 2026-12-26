@@ -39,6 +39,9 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
     assertThat(page.locator("#workspace")).hasAttribute("data-view", "ask");
     assertThat(page.locator("#question")).isVisible();
     assertThat(page.locator("#prepare-document")).isVisible();
+    assertThat(page.locator("#ask-form #send-workspace")).hasText("Personal workspace");
+    assertThat(page.locator("#ask-form #source-count")).hasText("1 source");
+    assertThat(page.locator("#ask-button")).hasAttribute("aria-describedby", "send-context");
     assertTrue((Boolean) page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"));
 
     page.locator("#question").fill("When is maintenance scheduled?");
@@ -204,6 +207,8 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
     assertThat(page.locator("#login-link")).isVisible();
     assertThat(page.locator("#question")).isDisabled();
     assertThat(page.locator("#ask-button")).isDisabled();
+    assertThat(page.locator("#send-context")).containsText("Sign in");
+    assertThat(page.locator("#empty-state .empty-link")).hasCount(0);
     assertThat(page.locator("#account-name")).isEmpty();
   }
 
@@ -319,6 +324,7 @@ class FrontendAssistantSmokeTest extends FrontendSmokeSupport {
     page.navigate(baseUrl + "/assistant");
     assertThat(page.locator("#account-name")).hasText("smoke-user");
 
+    page.locator(".advanced-settings > summary").click();
     page.locator("[data-preset=balanced]").click();
     page.locator("#question").fill("When does the maintenance window start?");
     page.locator("#ask-button").click();

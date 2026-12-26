@@ -90,9 +90,14 @@
         </div>
         <div class="composer-wrap">
           <form class="ask" id="ask-form">
-            <textarea id="question" name="question" rows="2" maxlength="10000" placeholder="Ask about your files… (use @ to name one)" title="Enter to send, Shift + Enter for a new line" aria-label="Your question" required></textarea>
+            <label class="sr-only" for="question">Your question</label>
+            <textarea id="question" name="question" rows="2" maxlength="10000" placeholder="Ask about your files… (use @ to name one)" title="Enter to send, Shift + Enter for a new line" aria-describedby="send-context" required></textarea>
+            <div id="send-context" role="status" aria-atomic="true">
+              <strong id="send-workspace"></strong>
+              <span id="source-count">Sign in to search your documents</span>
+            </div>
             <button class="stop-button" id="stop-button" type="button" hidden>Stop</button>
-            <button class="send-button" id="ask-button" type="submit" aria-label="Send message" title="Send message">
+            <button class="send-button" id="ask-button" type="submit" aria-label="Send message" aria-describedby="send-context" title="Send message">
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 19V5m0 0L6 11m6-6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
           </form>
@@ -103,30 +108,32 @@
               <div class="source-picker-content">
                 <label class="sr-only" for="source-picker-search">Find a searchable file</label>
                 <input id="source-picker-search" type="search" maxlength="300" placeholder="Find a file…" autocomplete="off">
-                <p class="source-picker-help">Choose files to search only within them. With none selected, Ask searches all searchable files.</p>
+                <p class="source-picker-help">Choose files to limit your search. With none selected, Ask searches all files that match your file type filter.</p>
                 <div id="source-picker-options" role="group" aria-label="Searchable files"></div>
                 <p id="source-picker-note" class="source-picker-note" role="status" aria-live="polite"></p>
               </div>
             </details>
+            <span id="comparison-hint" role="status" hidden>Select both editions to compare</span>
             <button type="button" id="compare-versions" aria-controls="question"
               title="Add an editable comparison question. Your file selection stays the same.">Compare previous versions</button>
             <div class="mention-chips" id="mention-chips" role="group" aria-label="Search limited to" hidden></div>
           </div>
-          <div class="composer-depth">
-            <div class="presets" role="group" aria-label="Answer depth" aria-describedby="preset-description">
-              <button type="button" class="preset" data-preset="auto" aria-pressed="true">Auto</button>
-              <button type="button" class="preset" data-preset="fast" aria-pressed="false">Fast</button>
-              <button type="button" class="preset" data-preset="balanced" aria-pressed="false">Balanced</button>
-              <button type="button" class="preset" data-preset="deep" aria-pressed="false">Deep</button>
-            </div>
-            <p class="preset-description" id="preset-description" role="status"></p>
-          </div>
           <p class="chat-status" id="chat-status" role="status" aria-live="polite"></p>
           <details class="advanced-settings">
-            <summary>File type and answer style</summary>
+            <summary>Options <span id="options-summary">Auto · General</span></summary>
             <div class="advanced-options">
-              <p class="pipeline-note">Answer and planning models are fixed by deployment configuration.</p>
+              <div class="composer-depth">
+                <span id="depth-label">Answer depth</span>
+                <div class="presets" role="group" aria-labelledby="depth-label" aria-describedby="preset-description">
+                  <button type="button" class="preset" data-preset="auto" aria-pressed="true">Auto</button>
+                  <button type="button" class="preset" data-preset="fast" aria-pressed="false">Fast</button>
+                  <button type="button" class="preset" data-preset="balanced" aria-pressed="false">Balanced</button>
+                  <button type="button" class="preset" data-preset="deep" aria-pressed="false">Deep</button>
+                </div>
+                <p class="preset-description" id="preset-description" role="status"></p>
+              </div>
               <div class="retrieval-filters">
+                <label for="document-type-filter">File type</label>
                 <select id="document-type-filter" aria-label="Filter by file type">
                   <option value="">Any file type</option>
                   <option value="text">Text</option>
@@ -144,9 +151,9 @@
                 </select>
               </div>
               <div class="retrieval-filters">
-                <label class="sr-only" for="assistant-mode">Answer style</label>
+                <label for="assistant-mode">Answer style</label>
                 <select id="assistant-mode" aria-label="Answer style">
-                  <option value="general">Answer style · General</option>
+                  <option value="general">General</option>
                   <option value="support">Troubleshooting support</option>
                   <option value="procedure">Step-by-step procedure</option>
                   <option value="summary">Concise summary</option>
@@ -155,6 +162,7 @@
                   <option value="table">Comparison table</option>
                 </select>
               </div>
+              <p class="pipeline-note">Answer and planning models are fixed by deployment configuration.</p>
             </div>
           </details>
         </div>

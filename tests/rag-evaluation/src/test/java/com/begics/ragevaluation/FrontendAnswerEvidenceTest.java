@@ -56,6 +56,49 @@ class FrontendAnswerEvidenceTest extends FrontendSmokeSupport {
   }
 
   @Test
+  void quotesPassagesAndNamesLinkedEditionsBeforeSearchDetails() {
+    routeJson("**/api/documents", "[{\"id\":\"doc-1\",\"source\":\"handbook.pdf\",\"replacedBy\":\"doc-3\"},"
+        + "{\"id\":\"doc-3\",\"source\":\"uploads/w/handbook-v2.pdf\"}]");
+    answerWith(result("Maintenance starts on Sunday [1].", "SUPPORTED")
+        .replace("backup.md", "backup-2022.md"));
+    ask(baseUrl, "When is maintenance?");
+    var message = page.locator("#chat-log .message.assistant");
+    var cards = message.locator(".source-reference");
+    assertThat(cards.first().locator("blockquote.source-excerpt")).hasText("Maintenance starts on Sunday.");
+    assertThat(cards.first().locator(".source-edition")).hasText("Replaced by handbook-v2.pdf");
+    assertThat(cards.nth(1).locator(".source-edition")).hasCount(0);
+    assertThat(message.locator(".answer-sources ~ .answer-reliability")).isVisible();
+    assertThat(message.locator(".technical-details")).not().hasAttribute("open", "");
+  }
+
+  @Test
+  void refusalOffersOneFilePickerActionWithoutFollowUpsOrAutomaticRetry() {
+    for (String sources : List.of(SOURCES, "[]")) {
+      answerWith(result("I could not verify this.", "NOT_SUPPORTED").replace(SOURCES, sources));
+      ask(baseUrl, "What changed?");
+      var message = page.locator("#chat-log .message.assistant");
+      assertThat(message.locator(".follow-ups")).hasCount(0);
+      assertThat(message.locator(".refusal-actions :is(button, a)")).hasCount(1);
+      message.locator(".refusal-actions button").click();
+      assertThat(page.locator("#source-picker-search")).isFocused();
+      assertThat(page.locator("#question")).hasValue("What changed?");
+      assertThat(page.locator("#chat-log .message.user")).hasCount(1);
+      page.unrouteAll();
+    }
+  }
+
+  @Test
+  void suggestedPapersKeepIndividualImportsWithoutGenericRecovery() {
+    answerWith("{\"answer\":\"No coverage.\",\"sources\":[],\"executionMetadata\":{"
+        + "\"retrieval\":{\"verdict\":\"INCORRECT\",\"suggestions\":["
+        + "{\"arxivId\":\"1706.03762\",\"title\":\"First\"},{\"arxivId\":\"1810.04805\",\"title\":\"Second\"}]}}}");
+    ask(baseUrl, "Which paper?");
+    var message = page.locator("#chat-log .message.assistant");
+    assertThat(message.locator(".refusal-actions, .follow-ups")).hasCount(0);
+    assertThat(message.locator(".paper-suggestions li .paper-import")).hasCount(2);
+  }
+
+  @Test
   void citationsAreNumberedLinksToVisibleSourceCardsAndOtherMarkersStayText() {
     for (String origin : List.of(baseUrl)) {
       answerWith(result("Maintenance is on Sunday [1]. Backups run nightly [1, 2]. Unknown [7] and [0] stay text.", "SUPPORTED"));

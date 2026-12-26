@@ -182,21 +182,6 @@
       body.append(answerText);
 
       const refused = AnswerEvidence.refused(metadata, sources);
-      const badge = AnswerEvidence.trust(metadata, sources)
-        || (refused ? { tone: "warning", text: "No supporting passages were found in your documents." } : null);
-      if (badge) {
-        const line = document.createElement("p");
-        line.className = "answer-reliability";
-        line.dataset.tone = badge.tone;
-        line.textContent = badge.text;
-        body.append(line);
-      }
-      if (refused) {
-        body.append(refusalActions());
-        const papers = AnswerEvidence.suggestionSection(metadata.retrieval?.suggestions, answerWorkspaceId);
-        if (papers) body.append(papers);
-      }
-
       const sendFeedback = async (isHelpful, commentText, sourceIds) => responseJson(await apiFetch("/api/feedback", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -212,6 +197,7 @@
       if (sources.length) {
         body.append(AnswerEvidence.sourceSection(sources, evidenceKey, {
           cited,
+          editions: libraryEditions(answerWorkspaceId),
           loadContext: async source => responseJson(await apiFetch(
             `/api/documents/${encodeURIComponent(source.documentId)}/content?${new URLSearchParams({ chunk: source.chunk, excerpt: source.excerpt })}`)),
           paperFor: source => {
@@ -227,7 +213,20 @@
             `Wrong source: [${number}] ${source.source}, passage ${source.chunk + 1}`, [source.documentId])
         }));
       }
-      message.ownFollowUps = AnswerEvidence.followUps(question, sources, cited);
+      const badge = AnswerEvidence.trust(metadata, sources)
+        || (refused ? { tone: "warning", text: "No supporting passages were found in your documents." } : null);
+      if (badge) {
+        const line = document.createElement("p");
+        line.className = "answer-reliability";
+        line.dataset.tone = badge.tone;
+        line.textContent = badge.text;
+        body.append(line);
+      }
+      if (refused) {
+        body.append(AnswerEvidence.suggestionSection(metadata.retrieval?.suggestions, answerWorkspaceId)
+          || refusalActions(question));
+      }
+      message.ownFollowUps = refused ? [] : AnswerEvidence.followUps(question, sources, cited);
       const canSuggest = sources.length && metadata.diagnosticId && ["SUPPORTED", "REUSED"].includes(metadata.grounding);
       if (message.ownFollowUps.length || canSuggest) {
         const group = AnswerEvidence.followUpGroupWith([], message.ownFollowUps);
@@ -237,33 +236,42 @@
       message.append(...answerActions(answer, sendFeedback), technicalDetails(answer));
     }
 
-    // What to do when the documents did not give an answer. Catalog search is offered only where it can be used.
-    function refusalActions() {
+    // Reopened turns share one workspace request. A missing Library entry says nothing about the edition.
+    const pendingEditions = new Map();
+    function libraryEditions(workspaceId) {
+      if (!workspaceId) return null;
+      if (!pendingEditions.has(workspaceId)) {
+        const lookup = RagApi.request("/api/documents", {}, workspaceId).then(responseJson)
+          .then(documents => {
+            const names = new Map(documents.map(doc => [doc.id, AnswerEvidence.fileName(doc)]));
+            const labels = new Map();
+            for (const doc of documents) {
+              if (!doc.replacedBy) continue;
+              labels.set(doc.id, `Replaced by ${names.get(doc.replacedBy) || "a newer edition"}`);
+              if (!labels.has(doc.replacedBy)) labels.set(doc.replacedBy, "Replaces an earlier edition");
+            }
+            return labels;
+          })
+          .catch(() => null)
+          .finally(() => pendingEditions.delete(workspaceId));
+        pendingEditions.set(workspaceId, lookup);
+      }
+      return pendingEditions.get(workspaceId);
+    }
+
+    function refusalActions(question) {
       const group = document.createElement("div");
       group.className = "refusal-actions";
       const choose = document.createElement("button");
       choose.type = "button";
       choose.className = "follow-up";
-      choose.textContent = "Choose files";
-      choose.addEventListener("click", () => AskScope.openPicker());
-      const search = document.createElement("a");
-      search.className = "follow-up";
-      search.href = "/files#catalog-search";
-      search.textContent = "Search catalogs";
-      search.hidden = true;
-      group.append(choose, search);
-      catalogSearchOffered().then(offered => { search.hidden = !offered; });
+      choose.textContent = "Choose files to search";
+      choose.addEventListener("click", () => {
+        if (!questionInput.value && question) questionInput.value = question;
+        AskScope.openPicker();
+      });
+      group.append(choose);
       return group;
-    }
-
-    let catalogSearchAnswer;
-
-    function catalogSearchOffered() {
-      if (document.querySelector("[data-full-access]")?.hidden !== false) return Promise.resolve(false);
-      catalogSearchAnswer ||= apiFetch("/api/limits").then(responseJson)
-        .then(limits => limits.catalogSearch === true)
-        .catch(() => { catalogSearchAnswer = undefined; return false; });
-      return catalogSearchAnswer;
     }
 
     // Copy, memo and rating. "Not helpful" first asks what was wrong; the rating is sent once, with the comment.

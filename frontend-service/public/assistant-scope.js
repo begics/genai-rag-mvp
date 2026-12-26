@@ -23,7 +23,9 @@
   let sourcePickerSearch;
   let sourcePickerOptions;
   let sourcePickerNote;
+  let sourceStatus = "Sign in to search your documents";
   let documentTypeFilter;
+  let assistantMode;
   let presetDescription;
   let options = [];
   let active = -1;
@@ -55,16 +57,32 @@
     return files().filter(file => file.indexed).sort((left, right) => left.filename.localeCompare(right.filename));
   }
 
+  // Storage returns source keys, not document types. Match IndexedChunkStore.documentType.
+  function matchesType(key, type) {
+    const extension = key.split(".").pop().toLowerCase();
+    if (type === "media") return /^(mp3|mp4|ogg|opus|wav|webm|wma|m4a|aac|flac)$/.test(extension);
+    if (type === "html") return extension === "html" || extension === "htm";
+    if (type === "markdown") return extension === "md";
+    if (type === "text") return extension === "txt";
+    return extension === type;
+  }
+
   function updateSourcePickerSummary() {
     if (!sourcePickerSummary || !sourcePickerNote || !sourcePickerSearch || !sourcePickerOptions) return;
-    const available = indexedFiles();
+    const available = files().filter(file => file.indexed);
+    const type = documentTypeFilter.value;
+    const count = available.filter(file => (!mentioned.size || mentioned.has(file.key))
+      && (!type || matchesType(file.key, type))).length;
+    document.getElementById("source-count").textContent = sourceStatus || `${count} source${count === 1 ? "" : "s"}`;
+    document.getElementById("comparison-hint").hidden = !mentioned.size && !type;
     const hasSearch = sourcePickerSearch.value.trim().length > 0;
-    sourcePickerSummary.textContent = mentioned.size
+    sourcePickerSummary.textContent = sourceStatus || (mentioned.size
       ? `${mentioned.size} selected file${mentioned.size === 1 ? "" : "s"}`
-      : available.length === 1 ? "The one searchable file"
-        : available.length ? `All ${available.length} searchable files` : "No searchable files yet";
+      : type ? `${count} matching file${count === 1 ? "" : "s"}`
+        : available.length === 1 ? "The one searchable file"
+          : available.length ? `All ${available.length} searchable files` : "No searchable files yet");
     const limitReached = mentioned.size >= MAX_MENTIONS;
-    sourcePickerNote.textContent = limitReached
+    sourcePickerNote.textContent = sourceStatus ? "" : limitReached
       ? `${MAX_MENTIONS} files selected. Remove a file before choosing another.`
       : !available.length
         ? "No searchable files yet. Add and approve a file in the Library."
@@ -213,6 +231,12 @@
       button.title = PRESET_DESCRIPTIONS[button.dataset.preset];
     });
     if (presetDescription) presetDescription.textContent = PRESET_DESCRIPTIONS[currentPreset];
+    updateOptionsSummary();
+  }
+
+  function updateOptionsSummary() {
+    const depth = document.querySelector("[data-preset][aria-pressed=true]").textContent;
+    document.getElementById("options-summary").textContent = `${depth} · ${assistantMode.selectedOptions[0].textContent}`;
   }
 
   function init(questionInput, filesProvider) {
@@ -226,6 +250,7 @@
     sourcePickerOptions = document.getElementById("source-picker-options");
     sourcePickerNote = document.getElementById("source-picker-note");
     documentTypeFilter = document.getElementById("document-type-filter");
+    assistantMode = document.getElementById("assistant-mode");
     presetDescription = document.getElementById("preset-description");
     input.setAttribute("role", "combobox");
     input.setAttribute("aria-autocomplete", "list");
@@ -252,6 +277,7 @@
     }, true);
     sourcePickerSearch?.addEventListener("input", renderSourcePicker);
     documentTypeFilter?.addEventListener("change", renderChips);
+    assistantMode.addEventListener("change", updateOptionsSummary);
     document.querySelectorAll("[data-preset]").forEach(button => {
       button.addEventListener("click", () => {
         currentPreset = button.dataset.preset;
@@ -269,6 +295,7 @@
   }
 
   function reset() {
+    sourceStatus = "Loading sources…";
     mentioned.clear();
     if (documentTypeFilter) documentTypeFilter.value = "";
     if (sourcePickerSearch) sourcePickerSearch.value = "";
@@ -277,7 +304,8 @@
     if (menu) closeMenu();
   }
 
-  function refresh() {
+  function refresh(status = "") {
+    sourceStatus = status;
     const available = new Set(indexedFiles().map(file => file.key));
     mentioned.forEach((_, key) => { if (!available.has(key)) mentioned.delete(key); });
     if (sourcePicker) renderSourcePicker();

@@ -206,7 +206,7 @@
     preview.setAttribute("role", "tooltip");
     preview.hidden = true;
     const title = document.createElement("strong");
-    title.textContent = `${number} ${fileName(source)}`;
+    title.textContent = sourceLabel(source, number);
     const excerpt = document.createElement("span");
     const text = String(source.excerpt || "").replace(/\s+/g, " ").trim();
     excerpt.textContent = text.length > 220 ? `${text.slice(0, 220)}…` : text;
@@ -448,7 +448,7 @@
   // the passage; {@code reportWrong(source, number)} records that the source does not support the answer;
   // {@code loadOriginal(source)}, when given, resolves to the stored PDF so a cited page can be opened;
   // {@code paperFor(source)} gives the metadata of an imported paper, for its BibTeX.
-  function sourceSection(sources, key, { cited, loadContext, reportWrong, loadOriginal, paperFor }) {
+  function sourceSection(sources, key, { cited, editions, loadContext, reportWrong, loadOriginal, paperFor }) {
     const entry = { sources, loadContext, reportWrong, loadOriginal, reported: new Set(), cards: new Map() };
     answersByKey.set(key, entry);
     const section = document.createElement("section");
@@ -474,14 +474,26 @@
       badge.textContent = String(number);
       title.append(badge, document.createTextNode(` ${fileName(source)} — passage ${source.chunk + 1}`
         + (Number.isInteger(source.pageNumber) && source.pageNumber > 0 ? ` · PDF page ${source.pageNumber}` : "")));
-      const excerpt = document.createElement("p");
+      const excerpt = document.createElement("blockquote");
       excerpt.className = "source-excerpt";
       excerpt.textContent = source.excerpt;
       const status = document.createElement("span");
       status.className = "citation-status";
       status.textContent = cited.has(number) ? "Cited in answer" : "Not cited";
       title.append(status);
-      card.append(title, excerpt);
+      card.append(title);
+      if (source.excerpt) card.append(excerpt);
+      const paper = paperFor?.(source);
+      // Publication year and Library replacement links do not establish when an edition was in force.
+      if (Number.isInteger(paper?.year) && paper.year > 0) title.append(` · Published ${paper.year}`);
+      editions?.then(labels => {
+        const label = labels?.get(source.documentId);
+        if (!label || !card.isConnected) return;
+        const edition = document.createElement("span");
+        edition.className = "source-edition";
+        edition.textContent = label;
+        title.append(" · ", edition);
+      });
       if (source.statistics) {
         const more = document.createElement("details");
         more.className = "source-details";
@@ -510,7 +522,6 @@
         const original = button(pdfLabel(source), "source-original", () => openOriginal(entry, source, original));
         actions.append(original);
       }
-      const paper = paperFor?.(source);
       if (paper && window.RagBibtex) actions.append(window.RagBibtex.copyButton(paper, "source-bibtex"));
       actions.append(wrong);
       card.append(actions);

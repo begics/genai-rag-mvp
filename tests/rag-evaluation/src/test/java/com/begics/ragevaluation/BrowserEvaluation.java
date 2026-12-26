@@ -54,6 +54,7 @@ final class BrowserEvaluation {
     page.locator("#question").fill(question);
     // Deep always plans its searches; -Drag.evaluation.agentic=false asks directly instead of invoking the planner.
     boolean agentic = Boolean.parseBoolean(System.getProperty("rag.evaluation.agentic", "true"));
+    page.locator(".advanced-settings > summary").click();
     page.locator(agentic ? "[data-preset=deep]" : "[data-preset=balanced]").click();
     String endpoint = agentic ? "/api/agent/query/stream" : "/api/query/stream";
     Response response = page.waitForResponse(

@@ -35,7 +35,7 @@
     let activeWorkspaceId = sessionStorage.getItem("rag-workspace-id");
     let isAuthenticated = false;
     let currentStorage;
-    let workspaceHasSearchableDocuments = false;
+    let storageError = "";
 
     function setAuthenticated(authenticated) {
       isAuthenticated = authenticated;
@@ -136,22 +136,26 @@
       }
       emptyState.append(icon, title, description, suggestions);
       chatLog.append(emptyState);
-      updateEmptyState(currentStorage?.files || []);
+      updateEmptyState(currentStorage?.files);
       chatStatus.textContent = "";
       chatStatus.classList.remove("error");
     }
 
-    workspaceSelect.addEventListener("change", () => {
+    function activateWorkspace() {
       activeWorkspaceId = workspaceSelect.value;
       sessionStorage.setItem("rag-workspace-id", activeWorkspaceId);
+      document.getElementById("send-workspace").textContent = workspaceSelect.selectedOptions[0].dataset.name;
       currentStorage = undefined;
-      workspaceHasSearchableDocuments = false;
+      storageError = "";
       AskScope.reset();
-      RagMemo.refresh();
-      loadStorage();
-      loadFeedbackSummary();
       openChat(ChatStore.current(activeWorkspaceId));
       window.dispatchEvent(new CustomEvent("rag:workspace-ready", { detail: { workspaceId: activeWorkspaceId } }));
+    }
+
+    workspaceSelect.addEventListener("change", () => {
+      activateWorkspace();
+      loadStorage();
+      loadFeedbackSummary();
     });
 
     let pendingWorkspace = null;
@@ -171,9 +175,7 @@
           body: JSON.stringify({ name: name.trim() })
         }));
         pendingWorkspace = null;
-        activeWorkspaceId = created.id;
-        sessionStorage.setItem("rag-workspace-id", activeWorkspaceId);
-        await loadWorkspaces();
+        await loadWorkspaces(null, created.id);
       } catch (error) {
         chatStatus.textContent = error.message;
         chatStatus.classList.add("error");
@@ -193,26 +195,23 @@
       }
     });
 
-    async function loadWorkspaces(availableWorkspaces) {
+    async function loadWorkspaces(availableWorkspaces, preferredId = activeWorkspaceId) {
       const workspaces = availableWorkspaces || await responseJson(await apiFetch("/api/workspaces"));
       workspaceSelect.replaceChildren();
       for (const workspace of workspaces) {
         const option = document.createElement("option");
         option.value = workspace.id;
+        option.dataset.name = workspace.name;
         option.dataset.role = workspace.role;
         option.textContent = `${workspace.name} · ${workspace.role.toLowerCase()}`;
         workspaceSelect.append(option);
       }
       if (!workspaces.length) throw new Error("No workspace is assigned to this account.");
-      const selected = workspaces.some(workspace => workspace.id === activeWorkspaceId)
-        ? activeWorkspaceId : workspaces[0].id;
-      activeWorkspaceId = selected;
-      workspaceSelect.value = selected;
-      sessionStorage.setItem("rag-workspace-id", selected);
+      workspaceSelect.value = workspaces.some(workspace => workspace.id === preferredId)
+        ? preferredId : workspaces[0].id;
       workspaceSelect.disabled = false;
       document.getElementById("workspace-create").disabled = false;
-      openChat(ChatStore.current(selected));
-      window.dispatchEvent(new CustomEvent("rag:workspace-ready", { detail: { workspaceId: selected } }));
+      activateWorkspace();
       await Promise.all([
         loadStorage(),
         loadPipelineInfo(),
@@ -316,7 +315,7 @@
         return;
       }
       questionInput.value = next;
-      chatStatus.textContent = "Name the document or topic, then send. If you limit the search, select both versions.";
+      chatStatus.textContent = "Name the document or topic, then send.";
     });
     // Studio sections in the memo use the same scope as a question typed here: chosen sources, filters and mode.
     RagMemo.init(() => activeWorkspaceId, {

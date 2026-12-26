@@ -69,9 +69,11 @@ class FrontendCorrectiveRagTest extends FrontendSmokeSupport {
         + "It searched again with: 1988 convention city.");
     assertThat(note).hasAttribute("data-tone", "warning");
     assertThat(note.locator("i")).hasCount(0);
-    // A refusal offers two ways on: other files, or a catalog search where this account may use it.
+    // With no paper suggestions, the single recovery action reopens the picker and restores the question.
+    assertThat(page.locator("#chat-log .refusal-actions :is(button, a)")).hasCount(1);
     page.locator("#chat-log .refusal-actions button").click();
     assertThat(page.locator("#source-picker-search")).isFocused();
+    assertThat(page.locator("#question")).hasValue("Which city hosted the 1988 convention?");
     assertThat(page.locator("#chat-log .paper-suggestions")).hasCount(0);
   }
 

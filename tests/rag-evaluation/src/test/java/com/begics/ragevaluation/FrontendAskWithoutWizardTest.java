@@ -56,9 +56,13 @@ class FrontendAskWithoutWizardTest extends FrontendSmokeSupport {
 
   @Test
   void theEmptyChatSaysWhatToDoNextInTheLibrary() {
+    page.setViewportSize(320, 812);
     storage(0, false);
     open();
     assertThat(page.locator("#empty-state h3")).hasText("Start with a file");
+    assertThat(page.locator("#workspace .primary-link:visible")).hasText("Add your first document");
+    assertThat(page.locator("#source-count")).hasText("0 sources");
+    assertEquals("[]", String.valueOf(page.evaluate(SMALL_TARGETS)));
     assertThat(page.locator("#empty-state .empty-link")).hasText("Add your first document");
     assertThat(page.locator("#empty-state .empty-link")).hasAttribute("href", "/files#upload-panel");
     assertThat(page.locator("#prepare-document")).isHidden();
@@ -71,10 +75,10 @@ class FrontendAskWithoutWizardTest extends FrontendSmokeSupport {
 
     storage(3, false);
     open();
-    assertThat(page.locator("#empty-state h3")).hasText("Your uploads need review");
+    assertThat(page.locator("#empty-state h3")).hasText("Ready for screening");
     assertThat(page.locator("#empty-description")).containsText("screen");
     assertThat(page.locator("#empty-description")).containsText("approve");
-    assertThat(page.locator("#empty-state .empty-link")).hasText("Review uploaded files");
+    assertThat(page.locator("#empty-state .empty-link")).hasText("Open the Library");
     assertThat(page.locator("#empty-state .empty-link")).hasAttribute("href", "/files");
     assertThat(page.locator("#answers-panel")).isHidden();
     page.unroute("**/api/storage");
@@ -82,9 +86,26 @@ class FrontendAskWithoutWizardTest extends FrontendSmokeSupport {
     storage(3, true);
     open();
     assertThat(page.locator("#empty-state h3")).hasText("Ask about your documents");
+    assertThat(page.locator("#source-count")).hasText("3 sources");
     assertThat(page.locator("#empty-state .empty-link")).hasCount(0);
     assertThat(page.locator("#answers-panel")).isVisible();
     assertThat(page.locator("#suggestions")).isVisible();
+  }
+
+  @Test
+  void askOnlyPromptsForApprovalAfterScreening() {
+    routeJson("**/api/storage", () -> storageJson(file(0, false)
+        .replace("UPLOADED", "PROCESSING").replace("\"stage\":null", "\"stage\":\"SCREENING\"")));
+    open();
+    assertThat(page.locator("#empty-state h3")).hasText("Screening in progress");
+    assertThat(page.locator("#empty-state .empty-link")).hasText("Check progress");
+    page.unroute("**/api/storage");
+    routeJson("**/api/storage", () -> storageJson(file(0, false).replace("UPLOADED", "AWAITING_APPROVAL")));
+    page.evaluate("() => loadStorage()");
+    assertThat(page.locator("#empty-state h3")).hasText("Waiting for your review");
+    assertThat(page.locator("#empty-state .empty-link")).hasText("Review uploaded files");
+    assertThat(page.locator("#empty-state .empty-link")).hasAttribute("href", "/files");
+    assertThat(page.locator("#source-count")).hasText("0 sources");
   }
 
   @Test
@@ -114,6 +135,11 @@ class FrontendAskWithoutWizardTest extends FrontendSmokeSupport {
     page.route("**/api/storage", route -> route.fulfill(new Route.FulfillOptions().setStatus(500)
         .setContentType("application/problem+json").setBody("{\"detail\":\"boom\"}")));
     open();
+    assertThat(page.locator("#empty-description")).containsText("Could not load your files");
+    assertThat(page.locator("#source-count")).hasText("Source count unavailable");
+    assertThat(page.locator("#empty-state .empty-link")).hasCount(0);
+    page.locator("#clear-chat").click();
+    assertThat(page.locator("#empty-state h3")).hasText("Documents unavailable");
     assertThat(page.locator("#empty-description")).containsText("Could not load your files");
     browserErrors.removeIf(error -> error.contains("/api/storage") || error.contains("status of 500")
         || error.contains("Could not load the workspace files"));
