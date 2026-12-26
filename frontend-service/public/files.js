@@ -181,29 +181,32 @@ function focusUploadAnchor(upload, heading, framesLeft) {
   heading.focus({ preventScroll: true });
   if (document.activeElement === heading) {
     requestAnimationFrame(() => upload.scrollIntoView({ block: "start" }));
-    keepUploadAnchorFocus(heading);
+    keepUploadAnchorFocus(upload, heading);
     return;
   }
   if (framesLeft > 0) {
     requestAnimationFrame(() => {
       const current = document.activeElement;
-      if (current && current !== document.body && current !== heading) return;
+      if (current && current !== document.body && current !== upload && current !== heading) return;
       focusUploadAnchor(upload, heading, framesLeft - 1);
     });
   }
 }
 
-// While the page settles the browser itself can drop the new focus to <body> (seen on slow CI runners, with no script
-// involved). For a short while, until the person clicks or types, put it back; a person moving focus never lands on body.
-function keepUploadAnchorFocus(heading) {
+// During fragment navigation Chromium can move focus back to the dialog or body after the
+// first render. Stop restoring as soon as the user interacts, including before a queued frame.
+function keepUploadAnchorFocus(upload, heading) {
   let restoresLeft = 3;
   const stop = () => {
+    restoresLeft = 0;
     heading.removeEventListener("blur", onBlur);
     document.removeEventListener("pointerdown", stop, true);
     document.removeEventListener("keydown", stop, true);
   };
   const onBlur = () => requestAnimationFrame(() => {
-    if (document.activeElement !== document.body || restoresLeft === 0) return;
+    const current = document.activeElement;
+    if (!restoresLeft || !upload.classList.contains("is-inline")) return;
+    if (current !== document.body && current !== upload) return;
     restoresLeft -= 1;
     heading.focus({ preventScroll: true });
   });

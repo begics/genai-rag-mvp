@@ -27,42 +27,33 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void anEmptyLibraryLeadsWithTheUploadStep() {
-    // Records every focus change, with the code that blurred, for the failure message below.
-    // Also records the load, readyState changes and class/hidden/style/inert changes on the heading or its ancestors.
-    page.addInitScript("""
-        window.__focusLog = [];
-        const log = text => window.__focusLog.push(performance.now().toFixed(0) + ' ' + text);
-        const label = element => element?.id || element?.tagName || String(element);
-        document.addEventListener('focusin', event => log('in ' + label(event.target)), true);
-        document.addEventListener('focusout', event => log('out ' + label(event.target)
-            + ' to ' + label(event.relatedTarget) + ' at ' + new Error().stack.split('\\n').slice(2, 5).join(' < ')),
-            true);
-        document.addEventListener('readystatechange', () => log('readyState ' + document.readyState));
-        window.addEventListener('load', () => log('load'));
-        new MutationObserver(changes => changes.forEach(change => {
-          const heading = document.getElementById('upload-heading');
-          if (heading && change.target.contains(heading)) {
-            log('attr ' + label(change.target) + '.' + change.attributeName + '=' + change.target.getAttribute(change.attributeName));
-          }
-        })).observe(document, {subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'style', 'inert']});
-        """);
+    checkUploadFocus();
+  }
+
+  @Test
+  void uploadDeepLinkPreservesKeyboardFocusOnAPhone() {
+    page.setViewportSize(390, 844);
+    checkUploadFocus();
+  }
+
+  private void checkUploadFocus() {
     routeJson("**/api/storage", "{\"s3UsedBytes\":0,\"s3LimitBytes\":1000000000,\"indexUsedBytes\":0,"
                 + "\"indexLimitBytes\":1000000000,\"files\":[]}");
     page.navigate(baseUrl + "/files#upload-panel");
     page.waitForFunction("() => isAuthenticated && !!currentStorage && currentStorage.files.length === 0");
-    try {
-      page.waitForFunction("() => document.activeElement?.id === 'upload-heading'", null,
-          new Page.WaitForFunctionOptions().setTimeout(15_000));
-    } catch (com.microsoft.playwright.TimeoutError timeout) {
-      throw new AssertionError("The upload heading never kept focus: " + page.evaluate("""
-          () => JSON.stringify({active: document.activeElement?.id || document.activeElement?.tagName,
-            handled: uploadAnchorHandled, hash: location.hash, hasFocus: document.hasFocus(),
-            visibility: document.visibilityState, headingVisible: !!document.getElementById('upload-heading')
-              ?.checkVisibility(), log: window.__focusLog})"""), timeout);
-    }
-    // A later refresh arranges the page again; that must not move the sections and drop the focus.
+    var heading = page.locator("#upload-heading");
+    assertThat(heading).isFocused();
+    // Chromium can focus the fragment target after the library has already focused its heading.
+    page.locator("#upload-panel").focus();
+    assertThat(heading).isFocused();
     page.evaluate("() => refreshData()");
-    assertEquals("upload-heading", page.evaluate("() => document.activeElement?.id"));
+    assertThat(heading).isFocused();
+
+    page.keyboard().press("Tab");
+    var uploadTab = page.locator("#add-tab-upload");
+    assertThat(uploadTab).isFocused();
+    page.evaluate("() => refreshData()");
+    assertThat(uploadTab).isFocused();
 
     assertThat(page.locator("#upload-panel")).isVisible();
     assertThat(page.locator(".library-layout")).isHidden();
