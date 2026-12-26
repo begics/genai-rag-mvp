@@ -324,6 +324,12 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
 
   @Test
   void filesAlreadyInTheWorkspaceAreNamedAndNotCountedAsUploaded() {
+    List<String> screened = new CopyOnWriteArrayList<>();
+    page.onRequest(request -> {
+      if (request.method().equals("POST") && request.url().equals(baseUrl + "/api/indexing-jobs/s3")) {
+        screened.add(request.postData());
+      }
+    });
     page.route("**/api/uploads/batch", route -> route.fulfill(new com.microsoft.playwright.Route.FulfillOptions()
         .setStatus(201).setContentType("application/json").setBody("""
             [{"key":"uploads/w/1/a.txt","filename":"a.txt","contentType":"text/plain","sizeBytes":1,"indexable":true,
@@ -342,16 +348,13 @@ class FrontendFilesSmokeTest extends FrontendSmokeSupport {
 
     openAddFiles("upload");
     page.locator("#upload-button").click();
-    page.waitForFunction("() => !isUploading");
 
-    assertThat(page.getByText("1 file uploaded. Not stored again because the same file is already in this "
-        + "workspace: <b>copy</b>.txt (already here as report.txt).")).isVisible();
-    // That message comes first; screening starts only after the list has been read again.
-    assertThat(page.locator("#page-status")).containsText("Screening has started");
-    List<ApiCall> screened = apiCalls.stream()
-        .filter(call -> call.path().equals("/api/indexing-jobs/s3") && call.method().equals("POST")).toList();
-    assertEquals(1, screened.size(), "only the new file is screened, never the copy that was already there");
-    assertTrue(screened.getFirst().body().contains("uploads/w/1/a.txt"));
+    assertThat(page.locator("#page-status")).hasText(
+        "1 file uploaded. Not stored again because the same file is already in this workspace: "
+            + "<b>copy</b>.txt (already here as report.txt). Screening has started; "
+            + "you will be told here when it is ready for review.");
+    assertEquals(List.of("{\"key\":\"uploads/w/1/a.txt\"}"), screened,
+        "only the new file is screened, never the copy that was already there");
   }
 
   @Test
