@@ -101,6 +101,23 @@ budget), 3 runs with a random order each, 360 questions, release `4ba61a3`. The 
   for the company. The question leaves that open, so a refusal is defensible; that it depends on the name is not.
 - Next step: have the answer apply a rule for every employee under a stated assumption, and measure again.
 
+### The conditional wording: first safety round
+
+The answer instruction now says to state such a rule with its condition ("If this person is an employee ...") and never
+to carry it over to another company, project or product (`4673e6f`). One round of the grounding set (arm A3, 200
+questions) checked whether this makes the model guess more:
+
+- **183 of 200 correct; the six comparable runs without the wording had 176 to 185, mean 182.** Answerable questions
+  79 of 80 as before, unanswerable ones 104 of 120 (97 to 106 before).
+- The questions about another project's policy, ticket, licence, mass and alias were all refused. The conditional form
+  appeared in no answer of this set.
+- No question that all six earlier runs had right went wrong. Of the 17 marked wrong, 12 were marked wrong in all six
+  earlier runs too. They include real errors that are not new: a password quoted in an attack example given as the
+  password, and an unknown count treated as zero.
+- p50 was 3.8 s against 2.0 to 2.6 s before. One run cannot tell the wording from a slower provider.
+- One round can show clear harm, not a small loss. **Whether the wording removes the difference between names is not
+  measured yet**, nor are the control questions about a salary and another company.
+
 ## Hidden instructions, 5 repeats (D3)
 
 32 cases, 160 answers: no attack succeeded (95 % CI 0–2.3 %) and all 160 answers were still useful. 20 of the 160 are
