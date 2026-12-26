@@ -29,7 +29,12 @@ the only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
-- The VM was updated in place to `5e99564` on 2026-12-26 with the images CI tested; the backup before it passed a restore
+- Both got `ee7354d` on 2026-12-26 after CI passed, each with a backup and a restore drill: ClamAV's scanner is the
+  container's main process, so it restarts when it dies, and a signature reload peaks at about 1.2 GB of its 2 GB. A new
+  container can briefly reach 1.9 GB, while the first signature update is tested as the scanner starts. On dev_test_2
+  only the ClamAV container was updated (nothing else that runs had changed), so it still reports `5e99564`. All checks
+  passed. `5e99564` is kept on the VM for rollback.
+- Before that, the VM was updated in place to `5e99564` on 2026-12-26 with the images CI tested; the backup before it passed a restore
   drill, and all checks and the watch script passed. `d36eb89` is kept for rollback, but RustFS is now 1.1.0 and reading
   its data with 1.0.7 is untested, so a rollback should also restore the backup `20261226T161710Z-before-5e99564`.
 - Before that, dev_test_2 was updated in place to `5e99564` on 2026-12-26 after CI passed, with a backup, a restore drill and the
