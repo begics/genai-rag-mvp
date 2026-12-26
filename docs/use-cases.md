@@ -5,9 +5,9 @@ Each use case names the tests that fail if it breaks. Browser tests are in `test
 
 "Tested as" says what the tests prove. **Server**: Java code with stubbed models or a real database, no browser.
 **Stubbed UI**: the real pages in a browser against canned answers, so the page works but not the whole path.
-**Live**: a paid run against a running stack and the real models, with the date of the last recorded pass. Live runs
-of the web pages (`browser-live`) have not been repeated since the redesign; Compare, the draft check, the memo
-tools and media search have never had one.
+**Live**: a paid run against a running stack and the real models, with the date of the last recorded pass. The web
+pages (`browser-live`) last passed on 2026-12-25; Compare, the draft check, the memo tools and media search have never
+had a live run.
 
 | # | Use case | Covered by | Tested as |
 |---|---|---|---|
@@ -22,7 +22,7 @@ tools and media search have never had one.
 | 9 | Import an open paper or text (arXiv, DOI, Gutenberg, Internet Archive, studies, labels, EU acts, Swiss federal acts) | `ScholarlyImportServiceTest`, `ScholarlyImportIT`, `OpenTextSourcesTest`, `FrontendPaperImportTest` | Server, stubbed UI; live for Fedlex only (2026-12-24) |
 | 10 | Cite what was found: BibTeX per paper and for the workspace | `FrontendBibtexTest` | Stubbed UI |
 | 11 | Let another AI agent use a workspace through MCP (`/api/mcp`) | `McpControllerTest`, paid `mcp-live` | Server; live (`mcp-live`, 2026-12-23) |
-| 12 | Hidden instructions in documents are not obeyed | `injection-grounding-v1.json` in `corrective-live`, `CorrectiveEvaluationTest` | Server; live (evaluation runs, 2026-12-23 to 25) |
+| 12 | Hidden instructions in documents are not obeyed | `injection-grounding-v1.json` in `corrective-live`, `CorrectiveEvaluationTest` | Server; live (`injection-live`, 2026-12-25: 0 of 160 obeyed) |
 | 13 | Turn not-helpful answers into a draft test set | `FeedbackGoldenDraftIT`, `SecurityConfigurationTest` | Server |
 | 14 | Keep workspaces and accounts apart | `DocumentSecurityTest`, `WorkspaceScopedControllersTest`, `SecurityConfigurationIntegrationTest` | Server |
 | 15 | Compare documents side by side, one grounded question per document and column; download CSV | `FrontendCompareTest` | Stubbed UI |

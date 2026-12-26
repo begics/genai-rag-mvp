@@ -107,6 +107,9 @@ failed=0
 round=$first
 last=$((first + rounds - 1))
 echo "Ablation rounds $first-$last of set $set_name, arms: $arms (release $RAG_RELEASE_SHA)" | tee "$summary"
+# Settings left over from an earlier command silently change every arm, so each summary names them.
+echo "Settings: mark-versions=${RAG_EVALUATION_MARK_VERSIONS:-default} cited-first=${RAG_GENERATION_GROUNDING_CITED_FIRST:-default}" \
+  | tee -a "$summary"
 while [ "$round" -le "$last" ]; do
   # shellcheck disable=SC2086 # the arm list is split on purpose
   order=$(rotate $((round - 1)) $arms)

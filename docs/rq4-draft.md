@@ -1,4 +1,4 @@
-# RQ4: draft for the advisor (2026-12-25)
+# RQ4: draft for the advisor (2026-12-26)
 
 Status: draft, not agreed. The original wording is in the
 [proposal](superpowers/specs/2026-12-21-reanalysis-course-coverage-and-thesis-proposals.md).
@@ -48,11 +48,17 @@ Status: draft, not agreed. The original wording is in the
 - In the incident replay, rate limits, outages and connection failures lead to a "try again" response, and the
   application recovers by itself.
 
-Details: [evaluation results of 25 December](evaluation-results-2026-12-25.md).
+- On 63 hard questions, always Balanced and the router both had 61, 62 and 62 correct in three runs; no question
+  changed. The router made 5 % fewer calls.
+
+Details: evaluation results of [25 December](evaluation-results-2026-12-25.md) and
+[26 December](evaluation-results-2026-12-26.md).
 
 ## Limits to state in the thesis
 
-- One synthetic question set so far; the router has not been measured on hard questions.
+- Only synthetic question sets. The hard set is at its ceiling, so it can show a large loss but not a small one.
+- Answers within one run are not independent: two pairs of runs with identical settings differed with p = 0.021 in the
+  sign test. The final comparison needs more runs per condition and a test that treats the run as the unit.
 - One local run, one model, one laptop (Apple M5 Pro, 48 GB), and a newer application release than the hosted runs.
 - Scoring partly depends on wording. Hardware and electricity are not included in the cost.
 
@@ -60,4 +66,4 @@ Details: [evaluation results of 25 December](evaluation-results-2026-12-25.md).
 
 1. Is the narrower RQ4 acceptable, with the learned routers as future work?
 2. Is a margin of 3 percentage points suitable for "no relevant loss"?
-3. Are two more local runs and the router on the hard question set enough evidence, or is a second model expected?
+3. Are two more local runs and more router runs enough evidence, or is a second model expected?

@@ -5,7 +5,7 @@ Both used the grounding set (200 cases, 120 of them unanswerable from the source
 
 ## Ablation, release `5238403`
 
-The owner stopped the series after 14 of 36 planned runs. **The hard question set was not run.**
+The owner stopped the series after 14 of 36 planned runs. The hard question set was run a day later, for A3 and D only ([results](evaluation-results-2026-12-26.md)).
 
 | Arm | Adds | Runs | Correct of 200, mean | Questions that changed between runs | p50 ms | p95 ms | CHF per run | Calls per run |
 |---|---|---|---|---|---|---|---|---|
@@ -22,7 +22,7 @@ The owner stopped the series after 14 of 36 planned runs. **The hard question se
   have no recorded cost.
 - This set cannot show what the corrective steps gain on hard questions. **P2 decision:** first kept off for that
   reason; the owner then chose to use the router. It is on in Compose, behind the Ask page's default Auto depth. The
-  hard set remains unmeasured.
+  hard set was measured on [26 December](evaluation-results-2026-12-26.md).
 - Known cost CHF 2.10; killed and stopped runs add roughly CHF 0.25.
 
 ## Local answers: Qwen3.8-27B on the owner's Mac, release `191a285`
