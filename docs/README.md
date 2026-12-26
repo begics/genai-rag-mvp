@@ -7,6 +7,8 @@ the common tasks of users, MCP integrators and operators. [HANDOFF](../HANDOFF.m
 
 | Document | What it covers |
 |---|---|
+| [Customer journey](customer-journey.md) | [Printable guide](customer-guide.pdf), [offline presentation](walkthrough.html), architecture and research decisions. |
+| [Outcome scorecard](pilot-metrics.md) | Compare reviewed task pairs, failure counts, time and known cost. |
 | [HOWTO](HOWTO.md) | Step by step: adding documents, asking, checking sources, catalogs; connecting an MCP client; deploying, checking and recovering. |
 | [Use cases](use-cases.md) | Every use case and the tests that fail if it breaks. |
 | [Use case specifications](use-case-specifications.md) | The main use cases in UC format: actor, preconditions, main flow, extensions. |

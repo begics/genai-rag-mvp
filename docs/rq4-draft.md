@@ -34,7 +34,7 @@ Status: draft, not agreed. The original wording is in the
   answers. A non-significant difference alone does not show equality.
 - **Incident:** faults are injected at a local stand-in for the provider, without calls to the real one.
 
-## First results (pilot, 25 December 2026)
+## First results (pilot, 25–26 December 2026)
 
 | | Correct of 200 | p50 | Known provider cost per run |
 |---|---|---|---|
@@ -43,13 +43,16 @@ Status: draft, not agreed. The original wording is in the
 | Local model Qwen3.8-27B, 4-bit, always Balanced (1 run) | 186 | 17.3 s | CHF 0.006 |
 
 - Neither the router nor the local model differed measurably in quality (p = 0.63 and p = 0.48).
-- The router was about a third faster and 8 % cheaper; the local model was about four times slower, with almost no
-  provider cost.
+- On the 200-question set, routing reduced median latency by about a third and known provider cost by 8 %.
+  Local generation took about four times as long at the median. Its cost excludes hardware and electricity.
 - In the incident replay, rate limits, outages and connection failures lead to a "try again" response, and the
   application recovers by itself.
 
 - On 63 hard questions, always Balanced and the router both had 61, 62 and 62 correct in three runs; no question
-  changed. The router made 5 % fewer calls.
+  changed. The router made 5 % fewer calls (1,001 to 955). Known cost fell from CHF 0.095 to CHF 0.092 across
+  three runs per arm. Median latency fell from 2.7 to 2.2 seconds, while p95 rose from 6.7 to 9.2 seconds.
+  Agree on an acceptable p95 before deciding whether the savings justify this trade-off. Keep these results
+  separate from the 200-question comparison and from the cited-first grounding experiment.
 
 Details: evaluation results of [25 December](evaluation-results-2026-12-25.md) and
 [26 December](evaluation-results-2026-12-26.md).

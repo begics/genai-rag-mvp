@@ -13,8 +13,13 @@ public final class VersionQuestions {
       "(version(en)?|fassung(en)?|ausgaben?|revision(en)?|richtlinien?|regeln?|regelung(en)?|reglemente?s?|weisung(en)?"
           + "|vertr(a|ä)ge?)";
   private static final Pattern ACROSS_VERSIONS = Pattern.compile("\\b("
+      // Require past applicability next to the year. A date alone can describe a current request.
+      + "((what|which)(\\s+" + TEXT_EN + ")?\\s+(applied|(was|were)\\s+in\\s+force)\\s+in"
+      + "|(was|welche[rns]?\\s+" + TEXT_DE + ")\\s+galt(en)?(\\s+im\\s+Jahr)?"
+      + "|(qu['’]est-ce\\s+qui|quelles?\\s+(règles?|directives?|versions?|politiques?))"
+      + "\\s+(s['’]appliquai(t|ent)|étai(t|ent)\\s+en\\s+vigueur)\\s+en)\\s+\\d{4}"
       // A named version: "version 3", "v4", "Fassung 2", "la version 3".
-      + "(versions?|revisions?|editions?|fassung(en)?|version(en)?)\\s+(nr\\.?\\s*|no\\.?\\s*)?\\d+|v\\d+(\\.\\d+)*"
+      + "|(versions?|revisions?|editions?|fassung(en)?|version(en)?)\\s+(nr\\.?\\s*|no\\.?\\s*)?\\d+|v\\d+(\\.\\d+)*"
       + "|" + OLD_EN + "\\s+(\\w+\\s+){0,3}" + TEXT_EN
       + "|(between|compare|both|all|different)\\s+(the\\s+)?(\\w+\\s+){0,3}(versions|editions|revisions)"
       + "|what('s|\\s+is|\\s+has|\\s+have)?\\s+(been\\s+)?(changed|different\\s+(from|since))|what\\s+changes\\b"

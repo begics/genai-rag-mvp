@@ -304,6 +304,20 @@
     }
 
     AskScope.init(questionInput, () => currentStorage?.files || []);
+    // VersionQuestions reads the visible question. Keep the normal send path and source filters.
+    document.getElementById("compare-versions").addEventListener("click", () => {
+      const prompt = "Compare the current and previous versions. Cite each version.";
+      const draft = questionInput.value.trim();
+      questionInput.focus();
+      if (draft.startsWith(prompt)) return;
+      const next = draft ? prompt + " " + draft : prompt;
+      if (next.length > questionInput.maxLength) {
+        chatStatus.textContent = "Shorten your question to make room for the comparison.";
+        return;
+      }
+      questionInput.value = next;
+      chatStatus.textContent = "Name the document or topic, then send. If you limit the search, select both versions.";
+    });
     // Studio sections in the memo use the same scope as a question typed here: chosen sources, filters and mode.
     RagMemo.init(() => activeWorkspaceId, {
       generate: async question => responseJson(await apiFetch("/api/query", {

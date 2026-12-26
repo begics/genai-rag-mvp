@@ -1,5 +1,13 @@
 # GenAI RAG MVP
 
+## Can I rely on this answer?
+
+Choose a workspace, review the source files and verify the cited passage. Use **Compare previous versions** in Ask to prepare an editable comparison question.
+
+![Customer journey](docs/assets/customer-journey.svg)
+
+[Customer guide](docs/customer-journey.md) · [Two-page PDF](docs/customer-guide.pdf) · [Presentation](docs/walkthrough.html) · [Pilot measurements](docs/pilot-metrics.md)
+
 Model and provider assignments are deployment-fixed: production uses Infomaniak
 for each model role, and query requests cannot select a model or provider. The
 assistant continues to show configured model IDs in response diagnostics.

@@ -448,7 +448,7 @@
   // the passage; {@code reportWrong(source, number)} records that the source does not support the answer;
   // {@code loadOriginal(source)}, when given, resolves to the stored PDF so a cited page can be opened;
   // {@code paperFor(source)} gives the metadata of an imported paper, for its BibTeX.
-  function sourceSection(sources, key, { loadContext, reportWrong, loadOriginal, paperFor }) {
+  function sourceSection(sources, key, { cited, loadContext, reportWrong, loadOriginal, paperFor }) {
     const entry = { sources, loadContext, reportWrong, loadOriginal, reported: new Set(), cards: new Map() };
     answersByKey.set(key, entry);
     const section = document.createElement("section");
@@ -458,7 +458,7 @@
     heading.textContent = "Sources";
     const list = document.createElement("ol");
     list.className = "sources";
-    list.setAttribute("aria-label", "Supporting source passages");
+    list.setAttribute("aria-label", "Retrieved source passages");
     sources.forEach((source, index) => {
       const number = index + 1;
       const item = document.createElement("li");
@@ -477,6 +477,10 @@
       const excerpt = document.createElement("p");
       excerpt.className = "source-excerpt";
       excerpt.textContent = source.excerpt;
+      const status = document.createElement("span");
+      status.className = "citation-status";
+      status.textContent = cited.has(number) ? "Cited in answer" : "Not cited";
+      title.append(status);
       card.append(title, excerpt);
       if (source.statistics) {
         const more = document.createElement("details");

@@ -1,0 +1,7 @@
+use_case,task_id,reviewer,baseline_seconds,baseline_outcome,baseline_verifier,baseline_cost_chf,assisted_seconds,assisted_outcome,assisted_verifier,assisted_cost_chf
+engineering,patch-01,synthetic-A,600,accepted,pass,0,360,accepted,pass,0.12
+engineering,patch-02,synthetic-A,420,accepted,pass,0,90,rejected,pass,0.04
+engineering,patch-03,synthetic-B,300,accepted,none,0,330,accepted,none,0.07
+document,answer-01,synthetic-C,240,accepted,none,0,80,accepted,pass,0.02
+document,answer-02,synthetic-C,180,accepted,none,0,60,failed,fail,
+document,answer-03,synthetic-D,150,rejected,none,0,100,accepted,none,0.03

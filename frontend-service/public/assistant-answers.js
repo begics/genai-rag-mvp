@@ -211,6 +211,7 @@
       }));
       if (sources.length) {
         body.append(AnswerEvidence.sourceSection(sources, evidenceKey, {
+          cited,
           loadContext: async source => responseJson(await apiFetch(
             `/api/documents/${encodeURIComponent(source.documentId)}/content?${new URLSearchParams({ chunk: source.chunk, excerpt: source.excerpt })}`)),
           paperFor: source => {

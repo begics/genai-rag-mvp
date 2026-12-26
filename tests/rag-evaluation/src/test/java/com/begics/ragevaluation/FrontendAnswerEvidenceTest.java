@@ -48,6 +48,14 @@ class FrontendAnswerEvidenceTest extends FrontendSmokeSupport {
   }
 
   @Test
+  void distinguishesCitedPassagesFromOtherSearchResults() {
+    answerWith(result("Maintenance starts on Sunday [1].", "SUPPORTED"));
+    ask(baseUrl, "When is maintenance?");
+    assertThat(page.locator(".source-reference .citation-status"))
+        .hasText(new String[] {"Cited in answer", "Not cited"});
+  }
+
+  @Test
   void citationsAreNumberedLinksToVisibleSourceCardsAndOtherMarkersStayText() {
     for (String origin : List.of(baseUrl)) {
       answerWith(result("Maintenance is on Sunday [1]. Backups run nightly [1, 2]. Unknown [7] and [0] stay text.", "SUPPORTED"));

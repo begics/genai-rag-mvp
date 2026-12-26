@@ -988,6 +988,14 @@
   background: #1c1f23;
   color: #88aadd;
 }
+:where(:root[data-theme="dark"]) #compare-versions {
+  border: 1px solid currentColor;
+  color: var(--blue);
+  background: transparent;
+}
+:where(:root[data-theme="dark"]) #compare-versions:hover {
+  text-decoration: underline;
+}
 :where(:root[data-theme="dark"]) .source-picker > summary {
   border: 1px solid #2c3038;
   color: #b8b2a5;

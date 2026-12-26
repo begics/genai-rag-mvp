@@ -50,6 +50,35 @@ class FrontendScopingTest extends FrontendSmokeSupport {
   }
 
   @Test
+  void compareVersionsEditsOnlyTheVisibleQuestionAndKeepsSelectedFiles() {
+    page.setViewportSize(360, 800);
+    open();
+    var compare = page.locator("#compare-versions");
+    var box = page.locator("#question");
+    assertThat(compare).isVisible();
+    compare.click();
+    String prompt = "Compare the current and previous versions. Cite each version.";
+    assertThat(box).hasValue(prompt);
+    assertThat(box).isFocused();
+    box.fill("When is leave allowed? @book");
+    box.press("Enter");
+    compare.click();
+    compare.click();
+    String question = prompt + " When is leave allowed?";
+    assertThat(box).hasValue(question);
+    assertTrue(bodies.isEmpty());
+    assertEquals(true, page.evaluate("document.documentElement.scrollWidth <= innerWidth"));
+    page.locator("#ask-button").click();
+    page.waitForCondition(() -> !bodies.isEmpty());
+    assertEquals(question, bodies.getFirst().get("question").getAsString());
+    var sources = bodies.getFirst().getAsJsonArray("sources");
+    assertEquals(1, sources.size());
+    assertEquals(UPLOADS + "handbook.pdf", sources.get(0).getAsString());
+    send("When is leave allowed?");
+    assertEquals("When is leave allowed?", bodies.getLast().get("question").getAsString());
+  }
+
+  @Test
   void typingAtListsSearchableDocumentsAndChoosingOneScopesTheQuestion() {
     open();
     var box = page.locator("#question");

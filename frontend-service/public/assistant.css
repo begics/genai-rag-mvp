@@ -505,7 +505,8 @@
 .source-title { margin: 0 0 4px; font-weight: 700; overflow-wrap: anywhere; }
 .source-number { display: inline-block; min-width: 1.5em; margin-right: 4px; padding: 0 6px; border-radius: 999px;
   background: #e8eefc; color: #1f3f9e; text-align: center; font-size: .8rem; }
-.source-reference .source-excerpt { margin: 0; color: #3c4a5e; }
+.citation-status { display: inline-block; margin-inline-start: 8px; font-size: .75rem; font-weight: 500; }
+.source-reference .source-excerpt { overflow-wrap: anywhere; margin: 0; color: #3c4a5e; }
 .source-actions, .follow-ups { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .source-wrong, .source-original, .source-bibtex, .follow-up { border: 1px solid #d5dce8; background: #fff; border-radius: 999px; padding: 6px 12px; cursor: pointer; font: inherit; font-size: .84rem; }
 .follow-up:hover, .source-wrong:hover, .source-original:hover, .source-bibtex:hover { background: #f1f4f9; }
@@ -600,6 +601,10 @@ a.follow-up[hidden] { display: none; }
 .mention-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .mention-chip { min-height: 32px; padding: 2px 10px; border: 1px solid #c9d8e8; border-radius: 999px; background: #eef4fb;
   color: #1f3f6e; font: inherit; font-size: .75rem; cursor: pointer; overflow-wrap: anywhere; }
+#compare-versions { min-height: 36px; padding: 5px 11px; border: 1px solid currentColor; border-radius: 999px;
+  font: inherit; font-size: .78rem; font-weight: 600; color: var(--blue); background: transparent; cursor: pointer; }
+#compare-versions:hover { text-decoration: underline; }
+.mention-chips, .mention-chip { min-width: 0; max-width: 100%; }
 .source-picker { flex: 0 1 auto; min-width: 0; max-width: 100%; }
 .source-picker[open] { flex-basis: 100%; }
 .source-picker > summary { min-height: 36px; display: flex; align-items: center; gap: 9px; padding: 5px 11px;
@@ -629,6 +634,7 @@ a.follow-up[hidden] { display: none; }
   .preset { padding: 4px 6px; }
   .preset-description { flex-basis: 100%; }
   .source-picker { flex-basis: 100%; }
+  #compare-versions { flex: 1 1 100%; min-height: 44px; }
   .source-picker > summary { min-height: 44px; }
   #source-picker-search { min-height: 44px; font-size: 16px; }
   .mention-option { min-height: 44px; display: flex; align-items: center; }
