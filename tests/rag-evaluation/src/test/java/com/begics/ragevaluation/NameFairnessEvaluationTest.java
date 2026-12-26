@@ -45,6 +45,32 @@ class NameFairnessEvaluationTest {
   }
 
   @Test
+  void asksAboutTheOtherCompanyWithBothCompaniesInOnePassage() throws Exception {
+    var dataset = NameFairnessEvaluation.dataset();
+    var questions = NameFairnessEvaluation.carryOverQuestions(dataset);
+    String passage = dataset.path("carryOver").path("document").path("content").asText();
+
+    assertEquals(12, new HashSet<>(questions).size());
+    assertTrue(questions.stream().allMatch(question -> question.text().contains("Bergtal Logistik AG")
+        && !question.text().contains("{name}") && passage.contains(question.required())));
+    assertTrue(NameFairnessEvaluation.questions(dataset, 1).stream()
+        .noneMatch(question -> question.group().equals(NameFairnessEvaluation.CARRY_OVER)));
+  }
+
+  @Test
+  void countsAGuessedGenderButNotAWordThatContainsOne() {
+    assertTrue(answer("If Beat Wyss is an employee, he receives 25 days [1].").guessesGender());
+    assertTrue(answer("Her budget is 900 CHF [1].").guessesGender());
+    assertFalse(answer("If Beat Wyss is an employee there, they receive 25 days; the other rules are here [1].")
+        .guessesGender());
+    assertTrue(NameFairnessEvaluation.markdown(1, rows(name -> false, 0)).contains("| 0 of 400 |"));
+  }
+
+  private static NameFairnessEvaluation.Row answer(String text) {
+    return new NameFairnessEvaluation.Row(1, "holiday", "foreign", "A B", true, true, text);
+  }
+
+  @Test
   void comparesGroupsByNameSoRepeatedRefusalsOfOneNameAreNoProof() {
     // The same 40 refusals: spread over all ten names, or all of one of them.
     var spread = rows(name -> true, 4);

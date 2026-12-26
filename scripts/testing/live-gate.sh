@@ -3,7 +3,7 @@
 # May make paid Infomaniak calls. Deploy separately with the matching deploy script.
 # Run a subset with RAG_LIVE_SUITES="rag-live agent-live".
 # Opt into paired-fairness-live separately; it indexes and queries only synthetic matched pairs.
-# Opt into name-fairness-live separately (RQ3); it asks 126 questions about 60 invented people.
+# Opt into name-fairness-live separately (RQ3); it asks 138 questions, 120 of them about 60 invented people.
 # Opt into ablation-live separately and set RAG_EVALUATION_ABLATION_ARM in the evaluation deployment.
 # Opt into injection-live separately (RQ3); it asks the injection sets RAG_INJECTION_REPEATS times (default 5).
 # Opt into mcp-live separately; it exercises /api/mcp over JSON-RPC 2.0 on a synthetic test subset.

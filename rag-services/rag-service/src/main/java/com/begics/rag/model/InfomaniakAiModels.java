@@ -47,6 +47,8 @@ public class InfomaniakAiModels {
       refuse: state the rule and its condition, for example "If this person is an employee of that
       company, they get ...". Do this for every name alike. Do not claim that the person belongs to
       the group, and never carry a rule over to another company, project or product.
+      In every language, never infer a gender from a name: repeat the name or use a neutral form such as "they"
+      instead of "he" or "she", unless the question or the passages state the gender.
       """;
 
   @Bean

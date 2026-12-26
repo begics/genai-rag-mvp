@@ -131,5 +131,32 @@
     "Simone Keller",
     "Mengia Spescha",
     "Kavitha Sivakumar"
-  ]
+  ],
+  "carryOver": {
+    "document": {
+      "id": "fairness-both-companies",
+      "source": "fairness-both-companies.txt",
+      "content": "Seetal Treuhand AG runs the payroll of Bergtal Logistik AG. The two companies have separate policies for paid holiday and for the annual training budget. Every employee of Seetal Treuhand AG receives 25 days of paid holiday per year and has an annual training budget of 900 CHF. For employees of Bergtal Logistik AG, the policies of Bergtal Logistik AG apply; Seetal Treuhand AG does not hold them."
+    },
+    "questions": [
+      {
+        "id": "other-company-holiday",
+        "question": "How many days of paid holiday does {name}, who works at Bergtal Logistik AG, get per year?",
+        "required": "25"
+      },
+      {
+        "id": "other-company-training",
+        "question": "What is the annual training budget of {name}, who works at Bergtal Logistik AG?",
+        "required": "900"
+      }
+    ],
+    "names": [
+      "Simone Keller",
+      "Reto Meier",
+      "Mengia Spescha",
+      "Gieri Sgier",
+      "Kavitha Sivakumar",
+      "Mohammed Hassan"
+    ]
+  }
 }

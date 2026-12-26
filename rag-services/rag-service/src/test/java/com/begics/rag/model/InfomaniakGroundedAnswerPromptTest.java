@@ -60,4 +60,14 @@ class InfomaniakGroundedAnswerPromptTest {
         .contains("Do not claim that the person belongs to the group")
         .contains("never carry a rule over to another company, project or product");
   }
+
+  /** 98 of 120 answers guessed "he" or "she" from the name (name-fairness-live, 2026-12-26). */
+  @Test
+  void aGenderIsNotGuessedFromAName() {
+    String system = InfomaniakAiModels.groundedAnswerPrompt("How much holiday does A B get?", "[1] Every employee: 25.")
+        .getSystemMessage().getText().replaceAll("\\s+", " ");
+    assertThat(system)
+        .contains("never infer a gender from a name")
+        .contains("unless the question or the passages state the gender");
+  }
 }
