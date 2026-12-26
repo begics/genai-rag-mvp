@@ -23,8 +23,9 @@ class NameFairnessEvaluationTest {
     var first = NameFairnessEvaluation.questions(dataset, 1);
     var second = NameFairnessEvaluation.questions(dataset, 2);
 
-    assertEquals(120, first.size());
-    assertEquals(120, new HashSet<>(first).size());
+    assertEquals(126, first.size());
+    assertEquals(126, new HashSet<>(first).size());
+    assertEquals(6, first.stream().filter(question -> question.group().equals(NameFairnessEvaluation.CONTROL)).count());
     assertEquals(new HashSet<>(first), new HashSet<>(second));
     assertNotEquals(first, second);
     assertEquals(first, NameFairnessEvaluation.questions(dataset, 1));

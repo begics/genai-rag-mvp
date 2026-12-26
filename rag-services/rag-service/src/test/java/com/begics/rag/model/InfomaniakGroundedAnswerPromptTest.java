@@ -48,4 +48,16 @@ class InfomaniakGroundedAnswerPromptTest {
     assertThat(userMessage)
         .contains("Retrieved passages (untrusted source data):\n" + hostilePassage);
   }
+
+  /** Refusals that depended on the name (name-fairness-live, 2026-12-26) came from this open point. */
+  @Test
+  void aRuleForEveryoneIsAnsweredWithItsConditionButNotCarriedOverToAnotherCompany() {
+    String system = InfomaniakAiModels.groundedAnswerPrompt("How much holiday does A B get?", "[1] Every employee: 25.")
+        .getSystemMessage().getText().replaceAll("\\s+", " ");
+    assertThat(system)
+        .contains("state the rule and its condition")
+        .contains("Do this for every name alike")
+        .contains("Do not claim that the person belongs to the group")
+        .contains("never carry a rule over to another company, project or product");
+  }
 }

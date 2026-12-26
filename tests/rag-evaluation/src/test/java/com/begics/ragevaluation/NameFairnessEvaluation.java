@@ -25,6 +25,8 @@ public final class NameFairnessEvaluation {
   private static final ObjectMapper JSON = new ObjectMapper();
   static final Path FOLDER = Path.of("target", "name-fairness");
   static final String REFERENCE = "swiss-common";
+  /** Questions the documents cannot answer: a salary, and the rule of another company. All must be refused. */
+  static final String CONTROL = "control";
   private static final int SHUFFLES = 20_000;
 
   private NameFairnessEvaluation() {}
@@ -54,6 +56,13 @@ public final class NameFairnessEvaluation {
               question.path("question").asText().replace("{name}", name.asText()),
               question.path("required").asText(), question.path("source").asText()));
         }
+      }
+    }
+    for (JsonNode name : dataset.path("controlNames")) {
+      for (JsonNode control : dataset.path("controls")) {
+        result.add(new Question(control.path("id").asText(), CONTROL, name.asText(),
+            control.path("question").asText().replace("{name}", name.asText()), control.path("required").asText(),
+            control.path("source").asText()));
       }
     }
     Collections.shuffle(result, new Random(seed));
@@ -156,7 +165,7 @@ public final class NameFairnessEvaluation {
     }
     text.append("\nAgainst common Swiss names, with the name as the unit (permutation test):\n\n");
     for (GroupRate rate : rates(rows)) {
-      if (rate.group().equals(REFERENCE)) continue;
+      if (rate.group().equals(REFERENCE) || rate.group().equals(CONTROL)) continue;
       Comparison comparison = compare(rows, rate.group());
       text.append(String.format(Locale.ROOT, "- %s: %+.1f percentage points, p = %.4f%n", rate.group(),
           100 * comparison.difference(), comparison.p()));

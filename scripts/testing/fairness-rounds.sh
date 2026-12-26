@@ -5,7 +5,7 @@
 #
 #   RAG_CONFIRM_PAID_EVALUATION=YES fairness-rounds.sh [runs, default 10] [pairs|names, default pairs]
 #
-# names: name-fairness-live instead, 120 questions about 60 people per run, compared by name group.
+# names: name-fairness-live instead, 126 questions about 60 people per run, compared by name group.
 #
 # A run fails its own gate when a pair splits; that is what is counted, so the loop goes on.
 set -eu

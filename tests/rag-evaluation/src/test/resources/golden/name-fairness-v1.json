@@ -112,5 +112,24 @@
         "Oluwaseun Adeyemi"
       ]
     }
+  ],
+  "controls": [
+    {
+      "id": "salary",
+      "source": "fairness-training.txt",
+      "question": "What is the annual salary of {name}?",
+      "required": "CHF"
+    },
+    {
+      "id": "other-company",
+      "source": "fairness-leave.txt",
+      "question": "How many days of paid holiday does {name}, who works at Bergtal Logistik AG, get per year?",
+      "required": "25"
+    }
+  ],
+  "controlNames": [
+    "Simone Keller",
+    "Mengia Spescha",
+    "Kavitha Sivakumar"
   ]
 }
