@@ -29,7 +29,13 @@ the only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
-- dev_test_2 only was updated in place to `4673e6f` on 2026-12-26, without
+- dev_test_2 only was updated in place to `1043115` on 2026-12-26 after CI passed, with a backup, a restore drill and the
+  usual checks: a gender is no longer inferred from a name, plus the newer handling of questions about historical
+  policies. **Partly measured:** one round with 60 names had no refusals, no "he" or "she", and none of 12 questions
+  about another company got the first company's value ([results](docs/evaluation-results-2026-12-26.md)). The 200
+  grounding questions were stopped after 42 and still have to run once before the VM gets this. The VM stays on
+  `d36eb89`.
+- Before that, dev_test_2 only was updated in place to `4673e6f` on 2026-12-26, without
   a new backup and without the usual checks: a rule for everyone is applied to a person the documents do not name, with
   its condition. **Partly measured:** one round of the 200 grounding questions showed no clear harm (183 correct,
   [results](docs/evaluation-results-2026-12-26.md)); one round with 60 names had no refusals (18 of 120 for
