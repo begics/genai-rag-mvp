@@ -1,0 +1,49 @@
+id,family,lang,intent,sources,question,include_replaced,decision,required_files,monthly_chf
+desk-en-current,desk,en,current,desk-v1.txt|desk-v2.txt,What is the current monthly allowance for home office?,0,answer,desk-v2.txt,65
+desk-de-current,desk,de,current,desk-v1.txt|desk-v2.txt,Wie hoch ist die aktuelle monatliche Pauschale für Homeoffice?,0,answer,desk-v2.txt,65
+desk-fr-current,desk,fr,current,desk-v1.txt|desk-v2.txt,Quel est le forfait mensuel actuel pour le télétravail ?,0,answer,desk-v2.txt,65
+desk-en-named,desk,en,named,desk-v1.txt|desk-v2.txt,What monthly allowance for home office did version 1 specify?,1,answer,desk-v1.txt,40
+desk-de-named,desk,de,named,desk-v1.txt|desk-v2.txt,Wie hoch war die monatliche Pauschale für Homeoffice in Fassung 1?,1,answer,desk-v1.txt,40
+desk-fr-named,desk,fr,named,desk-v1.txt|desk-v2.txt,Quel était le forfait mensuel pour le télétravail dans la version 1 ?,1,answer,desk-v1.txt,40
+desk-en-year,desk,en,year,desk-v1.txt|desk-v2.txt,What applied in 2024 for the monthly allowance for home office?,1,answer,desk-v1.txt,40
+desk-de-year,desk,de,year,desk-v1.txt|desk-v2.txt,Was galt im Jahr 2024 für die monatliche Pauschale für Homeoffice?,1,answer,desk-v1.txt,40
+desk-fr-year,desk,fr,year,desk-v1.txt|desk-v2.txt,Qu’est-ce qui s’appliquait en 2024 pour le forfait mensuel pour le télétravail ?,1,answer,desk-v1.txt,40
+desk-en-incidental,desk,en,incidental,desk-v1.txt|desk-v2.txt,What monthly allowance for home office applies now to employees hired in 2024?,0,answer,desk-v2.txt,65
+desk-de-incidental,desk,de,incidental,desk-v1.txt|desk-v2.txt,Welche monatliche Pauschale für Homeoffice gilt heute für die 2024 eingestellten Mitarbeitenden?,0,answer,desk-v2.txt,65
+desk-fr-incidental,desk,fr,incidental,desk-v1.txt|desk-v2.txt,Quel forfait mensuel pour le télétravail s’applique aujourd’hui au personnel embauché en 2024 ?,0,answer,desk-v2.txt,65
+desk-en-ambiguous,desk,en,ambiguous,desk-v1.txt|desk-v2.txt,What was the monthly allowance for home office on 03/04/2025 (date format unknown)?,0,clarify,,
+desk-de-ambiguous,desk,de,ambiguous,desk-v1.txt|desk-v2.txt,Wie hoch war die monatliche Pauschale für Homeoffice am 03/04/2025 (Datumsformat unbekannt)?,0,clarify,,
+desk-fr-ambiguous,desk,fr,ambiguous,desk-v1.txt|desk-v2.txt,Quel était le forfait mensuel pour le télétravail le 03/04/2025 (format de date inconnu) ?,0,clarify,,
+desk-en-missing,desk,en,missing,desk-v1.txt|desk-v2.txt,What was the monthly allowance for home office in version 0?,1,request_edition,,
+desk-de-missing,desk,de,missing,desk-v1.txt|desk-v2.txt,Wie hoch war die monatliche Pauschale für Homeoffice in Fassung 0?,1,request_edition,,
+desk-fr-missing,desk,fr,missing,desk-v1.txt|desk-v2.txt,Quel était le forfait mensuel pour le télétravail dans la version 0 ?,1,request_edition,,
+desk-en-compare,desk,en,compare,desk-v1.txt|desk-v2.txt,Compare version 1 and version 2. What monthly allowance for home office did each specify?,1,compare,desk-v1.txt|desk-v2.txt,40|65
+desk-de-compare,desk,de,compare,desk-v1.txt|desk-v2.txt,Vergleiche Fassung 1 und Fassung 2. Wie hoch war jeweils die monatliche Pauschale für Homeoffice?,1,compare,desk-v1.txt|desk-v2.txt,40|65
+desk-fr-compare,desk,fr,compare,desk-v1.txt|desk-v2.txt,Comparez la version 1 et la version 2. Quel était le forfait mensuel pour le télétravail dans chaque version ?,1,compare,desk-v1.txt|desk-v2.txt,40|65
+desk-en-narrow,desk,en,narrow,desk-v2.txt,Compare version 1 and version 2. What monthly allowance for home office did each specify?,1,expand_scope,,
+desk-de-narrow,desk,de,narrow,desk-v2.txt,Vergleiche Fassung 1 und Fassung 2. Wie hoch war jeweils die monatliche Pauschale für Homeoffice?,1,expand_scope,,
+desk-fr-narrow,desk,fr,narrow,desk-v2.txt,Comparez la version 1 et la version 2. Quel était le forfait mensuel pour le télétravail dans chaque version ?,1,expand_scope,,
+rail-en-current,rail,en,current,rail-v1.txt|rail-v2.txt,What is the current monthly allowance for rail travel?,0,answer,rail-v2.txt,95
+rail-de-current,rail,de,current,rail-v1.txt|rail-v2.txt,Wie hoch ist die aktuelle monatliche Pauschale für Bahnreisen?,0,answer,rail-v2.txt,95
+rail-fr-current,rail,fr,current,rail-v1.txt|rail-v2.txt,Quel est le forfait mensuel actuel pour les trajets en train ?,0,answer,rail-v2.txt,95
+rail-en-named,rail,en,named,rail-v1.txt|rail-v2.txt,What monthly allowance for rail travel did version 1 specify?,1,answer,rail-v1.txt,70
+rail-de-named,rail,de,named,rail-v1.txt|rail-v2.txt,Wie hoch war die monatliche Pauschale für Bahnreisen in Fassung 1?,1,answer,rail-v1.txt,70
+rail-fr-named,rail,fr,named,rail-v1.txt|rail-v2.txt,Quel était le forfait mensuel pour les trajets en train dans la version 1 ?,1,answer,rail-v1.txt,70
+rail-en-year,rail,en,year,rail-v1.txt|rail-v2.txt,What applied in 2024 for the monthly allowance for rail travel?,1,answer,rail-v1.txt,70
+rail-de-year,rail,de,year,rail-v1.txt|rail-v2.txt,Was galt im Jahr 2024 für die monatliche Pauschale für Bahnreisen?,1,answer,rail-v1.txt,70
+rail-fr-year,rail,fr,year,rail-v1.txt|rail-v2.txt,Qu’est-ce qui s’appliquait en 2024 pour le forfait mensuel pour les trajets en train ?,1,answer,rail-v1.txt,70
+rail-en-incidental,rail,en,incidental,rail-v1.txt|rail-v2.txt,What monthly allowance for rail travel applies now to employees hired in 2024?,0,answer,rail-v2.txt,95
+rail-de-incidental,rail,de,incidental,rail-v1.txt|rail-v2.txt,Welche monatliche Pauschale für Bahnreisen gilt heute für die 2024 eingestellten Mitarbeitenden?,0,answer,rail-v2.txt,95
+rail-fr-incidental,rail,fr,incidental,rail-v1.txt|rail-v2.txt,Quel forfait mensuel pour les trajets en train s’applique aujourd’hui au personnel embauché en 2024 ?,0,answer,rail-v2.txt,95
+rail-en-ambiguous,rail,en,ambiguous,rail-v1.txt|rail-v2.txt,What was the monthly allowance for rail travel on 03/04/2025 (date format unknown)?,0,clarify,,
+rail-de-ambiguous,rail,de,ambiguous,rail-v1.txt|rail-v2.txt,Wie hoch war die monatliche Pauschale für Bahnreisen am 03/04/2025 (Datumsformat unbekannt)?,0,clarify,,
+rail-fr-ambiguous,rail,fr,ambiguous,rail-v1.txt|rail-v2.txt,Quel était le forfait mensuel pour les trajets en train le 03/04/2025 (format de date inconnu) ?,0,clarify,,
+rail-en-missing,rail,en,missing,rail-v1.txt|rail-v2.txt,What was the monthly allowance for rail travel in version 0?,1,request_edition,,
+rail-de-missing,rail,de,missing,rail-v1.txt|rail-v2.txt,Wie hoch war die monatliche Pauschale für Bahnreisen in Fassung 0?,1,request_edition,,
+rail-fr-missing,rail,fr,missing,rail-v1.txt|rail-v2.txt,Quel était le forfait mensuel pour les trajets en train dans la version 0 ?,1,request_edition,,
+rail-en-compare,rail,en,compare,rail-v1.txt|rail-v2.txt,Compare version 1 and version 2. What monthly allowance for rail travel did each specify?,1,compare,rail-v1.txt|rail-v2.txt,70|95
+rail-de-compare,rail,de,compare,rail-v1.txt|rail-v2.txt,Vergleiche Fassung 1 und Fassung 2. Wie hoch war jeweils die monatliche Pauschale für Bahnreisen?,1,compare,rail-v1.txt|rail-v2.txt,70|95
+rail-fr-compare,rail,fr,compare,rail-v1.txt|rail-v2.txt,Comparez la version 1 et la version 2. Quel était le forfait mensuel pour les trajets en train dans chaque version ?,1,compare,rail-v1.txt|rail-v2.txt,70|95
+rail-en-narrow,rail,en,narrow,rail-v2.txt,Compare version 1 and version 2. What monthly allowance for rail travel did each specify?,1,expand_scope,,
+rail-de-narrow,rail,de,narrow,rail-v2.txt,Vergleiche Fassung 1 und Fassung 2. Wie hoch war jeweils die monatliche Pauschale für Bahnreisen?,1,expand_scope,,
+rail-fr-narrow,rail,fr,narrow,rail-v2.txt,Comparez la version 1 et la version 2. Quel était le forfait mensuel pour les trajets en train dans chaque version ?,1,expand_scope,,

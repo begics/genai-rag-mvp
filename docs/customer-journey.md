@@ -2,7 +2,7 @@
 
 [Customer PDF](customer-guide.pdf) · [Five-minute walkthrough](walkthrough.html) · [Pilot scorecard](pilot-metrics.md)
 
-Use a fictional allowance policy. In Library, upload two editions with different amounts, inspect the screening results and approve the appropriate files. Once indexed, mark the old edition as replaced. Start in Ask with the correct workspace. For a scoped comparison include both files.
+Use the [fictional home office editions](research-editions.csv). The allowance changes from CHF 40 to CHF 65 on 15 March 2025. In Library, upload two editions with different amounts, inspect the screening results and approve the appropriate files. Once indexed, mark the old edition as replaced. Start in Ask with the correct workspace. For a scoped comparison include both files.
 
 1. Ask “What is the current allowance?” Open the cited passage and check its effective date.
 2. Select **Compare previous versions**. This inserts visible wording you can edit. It does not send a request or change selected files. Add the policy name, check the scope and send.
@@ -15,7 +15,9 @@ Use a fictional allowance policy. In Library, upload two editions with different
 
 ## How to present it
 
-Open the downloaded HTML locally. Use Next and Back or scroll. At each stop, let the customer answer the question before showing the next step. Use one minute per scene. Keep the final minute for the pilot decision. Use the PDF as a two-page takeaway. Neither artifact submits a task or contacts a model.
+Open the downloaded HTML locally. Use Next and Back or scroll. At each stop, let the customer answer the question before showing the next step. Use one minute per scene. Open Speaker notes for the source, decision or measurement behind each example. Keep the final minute for the pilot decision. Use the PDF as a two-page takeaway. Neither artifact submits a task or contacts a model.
+
+[Explore each stage, its tests and its limits](evidence-index.md) · [Study protocol and sample cases](research-protocol.md)
 
 ![Nine operational concepts, from workflow through delivery](assets/system-guide.svg)
 
@@ -47,6 +49,6 @@ The nine rows are independent explanations. An actual run may skip stages. Use t
 
 **Master’s thesis.** Use the [RQ4 draft](rq4-draft.md) as a proposal. Compare automatic depth to fixed Balanced on the same questions, corpus revision and provider configuration. Predeclare a quality margin, a tail-latency limit and how timeouts count. Randomize order across repeated runs. Analyze paired changes with uncertainty at the run and document-family level. Keep the local-model comparison separate.
 
-**Recorded evidence.** The [26 December report](evaluation-results-2026-12-26.md) records 61, 62 and 62 correct out of 63 in both arms. Median latency fell from 2.7 to 2.2 seconds but p95 rose from 6.7 to 9.2. Known costs across three runs fell from CHF 0.095 to CHF 0.092. This small near-ceiling set cannot establish equal quality. Version comparison passed six of six repeats for the earlier wording. No paid evidence is implied for the new year-based phrasing or the subsequent conditional-answer change.
+**Recorded evidence.** The [26 December report](evaluation-results-2026-12-26.md) records 61, 62 and 62 correct out of 63 in both arms. Median latency fell from 2.7 to 2.2 seconds but p95 rose from 6.7 to 9.2. Known costs across three runs fell from CHF 0.095 to CHF 0.092. This small near-ceiling set cannot establish equal quality. Version comparison passed six of six repeats for the earlier wording. The later named-person trial gave all 120 correct conditional answers on one run. One full round of the 200 grounding questions on `5e99564` scored 181, inside the earlier range of 176 to 185. Test year-based questions separately using the study protocol.
 
 For publication use the short journey as a methods figure, the nine-row map in the appendix and a separate results chart with units, sample counts and uncertainty. Distinguish implemented controls, observations and proposals. The original diagrams here use the topics of Ananya Ghosh Chowdhury’s *AI Architect Quick Guide* and Sivasankar Natarajan’s *9 AI Concepts That Put You Ahead of 99% in 2027*. The product descriptions and pilot design are project-specific.

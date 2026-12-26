@@ -1,7 +1,7 @@
-use_case,task_id,reviewer,baseline_seconds,baseline_outcome,baseline_verifier,baseline_cost_chf,assisted_seconds,assisted_outcome,assisted_verifier,assisted_cost_chf
-engineering,patch-01,synthetic-A,600,accepted,pass,0,360,accepted,pass,0.12
-engineering,patch-02,synthetic-A,420,accepted,pass,0,90,rejected,pass,0.04
-engineering,patch-03,synthetic-B,300,accepted,none,0,330,accepted,none,0.07
-document,answer-01,synthetic-C,240,accepted,none,0,80,accepted,pass,0.02
-document,answer-02,synthetic-C,180,accepted,none,0,60,failed,fail,
-document,answer-03,synthetic-D,150,rejected,none,0,100,accepted,none,0.03
+use_case,task_id,reviewer,baseline_seconds,baseline_outcome,baseline_verifier,baseline_cost_chf,assisted_seconds,assisted_outcome,assisted_verifier,assisted_cost_chf,baseline_serious_error,baseline_review_seconds,baseline_revision,baseline_trace_id,assisted_serious_error,assisted_review_seconds,assisted_revision,assisted_trace_id
+engineering,patch-01,synthetic-A,600,accepted,pass,0,360,accepted,pass,0.12,no,90,base-v1,b01,no,60,tool-v2,a01
+engineering,patch-02,synthetic-A,420,accepted,pass,0,90,rejected,pass,0.04,no,60,base-v1,b02,yes,30,tool-v2,a02
+engineering,patch-03,synthetic-B,300,accepted,none,0,330,accepted,none,0.07,no,60,base-v1,b03,no,90,tool-v2,a03
+document,answer-01,synthetic-C,240,accepted,none,0,80,accepted,pass,0.02,no,60,manual-v1,b04,no,40,search-v2,a04
+document,answer-02,synthetic-C,180,accepted,none,0,60,failed,fail,,no,45,manual-v1,b05,unknown,,search-v2,
+document,answer-03,synthetic-D,150,rejected,none,0,100,accepted,none,0.03,yes,50,manual-v1,b06,no,45,search-v2,a06
