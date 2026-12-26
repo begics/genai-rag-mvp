@@ -386,7 +386,7 @@ async function reviewJobAction(job, action) {
   }
 }
 
-// Which version is current. Ask searches only current versions; a replaced one stays here and can be made current again.
+// Which version is current. Ask searches a replaced one only for questions about versions; it can be made current again.
 function renderVersions(file, indexedDocument) {
   const section = detailSection("Versions");
   const nameOf = document => (currentStorage?.files || []).find(candidate => candidate.key === document.source)?.filename
@@ -397,7 +397,7 @@ function renderVersions(file, indexedDocument) {
   actions.className = "detail-actions";
   if (indexedDocument.replacedBy) {
     const newer = documents.find(candidate => candidate.id === indexedDocument.replacedBy);
-    lead.textContent = `Replaced by ${newer ? nameOf(newer) : "a newer version"}. Ask no longer searches this version.`;
+    lead.textContent = `Replaced by ${newer ? nameOf(newer) : "a newer version"}. Ask uses this version only for questions about versions or changes.`;
     actions.append(makeButton("Make current again", "row-action",
       () => markReplaced(indexedDocument, null, `${file.filename} is current again and searched by Ask.`)));
     section.append(lead, actions);
@@ -405,8 +405,8 @@ function renderVersions(file, indexedDocument) {
   }
   const older = documents.filter(candidate => candidate.replacedBy === indexedDocument.id);
   lead.textContent = older.length
-    ? `Replaces ${older.map(nameOf).join(", ")}. Ask searches this version only.`
-    : "If this file is a newer version of another file, mark the older one so Ask stops searching it.";
+    ? `Replaces ${older.map(nameOf).join(", ")}. Ask uses the older one only for questions about versions or changes.`
+    : "If this file is a newer version of another file, mark the older one so Ask stops using it for current questions.";
   section.append(lead);
   const candidates = documents.filter(candidate => candidate.id !== indexedDocument.id && !candidate.replacedBy);
   if (candidates.length) {
@@ -429,7 +429,7 @@ function renderVersions(file, indexedDocument) {
     const button = makeButton("Mark as replaced by this file", "row-action", () => {
       const chosen = candidates.find(candidate => candidate.id === select.value);
       if (chosen) markReplaced(chosen, indexedDocument.id,
-        `${nameOf(chosen)} is now replaced by ${file.filename}; Ask no longer searches it.`);
+        `${nameOf(chosen)} is now replaced by ${file.filename}; Ask uses it only for questions about versions.`);
     }, true);
     select.addEventListener("change", () => { button.disabled = !select.value; });
     actions.append(label, button);

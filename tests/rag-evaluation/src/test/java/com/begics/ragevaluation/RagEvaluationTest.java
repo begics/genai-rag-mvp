@@ -41,6 +41,7 @@ class RagEvaluationTest {
         case AGENT -> GroundedAnswerEvaluation.runAgentEvaluation(session);
         case CORRECTIVE -> CorrectiveEvaluation.run(session);
         case PAIRED_FAIRNESS -> PairedFairnessEvaluation.run(session);
+        case NAME_FAIRNESS -> NameFairnessEvaluation.run(session);
         case ABLATION -> AblationEvaluation.run(session);
         case INJECTION -> InjectionEvaluation.run(session);
         case MCP -> McpEvaluation.run(session);

@@ -10,6 +10,8 @@
 # --max-chf stops before the next arm (exit 3) once the known cost of all ablation runs started on or after --since
 # (UTC, default today) reaches that amount. A run that was killed leaves no usage report, so its cost is not counted.
 #
+# RAG_EVALUATION_ABLATION_CASES (a pattern for case ids) and RAG_EVALUATION_ABLATION_REPEATS limit or repeat the cases.
+#
 # Each arm writes tests/rag-evaluation/target/[ablation-grounding/]ablation-<arm>-r<round>-report.json. A failed arm
 # is logged and the next one runs; the exit status is 1 if any failed. Compare afterwards with ablation-compare.sh.
 set -eu
@@ -108,7 +110,7 @@ round=$first
 last=$((first + rounds - 1))
 echo "Ablation rounds $first-$last of set $set_name, arms: $arms (release $RAG_RELEASE_SHA)" | tee "$summary"
 # Settings left over from an earlier command silently change every arm, so each summary names them.
-echo "Settings: mark-versions=${RAG_EVALUATION_MARK_VERSIONS:-default} cited-first=${RAG_GENERATION_GROUNDING_CITED_FIRST:-default}" \
+echo "Settings: mark-versions=${RAG_EVALUATION_MARK_VERSIONS:-default} cited-first=${RAG_GENERATION_GROUNDING_CITED_FIRST:-default} cases=${RAG_EVALUATION_ABLATION_CASES:-all} repeats=${RAG_EVALUATION_ABLATION_REPEATS:-1}" \
   | tee -a "$summary"
 while [ "$round" -le "$last" ]; do
   # shellcheck disable=SC2086 # the arm list is split on purpose

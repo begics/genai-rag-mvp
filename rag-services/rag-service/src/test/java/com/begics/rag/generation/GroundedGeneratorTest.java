@@ -244,6 +244,24 @@ class GroundedGeneratorTest {
   }
 
   @Test
+  void aPassageOfAReplacedVersionIsLabelledForTheAnswerAndTheCheck() {
+    List<String> contexts = new ArrayList<>();
+    var chunks = List.of(
+        new RetrievedChunk(UUID.randomUUID().toString(), "v3.txt", 0, "CHF 40.", 0.9, null, null, "", "", true),
+        new RetrievedChunk(UUID.randomUUID().toString(), "v4.txt", 0, "CHF 55.", 0.8, null, null, "", "", false));
+    var generator = citedFirst((question, context) -> {
+      contexts.add(context);
+      return "It was CHF 40 [1].";
+    }, (q, a, c) -> contexts.add(c));
+
+    generator.generate(new GenerationRequest("What changed?", null, WORKSPACE, chunks));
+
+    assertThat(contexts).hasSize(2).allSatisfy(context ->
+        assertThat(context).contains("CHF 40.\n" + GroundedGenerator.REPLACED_NOTE));
+    assertThat(contexts.getFirst()).containsOnlyOnce(GroundedGenerator.REPLACED_NOTE);
+  }
+
+  @Test
   void citedFirstChecksAgainstAllPassagesBeforeItRejectsADraft() {
     List<String> checkedAgainst = new ArrayList<>();
     var generator = citedFirst((question, context) -> "Check the fuse [2]. Reset the pump.", (q, a, c) -> {

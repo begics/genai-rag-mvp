@@ -3,12 +3,19 @@ package com.begics.rag.domain;
 /**
  * One retrieved passage. {@code before} and {@code after} hold the neighbouring passages of the same document when
  * neighbours are added for the answer context (empty otherwise); citations and excerpts use {@code content} only.
+ * {@code replaced}: its document is marked as replaced by a newer version.
  */
 public record RetrievedChunk(String documentId, String source, int chunk, String content, double score,
-                             Integer pageNumber, String searchContent, String before, String after) {
+                             Integer pageNumber, String searchContent, String before, String after,
+                             boolean replaced) {
   public RetrievedChunk {
     before = before == null ? "" : before;
     after = after == null ? "" : after;
+  }
+
+  public RetrievedChunk(String documentId, String source, int chunk, String content, double score,
+                        Integer pageNumber, String searchContent, String before, String after) {
+    this(documentId, source, chunk, content, score, pageNumber, searchContent, before, after, false);
   }
 
   public RetrievedChunk(String documentId, String source, int chunk, String content, double score,
@@ -41,10 +48,12 @@ public record RetrievedChunk(String documentId, String source, int chunk, String
   }
 
   public RetrievedChunk withScore(double newScore) {
-    return new RetrievedChunk(documentId, source, chunk, content, newScore, pageNumber, searchContent, before, after);
+    return new RetrievedChunk(documentId, source, chunk, content, newScore, pageNumber, searchContent, before, after,
+        replaced);
   }
 
   public RetrievedChunk withNeighbours(String newBefore, String newAfter) {
-    return new RetrievedChunk(documentId, source, chunk, content, score, pageNumber, searchContent, newBefore, newAfter);
+    return new RetrievedChunk(documentId, source, chunk, content, score, pageNumber, searchContent, newBefore, newAfter,
+        replaced);
   }
 }

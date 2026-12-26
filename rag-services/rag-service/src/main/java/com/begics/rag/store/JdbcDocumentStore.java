@@ -118,6 +118,7 @@ public class JdbcDocumentStore implements DocumentStore {
       UUID workspaceId, String query, float[] embedding, String embeddingModel, int limit,
       DocumentFilter filter) {
     StringBuilder filterClause = new StringBuilder();
+    if (filter == null || !filter.includeReplaced()) filterClause.append(" and d.replaced_by is null");
     List<Object> filterArgs = new ArrayList<>(2);
     if (filter != null && filter.documentType() != null && !filter.documentType().isBlank()) {
       filterClause.append(" and d.document_type = ?");
@@ -148,7 +149,6 @@ public class JdbcDocumentStore implements DocumentStore {
            where c.embedding is not null
              and c.embedding_model = ?
              and d.workspace_id = ?
-             and d.replaced_by is null
         """ + filterClause + """
            order by c.embedding <=> p.qvec
            limit ?
@@ -164,7 +164,6 @@ public class JdbcDocumentStore implements DocumentStore {
            where p.tsq is not null
              and c.search_vector @@ p.tsq
              and d.workspace_id = ?
-             and d.replaced_by is null
         """ + filterClause + """
            order by ts_rank_cd(c.search_vector, p.tsq) desc, c.id
            limit ?
@@ -181,7 +180,7 @@ public class JdbcDocumentStore implements DocumentStore {
            limit ?
         )
         select d.id::text as doc_id, d.source, c.chunk_no, c.content, f.score, c.page_number,
-               c.search_content
+               c.search_content, d.replaced_by is not null
           from fused f
           join chunks c on c.id = f.chunk_id
           join documents d on d.id = c.document_id
@@ -305,7 +304,7 @@ public class JdbcDocumentStore implements DocumentStore {
   private RetrievedChunk mapChunk(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
     return new RetrievedChunk(rs.getString(1), rs.getString(2),
         rs.getInt(3), rs.getString(4), rs.getDouble(5), rs.getObject(6, Integer.class),
-        rs.getString(7));
+        rs.getString(7), "", "", rs.getBoolean(8));
   }
 
   private static String vector(float[] values) {

@@ -76,6 +76,18 @@ class HybridRetrieverTest {
   }
 
   @Test
+  void aQuestionAboutVersionsAlsoSearchesReplacedDocumentsWithinItsScope() {
+    var retriever = retriever(QueryPreparation.IDENTITY);
+    retriever.retrieve(new RetrievalRequest("Compare version 3 and version 4", List.of("q"), WORKSPACE, null));
+    verify(search).search(eq(WORKSPACE), eq("q"), any(), anyString(), anyInt(),
+        eq(new DocumentStore.DocumentFilter(null, null).withReplaced()));
+
+    var scope = new DocumentStore.DocumentFilter(null, "pdf", List.of("a.pdf"));
+    retriever.retrieve(new RetrievalRequest("What did the previous policy say?", List.of("q"), WORKSPACE, scope));
+    verify(search).search(eq(WORKSPACE), eq("q"), any(), anyString(), anyInt(), eq(scope.withReplaced()));
+  }
+
+  @Test
   void usesUnfilteredSearchWhenNoFilterIsGiven() {
     RetrievedChunk chunk = new RetrievedChunk("doc-1", "a.txt", 0, "text", 0.9);
     when(search.search(eq(WORKSPACE), eq("q"), any(), eq("test-model-v1"), eq(20))).thenReturn(List.of(chunk));

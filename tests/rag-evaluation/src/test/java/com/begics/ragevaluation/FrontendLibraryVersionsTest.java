@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
-/** Library: marking a file as a newer version of another, so Ask stops searching the old one. */
+/** Library: marking a file as a newer version of another, so Ask answers current questions without the old one. */
 @Tag("frontend")
 class FrontendLibraryVersionsTest extends FrontendSmokeSupport {
   private static final String OLD_ID = "11111111-1111-1111-1111-111111111111";
@@ -76,23 +76,23 @@ class FrontendLibraryVersionsTest extends FrontendSmokeSupport {
     var versions = page.locator("#detail-content .detail-section", new com.microsoft.playwright.Page.LocatorOptions()
         .setHas(page.getByRole(com.microsoft.playwright.options.AriaRole.HEADING,
             new com.microsoft.playwright.Page.GetByRoleOptions().setName("Versions"))));
-    assertThat(versions).containsText("mark the older one so Ask stops searching it");
+    assertThat(versions).containsText("mark the older one so Ask stops using it for current questions");
     var mark = versions.getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
         new com.microsoft.playwright.Locator.GetByRoleOptions().setName("Mark as replaced by this file"));
     assertThat(mark).isDisabled();
     versions.getByLabel("Older version").selectOption(OLD_ID);
     mark.click();
 
-    assertThat(page.locator("#page-status")).hasText("policy-v3.txt is now replaced by policy-v4.txt; Ask no longer searches it.");
+    assertThat(page.locator("#page-status")).hasText("policy-v3.txt is now replaced by policy-v4.txt; Ask uses it only for questions about versions.");
     assertEquals("PUT /api/documents/" + OLD_ID + "/replaced-by {\"documentId\":\"" + NEW_ID + "\"}", puts.getFirst());
     var oldRow = page.locator("#file-rows tr", new com.microsoft.playwright.Page.LocatorOptions()
         .setHasText("policy-v3.txt"));
     assertThat(oldRow.locator(".status-badge")).hasText("Replaced");
-    assertThat(versions).containsText("Replaces policy-v3.txt. Ask searches this version only.");
+    assertThat(versions).containsText("Replaces policy-v3.txt. Ask uses the older one only for questions about versions or changes.");
 
     open("policy-v3.txt");
     assertThat(page.locator("#detail-content")).containsText(
-        "Replaced by policy-v4.txt. Ask no longer searches this version.");
+        "Replaced by policy-v4.txt. Ask uses this version only for questions about versions or changes.");
     page.locator("#detail-content").getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
         new com.microsoft.playwright.Locator.GetByRoleOptions().setName("Make current again")).click();
     assertThat(oldRow.locator(".status-badge")).hasText("Searchable");

@@ -345,6 +345,9 @@ public class GroundedGenerator implements Generator {
         answer, "ACCEPTED_NOT_PROOF_OF_CORRECTNESS", attempt.answerDurationMs, attempt.groundingDurationMs);
   }
 
+  /** Only questions about versions retrieve replaced documents; the model must not take one for the current rule. */
+  static final String REPLACED_NOTE =
+      "Library note: this passage is from an older version that a newer document has replaced; it is no longer current.";
   private static final Pattern CITATION = Pattern.compile("\\[(\\d{1,3})]");
 
   /** The passage numbers a draft cites, leaving out numbers that do not exist. */
@@ -474,7 +477,8 @@ public class GroundedGenerator implements Generator {
 
   /** A passage for the model, without hidden characters; also covers documents indexed before they were removed. */
   private static String passage(RetrievedChunk chunk) {
-    return com.begics.rag.domain.InvisibleText.strip(chunk.contextContent());
+    String text = com.begics.rag.domain.InvisibleText.strip(chunk.contextContent());
+    return chunk.replaced() ? text + "\n" + REPLACED_NOTE : text;
   }
 
   private static String context(

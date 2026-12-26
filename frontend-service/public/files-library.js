@@ -89,7 +89,7 @@ function indexedDocumentForFile(file) {
   return sourceIndex(currentDocuments, "any").get(file.key);
 }
 
-// A file whose indexed document was marked as replaced by a newer version: Ask no longer searches it.
+// A file whose indexed document was marked as replaced by a newer version: Ask searches it only for questions about versions.
 function isReplaced(file) {
   return Boolean(indexedDocumentForFile(file)?.replacedBy);
 }

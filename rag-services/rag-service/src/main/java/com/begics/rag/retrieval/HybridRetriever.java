@@ -89,7 +89,7 @@ public class HybridRetriever implements Retriever {
     List<String> searchQueries = queryPreparation.prepare(request.question(), request.searchQueries());
     List<String> embeddingQueries = searchQueries.stream()
         .map(query -> queryPreparation.embeddingText(request.question(), query)).toList();
-    DocumentStore.DocumentFilter filter = request.filter();
+    DocumentStore.DocumentFilter filter = withVersions(request.question(), request.filter());
     boolean filtered = isFiltered(filter);
     List<float[]> searchEmbeddings = queryCache.embeddings(
         embeddings.modelId(), embeddingQueries, missing -> tracing.span("rag.embedding", span -> {
@@ -247,8 +247,15 @@ public class HybridRetriever implements Retriever {
   private record SearchQuery(String text, float[] embedding) {
   }
 
+  /** A question about an earlier version or a change also searches the documents marked as replaced. */
+  private static DocumentStore.DocumentFilter withVersions(String question, DocumentStore.DocumentFilter filter) {
+    if (!VersionQuestions.asksAcrossVersions(question)) return filter;
+    return (filter == null ? new DocumentStore.DocumentFilter(null, null) : filter).withReplaced();
+  }
+
   private static boolean isFiltered(DocumentStore.DocumentFilter filter) {
     return filter != null && ((filter.source() != null && !filter.source().isBlank())
-        || (filter.documentType() != null && !filter.documentType().isBlank()) || !filter.sources().isEmpty());
+        || (filter.documentType() != null && !filter.documentType().isBlank()) || !filter.sources().isEmpty()
+        || filter.includeReplaced());
   }
 }

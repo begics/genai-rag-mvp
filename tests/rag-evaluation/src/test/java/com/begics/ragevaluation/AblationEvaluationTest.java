@@ -96,6 +96,19 @@ class AblationEvaluationTest {
   }
 
   @Test
+  void aRunCanRepeatSelectedCases() throws Exception {
+    var json = new ObjectMapper();
+    var cases = java.util.List.of(json.readTree("{\"id\":\"hard-version-a\"}"), json.readTree("{\"id\":\"other\"}"));
+    assertEquals(cases, AblationEvaluation.select(cases, "", "1"));
+    assertEquals(java.util.List.of(cases.getFirst(), cases.getFirst()),
+        AblationEvaluation.select(cases, "hard-version.*", "2"));
+    org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+        () -> AblationEvaluation.select(cases, "none", "1"));
+    org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+        () -> AblationEvaluation.select(cases, "", "0"));
+  }
+
+  @Test
   void theHardSetIsAskedByTheAblationOnlyAndEveryCaseCanBeScoredFairly() throws Exception {
     assertTrue(AblationEvaluation.DATASETS.containsAll(CorrectiveEvaluation.DATASETS));
     assertTrue(AblationEvaluation.DATASETS.contains("ablation-hard-grounding-v1.json"));

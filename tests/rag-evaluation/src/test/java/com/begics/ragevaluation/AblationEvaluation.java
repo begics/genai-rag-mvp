@@ -57,6 +57,9 @@ final class AblationEvaluation {
       cases = CorrectiveEvaluation.indexDatasets(session, DATASETS);
     }
 
+    cases = select(cases, session.setting("RAG_EVALUATION_ABLATION_CASES", ""),
+        session.setting("RAG_EVALUATION_ABLATION_REPEATS", "1"));
+
     List<CorrectiveEvaluation.Outcome> outcomes = new ArrayList<>();
     for (JsonNode item : cases) {
       session.pauseBetweenQuestions(1_500);
@@ -76,6 +79,19 @@ final class AblationEvaluation {
     System.out.println("Ablation report for " + arm + ": " + reportPath.toAbsolutePath());
     System.out.println(report.path("summary").toPrettyString());
     assertFalse(outcomes.isEmpty(), "The ablation report must contain the shared fixture questions.");
+  }
+
+  /** The cases whose id matches {@code pattern} (blank for all), the whole selection {@code repeats} times over. */
+  static List<JsonNode> select(List<JsonNode> cases, String pattern, String repeats) {
+    if (!repeats.strip().matches("[1-9]|1[0-9]|20")) {
+      throw new IllegalArgumentException("RAG_EVALUATION_ABLATION_REPEATS must be a number from 1 to 20.");
+    }
+    List<JsonNode> chosen = pattern.isBlank() ? cases
+        : cases.stream().filter(item -> item.path("id").asText().matches(pattern.strip())).toList();
+    if (chosen.isEmpty()) throw new IllegalArgumentException("RAG_EVALUATION_ABLATION_CASES matches no case.");
+    List<JsonNode> result = new ArrayList<>();
+    for (int i = 0; i < Integer.parseInt(repeats.strip()); i++) result.addAll(chosen);
+    return result;
   }
 
   static String requireArm(String arm) {

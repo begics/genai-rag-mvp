@@ -389,6 +389,12 @@ class JdbcDocumentStoreIT {
         .extracting(DocumentStore.IndexedDocument::replacedBy).containsExactly(newer);
     assertThat(store.listIndexedDocumentsForPlanning(LEGACY, 10)).extracting(DocumentStore.IndexedDocument::id)
         .containsExactly(newer);
+    // A question about versions also searches the old one, which is then marked as replaced.
+    assertThat(store.search(LEGACY, "allowance", vector(1, 0), "test-model", 5,
+        new DocumentStore.DocumentFilter(null, null).withReplaced()))
+        .extracting(RetrievedChunk::documentId, RetrievedChunk::replaced)
+        .containsExactlyInAnyOrder(org.assertj.core.groups.Tuple.tuple(older, true),
+            org.assertj.core.groups.Tuple.tuple(newer, false));
     // The citation view still opens the old version.
     assertThat(store.sourceChunk(LEGACY, UUID.fromString(older), 0)).isPresent();
 

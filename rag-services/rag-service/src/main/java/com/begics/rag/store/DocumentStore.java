@@ -26,7 +26,8 @@ public interface DocumentStore extends ChunkSearch {
 
   /**
    * Marks {@code documentId} as replaced by {@code replacementId}, a current document of the same workspace, or makes
-   * it current again when {@code replacementId} is null. Replaced documents are left out of search.
+   * it current again when {@code replacementId} is null. Search leaves replaced documents out unless the filter asks
+   * for them ({@link DocumentFilter#includeReplaced()}).
    *
    * @throws java.util.NoSuchElementException when either document is not in the workspace
    * @throws IllegalArgumentException when a document would replace itself or the replacement is itself replaced
@@ -37,16 +38,25 @@ public interface DocumentStore extends ChunkSearch {
   record SourceChunk(String source, String content) {}
   /**
    * Narrows a search. {@code source} (one exact key or filename) and {@code sources} (up to ten, from @mentions) are
-   * combined: a passage must come from one of the named documents.
+   * combined: a passage must come from one of the named documents. {@code includeReplaced} also searches documents marked
+   * as replaced by a newer version.
    */
-  record DocumentFilter(String source, String documentType, List<String> sources) {
+  record DocumentFilter(String source, String documentType, List<String> sources, boolean includeReplaced) {
     public DocumentFilter {
       sources = sources == null ? List.of()
           : sources.stream().filter(value -> value != null && !value.isBlank()).map(String::strip).distinct().toList();
     }
 
+    public DocumentFilter(String source, String documentType, List<String> sources) {
+      this(source, documentType, sources, false);
+    }
+
     public DocumentFilter(String source, String documentType) {
       this(source, documentType, List.of());
+    }
+
+    public DocumentFilter withReplaced() {
+      return new DocumentFilter(source, documentType, sources, true);
     }
   }
 }

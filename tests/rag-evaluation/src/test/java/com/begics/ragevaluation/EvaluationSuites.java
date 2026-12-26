@@ -72,6 +72,7 @@ final class EvaluationSuites {
     AGENT,
     CORRECTIVE,
     PAIRED_FAIRNESS,
+    NAME_FAIRNESS,
     ABLATION,
     INJECTION,
     MCP,
