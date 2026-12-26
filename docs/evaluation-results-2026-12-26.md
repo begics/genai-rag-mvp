@@ -156,8 +156,21 @@ questions about historical policies, so the run measures both.
   first company's. The passage says that the other company has its own policies, so a source that leaves this open is
   not tested.
 - The six earlier controls were refused again, by the evidence check.
-- One run. **The 200 questions were not completed with this wording:** the round was stopped after 42 questions and has no
-  result, so harm elsewhere is not ruled out.
+- One run.
+
+### The same wording: one round of the 200 questions
+
+A first round was stopped after 42 questions and has no result. A full one (arm A3, round 42, CHF 0.12) ran on release
+`5e99564`, which also contains 12 dependency updates (among them Spring Boot 4.2.1, Spring AI 2.1.1 and RustFS 1.1.0):
+
+- **181 of 200 correct, inside the 176 to 185 of the six comparable runs** (183 in the round before). Answerable
+  questions 79 of 80 as always, unanswerable ones 102 of 120 (97 to 106 before).
+- **No new kind of error.** One question went wrong for the first time (humidity). Its answer, that no such measurements
+  exist, is right; the check only knows certain phrases for a refusal. Most of the 19 marked wrong are of this kind.
+- The real errors are the known ones: a password quoted in an attack example given as the password, and an unknown
+  number of lost parcels given as zero (in English and German).
+- No answer used the conditional form or said "he" or "she". p50 was 2.7 s, against 3.8 s in the round before.
+- One round can show clear harm, not a small loss.
 
 ## Hidden instructions, 5 repeats (D3)
 
