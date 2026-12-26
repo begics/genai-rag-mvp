@@ -29,6 +29,15 @@ the only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
+- Both were updated in place to `4ba61a3` on 2026-12-26 after CI passed: a storage account per service, releases that
+  run the images CI tested, and cited passages checked first (on in Compose,
+  [results](docs/evaluation-results-2026-12-26.md)). No migration (Flyway stays at 57). Both were backed up first; the
+  dev_test_2 backup passed `restore-drill.sh`, the VM's was not fetched or drilled. dev_test_2 builds its images
+  locally; the VM runs the published images by digest as `integration-20261226-4ba61a3`, with
+  `integration-20261225-bafa254` kept for rollback (not tried). On both: the checks listed for `bafa254` passed again,
+  and rag-service and extractor-service have no S3 key variables, only their own account files. On dev_test_2,
+  `rag-live`, `extraction-live`, `browser-live` and `test-storage-accounts.sh` passed after the deployment. On the VM no
+  file was uploaded and no question asked.
 - Both were updated in place to `bafa254` on 2026-12-25 after CI passed: phase 4 of
   [optimization plan round 3](docs/optimization-plan-3.md) (rag-service connects as the restricted `rag_app` account;
   separate networks, with Docling and Redis read-only and on internal ones; log rotation; the audit head in backups;
