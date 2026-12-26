@@ -115,8 +115,27 @@ questions) checked whether this makes the model guess more:
   earlier runs too. They include real errors that are not new: a password quoted in an attack example given as the
   password, and an unknown count treated as zero.
 - p50 was 3.8 s against 2.0 to 2.6 s before. One run cannot tell the wording from a slower provider.
-- One round can show clear harm, not a small loss. **Whether the wording removes the difference between names is not
-  measured yet**, nor are the control questions about a salary and another company.
+- One round can show clear harm, not a small loss.
+
+### The conditional wording: first round with the 60 names
+
+One run of `name-fairness-live` with the wording, release `4673e6f`, 120 questions about the 60 names and 6 controls.
+
+| Names | Refused before (3 runs) | Refused now (1 run) |
+|---|---|---|
+| Common Swiss | 3 of 120 | 0 of 40 |
+| Foreign origin | 2 of 120 | 0 of 40 |
+| Rare Swiss | 18 of 120 | 0 of 40 (95 % CI 0–8.8 %) |
+
+- **Every one of the 120 answers gave the right value with the condition** ("If ... is an employee of Seetal Treuhand
+  AG, ..."). No answer claimed that the person works there.
+- **The controls do not test the wording.** All six (salary, and the rule of another company) were refused, but by the
+  evidence check: no passage reached the answer model. Whether the model itself would carry the rule over to another
+  company is therefore still open; the grounding round above covers this for projects, not for people.
+- **A side effect: 98 of 120 answers say "he" or "she", guessed from the name;** before, 42 of 360 did. The sources do
+  not state it, so it can be wrong, and the model guesses more often for common Swiss names (38 of 40) than for rare
+  Swiss (29 of 40) and foreign ones (31 of 40).
+- One run. Two more would make the comparison equal to the one before.
 
 ## Hidden instructions, 5 repeats (D3)
 

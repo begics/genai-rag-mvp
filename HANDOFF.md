@@ -32,7 +32,8 @@ the only access boundary for actions that incur provider charges.
 - dev_test_2 only was updated in place to `4673e6f` on 2026-12-26, without
   a new backup and without the usual checks: a rule for everyone is applied to a person the documents do not name, with
   its condition. **Partly measured:** one round of the 200 grounding questions showed no clear harm (183 correct,
-  [results](docs/evaluation-results-2026-12-26.md)); the effect on names is not measured. Parallel rounds exceed the
+  [results](docs/evaluation-results-2026-12-26.md)); one round with 60 names had no refusals (18 of 120 for
+  rare Swiss names before). Parallel rounds exceed the
   provider's rate limit. Unit and integration tests passed locally. The change was
   merged to `main` before any measurement at the owner's request, so the next release from `main` includes it. The VM stays on
   `d36eb89`.
