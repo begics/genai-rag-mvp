@@ -38,6 +38,12 @@ class ComposeEnvironmentTest(unittest.TestCase):
             with self.subTest(service=service):
                 self.assertNotIn("${S3_SECRET_KEY", service_block(service))
 
+    def test_the_virus_scanner_restarts_when_it_dies_and_reloads_within_its_memory_limit(self):
+        block = service_block("clamav")
+        self.assertIn("restart: unless-stopped", block)
+        self.assertRegex(block, r"\n +exec clamd --foreground\n")
+        self.assertIn('CLAMD_CONF_ConcurrentDatabaseReload: "no"', block)
+
 
 if __name__ == "__main__":
     unittest.main()

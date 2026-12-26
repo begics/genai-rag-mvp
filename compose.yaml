@@ -197,7 +197,18 @@ services:
     image: clamav/clamav:1.5.5-debian@sha256:486d0e5f2f54efe773304043ea26b74b1e4d64d7d22c54b32e596ad3634c58fd
     restart: unless-stopped
     mem_limit: 2g
+    # clamd is the main process, so the container ends and restarts when it dies. The image's own start script ends in
+    # "tail -f /dev/null": on 2026-12-26 clamd was killed for lack of memory and stayed down for three hours.
+    command:
+      - sh
+      - -c
+      - >-
+        rm -f /run/clamav/clamd.sock /tmp/clamd.sock;
+        freshclam --checks=1 --daemon --foreground --stdout --user=clamav &
+        exec clamd --foreground
     environment:
+      # Loading new signatures next to the old ones reaches the 2 GB limit; without it, scans wait some seconds instead.
+      CLAMD_CONF_ConcurrentDatabaseReload: "no"
       CLAMD_CONF_MaxFileSize: "110M"
       CLAMD_CONF_MaxScanSize: "150M"
       CLAMD_CONF_StreamMaxLength: "110M"
