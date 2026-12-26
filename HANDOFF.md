@@ -29,11 +29,12 @@ the only access boundary for actions that incur provider charges.
 
 ## Last recorded deployments
 
-- dev_test_2 only was updated in place to `4673e6f` (branch `conditional-answers`, not on `main`) on 2026-12-26, without
+- dev_test_2 only was updated in place to `4673e6f` on 2026-12-26, without
   a new backup and without the usual checks: a rule for everyone is applied to a person the documents do not name, with
   its condition. **The effect on answers is not measured:** the paid runs were stopped before any result, the first
-  attempt because parallel rounds exceeded the provider's rate limit. Unit and integration tests passed locally; CI has
-  not run. The VM stays on `d36eb89`.
+  attempt because parallel rounds exceeded the provider's rate limit. Unit and integration tests passed locally. The change was
+  merged to `main` unmeasured at the owner's request, so the next release from `main` includes it. The VM stays on
+  `d36eb89`.
 - Both were updated in place to `d36eb89` on 2026-12-26 after CI passed: questions about versions also search documents
   marked as replaced ([results](docs/evaluation-results-2026-12-26.md)). No migration (Flyway stays at 57). Both were
   backed up first; the dev_test_2 backup passed `restore-drill.sh`, the VM's was not fetched or drilled. The VM runs the
